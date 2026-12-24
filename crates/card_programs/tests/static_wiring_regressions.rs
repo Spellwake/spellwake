@@ -300,7 +300,7 @@ fn counter_spell_with_filter(v: &CreatureTypeVocabulary, clause: ObjectClause) -
         },
     );
     if let spellwake_engine::program::ProgramKind::Spell(def) = &mut prog.kind {
-        def.body.target = BodyTarget::Spell {
+        *def.body.target = BodyTarget::Spell {
             filter: SpellFilter {
                 object: ObjectFilter::from_clause(clause),
                 ..SpellFilter::any()
@@ -1475,13 +1475,13 @@ fn e1_e2_affected_players_and_zone_move_record_team_aware_and_exhaustive() {
         let pl = plains(&v);
 
         let mut hand_cap_artifact = Program::artifact(Some(ManaCost::free()), vec![]);
-        hand_cap_artifact.continuous = Some(StaticContinuousAbility::DrawRule {
+        hand_cap_artifact.continuous = Some(Box::new(StaticContinuousAbility::DrawRule {
             id: StaticAbilityId(1),
             rule: StaticDrawRule::MaxHandSizeExpr {
                 player: AffectedPlayers::EachOpponent,
                 value: Box::new(ValueExpr::Literal(2.into())),
             },
-        });
+        }));
 
         let die_count_spell = |owner_filter: ControllerFilter| {
             Program::sorcery(
@@ -1725,7 +1725,7 @@ fn review_v1_finding1_spell_target_either_disjunction_no_cross_clause_mixing() {
             },
         );
         if let spellwake_engine::program::ProgramKind::Spell(def) = &mut mixed_counter.kind {
-            def.body.target = BodyTarget::Spell {
+            *def.body.target = BodyTarget::Spell {
                 filter: SpellFilter {
                     object: ObjectFilter::Either(clause_opp_sorcery, clause_own_instant),
                     ..SpellFilter::any()
@@ -1889,13 +1889,13 @@ fn review_v1_finding2_affected_players_respects_range_of_influence() {
         let pl = plains(&v);
 
         let mut hand_cap = Program::artifact(Some(ManaCost::free()), vec![]);
-        hand_cap.continuous = Some(StaticContinuousAbility::DrawRule {
+        hand_cap.continuous = Some(Box::new(StaticContinuousAbility::DrawRule {
             id: StaticAbilityId(1),
             rule: StaticDrawRule::MaxHandSizeExpr {
                 player: AffectedPlayers::EachPlayer,
                 value: Box::new(ValueExpr::Literal(2.into())),
             },
-        });
+        }));
 
         let mut cards = Vec::new();
         let mut cid = 1u64;
@@ -2811,7 +2811,7 @@ fn review_v1_e3_e4_direct_static_cost_and_world_player_coverage() {
 
         // --- Part B (E4): `resolve_world_player(SourceOwner)` uses owner's hand, not controller's ---
         let mut owned_bear = bear(&v, "Owner-Bound Bear");
-        owned_bear.continuous = Some(StaticContinuousAbility::Battlefield {
+        owned_bear.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
             id: StaticAbilityId(1),
             selector: PermanentSelector::default(),
             parts: StaticParts(vec![StaticPart::ModifyPT(NumericPair {
@@ -2820,7 +2820,7 @@ fn review_v1_e3_e4_direct_static_cost_and_world_player_coverage() {
                 ))),
                 toughness: NumericExpression::Literal(0.into()),
             })]),
-        });
+        }));
         let mut cards = Vec::new();
         let mut cid = 1u64;
         for seat in [P0, P1] {
@@ -2904,7 +2904,7 @@ fn review_v2_stack_ability_targeted_by_copy_ownership_and_permanent_copy_colors(
                 },
             );
             if let spellwake_engine::program::ProgramKind::Spell(def) = &mut prog.kind {
-                def.body.target = BodyTarget::Spell {
+                *def.body.target = BodyTarget::Spell {
                     filter: SpellFilter {
                         object: ObjectFilter::from_clause(clause),
                         ..SpellFilter::any()

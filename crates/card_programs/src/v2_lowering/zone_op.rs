@@ -565,7 +565,7 @@ pub(crate) fn lower_zone_op(
                     ctx.has_object_target = prev_has_obj;
                     ctx.last_moved_binding = prev_moved;
                     let attached_body = attached_res?;
-                    if attached_body.target != BodyTarget::None {
+                    if *attached_body.target != BodyTarget::None {
                         return Err(LoweringError::Unsupported("v2:filter:pred:attached-to"));
                     }
                     acc.push(Instruction::ForEach {
@@ -621,7 +621,7 @@ pub(crate) fn lower_zone_op(
             ctx.has_object_target = prev_has_obj;
             ctx.last_moved_binding = prev_moved;
             let sub_body = sub_res?;
-            if sub_body.target != BodyTarget::None {
+            if *sub_body.target != BodyTarget::None {
                 return Err(LoweringError::Unsupported("v2:filter:pred:attached-to"));
             }
             acc.push(Instruction::ForEach {

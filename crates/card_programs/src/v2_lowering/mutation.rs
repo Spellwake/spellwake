@@ -838,7 +838,7 @@ pub(crate) fn lower_object_mutation(
             if let Some(enchant) = granted_enchant {
                 ability_change
                     .get_or_insert_with(AbilityChange::default)
-                    .granted_attachment = Some(AttachmentKind::Aura(enchant));
+                    .granted_attachment = Some(AttachmentKind::aura(enchant));
             }
             for mut act in granted.activated {
                 act.id = ActivatedAbilityId(0);
@@ -15646,14 +15646,14 @@ fn has_last_aura_token_definition(acc: &BodyAcc) -> bool {
             }) if definition
                 .program()
                 .permanent()
-                .and_then(|perm| perm.attachment)
+                .and_then(|perm| perm.attachment.as_ref())
                 .is_some_and(|att| matches!(att, AttachmentKind::Aura(_)))
         ),
         Some(Instruction::CreateTokens { creations }) if creations.len() == 1 => creations[0]
             .definition
             .program()
             .permanent()
-            .and_then(|perm| perm.attachment)
+            .and_then(|perm| perm.attachment.as_ref())
             .is_some_and(|att| matches!(att, AttachmentKind::Aura(_))),
         _ => false,
     }
@@ -15673,7 +15673,7 @@ fn last_aura_token_definition_mut(
                 }) if definition
                     .program()
                     .permanent()
-                    .and_then(|perm| perm.attachment)
+                    .and_then(|perm| perm.attachment.as_ref())
                     .is_some_and(|att| matches!(att, AttachmentKind::Aura(_))) =>
                 {
                     Some((
@@ -15690,7 +15690,7 @@ fn last_aura_token_definition_mut(
                 .definition
                 .program()
                 .permanent()
-                .and_then(|perm| perm.attachment)
+                .and_then(|perm| perm.attachment.as_ref())
                 .is_some_and(|att| matches!(att, AttachmentKind::Aura(_)))
             {
                 Some((&mut creation.definition, None))
@@ -15861,7 +15861,7 @@ fn try_fold_aura_token_keywords(
         let ProgramKind::Permanent(def) = &mut program.kind else {
             return Err(LoweringError::Unsupported("v2:kw:enchant-on-spell"));
         };
-        def.attachment = Some(AttachmentKind::Aura(restriction));
+        def.attachment = Some(AttachmentKind::aura(restriction));
     }
     if let Some(parts) = granted {
         program
@@ -15957,7 +15957,7 @@ fn try_fold_aura_token_ability(
         let ProgramKind::Permanent(def) = &mut program.kind else {
             return Err(LoweringError::Unsupported("v2:kw:enchant-on-spell"));
         };
-        def.attachment = Some(AttachmentKind::Aura(restriction));
+        def.attachment = Some(AttachmentKind::aura(restriction));
     }
     program.printed_keywords.extend(granted.keywords);
     program.activated.extend(granted.activated);
@@ -15988,7 +15988,7 @@ fn try_fold_aura_token_ability(
     program.zone_replacements.extend(granted.zone_replacements);
     for stat in granted.statics {
         if program.continuous.is_none() {
-            program.continuous = Some(stat);
+            program.continuous = Some(Box::new(stat));
         } else {
             program.additional_battlefield_abilities.push(stat);
         }
@@ -16985,7 +16985,7 @@ pub(super) fn try_lower_die_roll_extreme_branch(
     let sub_res = effect::lower_effect_body(then_body, ctx);
     ctx.in_loop_player = prev_loop;
     let sub_body = sub_res?;
-    if sub_body.target != spellwake_engine::program::BodyTarget::None {
+    if *sub_body.target != spellwake_engine::program::BodyTarget::None {
         return Ok(false);
     }
     acc.push(Instruction::ForEachPlayerQuery {

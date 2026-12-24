@@ -299,6 +299,23 @@ function tierScale(tier: VfxImpactTier | undefined): {
   }
 }
 
+export type VfxDiagnosticsSnapshot = {
+  readonly activeEffects: number;
+  readonly activeFlashes: number;
+  readonly groupChildren: number;
+  readonly pooledBlooms: number;
+  readonly pooledGlints: number;
+  readonly pooledComets: number;
+  readonly pooledSparks: number;
+  readonly allocatedGeometries: number;
+  readonly allocatedMaterials: number;
+  readonly allocatedTextures: number;
+  readonly liveGeometries: number;
+  readonly liveMaterials: number;
+  readonly liveTextures: number;
+  readonly disposed: boolean;
+};
+
 /**
  * Restrained, high-craft 3D tabletop micro-VFX manager.
  *
@@ -328,6 +345,12 @@ export class SceneVfxManager {
   private reducedMotion = false;
   private fastMode = false;
   private disposed = false;
+  private allocatedGeometries = 0;
+  private allocatedMaterials = 0;
+  private allocatedTextures = 0;
+  private liveGeometries = 0;
+  private liveMaterials = 0;
+  private liveTextures = 0;
 
   constructor() {
     this.group.name = "spellwake-vfx";
@@ -335,9 +358,14 @@ export class SceneVfxManager {
     this.planeGeo.rotateX(-Math.PI / 2);
     this.bladeGeo = new THREE.PlaneGeometry(2.8, 0.36);
     this.bladeGeo.rotateX(-Math.PI / 2);
+    this.allocatedGeometries += 2;
+    this.liveGeometries += 2;
     this.glowTex = createGlowSpriteTexture();
     this.bloomTex = createSoftBloomTexture();
     this.bladeTex = createGlintBladeTexture();
+    if (this.glowTex) { this.allocatedTextures += 1; this.liveTextures += 1; }
+    if (this.bloomTex) { this.allocatedTextures += 1; this.liveTextures += 1; }
+    if (this.bladeTex) { this.allocatedTextures += 1; this.liveTextures += 1; }
     this.lights.name = "spellwake-impact-lights";
     for (let i = 0; i < IMPACT_FLASH_COUNT; i++) {
       const light = new THREE.PointLight(IMPACT_FLASH_HEX, 0, 9, 2);
@@ -370,6 +398,30 @@ export class SceneVfxManager {
   /** Whether any transient effect is currently animating. */
   get hasActive(): boolean {
     return this.active.length > 0 || this.flashes.some((flash) => flash.active);
+  }
+
+  /** Read-only resource and pool diagnostics for automated zero-leak soak tests. */
+  getDiagnostics(): VfxDiagnosticsSnapshot {
+    let activeFlashes = 0;
+    for (const flash of this.flashes) {
+      if (flash.active) activeFlashes += 1;
+    }
+    return {
+      activeEffects: this.active.length,
+      activeFlashes,
+      groupChildren: this.group.children.length,
+      pooledBlooms: this.bloomPool.length,
+      pooledGlints: this.glintPool.length,
+      pooledComets: this.cometPool.length,
+      pooledSparks: this.sparkPool.length,
+      allocatedGeometries: this.allocatedGeometries,
+      allocatedMaterials: this.allocatedMaterials,
+      allocatedTextures: this.allocatedTextures,
+      liveGeometries: this.liveGeometries,
+      liveMaterials: this.liveMaterials,
+      liveTextures: this.liveTextures,
+      disposed: this.disposed,
+    };
   }
 
   /**
@@ -903,12 +955,18 @@ export class SceneVfxManager {
       fx.mesh.visible = false;
       fx.mesh.removeFromParent();
       if (this.bloomPool.length < MAX_POOLED_BLOOMS) this.bloomPool.push(fx);
-      else fx.material.dispose();
+      else {
+        fx.material.dispose();
+        this.liveMaterials = Math.max(0, this.liveMaterials - 1);
+      }
     } else if (fx.kind === "glint") {
       fx.group.visible = false;
       fx.group.removeFromParent();
       if (this.glintPool.length < MAX_POOLED_GLINTS) this.glintPool.push(fx);
-      else fx.material.dispose();
+      else {
+        fx.material.dispose();
+        this.liveMaterials = Math.max(0, this.liveMaterials - 1);
+      }
     } else if (fx.kind === "comet") {
       fx.head.visible = false;
       fx.trailPoints.visible = false;
@@ -919,6 +977,8 @@ export class SceneVfxManager {
         fx.headMat.dispose();
         fx.trailMat.dispose();
         fx.trailGeo.dispose();
+        this.liveMaterials = Math.max(0, this.liveMaterials - 2);
+        this.liveGeometries = Math.max(0, this.liveGeometries - 1);
       }
     } else {
       fx.points.visible = false;
@@ -927,6 +987,8 @@ export class SceneVfxManager {
       else {
         fx.geometry.dispose();
         fx.material.dispose();
+        this.liveGeometries = Math.max(0, this.liveGeometries - 1);
+        this.liveMaterials = Math.max(0, this.liveMaterials - 1);
       }
     }
   }
@@ -935,19 +997,25 @@ export class SceneVfxManager {
     if (fx.kind === "bloom") {
       fx.mesh.removeFromParent();
       fx.material.dispose();
+      this.liveMaterials = Math.max(0, this.liveMaterials - 1);
     } else if (fx.kind === "glint") {
       fx.group.removeFromParent();
       fx.material.dispose();
+      this.liveMaterials = Math.max(0, this.liveMaterials - 1);
     } else if (fx.kind === "comet") {
       fx.head.removeFromParent();
       fx.trailPoints.removeFromParent();
       fx.headMat.dispose();
       fx.trailMat.dispose();
       fx.trailGeo.dispose();
+      this.liveMaterials = Math.max(0, this.liveMaterials - 2);
+      this.liveGeometries = Math.max(0, this.liveGeometries - 1);
     } else {
       fx.points.removeFromParent();
       fx.geometry.dispose();
       fx.material.dispose();
+      this.liveGeometries = Math.max(0, this.liveGeometries - 1);
+      this.liveMaterials = Math.max(0, this.liveMaterials - 1);
     }
   }
 
@@ -975,9 +1043,10 @@ export class SceneVfxManager {
     this.sparkPool.length = 0;
     this.planeGeo.dispose();
     this.bladeGeo.dispose();
-    this.glowTex?.dispose();
-    this.bloomTex?.dispose();
-    this.bladeTex?.dispose();
+    this.liveGeometries = Math.max(0, this.liveGeometries - 2);
+    if (this.glowTex) { this.glowTex.dispose(); this.liveTextures = Math.max(0, this.liveTextures - 1); }
+    if (this.bloomTex) { this.bloomTex.dispose(); this.liveTextures = Math.max(0, this.liveTextures - 1); }
+    if (this.bladeTex) { this.bladeTex.dispose(); this.liveTextures = Math.max(0, this.liveTextures - 1); }
     for (const flash of this.flashes) flash.light.dispose();
     this.flashes.length = 0;
     this.lights.removeFromParent();
@@ -1044,6 +1113,10 @@ export class SceneVfxManager {
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     });
+    this.allocatedGeometries += 1;
+    this.allocatedMaterials += 1;
+    this.liveGeometries += 1;
+    this.liveMaterials += 1;
     const points = new THREE.Points(geometry, material);
     points.frustumCulled = false;
     points.renderOrder = 12;
@@ -1097,6 +1170,8 @@ export class SceneVfxManager {
         side: THREE.DoubleSide,
         blending: THREE.AdditiveBlending,
       });
+      this.allocatedMaterials += 1;
+      this.liveMaterials += 1;
       const mesh = new THREE.Mesh(this.planeGeo, material);
       mesh.renderOrder = 7;
       fx = {
@@ -1149,6 +1224,8 @@ export class SceneVfxManager {
         side: THREE.DoubleSide,
         blending: THREE.AdditiveBlending,
       });
+      this.allocatedMaterials += 1;
+      this.liveMaterials += 1;
       const b1 = new THREE.Mesh(this.bladeGeo, material);
       const b2 = new THREE.Mesh(this.bladeGeo, material);
       b2.rotation.y = Math.PI / 2;
@@ -1230,6 +1307,10 @@ export class SceneVfxManager {
         depthWrite: false,
         blending: THREE.AdditiveBlending,
       });
+      this.allocatedGeometries += 1;
+      this.allocatedMaterials += 2;
+      this.liveGeometries += 1;
+      this.liveMaterials += 2;
       const trailPoints = new THREE.Points(trailGeo, trailMat);
       trailPoints.frustumCulled = false;
       trailPoints.renderOrder = 11;
@@ -1299,6 +1380,10 @@ export class SceneVfxManager {
         depthWrite: false,
         blending: THREE.AdditiveBlending,
       });
+      this.allocatedGeometries += 1;
+      this.allocatedMaterials += 1;
+      this.liveGeometries += 1;
+      this.liveMaterials += 1;
       const points = new THREE.Points(geometry, material);
       points.frustumCulled = false;
       points.renderOrder = 12;

@@ -4616,7 +4616,7 @@ impl ValueExpr {
                     ) || matches!(
                         context,
                         BodyContext::TriggerBound { condition, .. }
-                            if matches!(condition.event, super::TriggerEvent::Enters { .. })
+                            if matches!(&*condition.event, super::TriggerEvent::Enters { .. })
                     ) {
                         Ok(())
                     } else {
@@ -4682,19 +4682,19 @@ impl ValueExpr {
                     if matches!(
                         context,
                         BodyContext::TriggerBound {
-                            condition: TriggerSpec {
-                                event: TriggerEvent::PlayerAction {
-                                    action: PlayerTriggerAction::SagaFinalChapterResolved,
-                                    ..
-                                } | TriggerEvent::ScopedPlayerAction {
-                                    action: PlayerTriggerAction::SagaFinalChapterResolved,
-                                    ..
-                                },
-                                ..
-                            },
+                            condition,
                             grouping: TriggerGrouping::EachOccurrence,
                             ..
-                        }
+                        } if matches!(
+                            &*condition.event,
+                            TriggerEvent::PlayerAction {
+                                action: PlayerTriggerAction::SagaFinalChapterResolved,
+                                ..
+                            } | TriggerEvent::ScopedPlayerAction {
+                                action: PlayerTriggerAction::SagaFinalChapterResolved,
+                                ..
+                            }
+                        )
                     ) {
                         Ok(())
                     } else {
@@ -4818,16 +4818,16 @@ impl ValueExpr {
                     if matches!(
                         context,
                         BodyContext::TriggerBound {
-                            condition: TriggerSpec {
-                                event: TriggerEvent::StepBegan {
-                                    step: crate::turn::Step::Upkeep,
-                                    player: TriggerPlayerScope::EnchantedPlayer,
-                                },
-                                ..
-                            },
+                            condition,
                             grouping: TriggerGrouping::EachOccurrence,
                             ..
-                        }
+                        } if matches!(
+                            &*condition.event,
+                            TriggerEvent::StepBegan {
+                                step: crate::turn::Step::Upkeep,
+                                player: TriggerPlayerScope::EnchantedPlayer,
+                            }
+                        )
                     ) {
                         Ok(())
                     } else {
@@ -5281,11 +5281,11 @@ impl ValueExpr {
                     {
                         if grouping == TriggerGrouping::EachOccurrence
                             && (matches!(
-                                &condition.event,
+                                &*condition.event,
                                 TriggerEvent::Enters { subject, .. }
                                     if *subject == ObjectFilter::self_object()
                             ) || matches!(
-                                &condition.event,
+                                &*condition.event,
                                 TriggerEvent::SpellCast { .. }
                                     | TriggerEvent::PlayerAction {
                                         action: crate::program::PlayerTriggerAction::Cycled { .. },
@@ -5389,16 +5389,16 @@ impl ValueExpr {
                     if matches!(
                         context,
                         BodyContext::TriggerBound {
-                            condition: TriggerSpec {
-                                event: TriggerEvent::Enters {
-                                    cast_origin: Some(CastEntryKind::Kicked),
-                                    ..
-                                },
-                                ..
-                            },
+                            condition,
                             grouping: TriggerGrouping::EachOccurrence,
                             ..
-                        }
+                        } if matches!(
+                            &*condition.event,
+                            TriggerEvent::Enters {
+                                cast_origin: Some(CastEntryKind::Kicked),
+                                ..
+                            }
+                        )
                     ) {
                         Ok(())
                     } else {
@@ -5452,13 +5452,8 @@ impl ValueExpr {
                 EventValueKind::DamageReceived => {
                     if matches!(
                         context,
-                        BodyContext::TriggerBound {
-                            condition: TriggerSpec {
-                                event: TriggerEvent::DealtDamage { .. },
-                                ..
-                            },
-                            ..
-                        }
+                        BodyContext::TriggerBound { condition, .. }
+                            if matches!(&*condition.event, TriggerEvent::DealtDamage { .. })
                     ) {
                         Ok(())
                     } else {

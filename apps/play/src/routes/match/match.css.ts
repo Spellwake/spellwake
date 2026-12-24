@@ -57,12 +57,6 @@ export const decisionCard = style({
   "@media": { "(max-height: 480px)": { maxHeight: "22vh" } },
 });
 
-export const decisionTitle = style({
-  margin: 0,
-  fontSize: t.type.md,
-  color: t.ink.primary,
-});
-
 export const decisionRow = style({
   display: "flex",
   flexWrap: "wrap",
@@ -76,28 +70,6 @@ export const decisionLabel = style({
   minWidth: 0,
   fontSize: t.font.small,
   color: t.color.ink,
-});
-/** A row's own buttons stay together when the row wraps. */
-export const decisionControls = style({
-  display: "flex",
-  flexWrap: "nowrap",
-  alignItems: "center",
-  gap: 8,
-});
-export const decisionAmount = style({
-  minWidth: 56,
-  textAlign: "center",
-  fontSize: t.font.small,
-  fontVariantNumeric: "tabular-nums",
-  color: t.color.ink,
-});
-export const decisionList = style({
-  margin: 0,
-  padding: 0,
-  listStyle: "none",
-  display: "flex",
-  flexDirection: "column",
-  gap: 8,
 });
 
 export const emptyShell = style({
@@ -275,13 +247,6 @@ export const settings = style({
       paddingInline: "clamp(12px, 5vw, 32px)",
     },
   },
-});
-export const setting = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "16px",
-  minHeight: "58px",
 });
 export const settingControl = style({ width: "49%", flexShrink: 0, minWidth: 0 });
 export const settingGroup = style({

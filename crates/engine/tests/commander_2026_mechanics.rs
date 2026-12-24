@@ -1150,7 +1150,7 @@ fn deep_space_nine_puts_top_four_permanents_untapped_and_station_anthem_survives
             )))],
         ),
     });
-    ds9.continuous = Some(StaticContinuousAbility::Battlefield {
+    ds9.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(1),
         selector: PermanentSelector {
             required_types: BTreeSet::from([CardType::Creature]),
@@ -1161,7 +1161,7 @@ fn deep_space_nine_puts_top_four_permanents_untapped_and_station_anthem_survives
             power: NumericExpression::Literal(3.into()),
             toughness: NumericExpression::Literal(3.into()),
         })]),
-    });
+    }));
     let ds9 = validated(ds9, &vocab);
 
     let wrath = validated(
@@ -1645,7 +1645,7 @@ fn ninja_pizza_makes_food_in_postcombat_main_and_grants_treasure_mana_ability() 
             }],
         ),
     });
-    ninja_pizza.continuous = Some(StaticContinuousAbility::Battlefield {
+    ninja_pizza.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(1),
         selector: PermanentSelector {
             controller: ControllerSelector::SourceController,
@@ -1659,7 +1659,7 @@ fn ninja_pizza_makes_food_in_postcombat_main_and_grants_treasure_mana_ability() 
             }
             .sacrifice(ManaSacrificeCost::Source { tap: true }),
         ))]),
-    });
+    }));
     let ninja_pizza = validated(ninja_pizza, &vocab);
 
     let mut game = init_game(
@@ -1717,12 +1717,12 @@ fn hexing_squelcher_blocks_counterspells_and_grants_ward_pay_two_life() {
         2.into(),
         BTreeSet::from([goblin, sorcerer]),
     );
-    squelcher.continuous = Some(StaticContinuousAbility::CastPermission {
+    squelcher.continuous = Some(Box::new(StaticContinuousAbility::CastPermission {
         id: StaticAbilityId(1),
         permission: CastPermissionRule::ControllerSpellsCannotBeCounteredFiltered(Box::new(
             SpellFilter::any(),
         )),
-    });
+    }));
     let ward_trigger = TriggeredAbility {
         id: TriggeredAbilityId(99),
         condition: TriggerSpec::new(TriggerEvent::Targeted {

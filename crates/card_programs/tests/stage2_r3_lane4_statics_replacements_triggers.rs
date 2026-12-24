@@ -557,7 +557,8 @@ fn lutri_pauper_otter_companion_constraint_validates_expansion_symbols() {
     );
     let constraint = lutri
         .continuous
-        .iter()
+        .as_deref()
+        .into_iter()
         .chain(&lutri.additional_battlefield_abilities)
         .find_map(|ab| match ab {
             StaticContinuousAbility::Companion { constraint, .. } => Some(constraint.clone()),
@@ -677,7 +678,8 @@ fn lane4_cards_compile_and_validate() {
     assert!(
         heart
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(&heart.additional_battlefield_abilities)
             .any(|ab| {
                 matches!(
@@ -712,7 +714,8 @@ fn lane4_cards_compile_and_validate() {
     assert!(
         terry
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(&terry.additional_battlefield_abilities)
             .any(|ab| {
                 matches!(
@@ -737,7 +740,8 @@ fn lane4_cards_compile_and_validate() {
     assert!(
         dreadmaw
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(&dreadmaw.additional_battlefield_abilities)
             .any(|ab| {
                 matches!(
@@ -791,7 +795,8 @@ fn lane4_cards_compile_and_validate() {
     assert!(
         good_thing
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(&good_thing.additional_battlefield_abilities)
             .any(|ab| {
                 matches!(

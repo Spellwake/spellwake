@@ -24,7 +24,7 @@ fn captured_name_relation_survives_later_fixture_context_and_actual_draw_overlay
     source.land_subtypes.insert(LandType::Forest);
     source.names = ObjectNames::single(name("A"));
     source.supertypes = BTreeSet::from([crate::program::Supertype::Snow]);
-    source.continuous = Some(StaticContinuousAbility::CharacteristicDefining {
+    source.continuous = Some(Box::new(StaticContinuousAbility::CharacteristicDefining {
         id: StaticAbilityId(1),
         parts: DefiningParts(vec![DefiningPart::PowerToughness {
             power: Some(Box::new(NumericExpression::count(PermanentSelector {
@@ -33,7 +33,7 @@ fn captured_name_relation_survives_later_fixture_context_and_actual_draw_overlay
             }))),
             toughness: None,
         }]),
-    });
+    }));
     let mut library = Program::artifact(None, vec![]);
     library.card_types.insert(CardType::Kindred);
     library.card_types.insert(CardType::Land);

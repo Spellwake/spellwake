@@ -199,7 +199,8 @@ fn grand_melee_requires_each_blocker_without_attracting_every_blocker_to_each_at
     let program = result.program.expect("Grand Melee program");
     let restrictions: Vec<_> = program
         .continuous
-        .iter()
+        .as_deref()
+        .into_iter()
         .chain(&program.additional_battlefield_abilities)
         .filter_map(|ability| match ability {
             StaticContinuousAbility::Battlefield { parts, .. } => Some(&parts.0),
@@ -231,7 +232,8 @@ fn scale_mail_splits_fixed_toughness_from_scaled_power() {
     let prog = res.program.expect("program");
     let all_statics: Vec<&StaticContinuousAbility> = prog
         .continuous
-        .iter()
+        .as_deref()
+        .into_iter()
         .chain(&prog.additional_battlefield_abilities)
         .collect();
     let has_fixed_toughness = all_statics.iter().any(|ab| {
@@ -324,7 +326,8 @@ fn aldric_uses_dynamic_keyword_cast_cost_for_dash() {
     let prog = res.program.expect("program");
     let has_dynamic_dash_discount = prog
         .continuous
-        .iter()
+        .as_deref()
+        .into_iter()
         .chain(&prog.additional_battlefield_abilities)
         .any(|ab| {
             matches!(
@@ -361,7 +364,8 @@ fn plainswalker_preserves_plains_subtype_on_land_static() {
     let prog = res.program.expect("program");
     let adds_plains = prog
         .continuous
-        .iter()
+        .as_deref()
+        .into_iter()
         .chain(&prog.additional_battlefield_abilities)
         .any(|ab| {
             matches!(
@@ -401,7 +405,8 @@ fn newly_supported_stage2_and_stage1_custom_cards_compile_cleanly() {
         omni.program
             .expect("omni")
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .any(|ab| matches!(
                 ab,
                 StaticContinuousAbility::CostModifier {
@@ -429,7 +434,8 @@ fn newly_supported_stage2_and_stage1_custom_cards_compile_cleanly() {
         scp.program
             .expect("scp")
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .any(|ab| matches!(
                 ab,
                 StaticContinuousAbility::EventReplacement {
@@ -751,7 +757,7 @@ fn sole_ring_prolmph_and_lutri_tier1_custom_cards_compile_cleanly() {
     };
     assert!(
         matches!(
-            &sr_prog.triggered[1].condition.event,
+            &*sr_prog.triggered[1].condition.event,
             TriggerEvent::Enters { subject, .. } if has_ring_clause(subject)
         ),
         "Sole Ring second trigger should filter entering permanents with \"Ring\" in their name: {:?}",
@@ -854,7 +860,7 @@ fn sole_ring_prolmph_and_lutri_tier1_custom_cards_compile_cleanly() {
     );
     let lu_prog = lutri.program.expect("Lutri program");
     assert!(
-        lu_prog.continuous.iter().any(|st| matches!(
+        lu_prog.continuous.as_deref().into_iter().any(|st| matches!(
             st,
             StaticContinuousAbility::Companion {
                 constraint: CompanionConstraint::NonlandExactCopyCount(2),
@@ -867,7 +873,7 @@ fn sole_ring_prolmph_and_lutri_tier1_custom_cards_compile_cleanly() {
     assert_eq!(lu_prog.triggered.len(), 1);
     assert!(
         matches!(
-            &lu_prog.triggered[0].condition.event,
+            &*lu_prog.triggered[0].condition.event,
             TriggerEvent::SpellCast { filter, .. }
                 if matches!(
                     filter.object,

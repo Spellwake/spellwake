@@ -39,16 +39,6 @@ export const page = style({
   gridTemplateColumns: "minmax(0,1fr) 372px",
   selectors: { [compact]: { gridTemplateColumns: "minmax(0,1fr)" } },
 });
-export const main = style({
-  containerName: "cards",
-  containerType: "inline-size",
-  minWidth: 0,
-  minHeight: 0,
-  display: "flex",
-  flexDirection: "column",
-  padding: `${shellTokens.stagePadTop} ${shellTokens.stagePadInline} 0`,
-  selectors: { [phone]: { padding: "22px 22px 0" } },
-});
 
 export const toolbar = style({
   position: "relative",
@@ -252,8 +242,11 @@ export const tile = style({
   background: "none",
   color: shellTokens.ink,
   textAlign: "left",
-  cursor: "pointer",
-  selectors: { "&:focus-visible": { outline: "none" } },
+  cursor: "grab",
+  selectors: {
+    "&:active": { cursor: "grabbing" },
+    "&:focus-visible": { outline: "none" },
+  },
 });
 export const tileFace = style({
   position: "relative",
@@ -650,11 +643,6 @@ export const copiesBadge = style({
   textAlign: "center",
   boxShadow: "0 4px 12px #0009",
 });
-export const otherPrintingsNote = style({
-  margin: "4px 0 0",
-  font: `${t.type.sm}/1.3 ${t.font.face}`,
-  color: t.color.muted,
-});
 export const printingsHeading = style({
   display: "flex",
   alignItems: "center",
@@ -785,12 +773,6 @@ export const loading = style({
   gap: "20px",
   font: `500 22px/1.2 ${t.font.face}`,
   color: shellTokens.ink,
-});
-/** An empty state with its icon, at the empty state's own type sizes. */
-export const empty = style({
-  display: "grid",
-  justifyItems: "center",
-  gap: "8px",
 });
 export const appending = style({
   display: "flex",
@@ -951,14 +933,6 @@ export const setOption = style({
   justifyContent: "space-between",
   gap: "10px",
   paddingInlineEnd: "6px",
-});
-export const setIcon = style({
-  width: "18px",
-  height: "18px",
-  objectFit: "contain",
-  flexShrink: 0,
-  filter: "brightness(0) invert(0.84) sepia(0.18) saturate(0.75)",
-  opacity: 0.82,
 });
 export const setCode = style({
   font: `600 ${t.type.xs}/1 ${t.font.face}`,

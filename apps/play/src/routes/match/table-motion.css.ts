@@ -32,21 +32,21 @@ enter(['[data-frame="hud-players"]'], rise, 300);
 enter(['[data-frame="hud-leading"]', '[data-frame="hud-trailing"]'], nudge, 240, 45);
 enter([hud.bottomHudDock, hud.bottomHudStatus, page.zonePill, fan.returnSeatWrap], nudge, 180);
 enter([hud.primaryActionBtn, hud.skipBtn, hud.waitActionLabel], rise, 220);
-enter([hud.stackPreview, table.pill, table.damageList], fade, 120);
+enter([table.pill, table.damageList], fade, 120);
 enter([permanent.wheel, page.decisionCard, page.damageHeader], nudge, 180);
 
 // Modal chrome fades in place. The title, choices and actions settle in
 // reading order without animating each card or replaying on selection.
-enter(['dialog[data-decision-stage][open]', `${fan.fanBackdrop}[open]::backdrop`], fade, 180);
+enter(['dialog[data-decision-stage][open]'], fade, 180);
 globalStyle(`${scope} dialog[data-decision-stage]::before, ${scope} ${decision.content}`, {
   "@media": {
     [standardMotion]: { transition: "opacity 160ms ease-out, visibility 160ms" },
   },
 });
 const visible = `${decision.content}[aria-hidden="false"]`;
-enter([`${visible} ${decision.heading}`, fan.pileHeader, fan.fanTitle, fan.fanClose], rise, 240);
+enter([`${visible} ${decision.heading}`], rise, 240);
 enter([`dialog[data-decision-stage][open] ${decision.peek}`], nudge, 180, 45);
-enter([`${visible} ${decision.comparison}`, fan.fanStage, fan.fanEmpty, fan.fanAbility], rise, 270, 35);
-enter([`${visible} ${decision.actions}`, fan.fanScrubWrap], rise, 240, 70);
+enter([`${visible} ${decision.comparison}`], rise, 270, 35);
+enter([`${visible} ${decision.actions}`], rise, 240, 70);
 enter([end.panel, end.band], rise, 340);
 enter([end.bandActions], nudge, 240, 90);

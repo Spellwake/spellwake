@@ -784,7 +784,7 @@ fn r3_lane6_photo_op_and_atinlay_and_question_elemental_runtime() {
             .contains(&KeywordAbility::DoubleStrike)
     );
     assert!(atinlay_prog.triggered.iter().any(|t| matches!(
-        t.condition.event,
+        *t.condition.event,
         TriggerEvent::ManualTabletopClaim {
             any_player_can_trigger: true,
             ..
@@ -804,7 +804,7 @@ fn r3_lane6_photo_op_and_atinlay_and_question_elemental_runtime() {
         compile_v2_with_reason(&qe_card, &vocab).expect("Question Elemental? must compile");
     assert!(qe_prog.printed_keywords.contains(&KeywordAbility::Flying));
     assert!(qe_prog.triggered.iter().any(|t| matches!(
-        t.condition.event,
+        *t.condition.event,
         TriggerEvent::ManualTabletopClaim {
             any_player_can_trigger: true,
             ..

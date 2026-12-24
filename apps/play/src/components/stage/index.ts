@@ -24,5 +24,4 @@ export {
   useImageFoldReady,
   useSignalFoldReady,
 } from "./use-first-fold-ready";
-export { tiltHoverHandlers, type TiltHoverOptions } from "./tilt-hover";
 export * as stageStyles from "./split-stage.css";

@@ -7,8 +7,6 @@ import { CubeBoxStill } from "@spellwake/deck-box";
 import {
   classifyMtgjsonProductLine,
   resolveSealedModelKind,
-  type SealedProductLine,
-  type SealedProductModelKind,
 } from "@spellwake/sealed-products";
 import type {
   EventCardSource,
@@ -33,17 +31,9 @@ import {
 import { SetBadge } from "../../components/SetBadge";
 import { TreatmentTagList } from "../../components/TreatmentTagList";
 import { SealedProductStill } from "../packs/SealedProductStill";
-import { SealedPreviewStage } from "../../components/stage/SealedPreviewStage";
-import {
-  CardZoomOverlay,
-  StageZoomOverlay,
-  computeCardZoomOrigin,
-  computeZoomOrigin,
-  type CardZoomCard,
-  type CardZoomOrigin,
-} from "../cards/CardZoomOverlay";
-import type { CardBorderColor } from "../../cosmetics/card-foils";
 import { isCommanderFormatLabel } from "../../data/commander-brackets";
+import { toEventCardZoomCard } from "./event-card-inspection";
+import { EventMediaZoomOverlay, useOriginZoom } from "./EventMediaZoom";
 import { tableProfileLabel } from "./tables-types";
 import * as s from "./table-lobby.css";
 
@@ -93,11 +83,15 @@ export interface HostPrizeAssetOption {
   setCode?: string | null;
   assetKind?: "card" | "sealed_product";
   faceUrl?: string | null;
+  backUrl?: string | null;
   finish?: string | null;
+  collectorNumber?: string | null;
   layout?: string | null;
   typeLine?: string | null;
   promoTypes?: readonly string[] | null;
+  frameEffects?: readonly string[] | null;
   borderColor?: string | null;
+  fullArt?: boolean;
   squareCorners?: boolean;
 }
 
@@ -508,18 +502,10 @@ export function HostTableDialog({
   const [entryPrizesOpen, setEntryPrizesOpen] = useState(false);
   const entrySection = useRef<HTMLElement>(null);
   const revealEntry = useRef(false);
-  const [zoomedCard, setZoomedCard] = useState<{
-    card: CardZoomCard;
-    origin: CardZoomOrigin;
-  } | null>(null);
-  const [zoomedSealed, setZoomedSealed] = useState<{
-    setCode: string;
-    setName: string;
-    title: string;
-    productLine: SealedProductLine;
-    modelKind: SealedProductModelKind;
-    origin: CardZoomOrigin;
-  } | null>(null);
+  const zoom = useOriginZoom({
+    resetKey: open ? "open" : "closed",
+    fallbackPortalTarget: () => entrySection.current?.closest("dialog") ?? null,
+  });
 
   useEffect(() => {
     if (!open) {
@@ -1864,17 +1850,17 @@ export function HostTableDialog({
                           className={s.packStillButton}
                           aria-label={`Inspect ${pack.title}`}
                           onClick={(e) => {
-                            setZoomedSealed({
-                              setCode: pack.setCode,
-                              setName: pack.setName ?? pack.title,
-                              title: pack.title,
-                              productLine,
-                              modelKind,
-                              origin: computeZoomOrigin(
-                                e.currentTarget.getBoundingClientRect(),
-                                { aspectRatio: 1, maxWidth: 500 },
-                              ),
-                            });
+                            zoom.openSealed(
+                              {
+                                setCode: pack.setCode,
+                                setName: pack.setName ?? pack.title,
+                                title: pack.title,
+                                productLine,
+                                modelKind,
+                              },
+                              e.currentTarget,
+                              { sourceKey: `tray:${entry.id}` },
+                            );
                           }}
                         >
                           <SealedProductStill
@@ -2035,32 +2021,25 @@ export function HostTableDialog({
                           className={s.packStillButton}
                           aria-label={`Inspect ${itemName}`}
                           onClick={(e) => {
-                            const normalizedBorder = asset.borderColor
-                              ?.trim()
-                              .toLowerCase();
-                            const validBorder: CardBorderColor | null =
-                              normalizedBorder === "black" ||
-                              normalizedBorder === "white" ||
-                              normalizedBorder === "borderless" ||
-                              normalizedBorder === "silver" ||
-                              normalizedBorder === "gold"
-                                ? normalizedBorder
-                                : null;
-                            setZoomedCard({
-                              card: {
-                                url: asset.faceUrl ?? null,
+                            zoom.openCard(
+                              toEventCardZoomCard({
                                 name: itemName,
+                                faceUrl: asset.faceUrl ?? null,
+                                backUrl: asset.backUrl ?? null,
                                 finish: asset.finish ?? null,
+                                setCode: asset.setCode ?? null,
+                                collectorNumber: asset.collectorNumber ?? null,
                                 layout: asset.layout ?? null,
                                 typeLine: asset.typeLine ?? null,
                                 promoTypes: asset.promoTypes ?? null,
-                                borderColor: validBorder,
+                                frameEffects: asset.frameEffects ?? null,
+                                borderColor: asset.borderColor ?? null,
+                                fullArt: asset.fullArt ?? null,
                                 squareCorners: Boolean(asset.squareCorners),
-                              },
-                              origin: computeCardZoomOrigin(
-                                e.currentTarget.getBoundingClientRect(),
-                              ),
-                            });
+                              }),
+                              e.currentTarget,
+                              { sourceKey: `prize-card:${slot.id}` },
+                            );
                           }}
                         >
                           <img
@@ -2096,17 +2075,17 @@ export function HostTableDialog({
                               className={s.packStillButton}
                               aria-label={`Inspect ${itemName}`}
                               onClick={(e) => {
-                                setZoomedSealed({
-                                  setCode,
-                                  setName: pack?.setName ?? itemName,
-                                  title: itemName,
-                                  productLine: pLine,
-                                  modelKind: mKind,
-                                  origin: computeZoomOrigin(
-                                    e.currentTarget.getBoundingClientRect(),
-                                    { aspectRatio: 1, maxWidth: 500 },
-                                  ),
-                                });
+                                zoom.openSealed(
+                                  {
+                                    setCode,
+                                    setName: pack?.setName ?? itemName,
+                                    title: itemName,
+                                    productLine: pLine,
+                                    modelKind: mKind,
+                                  },
+                                  e.currentTarget,
+                                  { sourceKey: `prize-sealed:${slot.id}` },
+                                );
                               }}
                             >
                               <SealedProductStill
@@ -2280,33 +2259,7 @@ export function HostTableDialog({
           </div>
         </div>
       </div>
-      <CardZoomOverlay
-        card={zoomedCard?.card ?? null}
-        origin={zoomedCard?.origin ?? null}
-        onClose={() => setZoomedCard(null)}
-        portalTarget={typeof document !== "undefined" ? document.body : null}
-      />
-      <StageZoomOverlay
-        isOpen={zoomedSealed !== null}
-        ariaLabel={zoomedSealed?.title ?? ""}
-        origin={zoomedSealed?.origin ?? null}
-        onClose={() => setZoomedSealed(null)}
-        portalTarget={typeof document !== "undefined" ? document.body : null}
-      >
-        {zoomedSealed && (
-          <SealedPreviewStage
-            setCode={zoomedSealed.setCode}
-            setName={zoomedSealed.setName}
-            title={zoomedSealed.title}
-            productLine={zoomedSealed.productLine}
-            modelKind={zoomedSealed.modelKind}
-            size={460}
-            interactive
-            zoomable={false}
-            framed={false}
-          />
-        )}
-      </StageZoomOverlay>
+      <EventMediaZoomOverlay zoom={zoom} />
     </Dialog>
   );
 }

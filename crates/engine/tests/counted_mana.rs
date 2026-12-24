@@ -57,14 +57,14 @@ fn archdruid(v: &CreatureTypeVocabulary) -> Program {
     let mut boost = elf_selector(v);
     boost.required_types.insert(CardType::Creature);
     boost.exclude_source = true;
-    p.continuous = Some(StaticContinuousAbility::Battlefield {
+    p.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(1),
         selector: boost,
         parts: StaticParts(vec![StaticPart::ModifyPT(NumericPair {
             power: NumericExpression::Literal(1.into()),
             toughness: NumericExpression::Literal(1.into()),
         })]),
-    });
+    }));
     p
 }
 fn simple(v: &CreatureTypeVocabulary, name: &str) -> Program {

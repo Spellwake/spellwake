@@ -1,9 +1,10 @@
+import { eventCardPoolKey } from "./event-card-inspection";
 import type { EventCard } from "./event-types";
 
-/** Draft pools group by name. Registered decks keep distinct printings separate. */
+/** Draft pools group identical printings. Distinct finishes/printings stay separate. */
 export type PoolCard = EventCard & { poolKey?: string };
 export function poolKey(card: PoolCard) {
-  return card.poolKey ?? card.name;
+  return eventCardPoolKey(card);
 }
 
 export function movePoolCopies(

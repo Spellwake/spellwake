@@ -1229,7 +1229,8 @@ impl EffectWindow {
                 };
                 if p.printed_text
                     .continuous
-                    .iter()
+                    .as_deref()
+                    .into_iter()
                     .chain(&p.printed_text.additional_battlefield_abilities)
                     .any(|ab| {
                         (p.abilities.continuous == Some(ab.id())
@@ -1268,7 +1269,8 @@ impl EffectWindow {
             p.zone == ObjectZone::Battlefield
                 && p.printed_text
                     .continuous
-                    .iter()
+                    .as_deref()
+                    .into_iter()
                     .chain(&p.printed_text.additional_battlefield_abilities)
                     .any(|ab| {
                         (p.abilities.continuous == Some(ab.id())
@@ -2044,7 +2046,8 @@ impl EffectWindow {
             for ab in perm
                 .printed_text
                 .continuous
-                .iter()
+                .as_deref()
+                .into_iter()
                 .chain(&perm.printed_text.additional_battlefield_abilities)
             {
                 let active = perm.abilities.continuous == Some(ab.id())
@@ -2611,7 +2614,8 @@ impl EffectWindow {
                 for ability in perm
                     .printed_text
                     .continuous
-                    .iter()
+                    .as_deref()
+                    .into_iter()
                     .chain(&perm.printed_text.additional_battlefield_abilities)
                 {
                     let active = perm.abilities.continuous == Some(ability.id())

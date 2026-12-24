@@ -25,7 +25,7 @@ pub(super) fn compile(card: &InventoryCard) -> Option<Program> {
         _ => return None,
     };
     let mut program = Program::enchantment(Some(fixed_cost(face.mana_cost.as_deref()?)?));
-    program.continuous = Some(StaticContinuousAbility::Battlefield {
+    program.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(1),
         selector: PermanentSelector {
             controller: ControllerSelector::SourceController,
@@ -35,7 +35,7 @@ pub(super) fn compile(card: &InventoryCard) -> Option<Program> {
         parts: StaticParts(vec![StaticPart::Abilities(AbilityChange::grant_keywords(
             [keyword],
         ))]),
-    });
+    }));
     Some(program)
 }
 
@@ -62,7 +62,7 @@ pub(super) fn sliver_stats(
     let positive = |value: &str| super::number(Some(value.strip_prefix('+')?));
     let mut program =
         super::ordinary_creature(card, vocabulary, super::Profile::Current, Some("")).ok()?;
-    program.continuous = Some(StaticContinuousAbility::Battlefield {
+    program.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(1),
         selector: PermanentSelector {
             required_types: BTreeSet::from([CardType::Creature]),
@@ -74,7 +74,7 @@ pub(super) fn sliver_stats(
             power: NumericExpression::Literal(positive(power)?.into()),
             toughness: NumericExpression::Literal(positive(toughness)?.into()),
         })]),
-    });
+    }));
     Some(program)
 }
 
@@ -119,7 +119,7 @@ pub(super) fn sliver_keywords(
     };
     let mut program =
         super::ordinary_creature(card, vocabulary, super::Profile::Current, Some("")).ok()?;
-    program.continuous = Some(StaticContinuousAbility::Battlefield {
+    program.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(1),
         selector: PermanentSelector {
             required_types: if creature_only {
@@ -134,7 +134,7 @@ pub(super) fn sliver_keywords(
         parts: StaticParts(vec![StaticPart::Abilities(AbilityChange::grant_keywords(
             keywords.iter().copied(),
         ))]),
-    });
+    }));
     Some(program)
 }
 
@@ -161,7 +161,7 @@ pub(super) fn blocking_restrictions(
         if program.continuous.is_some() {
             return None;
         }
-        program.continuous = Some(StaticContinuousAbility::Battlefield {
+        program.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
             id: StaticAbilityId(1),
             selector: PermanentSelector {
                 controller: ControllerSelector::SourceItself,
@@ -170,7 +170,7 @@ pub(super) fn blocking_restrictions(
             parts: StaticParts(vec![StaticPart::BlockingRestriction(
                 BlockingRestriction::CannotBeBlockedByToughnessAtLeast(minimum),
             )]),
-        });
+        }));
         program.validate(vocabulary).ok()?;
         return Some(program);
     }
@@ -197,11 +197,11 @@ pub(super) fn blocking_restrictions(
     };
     let mut program =
         super::ordinary_creature(card, vocabulary, super::Profile::Current, Some("")).ok()?;
-    program.continuous = Some(StaticContinuousAbility::Battlefield {
+    program.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(1),
         selector,
         parts: StaticParts(vec![StaticPart::BlockingRestriction(restriction)]),
-    });
+    }));
     Some(program)
 }
 
@@ -278,7 +278,7 @@ pub(super) fn sliver_selected_activation(
             )],
         ),
     };
-    program.continuous = Some(StaticContinuousAbility::Battlefield {
+    program.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(1),
         selector: PermanentSelector {
             required_types: BTreeSet::from([CardType::Creature]),
@@ -287,7 +287,7 @@ pub(super) fn sliver_selected_activation(
             ..PermanentSelector::default()
         },
         parts: StaticParts(vec![StaticPart::GrantActivated(Box::new(ability))]),
-    });
+    }));
     Some(program)
 }
 
@@ -310,12 +310,12 @@ pub(super) fn graveyard_creature_cast(
     let mut program =
         super::ordinary_creature(card, vocabulary, super::Profile::Current, Some(reduction))
             .ok()?;
-    program.continuous = Some(
+    program.continuous = Some(Box::new(
         spellwake_engine::characteristics::StaticContinuousAbility::CastPermission {
             id: StaticAbilityId(1),
             permission:
                 spellwake_engine::characteristics::CastPermissionRule::GraveyardCreatureCast,
         },
-    );
+    ));
     Some(program)
 }

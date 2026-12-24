@@ -27,8 +27,8 @@ BEGIN
     'app.check_native_creator_frame(uuid)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION 'acceptance and replay must both check native metrics';
   END IF;
-  IF position($gate$IF p_prepared->'candidate'->>'eventSchemaRevision' IN ('native-transition-land-play-v1','native-transition-activity-v1') THEN$gate$
-    in pg_get_functiondef('app.submit_native_player_command(uuid,uuid,uuid,numeric,text,jsonb,jsonb)'::regprocedure)) = 0 THEN
+  IF pg_get_functiondef('app.submit_native_player_command(uuid,uuid,uuid,numeric,text,jsonb,jsonb)'::regprocedure)
+    !~ $gate$IF\s+p_prepared->'candidate'->>'eventSchemaRevision'\s+IN\s*\(\s*'native-transition-land-play-v1'\s*,\s*'native-transition-activity-v1'\s*\)\s+THEN$gate$ THEN
     RAISE EXCEPTION 'pending activity receipt must be stored before validation';
   END IF;
   EXECUTE replace(replace(replace(replace(fn, 'app.native_activity_metric_v1', 'pg_temp.native_activity_metric_v1'),

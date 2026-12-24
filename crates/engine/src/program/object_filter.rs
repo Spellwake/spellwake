@@ -4025,7 +4025,7 @@ impl ObjectClause {
     #[must_use]
     pub fn matches_enchantment_exclusions(
         self,
-        attachment_kind: Option<crate::attachment::AttachmentKind>,
+        attachment_kind: Option<&crate::attachment::AttachmentKind>,
         enchantment_subtypes: &BTreeSet<EnchantmentSubtype>,
     ) -> bool {
         if self.flags.contains(ObjectFilterFlags::NON_AURA)
@@ -4121,8 +4121,10 @@ impl ObjectClause {
         {
             return false;
         }
-        if !self.matches_enchantment_exclusions(p.attachment_kind, &p.current_enchantment_subtypes)
-        {
+        if !self.matches_enchantment_exclusions(
+            p.attachment_kind.as_ref(),
+            &p.current_enchantment_subtypes,
+        ) {
             return false;
         }
         let is_historic = p.current_types.contains(&CardType::Artifact)
@@ -4220,16 +4222,18 @@ impl ObjectClause {
             return false;
         }
         if self.flags.contains(ObjectFilterFlags::HAS_ENCHANT_CREATURE) {
-            let is_enchant_creature = match p.attachment_kind {
-                Some(crate::attachment::AttachmentKind::Aura(
+            let is_enchant_creature = match p
+                .attachment_kind
+                .as_ref()
+                .and_then(crate::attachment::AttachmentKind::aura_restriction)
+            {
+                Some(
                     crate::attachment::EnchantRestriction::Creature
                     | crate::attachment::EnchantRestriction::NonblackCreature
                     | crate::attachment::EnchantRestriction::CreatureYouControl
                     | crate::attachment::EnchantRestriction::CreatureAnOpponentControls,
-                )) => true,
-                Some(crate::attachment::AttachmentKind::Aura(
-                    crate::attachment::EnchantRestriction::Matching(f),
-                )) => f.guarantees_creature(),
+                ) => true,
+                Some(crate::attachment::EnchantRestriction::Matching(f)) => f.guarantees_creature(),
                 _ => false,
             };
             if !is_enchant_creature {

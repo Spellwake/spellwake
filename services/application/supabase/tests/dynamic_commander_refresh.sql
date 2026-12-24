@@ -69,6 +69,10 @@ BEGIN
   ASSERT app.dynamic_commander_input_for_boot(parent.id)->>'vocabulary' = candidate::jsonb->>'vocabulary';
   ASSERT approved = app.register_dynamic_commander_release(parent.id,parent.evidence_ref,parent.kernel_ref,
     parent.rules_ref,source_id,candidate);
+  UPDATE app.dynamic_commander_input SET current_release = false WHERE parent = parent.id AND release_id = successor;
+  ASSERT approved = app.register_dynamic_commander_release(parent.id,parent.evidence_ref,parent.kernel_ref,
+    parent.rules_ref,source_id,candidate);
+  ASSERT EXISTS (SELECT FROM app.dynamic_commander_input WHERE parent = parent.id AND release_id = successor AND current_release);
   ASSERT n=(SELECT count(*) FROM app.release_card_program WHERE release_id=successor);
   BEGIN
     INSERT INTO commander_admission_probe VALUES ((candidate::jsonb->>'formatId')::uuid,parent.id);

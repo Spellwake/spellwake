@@ -194,9 +194,8 @@ pub struct MovementTransitionStep<'a> {
 pub(crate) struct RetainedMovementStep {
     pub from_event_sequence: Amount,
     pub event_sequence: Amount,
-    pub before: Arc<GameState>,
-    pub journal: Arc<RulesJournal>,
-    pub after: Arc<GameState>,
+    pub before: Arc<spellwake_engine::game::NativeCandidate>,
+    pub after: Arc<spellwake_engine::game::NativeCandidate>,
 }
 
 /// Build an authoritative non-forward reset batch (`snapshot-reset` or `replay-seek`).
@@ -1947,7 +1946,7 @@ pub(crate) struct MovementContinuityTracker {
 
 const MAX_TRACKED_GAMES: usize = 512;
 const MAX_TRACKED_VIEWERS: usize = 2048;
-const MAX_STEPS_PER_GAME: usize = 128;
+const MAX_STEPS_PER_GAME: usize = 12;
 const MAX_HISTORY_PER_VIEWER: usize = 8;
 
 impl MovementContinuityTracker {
@@ -1978,9 +1977,31 @@ impl MovementContinuityTracker {
         )
     }
 
+    /// Evict retained movement steps and viewer baselines for a completed or evicted game.
+    pub(crate) fn evict_game(&self, game_id: Uuid) {
+        if let Ok(mut guard) = self.steps.lock() {
+            let keys: Vec<MovementStepKey> = guard
+                .iter()
+                .filter_map(|(k, _)| (k.0 == game_id).then_some(*k))
+                .collect();
+            for key in keys {
+                guard.pop(&key);
+            }
+        }
+        if let Ok(mut guard) = self.viewer_handles.lock() {
+            let keys: Vec<ViewerHandleKey> = guard
+                .iter()
+                .filter_map(|(k, _)| (k.0 == game_id).then_some(*k))
+                .collect();
+            for key in keys {
+                guard.pop(&key);
+            }
+        }
+    }
+
     /// Record one authoritative engine step `(from_seq -> to_seq)` scoped by epoch.
     pub(crate) fn record_step(&self, game_id: Uuid, context_id: Uuid, step: RetainedMovementStep) {
-        let epoch = step.after.basis().epoch;
+        let epoch = step.after.state().basis().epoch;
         if let Ok(mut guard) = self.steps.lock() {
             let queue = guard.get_or_insert_mut((game_id, context_id, epoch), || {
                 std::collections::VecDeque::with_capacity(32)
@@ -2123,9 +2144,9 @@ impl MovementContinuityTracker {
             .iter()
             .map(|s| MovementTransitionStep {
                 event_sequence: s.event_sequence.clone(),
-                before: &s.before,
-                journal: &s.journal,
-                after: &s.after,
+                before: s.before.state(),
+                journal: s.after.rules_journal(),
+                after: s.after.state(),
             })
             .collect();
 

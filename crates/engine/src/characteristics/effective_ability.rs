@@ -386,7 +386,7 @@ pub enum DerivedTriggeredKeyword {
 }
 
 fn classify_activated_kind(ability: Option<&ActivatedAbility>) -> EffectiveAbilityKind {
-    match ability.map(|a| (a.source_cost, &a.body.target)) {
+    match ability.map(|a| (a.source_cost, a.body.target.as_ref())) {
         Some((
             SourceCost::Power {
                 kind: PowerAbility::Crew,
@@ -534,7 +534,7 @@ fn derive_triggered_keyword(ability: &TriggeredAbility) -> Option<DerivedTrigger
         AttackTriggerMode, CounterKeyword, GrowthKeyword, ObjectFilter, TransferKeyword,
         TriggerEvent, TriggerKeywordEvent, UpkeepKeyword,
     };
-    match &ability.condition.event {
+    match &*ability.condition.event {
         TriggerEvent::Attacks {
             subject,
             mode:
@@ -898,7 +898,7 @@ impl EffectWindow {
         let minimum = ability.body.permanent_target_bounds().map_or_else(
             || {
                 usize::from(
-                    !matches!(ability.body.target, BodyTarget::None)
+                    !matches!(*ability.body.target, BodyTarget::None)
                         && !ability.body.is_up_to_one_target(),
                 )
             },
@@ -1126,8 +1126,8 @@ impl EffectWindow {
                                 || ab.source_cost.uses_chosen_x()
                                 || terms.extra_costs.iter().any(|c| c.uses_chosen_x()),
                             loyalty_x: terms.variable_loyalty,
-                            needs_target: !matches!(ab.body.target, BodyTarget::None),
-                            multiple_targets: matches!(ab.body.target, BodyTarget::MultiTarget(_))
+                            needs_target: !matches!(*ab.body.target, BodyTarget::None),
+                            multiple_targets: matches!(*ab.body.target, BodyTarget::MultiTarget(_))
                                 || ab.body.permanent_target_bounds().is_some()
                                 || ab.body.graveyard_target_bounds().is_some(),
                             selected_cost: self
@@ -1223,7 +1223,8 @@ impl EffectWindow {
                 let definition = current
                     .printed_text
                     .continuous
-                    .iter()
+                    .as_deref()
+                    .into_iter()
                     .chain(&current.printed_text.additional_battlefield_abilities)
                     .find(|rule| rule.id() == static_id)
                     .cloned();
@@ -1434,7 +1435,7 @@ mod tests {
                 ))],
             ),
         };
-        class_card.continuous = Some(StaticContinuousAbility::Battlefield {
+        class_card.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
             id: StaticAbilityId(9),
             selector: PermanentSelector {
                 controller: ControllerSelector::SourceItself,
@@ -1444,7 +1445,7 @@ mod tests {
                 StaticPart::GrantAnyColorMana,
                 StaticPart::GrantTrigger(Box::new(granted_trig)),
             ]),
-        });
+        }));
 
         let forest = Program::land(BTreeSet::from([LandType::Forest]), vec![]);
         let board = ObjectDestination::Battlefield {

@@ -29,6 +29,7 @@ import {
   BuilderInspectorPane,
   BuilderListPane,
   BuilderShell,
+  buildBuilderZoomCard,
   findNextVisualSelection,
   focusBuilderEntry,
   useBuilderArrowNavigation,
@@ -37,7 +38,12 @@ import {
   type BuilderListItem,
   type BuilderPane,
   type BuilderStepperModifiers,
+  type InspectorCardPreview,
 } from "../../components/builder";
+import {
+  CardZoomOverlay,
+  type CardZoomCard,
+} from "../cards/CardZoomOverlay";
 import { EmblemLoader } from "../../components/shell/EmblemLoader";
 import { TaskHeader } from "../../components/shell/TaskHeader";
 import { useShellLayout } from "../../lib/display-scale";
@@ -305,6 +311,11 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
     tone: "default" | "success" | "error";
   } | null>(null);
   const [isShellModalOpen, setIsShellModalOpen] = useState(false);
+  const [promotedZoom, setPromotedZoom] = useState<{
+    card: CardZoomCard;
+    sourceElement: HTMLElement | null;
+  } | null>(null);
+  const inspectorContainerRef = useRef<HTMLDivElement>(null);
   useToastFeedback([
     ...(source.hasCardsFailed
       ? [
@@ -1339,6 +1350,36 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
               hideStepper: isRole(entry.section),
               artUrl,
               faceUrl,
+              backUrl:
+                printingChoiceEntry?.backUrl ??
+                matchingSearchPrinting?.facts?.backUrl ??
+                card?.backUrl ??
+                null,
+              finish:
+                printingChoiceEntry?.finish ??
+                matchingSearchPrinting?.facts?.finish ??
+                card?.finish ??
+                null,
+              setCode:
+                printingChoiceEntry?.setCode ??
+                matchingSearchPrinting?.facts?.printing?.set ??
+                card?.printing?.set ??
+                null,
+              collectorNumber:
+                printingChoiceEntry?.collectorNumber ??
+                matchingSearchPrinting?.facts?.printing?.number ??
+                card?.printing?.number ??
+                null,
+              layout:
+                printingChoiceEntry?.layout ??
+                matchingSearchPrinting?.facts?.layout ??
+                card?.layout ??
+                null,
+              promoTypes:
+                printingChoiceEntry?.promoTypes ??
+                matchingSearchPrinting?.facts?.promoTypes ??
+                card?.promoTypes ??
+                null,
               subLabel,
               ...(card?.cost ? { cost: card.cost } : {}),
               manaValue: card?.manaValue ?? null,
@@ -1384,6 +1425,15 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
       : pinned?.origin === "search"
         ? `search:${pinned.name}`
         : null;
+  const previewSearchFacts =
+    previewSelection?.origin === "search"
+      ? (search.results.find(
+          (found) =>
+            (found.card?.definitionId ??
+              found.customCardRevisionId ??
+              found.name) === previewSelection.id,
+        )?.facts ?? null)
+      : null;
   const matchedPrinting =
     !hover && selectionKey && activePrinting?.key === selectionKey
       ? activePrinting.choice
@@ -1391,10 +1441,112 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
         ? deckPrintings.get(previewEntry.card.printingId)
         : null;
   const inspectorCardUrl =
-    matchedPrinting?.faceUrl ?? previewCard?.faceUrl ?? null;
+    matchedPrinting?.faceUrl ??
+    previewSearchFacts?.faceUrl ??
+    previewCard?.faceUrl ??
+    null;
   const previewName =
     previewEntry?.name ??
     (previewSelection?.origin === "search" ? previewSelection.name : null);
+  const inspectorPreview: InspectorCardPreview | null =
+    previewCard || previewSearchFacts || (inspectorCardUrl && previewName)
+      ? {
+          url: inspectorCardUrl,
+          backUrl:
+            matchedPrinting?.backUrl ??
+            previewSearchFacts?.backUrl ??
+            previewCard?.backUrl ??
+            null,
+          name: previewCard?.name ?? previewName ?? "",
+          setCode: matchedPrinting
+            ? matchedPrinting.setCode
+            : (previewSearchFacts?.printing?.set ??
+              previewCard?.printing?.set ??
+              null),
+          collectorNumber: matchedPrinting
+            ? matchedPrinting.collectorNumber
+            : (previewSearchFacts?.printing?.number ??
+              previewCard?.printing?.number ??
+              null),
+          layout:
+            matchedPrinting?.layout ??
+            previewSearchFacts?.layout ??
+            previewCard?.layout ??
+            null,
+          typeLine: previewSearchFacts?.type ?? previewCard?.type ?? null,
+          rulesText: previewSearchFacts?.rules ?? previewCard?.rules ?? null,
+          finish:
+            matchedPrinting?.finish ??
+            previewSearchFacts?.finish ??
+            previewCard?.finish ??
+            "Nonfoil",
+          promoTypes:
+            matchedPrinting?.promoTypes ??
+            previewSearchFacts?.promoTypes ??
+            previewCard?.promoTypes ??
+            null,
+          hideFinishTag:
+            !matchedPrinting &&
+            !previewSearchFacts?.finish &&
+            !previewCard?.finish,
+        }
+      : null;
+
+  useEffect(() => {
+    if (isShellModalOpen || promotedZoom || !inspectorPreview?.url) return;
+    const onInspectKey = (event: KeyboardEvent): void => {
+      if (
+        event.defaultPrevented ||
+        event.repeat ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.altKey
+      ) {
+        return;
+      }
+      if (event.key.toLowerCase() !== "i") return;
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (
+        document.querySelector(
+          '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]',
+        )
+      ) {
+        return;
+      }
+      event.preventDefault();
+      const tileFaceEl =
+        previewSelection?.origin === "deck" && view !== "list"
+          ? (deckScrollRef.current?.querySelector<HTMLElement>(
+              `[data-entry-id="${CSS.escape(previewSelection.entryId)}"] [data-card-face]`,
+            ) ?? null)
+          : null;
+      if (tileFaceEl) {
+        setPromotedZoom({
+          card: buildBuilderZoomCard(inspectorPreview),
+          sourceElement: tileFaceEl,
+        });
+        return;
+      }
+      // Delegate to the active inspector CardPreviewStage so it preserves
+      // rotation/flip sync and avoids mounting a second live WebGL foil stage.
+      const inspectorFrameEl =
+        inspectorContainerRef.current?.querySelector<HTMLElement>(
+          '[data-card-preview-frame="active"]',
+        ) ?? null;
+      inspectorFrameEl?.click();
+    };
+    window.addEventListener("keydown", onInspectKey);
+    return () => window.removeEventListener("keydown", onInspectKey);
+  }, [isShellModalOpen, promotedZoom, inspectorPreview, previewSelection, view]);
   const previewGameChangerKind = previewName
     ? gameChangerKind(
         previewName,
@@ -1741,8 +1893,17 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
       pane={pane}
       onPaneChange={setPane}
       onModalOpenChange={setIsShellModalOpen}
+      extraDialogs={
+        <CardZoomOverlay
+          card={promotedZoom?.card ?? null}
+          origin={null}
+          sourceElement={promotedZoom?.sourceElement ?? null}
+          onClose={() => setPromotedZoom(null)}
+        />
+      }
     >
-      <BuilderInspectorPane
+      <div ref={inspectorContainerRef} style={{ display: "contents" }}>
+        <BuilderInspectorPane
         ariaLabel="Selected card"
         backdropUrl={
           matchedPrinting?.faceUrl ?? previewCard?.artUrl ?? inspectorCardUrl
@@ -1782,31 +1943,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
           hover ||
           (selection && !(selection.origin === "deck" && !selectedEntry)),
         )}
-        preview={
-          previewCard || (inspectorCardUrl && previewName)
-            ? {
-                url: inspectorCardUrl,
-                backUrl:
-                  matchedPrinting?.backUrl ?? previewCard?.backUrl ?? null,
-                name: previewCard?.name ?? previewName ?? "",
-                setCode: matchedPrinting
-                  ? matchedPrinting.setCode
-                  : (previewCard?.printing?.set ?? null),
-                collectorNumber: matchedPrinting
-                  ? matchedPrinting.collectorNumber
-                  : (previewCard?.printing?.number ?? null),
-                layout: matchedPrinting?.layout ?? previewCard?.layout ?? null,
-                typeLine: previewCard?.type ?? null,
-                finish:
-                  matchedPrinting?.finish ?? previewCard?.finish ?? "Nonfoil",
-                promoTypes:
-                  matchedPrinting?.promoTypes ??
-                  previewCard?.promoTypes ??
-                  null,
-                hideFinishTag: !matchedPrinting && !previewCard?.finish,
-              }
-            : null
-        }
+        preview={inspectorPreview}
         fallbackName={previewName}
       >
         {hover && (
@@ -2077,6 +2214,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
               : null}
         </div>
       </BuilderInspectorPane>
+      </div>
 
       <BuilderListPane
         paneAriaLabel="Deck"
@@ -2148,6 +2286,27 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
           selection?.origin === "deck" ? selection.entryId : null
         }
         onSelectEntry={(item) => select({ origin: "deck", entryId: item.id })}
+        onInspectEntry={(item, sourceElement) => {
+          select({ origin: "deck", entryId: item.id });
+          if (!item.faceUrl) return;
+          const card = find(item.name);
+          setPromotedZoom({
+            card: buildBuilderZoomCard({
+              url: item.faceUrl,
+              backUrl: item.backUrl ?? card?.backUrl ?? null,
+              name: item.name,
+              finish: item.finish ?? card?.finish ?? "Nonfoil",
+              setCode: item.setCode ?? card?.printing?.set ?? null,
+              collectorNumber:
+                item.collectorNumber ?? card?.printing?.number ?? null,
+              layout: item.layout ?? card?.layout ?? null,
+              typeLine: card?.type ?? null,
+              rulesText: card?.rules ?? null,
+              promoTypes: item.promoTypes ?? card?.promoTypes ?? null,
+            }),
+            sourceElement,
+          });
+        }}
         onDecreaseEntry={(item, modifiers) =>
           handleEntryStep(
             item.raw,

@@ -26,6 +26,9 @@ import {
   registerWindowSceneHarness,
   type CameraEventCue,
   type LiveMatchSceneHandle,
+  type LivePhysicalOpeningHandDrag,
+  type LivePhysicalOpeningHandState,
+  type LiveSceneCard,
   type SceneHarnessBridge,
   type SceneMetrics,
 } from "@spellwake/game-scene";
@@ -48,7 +51,11 @@ import {
   useAllowsControlMotion,
 } from "@spellwake/ui";
 import { toArtCropUrl } from "../../data/scryfall-images";
-import type { CompositedTriggerCardSpec } from "./CompositedTriggerCard";
+import {
+  createTrackedObjectInspectionState,
+  resolveTrackedObjectInspection,
+} from "../../match/inspection-continuity";
+import type { CompositedTriggerCardSpec } from "./trigger-card-spec";
 import { useToastFeedback } from "../../lib/use-toast-feedback";
 import type { MatchActionCommand, MatchSource, ReadyMatch } from "../../match/match-sources";
 import {
@@ -69,7 +76,6 @@ import {
 import { followDecisionRead } from "../../match/decision-read";
 import { useCombat, type CombatUi } from "./combat";
 import {
-  CastSource,
   ModeChoice,
   useCasting,
 } from "./casting";
@@ -167,6 +173,12 @@ import {
   type SpecialActionItem,
 } from "../../match/action-wiring";
 import { ActionSheet, type ActionSheetRequest } from "./ActionSheet";
+import {
+  resolveDeckSleeve,
+  resolveSleeve3DSpec,
+} from "../../cosmetics/sleeve-catalog";
+import { resolveSleeveFinish } from "../../cosmetics/card-backs";
+import { wearTierOf } from "../../cosmetics/wear-effects";
 import { browsePile } from "../../match/browsed-pile";
 import * as overlay from "./card-overlays.css";
 import * as hud from "./match-hud.css";
@@ -475,6 +487,8 @@ function DecisionPanel({
             return (
               <DecisionCardChoice
                 key={handle}
+                cardKey={handle}
+                orderPosition={i}
                 hand={hand ? { slot: i, count: d.objects.length } : undefined}
                 face={{ name, src: obj ? faceOf(obj) : undefined }}
                 selected={selected}
@@ -779,7 +793,7 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
   const [sceneMetrics, setSceneMetrics] = useState<SceneMetrics | null>(null);
   const [loaded, setTableReady] = useState(false);
   const tableReady = loaded && arrived;
-  const [deal, setDeal] = useState<{ back: string | undefined }>();
+  const [deal, setDeal] = useState(false);
   const motion = useAllowsControlMotion();
   const handleSceneHandle = useCallback((handle: LiveMatchSceneHandle | null) => {
     sceneHandleRef.current = handle;
@@ -975,20 +989,57 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
     (tableReady || (dealing && !!deal && presentingHand));
   const feedbackOutcome: "victory" | "defeat" | null =
     result?.outcome === "won" ? "victory" : result?.outcome === "lost" ? "defeat" : null;
-  // Capture the equipped back once while the dice are still on the table.
-  // Start the deal during the final stretch of the pullback.
+  const [physicalOpeningHand, setPhysicalOpeningHand] =
+    useState<LivePhysicalOpeningHandState | null>(null);
+  const [openingPeeking, setOpeningPeeking] = useState(false);
+  useEffect(() => {
+    if (!presentingHand) setOpeningPeeking(false);
+  }, [presentingHand]);
+  const handleOpeningHover = useCallback((key: string | null) => {
+    sceneHandleRef.current?.setOpeningHandHover(key);
+  }, []);
+  const handleOpeningDrag = useCallback(
+    (drag: LivePhysicalOpeningHandDrag | null) => {
+      sceneHandleRef.current?.setOpeningHandDrag(drag);
+    },
+    [],
+  );
+  const viewerOpeningDeck = useMemo((): LiveSceneCard["deck"] | undefined => {
+    const app = source.seatAppearances?.get(snapshot.viewerSeatId);
+    if (!app) return undefined;
+    const sleeve = resolveSleeve3DSpec(app.sleeveId);
+    const cardTier = app.cardEffectId ? wearTierOf(app.cardEffectId, "card") : null;
+    const sleeveTier = app.sleeveEffectId ? wearTierOf(app.sleeveEffectId, "sleeve") : null;
+    return {
+      sleeve,
+      back: resolveDeckSleeve(app),
+      printedBack: resolveDeckSleeve({ sleeveId: null, backId: app.backId }),
+      finish: resolveSleeveFinish(sleeve?.id ?? app.sleeveId),
+      viewer: true,
+      ...(cardTier ? { cardEffect: { tier: cardTier, seed: 1 } } : {}),
+      ...(sleeveTier ? { sleeveEffect: { tier: sleeveTier, seed: 1 } } : {}),
+    };
+  }, [source.seatAppearances, snapshot.viewerSeatId]);
+  // Deal opening cards directly from the resident 3D library pile with zero GPU
+  // readbacks or 2D back-image generation.
   useEffect(() => {
     if (!prepared || arrived || !loaded) return;
     if (motion && !preferences.spikeFastMode && hasOpeningHand && !choosingCompanion && !deal) {
-      let cancelled = false;
-      void prepared.scene.openingBack(snapshot.viewerSeatId).then((back) => {
-        if (!cancelled) setDeal({ back });
-      });
-      return () => { cancelled = true; };
+      setDeal(true);
+      return;
     }
     onBoardReady?.(true);
-    return undefined;
-  }, [prepared, arrived, loaded, onBoardReady, motion, preferences.spikeFastMode, hasOpeningHand, choosingCompanion, deal, snapshot.viewerSeatId]);
+  }, [
+    prepared,
+    arrived,
+    loaded,
+    onBoardReady,
+    motion,
+    preferences.spikeFastMode,
+    hasOpeningHand,
+    choosingCompanion,
+    deal,
+  ]);
   const combat = useCombat(activeDecision ?? null, source);
   const attacks = useMemo(() => new Set((combat.ui?.lines ?? combat.confirmed)
     .filter((line) => line.tone === "copper")
@@ -1358,12 +1409,35 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
   const pileView = pile
     ? browsePile(snapshot, pile, seatNames, casting.playable)
     : null;
-  const inspected = inspectedHandle
-    ? (objectByHandle.get(inspectedHandle) ?? null)
-    : null;
+  const trackedInspectionRef = useRef(createTrackedObjectInspectionState());
+  const trackedInspection = resolveTrackedObjectInspection({
+    snapshot,
+    objectByHandle,
+    inspectedHandle: inspectedHandle ?? undefined,
+    source: inspection?.source,
+    pileView,
+    movementFrame: source.movementFrame,
+    state: trackedInspectionRef.current,
+  });
+  const inspected = trackedInspection.object;
   useEffect(() => {
-    if ((inspectedHandle && !inspected) || (inspection?.role && !kingdomFace)) setInspection(null);
-  }, [inspectedHandle, inspected, inspection, kingdomFace, setInspection]);
+    trackedInspectionRef.current = trackedInspection.nextState;
+    if (trackedInspection.reboundHandle && inspection?.handle) {
+      setInspection({ ...inspection, handle: trackedInspection.reboundHandle });
+    } else if (
+      trackedInspection.shouldDismiss ||
+      (inspection?.role && !kingdomFace)
+    ) {
+      setInspection(null);
+    }
+  }, [
+    trackedInspection.nextState,
+    trackedInspection.reboundHandle,
+    trackedInspection.shouldDismiss,
+    inspection,
+    kingdomFace,
+    setInspection,
+  ]);
   const inspectedZoneType = inspected
     ? resolveObjectZoneType(snapshot, inspected)
     : null;
@@ -1733,6 +1807,9 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
       if (special[0].kind !== "offered" && special[0].kind !== "land-face") return false;
       handleSpecialAction(obj, special[0]);
     } else {
+      setCastOriginPileKey(
+        fromPile && pile && "zone" in pile ? `${pile.seatId}:${pile.zone}` : null,
+      );
       castOrPlayObject(obj, rect ? castOriginAtRelease(rect, rect.x, rect.y) : null);
     }
     return true;
@@ -1755,13 +1832,18 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
   // A release over the table is an explicit play gesture. Inspection and
   // optional abilities remain accessible by clicking the card in the fan.
   const [castOrigin, setCastOrigin] = useState<CastOrigin | null>(null);
+  const [castOriginPileKey, setCastOriginPileKey] = useState<string | null>(null);
   const handleCardPlay = (obj: PlayerObject, releasePos?: CastOrigin) => {
     if (blockingCardAction || effectiveFreeLook || previewView) return;
+    setCastOriginPileKey(null);
     castOrPlayObject(obj, releasePos ?? null);
   };
 
   useEffect(() => {
-    if (!casting.activeSource) setCastOrigin(null);
+    if (!casting.activeSource) {
+      setCastOrigin(null);
+      setCastOriginPileKey(null);
+    }
   }, [casting.activeSource]);
 
 
@@ -1911,7 +1993,11 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
     currentView: tableView,
     onChangeView: setView,
     disabled:
-      modalBlockingShortcuts || chatOpen || effectiveFreeLook || !!previewView,
+      modalBlockingShortcuts ||
+      (presentingHand && !openingPeeking) ||
+      chatOpen ||
+      effectiveFreeLook ||
+      !!previewView,
   });
 
   useMatchGamepad({
@@ -2135,9 +2221,30 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
         }
         faceOf={rawArtFor}
         reconstructed={reconstructed}
+        movementFrame={source.movementFrame}
+        activeDecisionId={
+          activeDecision && !manaChoices && !openingHand && !rail && !casting.dividing
+            ? activeDecision.decision
+            : casting.panel
+              ? `casting:${casting.activeSource ?? "draft"}`
+              : casting.modeChoice
+                ? `mode-choice:${casting.activeSource ?? "draft"}`
+                : abilityTarget.panel
+                  ? `ability-target:${abilityTarget.sourceFace?.source ?? "ability"}`
+                  : actionSheet
+                    ? `action-sheet:${actionSheet.kind}:${actionSheet.object.handle}`
+                    : null
+        }
+        decisionOriginPileKey={
+          activeDecision &&
+          (activeDecision.domain.kind === "library-top" ||
+            activeDecision.domain.kind === "library-search")
+            ? `${snapshot.viewerSeatId}:library`
+            : undefined
+        }
         view={gameView}
         camera={camera}
-        cameraDisabled={modalBlockingShortcuts}
+        cameraDisabled={modalBlockingShortcuts || (presentingHand && !openingPeeking)}
         ready={tableReady}
         setReady={setTableReady}
         onLeave={handleLeaveTable}
@@ -2151,7 +2258,6 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
             pending: casting.pending,
             activationPayment: activationPayment,
             previewTargets: tableChoice?.previewTargets,
-            castOrigin: castOrigin,
             targets:
               casting.stackTargets.size > 0
                 ? { ids: casting.stackTargets, choose: casting.chooseStack }
@@ -2160,6 +2266,14 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
               (!!tableChoice && !tableChoice.individualCards) || casting.ui !== null || abilityTarget.ui !== null || !!specialUi || !!releaseHeld,
             suspended: !!releaseHeld || !!manaChoices,
             casting: !!(casting.sourceFace || abilityTarget.sourceFace),
+          },
+          casting: {
+            view: casting.sourceFace ?? abilityTarget.sourceFace,
+            activating: !!abilityTarget.sourceFace,
+            showCursorArrow: tableChoice?.castingTargets?.cursor ?? casting.showCursorArrow,
+            lockedTargets: tableChoice?.castingTargets?.locked ?? casting.lockedTargets,
+            castOrigin,
+            originPileKey: castOriginPileKey,
           },
           onPileTarget: (object, rect) => declaring
             ? declaring.onCard(object)
@@ -2184,7 +2298,6 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
           ),
           table: {
             prepared,
-            stagedMana: plan?.length ?? 0,
             feedbackActive: live.connectionState === "live",
             audible,
             outcome: feedbackOutcome,
@@ -2198,6 +2311,7 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
             canActivate: canActivateMana && !source.commandPending,
             isPlayable: playableNow,
             presentingHand: presentingHand,
+            physicalOpeningHand: presentingHand ? physicalOpeningHand : null,
             handTucked: casting.prompt !== null || declaring !== null,
             targetingActive: casting.prompt !== null || declaring !== null,
             individualCards: taxUi ? new Set(tax?.extraCosts?.flatMap(c => c.candidates ?? []))
@@ -2245,6 +2359,9 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
               inspected, inspectedZoneType, snapshot.castOffers?.find(offer => offer.source === inspected.handle)?.costOptions,
             ) : "Cast",
             onCastOrPlay: (obj, rect) => {
+              setCastOriginPileKey(
+                pile && "zone" in pile ? `${pile.seatId}:${pile.zone}` : null,
+              );
               setPile(null);
               const table = document.querySelector("[data-match-table]")?.getBoundingClientRect();
               castOrPlayObject(obj, rect && table ? castOriginAtRelease({
@@ -2548,21 +2665,27 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
               firstName={source.opening?.firstSeatId ? seatNames.get(source.opening.firstSeatId) : undefined}
               viewerSeatId={snapshot.viewerSeatId}
               prints={prints}
+              movementFrame={source.movementFrame}
+              deck={viewerOpeningDeck}
               hidden={!presentingHand}
               key={choosingCompanion || openingHand?.kind === "bottom" ? openingHand?.decision : "opening"}
               decision={openingHand}
               deal={!choosingCompanion && !!deal}
-              backUrl={deal?.back}
               fastMode={preferences.spikeFastMode}
               choosingCompanion={choosingCompanion}
               revealedCompanions={snapshot.visibleObjects.filter(o => o.revealedCompanion)}
               seatNames={seatNames}
               kingdomFace={choosingCompanion ? undefined : kingdomFace}
               inspectRole={rect => setInspection({ role: true, rect })}
+              inspectedKey={inspection?.handle ?? (inspection?.role ? `${snapshot.viewerSeatId}:role` : null)}
               cards={choosingCompanion ? companionCards : objectsIn(zoneByType.viewerHand)}
               pending={!arrived || source.commandPending || interrupted}
               faceOf={artFor}
               inspect={handleCardInspect}
+              onPhysicalStateChange={setPhysicalOpeningHand}
+              onHoverCard={handleOpeningHover}
+              onDragCard={handleOpeningDrag}
+              onPeekingChange={setOpeningPeeking}
               answer={(response) => {
                 if (openingHand) void source.sendAction({
                   kind: "choose", decision: openingHand.decision, response,
@@ -2579,17 +2702,6 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
           pills={damage?.pills ?? casting.pills}
           // A spell's shares stand above their cards, as approved (DC-02).
           prefer={damage ? "under" : "over"}
-          follow={follow}
-          clearBottom={dock.clearBottom}
-        />
-        <CastSource
-          view={casting.sourceFace ?? abilityTarget.sourceFace}
-          activating={!!abilityTarget.sourceFace}
-          stackCount={snapshot.stack.filter(entry => !entry.awaitingPayment).length}
-          fastMode={preferences.spikeFastMode}
-          showCursorArrow={tableChoice?.castingTargets?.cursor ?? casting.showCursorArrow}
-          lockedTargets={tableChoice?.castingTargets?.locked ?? casting.lockedTargets}
-          castOrigin={castOrigin}
           follow={follow}
           clearBottom={dock.clearBottom}
         />
@@ -2618,9 +2730,19 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
           onSeen={seeChat}
           onClose={() => setChatOpen(false)}
         />
+        <ModeChoice choice={casting.modeChoice} />
+        {abilityTarget.panel}
+        <ActionSheet
+          faceOf={artFor}
+          request={actionSheet}
+          snapshot={snapshot}
+          seatNames={seatNames}
+          pending={source.commandPending || interrupted}
+          onSubmit={(action) => void source.sendAction(action, () => setActionSheet(null))}
+          onClose={() => setActionSheet(null)}
+        />
       </GameExperience>
 
-      <ModeChoice choice={casting.modeChoice} />
       <MatchSettings
         open={settingsOpen}
         fullControl={watching || result ? undefined : {
@@ -2670,17 +2792,6 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
           setConceding("sending");
           void source.sendAction({ kind: "concede" });
         }}
-      />
-
-      {abilityTarget.panel}
-      <ActionSheet
-        faceOf={artFor}
-        request={actionSheet}
-        snapshot={snapshot}
-        seatNames={seatNames}
-        pending={source.commandPending || interrupted}
-        onSubmit={(action) => void source.sendAction(action, () => setActionSheet(null))}
-        onClose={() => setActionSheet(null)}
       />
 
       {/* Leave / Concede confirmation */}

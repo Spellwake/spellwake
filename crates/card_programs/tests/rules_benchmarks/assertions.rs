@@ -298,7 +298,7 @@ impl BenchmarkSession {
                             .triggered
                             .iter()
                             .find(|t| t.id == *id)
-                            .and_then(|t| match t.condition.event {
+                            .and_then(|t| match *t.condition.event {
                                 TriggerEvent::CountersChanged {
                                     kind: CounterTriggerKind::SagaChapter(n),
                                     ..

@@ -254,10 +254,10 @@ fn land_cda(multipart: bool) -> Program {
             spellwake_engine::characteristics::DefiningCreatureTypes::All,
         ));
     }
-    donor.continuous = Some(StaticContinuousAbility::CharacteristicDefining {
+    donor.continuous = Some(Box::new(StaticContinuousAbility::CharacteristicDefining {
         id: StaticAbilityId(1),
         parts: DefiningParts(parts),
-    });
+    }));
     donor
 }
 #[test]
@@ -432,7 +432,7 @@ fn donor_type_word_changes_are_not_copied_but_receiver_text_effects_still_apply(
 #[test]
 fn losing_creature_during_a_body_does_not_recheck_the_donor_target_restriction() {
     let mut source = copier(SourceCost::None, no_duration(), None);
-    source.activated[0].body.target = BodyTarget::SINGLE_CREATURE;
+    *source.activated[0].body.target = BodyTarget::SINGLE_CREATURE;
     source.activated[0].body.instructions.insert(
         0,
         effect(
@@ -463,10 +463,10 @@ fn cost_indicator_and_non_pt_defining_ability_are_captured_without_duplicate_abi
         });
     }
     donor.color_indicator = Some(BTreeSet::from([Color::Green]));
-    donor.continuous = Some(StaticContinuousAbility::CharacteristicDefining {
+    donor.continuous = Some(Box::new(StaticContinuousAbility::CharacteristicDefining {
         id: StaticAbilityId(1),
         parts: DefiningParts(vec![DefiningPart::Colors(BTreeSet::from([Color::Red]))]),
-    });
+    }));
     let game = world(
         vocabulary(),
         vec![

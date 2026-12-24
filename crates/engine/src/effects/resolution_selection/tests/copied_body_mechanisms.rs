@@ -164,7 +164,7 @@ fn setup() -> GameState {
             .map(|(card, owner)| seed(card, owner, ObjectDestination::Hand, creature())),
     );
     let body = selected_body();
-    fixture(body.target, body.instructions, vec![A, B, C], A, cards)
+    fixture(*body.target, body.instructions, vec![A, B, C], A, cards)
 }
 
 fn pending_copy() -> (GameState, StackEntryId, StackEntryId) {

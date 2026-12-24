@@ -1895,7 +1895,8 @@ impl EffectWindow {
                 for ability in perm
                     .printed_text
                     .continuous
-                    .iter()
+                    .as_deref()
+                    .into_iter()
                     .chain(&perm.printed_text.additional_battlefield_abilities)
                 {
                     let active = perm.abilities.continuous == Some(ability.id())
@@ -2712,7 +2713,8 @@ impl EffectWindow {
                             .find_map(|p| {
                                 p.printed_text
                                     .continuous
-                                    .iter()
+                                    .as_deref()
+                                    .into_iter()
                                     .chain(&p.printed_text.additional_battlefield_abilities)
                                     .find_map(|ab| {
                                         let active = p.abilities.continuous == Some(ab.id())
@@ -3597,7 +3599,8 @@ impl EffectWindow {
                 for ability in old_eval
                     .printed_text
                     .continuous
-                    .iter()
+                    .as_deref()
+                    .into_iter()
                     .chain(&old_eval.printed_text.additional_battlefield_abilities)
                 {
                     let is_active = old_eval.abilities.continuous == Some(ability.id())
@@ -4257,30 +4260,30 @@ impl EffectWindow {
                     .map(move |definition| (Some(*grant), definition))
             });
             for (grant, definition) in printed.chain(granted) {
-                let candidate = match definition.condition.event {
-                    TriggerEvent::StateThreshold(StateThresholdKind::SourceCounters {
-                        kind,
-                        comparison,
-                        amount,
-                    }) if comparison.evaluate(
-                        &self.counters_of_kind(object, kind),
-                        &i64::from(amount).into(),
-                    ) =>
-                    {
-                        RulesOccurrence::CounterThresholdMet {
-                            object,
-                            definition: definition.id,
-                            grant,
+                let candidate =
+                    match &*definition.condition.event {
+                        TriggerEvent::StateThreshold(StateThresholdKind::SourceCounters {
                             kind,
+                            comparison,
+                            amount,
+                        }) if comparison.evaluate(
+                            &self.counters_of_kind(object, *kind),
+                            &i64::from(*amount).into(),
+                        ) =>
+                        {
+                            RulesOccurrence::CounterThresholdMet {
+                                object,
+                                definition: definition.id,
+                                grant,
+                                kind: *kind,
+                            }
                         }
-                    }
-                    TriggerEvent::StateThreshold(StateThresholdKind::ControlledSubtype {
-                        subtype,
-                        minimum,
-                    }) => {
-                        let count =
-                            subtype_counts
-                                .entry((controller, subtype))
+                        TriggerEvent::StateThreshold(StateThresholdKind::ControlledSubtype {
+                            subtype,
+                            minimum,
+                        }) => {
+                            let count = subtype_counts
+                                .entry((controller, *subtype))
                                 .or_insert_with(|| {
                                     evaluated
                                         .objects
@@ -4290,103 +4293,102 @@ impl EffectWindow {
                                                 && object.controller == Some(controller)
                                                 && object
                                                     .current_creature_subtypes
-                                                    .contains(&subtype)
+                                                    .contains(subtype)
                                         })
                                         .count()
                                 });
-                        if *count < usize::from(minimum) {
-                            continue;
-                        }
-                        RulesOccurrence::SubtypeThresholdMet {
-                            object,
-                            definition: definition.id,
-                            grant,
-                        }
-                    }
-                    TriggerEvent::StateThreshold(StateThresholdKind::Eval(ref cond)) => {
-                        let ctx = crate::characteristics::WorldEvalCtx {
-                            active_player: self.window.active_player(),
-                            step: self.current_step,
-                            participants: self.window.participants(),
-                            life: Some(&self.life),
-                            combat: self.combat.as_ref(),
-                            cards: self.window.cards(),
-                            programs: &self.programs,
-                            state: &self.characteristics,
-                            objects: &evaluated.objects,
-                            source: object,
-                            controller,
-                            name_rules: &self.name_rules,
-                            trigger_subject: None,
-                            related_player: None,
-                            defending_player: None,
-                            mana: Some(&self.mana),
-                        };
-                        if !crate::characteristics::eval_world_condition(&ctx, cond) {
-                            continue;
-                        }
-                        RulesOccurrence::StateConditionMet {
-                            object,
-                            definition: definition.id,
-                            grant,
-                        }
-                    }
-                    TriggerEvent::StateThreshold(StateThresholdKind::SharedStartingLetter {
-                        min_count,
-                        ref filter,
-                    }) => {
-                        let threshold = usize::from(min_count);
-                        let mut letter_counts = [0usize; 26];
-                        let mut matched = false;
-                        for candidate in evaluated.objects.values() {
-                            if candidate.zone != ObjectZone::Battlefield {
+                            if *count < usize::from(*minimum) {
                                 continue;
                             }
-                            if !self.matches_object_filter(
-                                **filter,
-                                candidate,
+                            RulesOccurrence::SubtypeThresholdMet {
+                                object,
+                                definition: definition.id,
+                                grant,
+                            }
+                        }
+                        TriggerEvent::StateThreshold(StateThresholdKind::Eval(cond)) => {
+                            let ctx = crate::characteristics::WorldEvalCtx {
+                                active_player: self.window.active_player(),
+                                step: self.current_step,
+                                participants: self.window.participants(),
+                                life: Some(&self.life),
+                                combat: self.combat.as_ref(),
+                                cards: self.window.cards(),
+                                programs: &self.programs,
+                                state: &self.characteristics,
+                                objects: &evaluated.objects,
+                                source: object,
                                 controller,
-                                Some(object),
-                                &BTreeSet::new(),
-                                &evaluated,
-                            ) {
+                                name_rules: &self.name_rules,
+                                trigger_subject: None,
+                                related_player: None,
+                                defending_player: None,
+                                mana: Some(&self.mana),
+                            };
+                            if !crate::characteristics::eval_world_condition(&ctx, cond) {
                                 continue;
                             }
-                            let mut seen_for_object = 0u32;
-                            for name in candidate.current_names.iter() {
-                                if let Some(b) = name
-                                    .as_str()
-                                    .bytes()
-                                    .find(u8::is_ascii_alphabetic)
-                                    .map(|c| c.to_ascii_lowercase())
-                                {
-                                    let idx = usize::from(b - b'a');
-                                    let bit = 1u32 << idx;
-                                    if (seen_for_object & bit) == 0 {
-                                        seen_for_object |= bit;
-                                        letter_counts[idx] += 1;
-                                        if letter_counts[idx] >= threshold {
-                                            matched = true;
-                                            break;
+                            RulesOccurrence::StateConditionMet {
+                                object,
+                                definition: definition.id,
+                                grant,
+                            }
+                        }
+                        TriggerEvent::StateThreshold(
+                            StateThresholdKind::SharedStartingLetter { min_count, filter },
+                        ) => {
+                            let threshold = usize::from(*min_count);
+                            let mut letter_counts = [0usize; 26];
+                            let mut matched = false;
+                            for candidate in evaluated.objects.values() {
+                                if candidate.zone != ObjectZone::Battlefield {
+                                    continue;
+                                }
+                                if !self.matches_object_filter(
+                                    **filter,
+                                    candidate,
+                                    controller,
+                                    Some(object),
+                                    &BTreeSet::new(),
+                                    &evaluated,
+                                ) {
+                                    continue;
+                                }
+                                let mut seen_for_object = 0u32;
+                                for name in candidate.current_names.iter() {
+                                    if let Some(b) = name
+                                        .as_str()
+                                        .bytes()
+                                        .find(u8::is_ascii_alphabetic)
+                                        .map(|c| c.to_ascii_lowercase())
+                                    {
+                                        let idx = usize::from(b - b'a');
+                                        let bit = 1u32 << idx;
+                                        if (seen_for_object & bit) == 0 {
+                                            seen_for_object |= bit;
+                                            letter_counts[idx] += 1;
+                                            if letter_counts[idx] >= threshold {
+                                                matched = true;
+                                                break;
+                                            }
                                         }
                                     }
                                 }
+                                if matched {
+                                    break;
+                                }
                             }
-                            if matched {
-                                break;
+                            if !matched {
+                                continue;
+                            }
+                            RulesOccurrence::StateConditionMet {
+                                object,
+                                definition: definition.id,
+                                grant,
                             }
                         }
-                        if !matched {
-                            continue;
-                        }
-                        RulesOccurrence::StateConditionMet {
-                            object,
-                            definition: definition.id,
-                            grant,
-                        }
-                    }
-                    _ => continue,
-                };
+                        _ => continue,
+                    };
                 let pending = self.triggers.waiting().values().any(|waiting| {
                     waiting.source.object.id() == object
                         && waiting.definition == definition.id
@@ -4489,10 +4491,10 @@ impl EffectWindow {
             view.zone == ObjectZone::Battlefield
                 && (view.printed_text.triggered.iter().any(|trigger| {
                     view.abilities.triggered.contains(&trigger.id)
-                        && matches!(trigger.condition.event, TriggerEvent::SpellCast { .. })
+                        && matches!(&*trigger.condition.event, TriggerEvent::SpellCast { .. })
                         && body_copies_triggering_spell(&trigger.body)
                 }) || view.granted_triggers.values().flatten().any(|trigger| {
-                    matches!(trigger.condition.event, TriggerEvent::SpellCast { .. })
+                    matches!(&*trigger.condition.event, TriggerEvent::SpellCast { .. })
                         && body_copies_triggering_spell(&trigger.body)
                 }))
         });
@@ -4528,8 +4530,7 @@ impl EffectWindow {
                 continue;
             };
             let is_targeting_only_source = |trigger: &crate::program::TriggeredAbility| {
-                matches!(
-                    trigger.condition.event,
+                matches!(&*trigger.condition.event,
                     TriggerEvent::SpellCast {
                         caster: crate::program::TriggerPlayerScope::Relation(crate::program::PlayerRelation::Controller),
                         filter,
@@ -7195,8 +7196,11 @@ impl EffectWindow {
                 .token_aura_domain(definition, owner, evaluated)
                 .map(apply_host);
         }
-        let crate::attachment::AttachmentKind::Aura(enchant) =
-            self.prospective_entry_face(id)?.permanent()?.attachment?
+        let crate::attachment::AttachmentKind::Aura(enchant) = self
+            .prospective_entry_face(id)?
+            .permanent()?
+            .attachment
+            .as_ref()?
         else {
             return None;
         };
@@ -7205,7 +7209,7 @@ impl EffectWindow {
             return Some(Vec::new());
         }
         Some(apply_host(self.aura_entry_domain(
-            enchant,
+            **enchant,
             owner,
             &super::protection::ProtectionSource::from(aura),
             evaluated,

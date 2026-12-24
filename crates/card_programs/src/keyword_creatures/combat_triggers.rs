@@ -147,7 +147,7 @@ mod tests {
                 selector,
                 parts,
                 ..
-            }) = &body.continuous
+            }) = body.continuous.as_deref()
             else {
                 panic!("expected {name} to grant an ability")
             };

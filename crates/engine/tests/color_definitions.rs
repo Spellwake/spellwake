@@ -21,10 +21,10 @@ use std::collections::BTreeSet;
 use trajectories::*;
 
 fn devoid(mut program: Program) -> Program {
-    program.continuous = Some(StaticContinuousAbility::CharacteristicDefining {
+    program.continuous = Some(Box::new(StaticContinuousAbility::CharacteristicDefining {
         id: StaticAbilityId(1),
         parts: DefiningParts(vec![DefiningPart::Colors(BTreeSet::new())]),
-    });
+    }));
     program
 }
 fn creature() -> Program {
@@ -101,14 +101,14 @@ fn other_sources_color_selectors_and_mana_counts_read_definition_result() {
         ..PermanentSelector::default()
     };
     let mut lord = Program::artifact(None, vec![]);
-    lord.continuous = Some(StaticContinuousAbility::Battlefield {
+    lord.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(1),
         selector: selector.clone(),
         parts: StaticParts(vec![StaticPart::ModifyPT(NumericPair {
             power: NumericExpression::count(selector.clone()),
             toughness: NumericExpression::Literal(1.into()),
         })]),
-    });
+    }));
     let mut mana = Program::artifact(None, vec![]);
     mana.mana = vec![ManaAbility {
         id: ManaAbilityId(1),

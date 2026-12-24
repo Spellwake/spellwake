@@ -695,7 +695,7 @@ await withPlayE2eRuntime(
                 await inspect.waitFor({ timeout: 15_000 });
                 assertCondition(!await page.locator("[data-zoom-card]").count(),
                   "Tabletop inspection must use the physical 3D actor without mounting CardZoomOverlay");
-                assertCondition(!await page.locator("[data-cast-handle]").count(), "Inspecting started a cast");
+                assertCondition(!await page.locator("[data-cast-handle], [data-physical-cast]").count(), "Inspecting started a cast");
                 if (!fromInspection) {
                   const surface = inspect.locator("[data-physical-inspect-card]");
                   await surface.hover();
@@ -727,69 +727,39 @@ await withPlayE2eRuntime(
                     : page.mouse.up(),
                 ]);
                 const actions = request.postDataJSON().commands.map((cmd: { action: { kind: string } }) => cmd.action.kind);
-                await page.locator(`[data-cast-handle="${source}"]`).getByText("Casting", { exact: true })
-                  .waitFor({ timeout: 15_000 });
+                const cast = page.locator(`[data-physical-cast="${source}"]`).first();
+                await cast.getByText("Casting", { exact: true }).waitFor({ timeout: 15_000 });
+                assertCondition(!await page.locator("[data-cast-handle]").count(),
+                  "Legacy DOM CastSource mounted during physical 3D casting");
+                assertCondition(!await cast.locator("img").count(),
+                  "Physical casting chrome must render zero DOM card face images");
                 assertCondition(actions.join() === "activate-mana,activate-mana,cast-untargeted",
                   "Unexpected automatic payment sequence " + actions.join());
                 assertCondition(!await page.getByText("Cost", { exact: true }).count(), "Unexpected cost pause");
-                const cast = page.locator("[data-cast-handle]").first();
-                // Motion's spring advances on animation frames, outside the
-                // browser's animation list. Wait for the actual face to settle.
-                if (!quick) await cast.evaluate(async face => {
-                  let last = face.getBoundingClientRect();
-                  let still = 0;
-                  for (let i = 0; i < 180; i++) {
-                    await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
-                    const r = face.getBoundingClientRect();
-                    const moving = Math.hypot(r.x - last.x, r.y - last.y, r.width - last.width);
-                    still = moving < .25 && r.left > innerWidth * .65 ? still + 1 : 0;
-                    if (still >= 5) return;
-                    last = r;
-                  }
-                  throw new Error("Casting face never settled");
-                });
-                // Sample the committed face on insertion. By the next
-                // Playwright round trip the entire flight may already be over.
-                const selector = `[data-match-stack="${table.stack.length + 1}"] [data-front]`;
-                const observer = await cast.evaluateHandle((face, selector) => {
-                  const rect = (node: Element) => {
-                    const { x, y, width } = node.getBoundingClientRect();
-                    return { x, y, width };
-                  };
-                  let before = rect(face);
-                  const first = new Promise<{ before: typeof before; first: typeof before; flying: boolean }>((resolve, reject) => {
-                    const watch = new MutationObserver(() => {
-                      const el = document.querySelector(selector);
-                      if (!el) {
-                        if (face.isConnected) before = rect(face);
-                        return;
-                      }
-                      watch.disconnect();
-                      clearTimeout(timeout);
-                      resolve({ before, first: rect(el), flying: el.hasAttribute("data-travelling") });
-                    });
-                    const timeout = setTimeout(() => {
-                      watch.disconnect();
-                      reject(new Error("No committed spell"));
-                    }, 15_000);
-                    watch.observe(face, { attributes: true, attributeFilter: ["style"] });
-                    watch.observe(document.body, { childList: true, subtree: true });
-                  });
-                  return { first };
-                }, selector);
+                const castBox = await cast.boundingBox();
+                assertCondition(!!castBox && castBox.x > page.viewportSize()!.width * .6,
+                  "Physical casting anchor out of right rail " + JSON.stringify(castBox));
+                if (!quick) {
+                  await page.evaluate(() => new Promise<void>(resolve =>
+                    requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+                }
                 finish();
+                const selector = `[data-physical-stack="${table.stack.length + 1}"] [data-front]`;
                 const front = page.locator(selector).first();
                 await front.waitFor({ timeout: 15_000 });
-                const { first, before, flying } = await observer.evaluate(o => o.first);
-                await observer.dispose();
                 await inspect.waitFor({ state: "hidden", timeout: 10_000 });
-                assertCondition(flying, "Missing cast handoff " + JSON.stringify({ before, first }));
-                assertCondition(Math.hypot(before.x - first.x, before.y - first.y, before.width - first.width) < 6,
-                  "Cast jumped on acceptance " + JSON.stringify({ before, first }));
-                await front.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished.catch(() => {}))));
+                assertCondition(!await page.locator("[data-match-stack]").count(),
+                  "Legacy DOM CompactSpellStack mounted during physical 3D stack");
+                assertCondition(!await page.locator("[data-physical-stack] img").count(),
+                  "Physical stack chrome must render zero DOM card face images");
                 const after = await front.boundingBox();
-                assertCondition(!!after && (fromInspection || Math.hypot(before.x - after.x, before.y - after.y, before.width - after.width) < 6),
-                  "First spell changed position or size " + JSON.stringify({ before, after }));
+                assertCondition(!!after, "Missing committed physical stack front slot");
+                if (!fromInspection && castBox) {
+                  // Casting and Stack are distinct Foreground destinations even on an empty stack.
+                  assertCondition(castBox.y - after.y > 24,
+                    "Expected distinct Casting -> Stack vertical separation on empty stack " +
+                    JSON.stringify({ castBox, after }));
+                }
               } finally {
                 finish();
                 await page.unroute(batchUrl);

@@ -130,7 +130,7 @@ fn restriction_uses_damage_pairs(res: &crate::activated::ActivationRestriction) 
 }
 
 fn body_uses_damage_pairs(body: &crate::program::ExecutableBody) -> bool {
-    let target_uses = match body.target {
+    let target_uses = match *body.target {
         BodyTarget::Object { filter, .. } => filter_uses_damage_pairs(filter),
         _ => false,
     };
@@ -402,7 +402,8 @@ fn program_tree_uses_damage_pairs(program: &Program) -> bool {
                 ProgramKind::Permanent(_) => false,
             }
             || p.continuous
-                .iter()
+                .as_deref()
+                .into_iter()
                 .chain(&p.additional_battlefield_abilities)
                 .any(static_uses_damage_pairs)
             || p.static_conditions
@@ -717,7 +718,8 @@ fn program_tree_uses_damage_dealt_by(program: &Program) -> bool {
                 ProgramKind::Permanent(_) => false,
             }
             || p.continuous
-                .iter()
+                .as_deref()
+                .into_iter()
                 .chain(&p.additional_battlefield_abilities)
                 .any(static_uses_damage_dealt_by)
             || p.static_conditions
@@ -1811,7 +1813,8 @@ impl EffectWindow {
                         && entering
                             .printed_text
                             .continuous
-                            .iter()
+                            .as_deref()
+                            .into_iter()
                             .chain(&entering.printed_text.additional_battlefield_abilities)
                             .any(|ab| {
                                 let crate::characteristics::StaticContinuousAbility::Battlefield {
@@ -3618,7 +3621,8 @@ pub(super) fn needs_cast_history(program: &Program) -> bool {
                 )
             )
             || p.continuous
-                .iter()
+                .as_deref()
+                .into_iter()
                 .chain(p.additional_battlefield_abilities.iter())
                 .any(static_ability_needs_cast_history)
     });
@@ -3653,7 +3657,8 @@ pub(crate) fn needs_discard_history(program: &Program) -> bool {
             )
         ) || p
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(p.additional_battlefield_abilities.iter())
             .any(static_ability_needs_discard_history)
     });

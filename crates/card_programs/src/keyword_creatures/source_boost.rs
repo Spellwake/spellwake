@@ -143,7 +143,7 @@ pub(super) fn compile(
             return None;
         }
         program.continuous = Some(
-            spellwake_engine::characteristics::StaticContinuousAbility::Modifier {
+            Box::new(spellwake_engine::characteristics::StaticContinuousAbility::Modifier {
                 id: StaticAbilityId(0),
                 rule: spellwake_engine::characteristics::StaticModifierRule::IgnoreLegendForSelector(
                     Box::new(spellwake_engine::characteristics::PermanentSelector {
@@ -153,7 +153,7 @@ pub(super) fn compile(
                         ..spellwake_engine::characteristics::PermanentSelector::default()
                     }),
                 ),
-            },
+            }),
         );
         program.additional_battlefield_abilities.push(
             spellwake_engine::characteristics::StaticContinuousAbility::CastPermission {
@@ -172,13 +172,13 @@ pub(super) fn compile(
         if program.continuous.is_some() || !program.additional_battlefield_abilities.is_empty() {
             return None;
         }
-        program.continuous = Some(
+        program.continuous = Some(Box::new(
             spellwake_engine::characteristics::StaticContinuousAbility::UntapRule {
                 id: StaticAbilityId(0),
                 rule:
                     spellwake_engine::characteristics::StaticUntapRule::UntapDuringOtherPlayersUntap,
             },
-        );
+        ));
     }
     let mut next = program
         .activated
@@ -792,7 +792,7 @@ pub(super) fn parse(
             &format!("Target creature gets {modifier}"),
             name,
         )?;
-        if body.target != BodyTarget::SINGLE_CREATURE
+        if *body.target != BodyTarget::SINGLE_CREATURE
             || !matches!(
                 body.instructions.as_slice(),
                 [Instruction::ApplyContinuous(spec)]
@@ -804,8 +804,9 @@ pub(super) fn parse(
         {
             return None;
         }
-        body.target =
-            BodyTarget::filtered_permanent(ObjectFilter::creature().with_subtype(subtype));
+        body.target = Box::new(BodyTarget::filtered_permanent(
+            ObjectFilter::creature().with_subtype(subtype),
+        ));
         return Some((mana_cost, source_cost, body, restriction));
     }
     if let Some((subject, amount)) = rest
@@ -830,7 +831,7 @@ pub(super) fn parse(
     }
     if let Some(consequence) = rest.strip_prefix("Flip a coin. If you win the flip, ") {
         let mut body = super::spells::ordinary_effects::body(consequence, name)?;
-        if body.target != BodyTarget::None
+        if *body.target != BodyTarget::None
             || !matches!(
                 body.instructions.as_slice(),
                 [Instruction::ZoneOp(spec)]

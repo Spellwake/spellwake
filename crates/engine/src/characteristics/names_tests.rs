@@ -21,7 +21,7 @@ fn bf() -> ObjectDestination {
 }
 fn source(label: &str, filter: NameFilter, parts: Vec<StaticPart>) -> Program {
     let mut program = named(&[label]);
-    program.continuous = Some(StaticContinuousAbility::Battlefield {
+    program.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(1),
         selector: PermanentSelector {
             name: filter,
@@ -29,7 +29,7 @@ fn source(label: &str, filter: NameFilter, parts: Vec<StaticPart>) -> Program {
             ..PermanentSelector::default()
         },
         parts: StaticParts(parts),
-    });
+    }));
     program
 }
 
@@ -160,13 +160,13 @@ fn different_from_source_preserves_nameless_direction_and_feeds_defining_pt_coun
         name: NameFilter::DifferentFromSource,
         ..PermanentSelector::default()
     });
-    defining.continuous = Some(StaticContinuousAbility::CharacteristicDefining {
+    defining.continuous = Some(Box::new(StaticContinuousAbility::CharacteristicDefining {
         id: StaticAbilityId(1),
         parts: DefiningParts(vec![DefiningPart::PowerToughness {
             power: Some(Box::new(count)),
             toughness: None,
         }]),
-    });
+    }));
     let fixture = Fixture::new(
         vocabulary(),
         vec![
@@ -245,7 +245,9 @@ fn source_current_names_operand_waits_for_a_source_rename_in_the_same_layer() {
             StaticNameOperand::SourceCurrentNames,
         ))],
     );
-    if let Some(StaticContinuousAbility::Battlefield { selector, .. }) = &mut reader.continuous {
+    if let Some(StaticContinuousAbility::Battlefield { selector, .. }) =
+        reader.continuous.as_deref_mut()
+    {
         selector.required_types.insert(CardType::Creature);
     }
     let replacement = Program::artifact(None, vec![]);
@@ -253,7 +255,7 @@ fn source_current_names_operand_waits_for_a_source_rename_in_the_same_layer() {
     reader.creature_subtypes = replacement.creature_subtypes;
     reader.kind = replacement.kind;
     let mut renamer = Program::artifact(None, vec![]);
-    renamer.continuous = Some(StaticContinuousAbility::Battlefield {
+    renamer.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(1),
         selector: PermanentSelector {
             required_supertypes: std::collections::BTreeSet::new(),
@@ -266,7 +268,7 @@ fn source_current_names_operand_waits_for_a_source_rename_in_the_same_layer() {
         parts: StaticParts(vec![StaticPart::Names(NameOperation::Set(
             StaticNameOperand::Literal(names(&["Changed"])),
         ))]),
-    });
+    }));
     let fixture = Fixture::new(
         vocabulary(),
         vec![

@@ -875,7 +875,7 @@ fn exile_library_top_linked_and_exile_matching_ext_nightveil_specter_flow() {
             ))],
         ),
     });
-    specter.continuous = Some(StaticContinuousAbility::CastPermission {
+    specter.continuous = Some(Box::new(StaticContinuousAbility::CastPermission {
         id: StaticAbilityId(1),
         permission: CastPermissionRule::ExileMatchingExt {
             filter: Box::new(ObjectFilter::any()),
@@ -886,7 +886,7 @@ fn exile_library_top_linked_and_exile_matching_ext_nightveil_specter_flow() {
             once_each_turn: false,
             own_turn_only: false,
         },
-    });
+    }));
     let specter = validated(specter, &vocab);
 
     let opp_creature = validated(
@@ -1360,7 +1360,7 @@ fn crew_power_bonus_modify_max_hand_size_skip_step_and_convert_unspent_mana() {
     );
 
     let mut rules_engine = Program::enchantment(None);
-    rules_engine.continuous = Some(StaticContinuousAbility::Modifier {
+    rules_engine.continuous = Some(Box::new(StaticContinuousAbility::Modifier {
         id: StaticAbilityId(1),
         rule: StaticModifierRule::CrewAndSaddlePowerBonus {
             selector: Box::new(PermanentSelector {
@@ -1371,7 +1371,7 @@ fn crew_power_bonus_modify_max_hand_size_skip_step_and_convert_unspent_mana() {
             abilities: 1,
             contribution: spellwake_engine::characteristics::PowerAbilityContribution::Bonus(2),
         },
-    });
+    }));
     rules_engine
         .additional_battlefield_abilities
         .push(StaticContinuousAbility::Modifier {

@@ -1268,7 +1268,7 @@ fn physical_art_and_bystander_cards_remain_fail_closed() {
     };
     assert!(
         matches!(
-            &spell.body.target,
+            &*spell.body.target,
             spellwake_engine::program::BodyTarget::Object {
                 filter: ObjectFilter::Clause(clause),
                 ..

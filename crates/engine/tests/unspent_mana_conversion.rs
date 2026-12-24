@@ -75,32 +75,32 @@ fn attempt(
 
 fn convert_enchantment(target: ManaType) -> Program {
     let mut p = Program::enchantment(None);
-    p.continuous = Some(StaticContinuousAbility::Modifier {
+    p.continuous = Some(Box::new(StaticContinuousAbility::Modifier {
         id: StaticAbilityId(1),
         rule: StaticModifierRule::ConvertUnspentMana(target),
-    });
+    }));
     p
 }
 
 fn retain_enchantment(colors: ColorMask, include_colorless: bool) -> Program {
     let mut p = Program::enchantment(None);
-    p.continuous = Some(StaticContinuousAbility::Modifier {
+    p.continuous = Some(Box::new(StaticContinuousAbility::Modifier {
         id: StaticAbilityId(1),
         rule: StaticModifierRule::RetainMana {
             colors,
             include_colorless,
             players: PlayerRelation::Controller,
         },
-    });
+    }));
     p
 }
 
 fn yurlok_enchantment() -> Program {
     let mut p = Program::enchantment(None);
-    p.continuous = Some(StaticContinuousAbility::Modifier {
+    p.continuous = Some(Box::new(StaticContinuousAbility::Modifier {
         id: StaticAbilityId(1),
         rule: StaticModifierRule::UnspentManaLossCausesLifeLoss,
-    });
+    }));
     p
 }
 

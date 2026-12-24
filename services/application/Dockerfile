@@ -31,7 +31,8 @@ RUN apt-get update \
   && rm -rf /var/lib/apt/lists/*
 LABEL org.opencontainers.image.source="https://github.com/Spellwake/spellwake"
 USER 65532:65532
-ENV SPELLWAKE_DYNAMIC_COMMANDER_REFRESH=1
+ENV SPELLWAKE_DYNAMIC_COMMANDER_REFRESH=1 \
+    MALLOC_ARENA_MAX=2
 EXPOSE 8080
 CMD ["/opt/spellwake/application_api"]
 

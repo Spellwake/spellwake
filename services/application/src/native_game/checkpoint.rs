@@ -376,6 +376,10 @@ impl NativeCheckpoint {
     pub fn candidate(&self) -> &NativeCandidate {
         &self.candidate
     }
+    /// Cheap shared reference to the sealed native candidate (avoids deep `GameState` clones).
+    pub(crate) fn candidate_arc(&self) -> Arc<NativeCandidate> {
+        Arc::clone(&self.candidate)
+    }
     /// Project durable seat-scoped revealed-card knowledge strictly for `viewer`.
     pub fn seat_knowledge(
         &self,

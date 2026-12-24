@@ -60,6 +60,7 @@ pub mod notifications;
 pub mod onboarding;
 mod opening_choice;
 pub mod ops_health;
+pub mod overload_monitor;
 pub mod pack_shop;
 pub mod packs;
 pub mod patreon;

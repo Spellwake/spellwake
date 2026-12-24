@@ -217,7 +217,8 @@ impl EffectWindow {
                 evaluated.get(src_id).and_then(|p| {
                     p.printed_text
                         .continuous
-                        .iter()
+                        .as_deref()
+                        .into_iter()
                         .chain(&p.printed_text.additional_battlefield_abilities)
                         .find_map(|ab| match ab {
                             crate::characteristics::StaticContinuousAbility::EventReplacement {

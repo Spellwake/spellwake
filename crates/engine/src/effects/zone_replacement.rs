@@ -1685,7 +1685,8 @@ impl EffectWindow {
                     for ab in perm
                         .printed_text
                         .continuous
-                        .iter()
+                        .as_deref()
+                        .into_iter()
                         .chain(&perm.printed_text.additional_battlefield_abilities)
                     {
                         let ab_active = perm.abilities.continuous == Some(ab.id())
@@ -1960,7 +1961,8 @@ impl EffectWindow {
                     for ab in before_view
                         .printed_text
                         .continuous
-                        .iter()
+                        .as_deref()
+                        .into_iter()
                         .chain(&before_view.printed_text.additional_battlefield_abilities)
                     {
                         let ab_active = before_view.abilities.continuous == Some(ab.id())

@@ -794,7 +794,8 @@ fn personal_decoy_exiles_itself_instead_of_going_to_hand_or_graveyard() {
     assert!(
         decoy
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(&decoy.additional_battlefield_abilities)
             .any(|ab| matches!(
                 ab,

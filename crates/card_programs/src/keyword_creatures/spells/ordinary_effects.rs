@@ -910,7 +910,7 @@ pub(in crate::keyword_creatures) fn exile_followup(
     }
     if !destroyed
         && next == "manifests the top card of their library."
-        && body.target == BodyTarget::SINGLE_CREATURE
+        && *body.target == BodyTarget::SINGLE_CREATURE
     {
         body.instructions.push(Instruction::MutatePlayer(Box::new(
             spellwake_engine::toolbox::MutatePlayerSpec::manifest_top(
@@ -922,7 +922,7 @@ pub(in crate::keyword_creatures) fn exile_followup(
     }
     let followup = if !destroyed
         && next == "gains life equal to its power."
-        && body.target == BodyTarget::SINGLE_CREATURE
+        && *body.target == BodyTarget::SINGLE_CREATURE
     {
         if let Some(Instruction::ZoneOp(spec)) = body.instructions.first_mut() {
             spec.bind_snapshots = Some(spellwake_engine::toolbox::BindingId(1));
@@ -1902,7 +1902,7 @@ mod tests {
             "Example",
         )
         .unwrap();
-        assert_eq!(body.target, BodyTarget::SINGLE_CREATURE);
+        assert_eq!(*body.target, BodyTarget::SINGLE_CREATURE);
         assert_eq!(
             body.instructions,
             vec![
@@ -1917,7 +1917,7 @@ mod tests {
             ]
         );
         let damage = super::body("Example deals 3 damage to any target.", "Example").unwrap();
-        assert_eq!(damage.target, BodyTarget::SINGLE_ANY_TARGET);
+        assert_eq!(*damage.target, BodyTarget::SINGLE_ANY_TARGET);
         assert_eq!(
             damage.instructions,
             [crate::keyword_creatures::toolbox_emit::deal_damage(

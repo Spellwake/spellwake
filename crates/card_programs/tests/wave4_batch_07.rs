@@ -868,7 +868,7 @@ fn hardened_academic_leaves_graveyard_one_or_more_triggers_once_per_batch() {
     let lg_trig = academic
         .triggered
         .iter()
-        .find(|t| matches!(t.condition.event, TriggerEvent::LeavesGraveyard { .. }))
+        .find(|t| matches!(&*t.condition.event, TriggerEvent::LeavesGraveyard { .. }))
         .expect("Hardened Academic must have a LeavesGraveyard trigger");
     assert_eq!(
         lg_trig.grouping,
@@ -1013,7 +1013,7 @@ fn owlin_historian_leaves_graveyard_one_or_more_triggers_once_per_batch() {
     let lg_trig = historian
         .triggered
         .iter()
-        .find(|t| matches!(t.condition.event, TriggerEvent::LeavesGraveyard { .. }))
+        .find(|t| matches!(&*t.condition.event, TriggerEvent::LeavesGraveyard { .. }))
         .expect("Owlin Historian must have a LeavesGraveyard trigger");
     assert_eq!(
         lg_trig.grouping,

@@ -46,8 +46,7 @@ impl CommanderRelease {
         }
         let latest_legality: Option<Uuid> = backend
             .rpc("latest_commander_legality_revision", &json!({}))
-            .ok()
-            .flatten();
+            .map_err(|_| "commander_legality_unavailable")?;
         let target_legality = latest_legality
             .filter(|id| !id.is_nil())
             .unwrap_or(self.legality_revision_id);

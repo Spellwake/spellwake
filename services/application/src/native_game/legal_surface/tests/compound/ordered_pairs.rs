@@ -484,9 +484,9 @@ fn per_target_life_charges_scalar_flat_and_ordered_announcements_before_resoluti
                 let mut permanent = Program::artifact(None, vec![]);
                 let rule = target_life_charge(tax, self_only);
                 if self_only {
-                    spell.continuous = Some(rule)
+                    spell.continuous = Some(Box::new(rule))
                 } else {
-                    permanent.continuous = Some(rule)
+                    permanent.continuous = Some(Box::new(rule))
                 }
                 let zone = ObjectDestination::Battlefield { controller: SEAT_B };
                 let (game, display) = fixture(
@@ -575,7 +575,7 @@ fn variable_life_price_preserves_every_target_up_to_the_affordable_limit() {
     // Exercise the compact domain above eight picks before applying the
     // life charge. The affordable domain crosses back below that boundary.
     def.body.permanent_target_bounds = Some((0, 12));
-    spell.continuous = Some(target_life_charge(3, true));
+    spell.continuous = Some(Box::new(target_life_charge(3, true)));
     let bear = named(
         Program::creature(None, 2.into(), 2.into(), BTreeSet::new()),
         "Bear",
@@ -844,7 +844,7 @@ fn oversized_ordered_pairs_keep_every_controller_dependent_continuation() {
     let ProgramKind::Spell(def) = &mut spell.kind else {
         panic!("spell")
     };
-    let BodyTarget::MultiTarget(spec) = &mut def.body.target else {
+    let BodyTarget::MultiTarget(spec) = &mut *def.body.target else {
         panic!("two slots")
     };
     assert!(
@@ -1006,7 +1006,7 @@ fn verify_power_triples(wide: bool) {
     let ProgramKind::Spell(def) = &mut spell.kind else {
         panic!("spell")
     };
-    let BodyTarget::MultiTarget(spec) = &mut def.body.target else {
+    let BodyTarget::MultiTarget(spec) = &mut *def.body.target else {
         panic!("slots")
     };
     let mut third = spec.slots[1].clone().with_condition_only();
@@ -1268,7 +1268,7 @@ fn three_distinct_slots_keep_every_prefix_and_the_last_required_target() {
     let ProgramKind::Spell(def) = &mut spell.kind else {
         panic!("spell")
     };
-    let BodyTarget::MultiTarget(spec) = &mut def.body.target else {
+    let BodyTarget::MultiTarget(spec) = &mut *def.body.target else {
         panic!("two slots")
     };
     let mut third = spec.slots[1].clone().with_condition_only();
@@ -1448,7 +1448,7 @@ fn ordered_triple_reserves_the_only_opponent_and_spends_the_chosen_card() {
     let ProgramKind::Spell(def) = &mut spell.kind else {
         panic!("spell")
     };
-    let BodyTarget::MultiTarget(spec) = &mut def.body.target else {
+    let BodyTarget::MultiTarget(spec) = &mut *def.body.target else {
         panic!("two slots")
     };
     let mut third = spec.slots[1].clone().with_condition_only();
@@ -1640,7 +1640,7 @@ fn ordered_chain_prunes_dead_second_choices_before_showing_the_first() {
     let ProgramKind::Spell(def) = &mut spell.kind else {
         panic!("spell")
     };
-    let BodyTarget::MultiTarget(spec) = &mut def.body.target else {
+    let BodyTarget::MultiTarget(spec) = &mut *def.body.target else {
         panic!("two slots")
     };
     // Only the first two choices must differ. The third must be an opponent

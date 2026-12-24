@@ -3359,7 +3359,8 @@ impl EffectWindow {
                                         for rule in permanent
                                             .printed_text
                                             .continuous
-                                            .iter()
+                                            .as_deref()
+                                            .into_iter()
                                             .chain(&permanent.printed_text.additional_battlefield_abilities)
                                         {
                                             if !(permanent.abilities.continuous == Some(rule.id())

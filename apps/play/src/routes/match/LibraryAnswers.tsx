@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { decisionManaCost } from "../../match/decision-mana";
 import { CastPrice } from "./CastSteps";
 import { orderedSearchChoices } from "../../match/decision-display";
-import { ActionButton, OriginalCardFace, TextField } from "@spellwake/ui";
+import { ActionButton, TextField } from "@spellwake/ui";
 import { DecisionStage, DecisionWorkspace } from "./DecisionStage";
+import { usePhysicalDecisionHost } from "./PhysicalDecisionHost";
 import { useDecisionHistory } from "./use-decision-history";
 import type { PlayerDecision } from "@spellwake/application-contracts";
 import {
@@ -35,6 +36,140 @@ import * as p from "./prompt-choice.css";
 import * as l from "./library-answers.css";
 import * as ui from "./decision-fields.css";
 
+function PhysicalPilePreviewCard({
+  zoneId,
+  zoneLabel,
+  index,
+  handle,
+  name,
+  src,
+  rulesText,
+  selected,
+}: {
+  zoneId: string;
+  zoneLabel: string;
+  index: number;
+  handle: string;
+  name: string;
+  src?: string | null | undefined;
+  rulesText?: string | undefined;
+  selected: boolean;
+}) {
+  const host = usePhysicalDecisionHost();
+  const key = `choose-pile:${zoneId}:${handle}`;
+  const slot = host?.active ? host.layout?.slotsByKey.get(key) : undefined;
+  useEffect(() => {
+    if (!host?.active) return;
+    return host.registerCard({
+      zoneId,
+      zoneLabel,
+      index,
+      card: {
+        key,
+        faceUrl: src ?? undefined,
+        fallback: { name, rulesText },
+        deck: host.defaultDeck,
+        selected,
+        rim: selected ? "gold" : null,
+      },
+    });
+  }, [host, zoneId, zoneLabel, index, key, src, name, rulesText, selected]);
+  return (
+    <span
+      className={ui.piece}
+      data-print={Boolean(src)}
+      data-physical-decision-card={host?.active ? key : undefined}
+      data-physical-slot={slot ? "true" : undefined}
+      style={
+        slot
+          ? {
+              left: `${slot.stageCenterX - slot.stageWidth / 2}px`,
+              top: `${slot.stageCenterY - slot.stageHeight / 2}px`,
+              width: `${slot.stageWidth}px`,
+              height: `${slot.stageHeight}px`,
+              zIndex: slot.depthOrder,
+              pointerEvents: "none",
+              display: slot.visible ? undefined : "none",
+            }
+          : undefined
+      }
+    >
+      <span className={host?.active ? ui.srOnlyName : undefined}>{name}</span>
+    </span>
+  );
+}
+
+function ChoosePileZoneButton({
+  index,
+  pile,
+  selected,
+  pending,
+  cardFace,
+  onSelect,
+}: {
+  index: number;
+  pile: readonly string[];
+  selected: boolean;
+  pending: boolean;
+  cardFace: NonNullable<Shared["cardFace"]>;
+  onSelect: () => void;
+}) {
+  const host = usePhysicalDecisionHost();
+  const zoneId = `pile-${index}`;
+  const zoneLabel = index === 0 ? "Pile one" : "Pile two";
+  useEffect(() => {
+    if (!host?.active) return;
+    return host.registerZone(zoneId, zoneLabel);
+  }, [host, zoneId, zoneLabel]);
+  const zoneRect = host?.hasPhysicalCards
+    ? host.layout?.zonesById.get(zoneId)
+    : undefined;
+  return (
+    <button
+      type="button"
+      data-choice={index + 1}
+      data-physical-zone={zoneRect ? "true" : undefined}
+      style={
+        zoneRect
+          ? {
+              left: `${zoneRect.left}px`,
+              top: `${zoneRect.top}px`,
+              width: `${zoneRect.width}px`,
+              height: `${zoneRect.height}px`,
+            }
+          : undefined
+      }
+      className={ui.zone}
+      disabled={pending}
+      aria-pressed={selected}
+      onClick={onSelect}
+    >
+      <span className={ui.zoneTitle}>
+        {zoneLabel} · {pile.length}
+      </span>
+      <span className={ui.cards}>
+        {pile.length === 0 && <span className={l.direction}>No cards</span>}
+        {pile.map((handle, cardIdx) => {
+          const { name, src, rulesText } = cardFace(handle);
+          return (
+            <PhysicalPilePreviewCard
+              key={handle}
+              zoneId={zoneId}
+              zoneLabel={zoneLabel}
+              index={cardIdx}
+              handle={handle}
+              name={name}
+              src={src}
+              rulesText={rulesText}
+              selected={selected}
+            />
+          );
+        })}
+      </span>
+    </button>
+  );
+}
+
 /** Both piles are indivisible choices. An empty pile is still a legal reply. */
 export function ChoosePile({
   piles,
@@ -58,30 +193,15 @@ export function ChoosePile({
       }}
     >
       {piles.map((pile, index) => (
-        <button
-          type="button"
+        <ChoosePileZoneButton
           key={index}
-          data-choice={index + 1}
-          className={ui.zone}
-          disabled={pending}
-          aria-pressed={selected === index}
-          onClick={() => select(() => index)}
-        >
-          <span className={ui.zoneTitle}>
-            {index === 0 ? "Pile one" : "Pile two"} · {pile.length}
-          </span>
-          <span className={ui.cards}>
-            {pile.length === 0 && <span className={l.direction}>No cards</span>}
-            {pile.map((handle) => {
-              const { name, src } = cardFace(handle);
-              return (
-                <span key={handle} className={ui.piece} data-print={Boolean(src)}>
-                  {src ? <OriginalCardFace image={{ name, src, width: 488, height: 680 }} /> : name}
-                </span>
-              );
-            })}
-          </span>
-        </button>
+          index={index}
+          pile={pile}
+          selected={selected === index}
+          pending={pending}
+          cardFace={cardFace}
+          onSelect={() => select(() => index)}
+        />
       ))}
     </DecisionWorkspace>
   );
@@ -145,6 +265,8 @@ export function LibraryTop({
               return (
                 <DecisionCardChoice
                   key={handle}
+                  cardKey={handle}
+                  orderPosition={i}
                   face={cardFace?.(handle, name) ?? { name }}
                   label={`${name} · ${label} · ${i + 1} of ${cards.length} · Move to ${destination}`}
                   disabled={pending}
@@ -265,8 +387,8 @@ export function LibrarySearch({
         onUndo={undoCast} onBack={() => { resetCast(null); setCasting(false); }}
         onConfirm={() => { if (selectedCast && !pending) onCast(selectedCast); }}>
         <CardZone title={selectedCast?.payment ? <CastPrice cost={price || "{0}"} /> : null}>
-          {castOffers.map(offer => (
-            <DecisionCardChoice key={offer.source}
+          {castOffers.map((offer, idx) => (
+            <DecisionCardChoice key={offer.source} cardKey={offer.source} orderPosition={idx}
               face={cardFace?.(offer.source, offer.label) ?? { name: offer.label }}
               selected={chosen === offer.source} disabled={pending}
               onClick={() => setChosen(current => current === offer.source ? null : offer.source)}
@@ -334,9 +456,11 @@ export function LibrarySearch({
           }
         >
           {cards.length
-            ? cards.map((opt) => (
+            ? cards.map((opt, idx) => (
                 <DecisionCardChoice
                   key={opt.handle}
+                  cardKey={opt.handle}
+                  orderPosition={idx}
                   face={display(opt)}
                   selected={false}
                   disabled={!enabled(opt.handle)}
@@ -379,10 +503,12 @@ export function LibrarySearch({
       >
         {casts}
         {(["hand", "graveyard"] as const).slice(0, both ? 2 : 1).map((slot) => (
-          <CardZone key={slot} title={slot === "hand" ? "Hand" : "Graveyard"}>
-            {domain.eligible.map((opt) => (
+          <CardZone key={slot} zone={slot} title={slot === "hand" ? "Hand" : "Graveyard"}>
+            {domain.eligible.map((opt, idx) => (
               <DecisionCardChoice
                 key={opt.handle}
+                cardKey={`${slot}:${opt.handle}`}
+                orderPosition={idx}
                 face={display(opt)}
                 disabled={pending}
                 selected={draft[slot] === opt.handle}
@@ -501,9 +627,11 @@ export function LibrarySearch({
         }
       >
         {available.length
-          ? available.map((opt) => (
+          ? available.map((opt, idx) => (
               <DecisionCardChoice
                 key={opt.handle}
+                cardKey={opt.handle}
+                orderPosition={idx}
                 selected={selected.has(opt.handle)}
                 face={display(opt)}
                 disabled={!enabled(opt.handle)}
