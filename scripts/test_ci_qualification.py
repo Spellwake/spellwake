@@ -189,6 +189,36 @@ class StagingTests(unittest.TestCase):
         artifacts[0]["expired"] = False
         self.assertIsNone(staging.domain_health_verified("repo", "other-tree", get))
 
+    def test_application_rust_shard_routes_to_application_api_workflow(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(staging, "output", return_value="tree"), \
+                patch.object(staging, "fingerprint", return_value="key"), \
+                patch.object(staging, "evidence", return_value=91) as get:
+            env = dict(
+                GITHUB_EVENT_NAME="push",
+                GITHUB_REF="refs/heads/main",
+                GITHUB_REPOSITORY="Spellwake/spellwake",
+                GITHUB_RUN_ATTEMPT="1",
+                RUNNER_TEMP=tmp,
+                PROTECTED="true",
+            )
+            self.assertEqual(staging.decide(env, "application-rust"), ("", 91))
+            get.assert_called_once_with("Spellwake/spellwake", "tree", "key", workflow="application-api.yml")
+
+    def test_every_tested_application_binary_is_covered_by_application_api_workflow(self):
+        import re
+
+        repo_root = Path(__file__).resolve().parent.parent
+        workflow_text = (repo_root / ".github" / "workflows" / "application-api.yml").read_text(encoding="utf-8")
+        bin_dir = repo_root / "services" / "application" / "src" / "bin"
+        for src in sorted(bin_dir.glob("*.rs")):
+            text = src.read_text(encoding="utf-8")
+            if re.search(r"#\[(?:tokio::)?test\]", text):
+                self.assertIn(
+                    f"--bin {src.stem}",
+                    workflow_text,
+                    f"Tested binary {src.name} must be included in application-api.yml cargo test command",
+                )
+
     def test_runner_toolchain_profile_and_shard(self):
         env = dict(ImageOS="ubuntu", ImageVersion="1", RUNNER_OS="Linux", RUNNER_ARCH="X64")
         def key(shard="cards", tool="v1"):

@@ -161,7 +161,7 @@ def decide(env, shard, require_shards=()):
     if producer:
         Path(env["RUNNER_TEMP"], "qualification.txt").write_text(key + "\n")
         return key, None
-    workflow = "application-api.yml" if shard == "application" else "rust.yml"
+    workflow = "application-api.yml" if shard in ("application", "application-rust") else "rust.yml"
     extra = [s for s in require_shards if s and s != shard]
     if extra:
         all_keys = [key] + [fingerprint(tree, s, env) for s in extra]
