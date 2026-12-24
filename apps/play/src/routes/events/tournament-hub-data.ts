@@ -1,6 +1,11 @@
 import { z } from "zod";
 import { eventCardSourceSchema } from "@spellwake/application-contracts";
 import { scryfallImage, toArtCropUrl } from "../../data/scryfall-images";
+import {
+  normalizeCardBorderColor,
+  resolveEventCardBackUrl,
+  resolveEventCardFinish,
+} from "./event-card-inspection";
 import type {
   EventCard,
   HubStandingRow,
@@ -369,6 +374,14 @@ function normalizeRarity(value: unknown): CardRarity {
   return "common";
 }
 
+function asStringArray(value: unknown): readonly string[] | null {
+  if (!Array.isArray(value)) return null;
+  const items = value.filter(
+    (entry): entry is string => typeof entry === "string" && entry.trim().length > 0,
+  );
+  return items.length > 0 ? items : null;
+}
+
 export function parseHubDeckCards(
   rawDeck: readonly Record<string, unknown>[],
 ): { main: readonly EventCard[]; sideboard: readonly EventCard[] } {
@@ -379,16 +392,70 @@ export function parseHubDeckCards(
     const qty = Math.max(1, Math.min(99, asNumber(row.quantity) ?? 1));
     const def = (row.definition ?? null) as Record<string, unknown> | null;
     const printing = (row.printing ?? null) as Record<string, unknown> | null;
+    const setObj =
+      printing?.set && typeof printing.set === "object"
+        ? (printing.set as Record<string, unknown>)
+        : null;
     const name = asString(def?.name);
     if (!name) continue;
     const manaCost = typeof def?.mana_cost === "string" ? def.mana_cost : "";
     const manaValue = asNumber(def?.mana_value) ?? 0;
     const typeLine = typeof def?.type_line === "string" ? def.type_line : "";
+    const oracleText =
+      asString(def?.oracle_text) ?? asString(def?.rules_text) ?? "";
+    const externalPrintingRef =
+      asString(printing?.external_printing_ref) ??
+      asString(printing?.externalPrintingRef);
     const faceUrl =
       asString(printing?.image_ref) ??
-      (asString(printing?.external_printing_ref)
-        ? scryfallImage(asString(printing?.external_printing_ref)!, "normal")
-        : null);
+      asString(printing?.face_url) ??
+      asString(printing?.faceUrl) ??
+      (externalPrintingRef ? scryfallImage(externalPrintingRef, "normal") : null);
+    const layout =
+      asString(printing?.layout) ?? asString(def?.layout) ?? null;
+    const rawBackUrl =
+      asString(printing?.back_image_ref) ??
+      asString(printing?.backImageRef) ??
+      asString(printing?.back_url) ??
+      asString(printing?.backUrl);
+    const backUrl = resolveEventCardBackUrl({
+      backUrl: rawBackUrl,
+      externalPrintingRef,
+      layout,
+      faceUrl,
+    });
+    const promoTypes =
+      asStringArray(printing?.promo_types) ?? asStringArray(printing?.promoTypes);
+    const frameEffects =
+      asStringArray(printing?.frame_effects) ??
+      asStringArray(printing?.frameEffects);
+    const borderColor = normalizeCardBorderColor(
+      asString(printing?.border_color) ?? asString(printing?.borderColor),
+    );
+    const fullArt = Boolean(printing?.full_art ?? printing?.fullArt);
+    const squareCorners = Boolean(
+      printing?.square_corners ?? printing?.squareCorners,
+    );
+    const finish = resolveEventCardFinish({
+      finish: asString(printing?.finish),
+      promoTypes,
+      frameEffects,
+      borderColor,
+      fullArt,
+    });
+    const setCode =
+      (
+        asString(setObj?.code) ??
+        asString(printing?.set_code) ??
+        asString(printing?.setCode)
+      )?.toUpperCase() ?? null;
+    const collectorNumber =
+      asString(printing?.collector_number) ??
+      asString(printing?.collectorNumber);
+    const serialNumber =
+      asString(printing?.serial_number) ?? asString(printing?.serialNumber);
+    const flavorName =
+      asString(printing?.flavor_name) ?? asString(printing?.flavorName);
     const idBase = asString(row.id) ?? name;
     const target = section === "sideboard" ? sideboard : main;
     for (let i = 0; i < qty; i += 1) {
@@ -399,9 +466,21 @@ export function parseHubDeckCards(
         manaValue,
         color: resolveColor(def?.colors, typeLine),
         typeLine,
-        oracleText: "",
+        oracleText,
         rarity: normalizeRarity(printing?.rarity),
+        ...(flavorName ? { flavorName } : {}),
+        ...(finish ? { finish } : {}),
+        ...(setCode ? { setCode } : {}),
+        ...(collectorNumber ? { collectorNumber } : {}),
+        ...(layout ? { layout } : {}),
+        ...(promoTypes ? { promoTypes } : {}),
+        ...(frameEffects ? { frameEffects } : {}),
+        ...(borderColor ? { borderColor } : {}),
+        ...(fullArt ? { fullArt: true } : {}),
+        ...(squareCorners ? { squareCorners: true } : {}),
+        ...(serialNumber ? { serialNumber } : {}),
         faceUrl,
+        ...(backUrl ? { backUrl } : {}),
         artUrl: faceUrl ? toArtCropUrl(faceUrl) : null,
       });
     }
