@@ -1051,10 +1051,9 @@ impl Projection<'_, '_> {
             });
             let mut other_commander_damage = Vec::new();
             let mut counted = BTreeSet::new();
-            for card in cards
-                .physical_objects()
-                .filter(|card| card.owner() == native && !self.commander_exposed.contains(&card.id()))
-            {
+            for card in cards.physical_objects().filter(|card| {
+                card.owner() == native && !self.commander_exposed.contains(&card.id())
+            }) {
                 let Some(id) = card.card_id() else { continue };
                 let Some(record) = source.execution().commander_record(id) else {
                     continue;
@@ -3433,8 +3432,7 @@ mod counter_tests {
     #[test]
     fn hidden_information_projection_guards_prevent_cross_shuffle_and_concealed_exile_leaks() {
         use super::{
-            allow_ability_stable_key, allow_commander_metadata,
-            allow_stack_source_card_id_fallback,
+            allow_ability_stable_key, allow_commander_metadata, allow_stack_source_card_id_fallback,
         };
         use spellwake_engine::object_identity::ObjectZone;
         use spellwake_engine::priority::SeatId;
@@ -3518,7 +3516,10 @@ mod counter_tests {
         // 3. Commander metadata must never leak on concealed face-down exiled cards,
         // while remaining public on Battlefield, Stack, and Command (CR 903.3).
         assert!(!allow_commander_metadata(false, ObjectZone::Exile));
-        assert!(!allow_commander_metadata(false, ObjectZone::Library(seat_a)));
+        assert!(!allow_commander_metadata(
+            false,
+            ObjectZone::Library(seat_a)
+        ));
         assert!(!allow_commander_metadata(false, ObjectZone::Hand(seat_b)));
         assert!(allow_commander_metadata(true, ObjectZone::Exile));
         assert!(allow_commander_metadata(false, ObjectZone::Battlefield));
