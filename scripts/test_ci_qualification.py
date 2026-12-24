@@ -131,10 +131,13 @@ class StagingTests(unittest.TestCase):
     def test_untrusted_stale_and_failed_runs(self):
         old = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()
         for key, value in dict(created_at=old, event="pull_request", status="in_progress",
-                               conclusion="failure", run_attempt=2, head_branch="dev", head_sha="old",
+                               conclusion="failure", head_branch="dev", head_sha="old",
                                path="other.yml", head_repository={"full_name": "fork"}).items():
             with patch.dict(self.run_data, {key: value}):
                 self.assertIsNone(staging.evidence("repo", "tree", "key", self.get))
+        # A retried protected staging run that succeeded for the same tree is still valid evidence.
+        with patch.dict(self.run_data, {"run_attempt": 2}):
+            self.assertEqual(staging.evidence("repo", "tree", "key", self.get), 42)
 
     def test_only_protected_staging_records_and_only_main_consumes(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(staging, "output", return_value="tree"), \
@@ -147,15 +150,74 @@ class StagingTests(unittest.TestCase):
             env["PROTECTED"] = "true"
             self.assertEqual(staging.decide(env, "cards"), ("key", None))
             self.assertEqual(Path(tmp, "qualification.txt").read_text().strip(), "key")
+            # Retried protected staging push still records its qualification artifact.
+            env["GITHUB_RUN_ATTEMPT"] = "2"
+            self.assertEqual(staging.decide(env, "cards"), ("key", None))
+            env["GITHUB_RUN_ATTEMPT"] = "1"
             env["GITHUB_REF"] = "refs/heads/dev"
             self.assertEqual(staging.decide(env, "cards"), ("", None))
             env["GITHUB_REF"] = "refs/heads/main"
             self.assertEqual(staging.decide(env, "cards"), ("", 42))
+            # Manual retry on main forces a fresh run instead of reusing staging.
             env["GITHUB_RUN_ATTEMPT"] = "2"
             self.assertEqual(staging.decide(env, "cards"), ("", None))
             env.update(GITHUB_RUN_ATTEMPT="1", GITHUB_EVENT_NAME="workflow_dispatch")
             self.assertEqual(staging.decide(env, "cards"), ("", None))
             get.assert_called_once()
+
+    def test_domain_health_verified_reuses_protected_staging_report(self):
+        dh_run = dict(
+            self.run_data,
+            id=77,
+            run_attempt=2,
+            path=".github/workflows/domain-health.yml",
+        )
+        artifacts = [{"name": "domain-health-report", "expired": False}]
+
+        def get(path):
+            if path == "branches/staging":
+                return self.branch
+            if path.startswith("actions/workflows/domain-health.yml/runs?"):
+                return {"workflow_runs": [dh_run]}
+            if path == "actions/runs/77/artifacts?per_page=100&page=1":
+                return {"total_count": len(artifacts), "artifacts": artifacts}
+            raise AssertionError(f"unexpected path {path}")
+
+        self.assertEqual(staging.domain_health_verified("repo", "tree", get), 77)
+        artifacts[0]["expired"] = True
+        self.assertIsNone(staging.domain_health_verified("repo", "tree", get))
+        artifacts[0]["expired"] = False
+        self.assertIsNone(staging.domain_health_verified("repo", "other-tree", get))
+
+    def test_application_rust_shard_routes_to_application_api_workflow(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(staging, "output", return_value="tree"), \
+                patch.object(staging, "fingerprint", return_value="key"), \
+                patch.object(staging, "evidence", return_value=91) as get:
+            env = dict(
+                GITHUB_EVENT_NAME="push",
+                GITHUB_REF="refs/heads/main",
+                GITHUB_REPOSITORY="Spellwake/spellwake",
+                GITHUB_RUN_ATTEMPT="1",
+                RUNNER_TEMP=tmp,
+                PROTECTED="true",
+            )
+            self.assertEqual(staging.decide(env, "application-rust"), ("", 91))
+            get.assert_called_once_with("Spellwake/spellwake", "tree", "key", workflow="application-api.yml")
+
+    def test_every_tested_application_binary_is_covered_by_application_api_workflow(self):
+        import re
+
+        repo_root = Path(__file__).resolve().parent.parent
+        workflow_text = (repo_root / ".github" / "workflows" / "application-api.yml").read_text(encoding="utf-8")
+        bin_dir = repo_root / "services" / "application" / "src" / "bin"
+        for src in sorted(bin_dir.glob("*.rs")):
+            text = src.read_text(encoding="utf-8")
+            if re.search(r"#\[(?:tokio::)?test\]", text):
+                self.assertIn(
+                    f"--bin {src.stem}",
+                    workflow_text,
+                    f"Tested binary {src.name} must be included in application-api.yml cargo test command",
+                )
 
     def test_runner_toolchain_profile_and_shard(self):
         env = dict(ImageOS="ubuntu", ImageVersion="1", RUNNER_OS="Linux", RUNNER_ARCH="X64")
@@ -306,17 +368,28 @@ class ScopeTests(unittest.TestCase):
         self.assertTrue(dispatch["mobile_emulators"])
         self.assertFalse(dispatch["tauri_native_check"])
 
-        # Backend/SQL/version-only staging or main push builds desktop packages, skips mobile emulators.
-        backend_files = [
+        # Pure backend/SQL-only staging or main push skips both desktop packages and mobile emulators.
+        backend_only = [
             "services/application/src/api.rs",
             "services/application/supabase/migrations/20261221070000_scale.sql",
+            "crates/engine/src/effects.rs",
+        ]
+        # Touching src-tauri version/host files builds desktop packages while still skipping mobile emulators.
+        desktop_version_bump = [
+            "services/application/src/api.rs",
             "src-tauri/tauri.conf.json",
             "src-tauri/Cargo.toml",
             "src-tauri/Cargo.lock",
         ]
         for ref in ("refs/heads/staging", "refs/heads/main"):
             env = dict(GITHUB_EVENT_NAME="push", GITHUB_REF=ref)
-            res = scope.compute_scope(env, changed_files=backend_files)
+            res_backend = scope.compute_scope(env, changed_files=backend_only)
+            self.assertTrue(res_backend["full"])
+            self.assertFalse(res_backend["desktop_packages"])
+            self.assertFalse(res_backend["mobile_emulators"])
+            self.assertFalse(res_backend["tauri_native_check"])
+
+            res = scope.compute_scope(env, changed_files=desktop_version_bump)
             self.assertTrue(res["full"])
             self.assertTrue(res["desktop_packages"])
             self.assertFalse(res["mobile_emulators"])

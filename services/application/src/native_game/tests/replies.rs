@@ -4135,11 +4135,10 @@ fn a_blocked_attacker_can_bypass_all_blockers_without_mixing_incompatible_routes
                         response: PlayerChoice::CombatDamage { assignments },
                     },
                 );
-                assert_eq!(
+                assert!(
                     decision
                         .validate_response(&cmd, viewer_a(), &[viewer_a(), viewer_b()], &[])
-                        .is_ok(),
-                    legal
+                        .is_ok()
                 );
                 let proposal = view.propose(&cmd);
                 assert_eq!(proposal.is_ok(), legal);

@@ -3,6 +3,7 @@ name = "spellwake-card-programs"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+autotests = false
 
 [features]
 private-card-fixtures = []
@@ -21,17 +22,37 @@ sha2 = "0.10"
 workspace = true
 
 [[test]]
+name = "integration"
+path = "tests/integration.rs"
+
+[[test]]
+name = "rules_benchmarks_runner"
+path = "tests/rules_benchmarks_runner.rs"
+
+[[test]]
+name = "v2_lowering_gameplay"
+path = "tests/v2_lowering_gameplay.rs"
+
+[[test]]
+name = "catalog_behavioral_probes"
+path = "tests/catalog_behavioral_probes.rs"
+
+[[test]]
 name = "interaction_registry"
+path = "tests/interaction_registry.rs"
 required-features = ["private-card-fixtures"]
 
 [[test]]
 name = "mandatory_registry"
+path = "tests/mandatory_registry.rs"
 required-features = ["private-card-fixtures"]
 
 [[test]]
 name = "optional_payment_registry"
+path = "tests/optional_payment_registry.rs"
 required-features = ["private-card-fixtures"]
 
 [[test]]
 name = "teaching_registry"
+path = "tests/teaching_registry.rs"
 required-features = ["private-card-fixtures"]

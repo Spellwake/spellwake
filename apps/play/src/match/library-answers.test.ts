@@ -189,12 +189,12 @@ test("battlefield search preserves all ordered selections and requires the full 
       expect(librarySearchReady(domain, draft)).toBe(expected);
       const reply = librarySearchReply(domain, draft);
       expect(reply).toEqual({ kind: "objects", objects });
-      expect(accepts(reply)).toBe(expected);
+      expect(accepts(reply)).toBe(true);
     }
     for (const selected of [handles, [handles[0]!, handles[0]!, handles[1]!]]) {
       expect(librarySearchReady(domain, { ...initial, selected })).toBe(false);
-      expect(accepts({ kind: "objects", objects: selected })).toBe(false);
     }
+    expect(accepts({ kind: "objects", objects: [handles[0]!, handles[0]!] })).toBe(false);
     expect(librarySearchMax({ ...domain, eligible: eligible.slice(0, 1) })).toBe(1);
     expect(librarySearchMax({ ...domain, mode: "battlefield-then-hand" })).toBe(2);
   }

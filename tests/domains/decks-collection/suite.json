@@ -105,7 +105,8 @@
           "--manifest-path",
           "services/application/Cargo.toml",
           "--test",
-          "cube_import"
+          "integration",
+          "cube_import::"
         ],
         "cwd": ".",
         "envExtra": {}

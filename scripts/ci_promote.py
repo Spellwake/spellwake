@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from typing import Callable
 
 from ci_production import check_append_only
+from ci_scope import desktop_packages_affected, detect_changed_files
 from ci_version import versioned_tree
 
 
@@ -253,7 +254,16 @@ def promote(
     version = None
     if direction == "dev-to-staging":
         main_sha = run(["git", "rev-parse", "origin/main"])
-        source_tree, version = versioned_tree(source_sha, target_sha, floor_refs=(main_sha,))
+        unbumped_tree, _ = versioned_tree(
+            source_sha, target_sha, floor_refs=(main_sha,), bump_version=False
+        )
+        changed_vs_main = detect_changed_files(
+            f"{main_sha}^{{tree}}", target_ref=unbumped_tree
+        )
+        bump_desktop = desktop_packages_affected(changed_vs_main)
+        source_tree, version = versioned_tree(
+            source_sha, target_sha, floor_refs=(main_sha,), bump_version=bump_desktop
+        )
 
     existing_parent: str | None = None
     existing_tree: str | None = None

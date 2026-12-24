@@ -36,6 +36,12 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { advanceFlame, cardLight, createLightGeometry, usesFlame } from "./playable-rim";
 import { libraryBackStage } from "./library-back";
+import {
+  isCardDiagnosticsEnabled,
+  registerLiveSceneDiagnostics,
+  type CardActorDiagnosticSnapshot,
+  type LiveSceneDiagnosticsSnapshot,
+} from "./card-diagnostics";
 import { createExileMarker, LIP_X, LIP_Y } from "./exile-marker";
 import {
   CARD_HEIGHT,
@@ -846,6 +852,8 @@ function placeStrikeActor(
 }
 
 type CardActor = {
+  actorInstanceId: number;
+  materialInstanceId: number;
   key: string;
   zone: LiveSceneCard["zone"];
   group: THREE.Group;
@@ -920,6 +928,12 @@ export function mountLiveMatchScene(
   const ownedGeometries = new Set<THREE.BufferGeometry>();
   const ownedMaterials = new Set<THREE.Material>();
   const ownedTextures = new Set<THREE.Texture>();
+  let nextActorInstanceId = 0;
+  let nextMaterialInstanceId = 0;
+  let diagActorsCreated = 0;
+  let diagActorsDisposed = 0;
+  let diagFullSceneRebuilds = 0;
+  let diagHoverFastPathUpdates = 0;
 
   const ownGeo = <T extends THREE.BufferGeometry>(g: T): T => {
     ownedGeometries.add(g);
@@ -2068,6 +2082,9 @@ export function mountLiveMatchScene(
   }
 
   function disposeActor(actor: CardActor) {
+    if (isCardDiagnosticsEnabled()) {
+      diagActorsDisposed += 1;
+    }
     actor.group.removeFromParent();
     if (actor.stackMesh) {
       actor.stackMesh.dispose();
@@ -2209,7 +2226,14 @@ export function mountLiveMatchScene(
     sourceGlow.position.z = rimMesh.position.z;
     sourceGlow.visible = false;
     group.add(sourceGlow);
+    const actorInstanceId = ++nextActorInstanceId;
+    const materialInstanceId = ++nextMaterialInstanceId;
+    if (isCardDiagnosticsEnabled()) {
+      diagActorsCreated += 1;
+    }
     return {
+      actorInstanceId,
+      materialInstanceId,
       layers,
       backLayer,
       backingLayer,
@@ -2513,6 +2537,9 @@ export function mountLiveMatchScene(
       const prevHovered = prevState?.hoveredKey ?? null;
       const nextHovered = state.hoveredKey;
       if (prevHovered === nextHovered) return;
+      if (isCardDiagnosticsEnabled()) {
+        diagHoverFastPathUpdates += 1;
+      }
       for (const key of [prevHovered, nextHovered]) {
         if (!key) continue;
         const actor = actors.get(key);
@@ -2551,6 +2578,9 @@ export function mountLiveMatchScene(
       return;
     }
 
+    if (isCardDiagnosticsEnabled()) {
+      diagFullSceneRebuilds += 1;
+    }
     boardShadowCheckNeeded = true;
     forceProject = true;
 
@@ -4449,7 +4479,67 @@ export function mountLiveMatchScene(
     signal: lifetime.signal,
   });
 
+  const unregisterDiagnostics = registerLiveSceneDiagnostics({
+    getSnapshot(): LiveSceneDiagnosticsSnapshot {
+      const actorSnapshots: CardActorDiagnosticSnapshot[] = [];
+      const actorsByKey: Record<string, CardActorDiagnosticSnapshot> = {};
+      for (const [key, actor] of actors) {
+        const card = lastCardsByKey.get(key);
+        const snap: CardActorDiagnosticSnapshot = {
+          key,
+          actorInstanceId: actor.actorInstanceId,
+          materialInstanceId: actor.materialInstanceId,
+          zone: actor.zone,
+          visible: actor.group.visible,
+          raised: actor.raised,
+          faceDown: actor.faceDown,
+          visualIdentity: card?.visualIdentity ?? null,
+          faceSourceKey: actor.faceSourceKey,
+          surfaceId: actor.surfaceId,
+          hasFoilLease: Boolean(actor.releaseFoil),
+          hasFaceDownOverlayMaterial: Boolean(actor.faceDownOverlayMaterial),
+          position: {
+            x: Number(actor.group.position.x.toFixed(4)),
+            y: Number(actor.group.position.y.toFixed(4)),
+            z: Number(actor.group.position.z.toFixed(4)),
+          },
+          scale: Number(actor.currentScale.toFixed(4)),
+        };
+        actorSnapshots.push(snap);
+        actorsByKey[key] = snap;
+      }
+      return {
+        actorsCreated: diagActorsCreated,
+        actorsDisposed: diagActorsDisposed,
+        activeActorCount: actors.size,
+        leavingActorCount: leaving.size,
+        fullSceneRebuilds: diagFullSceneRebuilds,
+        hoverFastPathUpdates: diagHoverFastPathUpdates,
+        memory: {
+          geometries: renderer.info.memory.geometries,
+          textures: renderer.info.memory.textures,
+          materials: ownedMaterials.size,
+          programs: renderer.info.programs?.length ?? 0,
+        },
+        ownedResources: {
+          geometries: ownedGeometries.size,
+          materials: ownedMaterials.size,
+          textures: ownedTextures.size,
+        },
+        actors: actorSnapshots,
+        actorsByKey,
+      };
+    },
+    resetCounters(): void {
+      diagActorsCreated = 0;
+      diagActorsDisposed = 0;
+      diagFullSceneRebuilds = 0;
+      diagHoverFastPathUpdates = 0;
+    },
+  });
+
   lifetime.add(() => {
+    unregisterDiagnostics();
     roomLoadAbort?.abort();
     loadedRoom?.dispose();
     loadedRoom = null;

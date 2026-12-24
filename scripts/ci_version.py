@@ -30,7 +30,7 @@ def next_version(dev, staging):
     return result
 
 
-def versioned_tree(source, target, floor_refs=()):
+def versioned_tree(source, target, floor_refs=(), *, bump_version=True):
     """Normalize only version fields to identify no-ops, then allocate one patch per merge."""
     with tempfile.TemporaryDirectory() as temp:
         env = dict(os.environ, GIT_INDEX_FILE=str(Path(temp) / "index"))
@@ -72,5 +72,7 @@ def versioned_tree(source, target, floor_refs=()):
             normalized = tree(base)
             if normalized == git("rev-parse", target + "^{tree}").decode().strip():
                 return normalized, base
+        if not bump_version and parse(dev) <= parse(floor):
+            return tree(floor), floor
         version = next_version(dev, floor)
         return tree(version), version
