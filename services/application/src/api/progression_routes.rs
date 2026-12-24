@@ -38,8 +38,40 @@ async fn read(state: ApiState, request: Request, seasons: bool) -> Response {
         return fail(StatusCode::BAD_REQUEST, "query", "invalid");
     }
     let cache = state.read_cache.clone();
+    if seasons {
+        let cache_key = format!("seasons:{:?}:{limit}", query.after);
+        if let Some(account_id) = cache.cached_account_id(&token)
+            && let Some(mut cached) = cache.get_shared_json(&cache_key)
+        {
+            cached["accountId"] = json!(account_id);
+            return (StatusCode::OK, Json(ApiResponse::Success { data: cached })).into_response();
+        }
+    } else {
+        let cache_key = format!("quests:{:?}:{limit}", query.after);
+        if let Some(account_id) = cache.cached_account_id(&token)
+            && let Some(cached) = cache.get_account_json(account_id, &cache_key)
+        {
+            return (StatusCode::OK, Json(ApiResponse::Success { data: cached })).into_response();
+        }
+    }
+    let lobby_permit = match cache.acquire_lobby_read_permit().await {
+        Ok(permit) => permit,
+        Err(()) => {
+            if !seasons {
+                let cache_key = format!("quests:{:?}:{limit}", query.after);
+                if let Some(account_id) = cache.cached_account_id(&token)
+                    && let Some(cached) = cache.get_account_json_any(account_id, &cache_key)
+                {
+                    return (StatusCode::OK, Json(ApiResponse::Success { data: cached }))
+                        .into_response();
+                }
+            }
+            return unavailable();
+        }
+    };
     state
         .blocking(move |config| {
+            let _lobby_permit = lobby_permit;
             if seasons {
                 let cache_key = format!("seasons:{:?}:{limit}", query.after);
                 if let Some(mut cached) = cache.get_shared_json(&cache_key) {
@@ -81,7 +113,6 @@ async fn read(state: ApiState, request: Request, seasons: bool) -> Response {
                 }
                 economy_routes::projection(result, None)
             } else {
-                let _lobby_permit = cache.try_acquire_lobby_read_permit();
                 let result = client.quests(&token, query.after, limit);
                 if let Some((account_id, cache_key)) = cached_account
                     && let Ok(ApiResponse::Success { ref data }) = result
@@ -112,13 +143,31 @@ pub(super) async fn ranks(State(state): State<ApiState>, request: Request) -> Re
     {
         return fail(StatusCode::BAD_REQUEST, "query", "invalid");
     }
+    let cache_key = format!(
+        "ranks:{:?}:{limit}:{:?}:{:?}",
+        query.after, query.format_id, query.season_id
+    );
     let cache = state.read_cache.clone();
+    if let Some(account_id) = cache.cached_account_id(&token)
+        && let Some(cached) = cache.get_account_json(account_id, &cache_key)
+    {
+        return (StatusCode::OK, Json(ApiResponse::Success { data: cached })).into_response();
+    }
+    let lobby_permit = match cache.acquire_lobby_read_permit().await {
+        Ok(permit) => permit,
+        Err(()) => {
+            if let Some(account_id) = cache.cached_account_id(&token)
+                && let Some(cached) = cache.get_account_json_any(account_id, &cache_key)
+            {
+                return (StatusCode::OK, Json(ApiResponse::Success { data: cached }))
+                    .into_response();
+            }
+            return unavailable();
+        }
+    };
     state
         .blocking(move |config| {
-            let cache_key = format!(
-                "ranks:{:?}:{limit}:{:?}:{:?}",
-                query.after, query.format_id, query.season_id
-            );
+            let _lobby_permit = lobby_permit;
             let cached_account = if cache.is_enabled() {
                 match cache.verify_active_caller_account(config, &token) {
                     Ok(account_id) => {
@@ -133,7 +182,6 @@ pub(super) async fn ranks(State(state): State<ApiState>, request: Request) -> Re
             } else {
                 None
             };
-            let _lobby_permit = cache.try_acquire_lobby_read_permit();
             let result = config.actor().and_then(|client| {
                 client.ranks(&token, query.after, limit, query.format_id, query.season_id)
             });

@@ -295,10 +295,20 @@ pub(super) async fn formats(State(state): State<ApiState>, request: Request) -> 
     if !(1..=100).contains(&limit) || query.after.is_some_and(|id| id.is_nil()) {
         return fail(StatusCode::BAD_REQUEST, "query", "invalid");
     }
+    let cache_key = format!("formats:{:?}:{limit}", query.after);
     let cache = state.read_cache.clone();
+    if cache.cached_account_id(&token).is_some()
+        && let Some(cached) = cache.get_shared_json(&cache_key)
+    {
+        return (StatusCode::OK, Json(ApiResponse::Success { data: cached })).into_response();
+    }
+    let lobby_permit = match cache.acquire_lobby_read_permit().await {
+        Ok(permit) => permit,
+        Err(()) => return unavailable(),
+    };
     state
         .blocking(move |config| {
-            let cache_key = format!("formats:{:?}:{limit}", query.after);
+            let _lobby_permit = lobby_permit;
             if let Some(cached) = cache.get_shared_json(&cache_key) {
                 if let Err(resp) = cache.verify_active_caller(config, &token) {
                     return resp;

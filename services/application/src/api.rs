@@ -2210,10 +2210,28 @@ async fn deck_library(State(state): State<ApiState>, request: Request) -> Respon
     if !(1..=100).contains(&limit) || query.after.is_some_and(|id| id.is_nil()) {
         return fail(StatusCode::BAD_REQUEST, "query", "invalid");
     }
+    let cache_key = format!("decks:{:?}:{limit}", query.after);
     let cache = state.read_cache.clone();
+    if let Some(account_id) = cache.cached_account_id(&token)
+        && let Some(cached) = cache.get_account_json(account_id, &cache_key)
+    {
+        return (StatusCode::OK, Json(ApiResponse::Success { data: cached })).into_response();
+    }
+    let lobby_permit = match cache.acquire_lobby_read_permit().await {
+        Ok(permit) => permit,
+        Err(()) => {
+            if let Some(account_id) = cache.cached_account_id(&token)
+                && let Some(cached) = cache.get_account_json_any(account_id, &cache_key)
+            {
+                return (StatusCode::OK, Json(ApiResponse::Success { data: cached }))
+                    .into_response();
+            }
+            return unavailable();
+        }
+    };
     state
         .blocking(move |config| {
-            let cache_key = format!("decks:{:?}:{limit}", query.after);
+            let _lobby_permit = lobby_permit;
             let cached_account = if cache.is_enabled() {
                 match cache.verify_active_caller_account(config, &token) {
                     Ok(account_id) => {
@@ -2228,7 +2246,6 @@ async fn deck_library(State(state): State<ApiState>, request: Request) -> Respon
             } else {
                 None
             };
-            let _lobby_permit = cache.try_acquire_lobby_read_permit();
             match config
                 .actor()
                 .and_then(|client| client.deck_library(&token, query.after, limit))

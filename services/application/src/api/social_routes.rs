@@ -89,6 +89,16 @@ pub(super) async fn presence(State(state): State<ApiState>, input: Request) -> R
         Err(_) => return private(fail(StatusCode::BAD_REQUEST, "body", "invalid")),
     };
     let cache = state.read_cache.clone();
+    if cache.is_enabled()
+        && body.status != PresenceStatus::Offline
+        && let Some(account_id) = cache.cached_account_id(&token)
+        && cache.is_recent_presence(account_id, body.status)
+    {
+        return private(success(json!({
+            "accountId": account_id,
+            "status": body.status,
+        })));
+    }
     state
         .blocking(move |config| {
             let mut presence_permit = None;
