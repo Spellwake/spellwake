@@ -2,10 +2,12 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ComponentProps,
   type ReactNode,
 } from "react";
+import type { LiveMatchSceneHandle } from "@spellwake/game-scene";
 import type {
   PlayerObject,
   PlayerSnapshot,
@@ -30,6 +32,13 @@ import { CardInspectOverlay } from "./CardInspectOverlay";
 import { FoldedStackBrowser } from "./FoldedStackBrowser";
 import { MatchGlobalTrailing } from "./MatchGlobalTrailing";
 import { MatchLoadingScreen } from "./MatchLoadingScreen";
+import {
+  PhysicalInspectChrome,
+  buildPhysicalInspectionState,
+  computePhysicalInspectLayout,
+} from "./PhysicalInspectChrome";
+import { cardDetails } from "./CardCounters";
+import { inspectionFacts } from "../../match/battlefield-stats";
 import { resolveDeckSleeve } from "../../cosmetics/sleeve-catalog";
 import { usePaintedSleeveDataUrl } from "../../cosmetics/use-painted-sleeve";
 import { MAGIC_CARD_BACK_URL } from "../../cosmetics/card-backs";
@@ -108,14 +117,18 @@ export function useGameView(
     | { stack: string; handle?: never; role?: never }
   ) & {
     rect?: DOMRect | undefined;
+    source?: "table" | "pile" | undefined;
   } | null>(null);
   const [pile, setPile] = useState<BrowsedPile | null>(null);
   // A group belongs to a single frame. Zone browsers follow later revisions.
   useEffect(() => {
     setPile((current) => (current && "cards" in current ? null : current));
   }, [snapshot.throughEventSequence]);
-  const handleCardInspect = (obj: PlayerObject, rect?: DOMRect) =>
-    setInspection({ handle: obj.handle, rect });
+  const handleCardInspect = (
+    obj: PlayerObject,
+    rect?: DOMRect,
+    source: "table" | "pile" = "table",
+  ) => setInspection({ handle: obj.handle, rect, source });
   const openPile = (next: BrowsedPile) => {
     beforePile?.();
     setPile(next);
@@ -277,6 +290,27 @@ export function GameExperience({
     tableView,
     previewView,
   } = view;
+  const tableSceneRef = useRef<LiveMatchSceneHandle | null>(null);
+  const playOnSceneHandle = play?.table.onSceneHandle;
+  const handleSceneHandle = useCallback(
+    (handle: LiveMatchSceneHandle | null) => {
+      tableSceneRef.current = handle;
+      playOnSceneHandle?.(handle);
+    },
+    [playOnSceneHandle],
+  );
+  const [viewport, setViewport] = useState(() => ({
+    width: typeof window !== "undefined" ? window.innerWidth : 1280,
+    height: typeof window !== "undefined" ? window.innerHeight : 720,
+  }));
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onResize = () =>
+      setViewport({ width: window.innerWidth, height: window.innerHeight });
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+  const [inspectFlipped, setInspectFlipped] = useState(false);
   const [progress, setProgress] = useState(0.14);
   useEffect(() => setProgress(0.14), [request.manifestUrl]);
   const onProgress = useCallback((fraction: number) => {
@@ -347,6 +381,115 @@ export function GameExperience({
     inset,
   ].join(":");
   const visit = (seatId: string) => camera.visit({ kind: "seat", seatId });
+
+  const candidatePhysicalKey =
+    !stackEntry && !pileView && inspection?.source !== "pile" && !play?.table.presentingHand
+      ? inspection?.role && view.kingdomFace
+        ? `${snapshot.viewerSeatId}:role`
+        : inspected?.handle ?? null
+      : null;
+  const isPhysicalTabletopInspect = Boolean(
+    candidatePhysicalKey &&
+      tableSceneRef.current?.hasCardActor(candidatePhysicalKey),
+  );
+  const physicalInspectKey = isPhysicalTabletopInspect
+    ? candidatePhysicalKey
+    : null;
+  useEffect(() => {
+    setInspectFlipped(false);
+  }, [physicalInspectKey]);
+
+  const inspectedOnBattlefield =
+    Boolean(inspected) &&
+    resolveObjectZoneType(snapshot, inspected!) === "battlefield";
+  const physicalPrint =
+    isPhysicalTabletopInspect && inspected
+      ? visiblePrint(prints, inspected)
+      : undefined;
+  const physicalCanFlip = Boolean(
+    isPhysicalTabletopInspect &&
+      inspected &&
+      inspected.identity.kind === "known" &&
+      (Boolean(physicalPrint?.backUrl) || Boolean(inspected.faceDown)),
+  );
+  const physicalLandscape = Boolean(
+    isPhysicalTabletopInspect && physicalPrint?.layout === "planar",
+  );
+  const physicalHasActions = Boolean(
+    isPhysicalTabletopInspect &&
+      inspected &&
+      play?.inspect.hasPriority &&
+      ((play.inspect.abilities?.length ?? 0) > 0 ||
+        Boolean(play.inspect.canCastOrPlay && play.inspect.onCastOrPlay) ||
+        ((play.inspect.specialActions?.length ?? 0) > 0 &&
+          Boolean(play.inspect.onSpecialAction))),
+  );
+  const physicalHasDetails = useMemo(() => {
+    if (!isPhysicalTabletopInspect) return false;
+    if (physicalHasActions) return true;
+    if (!inspected) return false;
+    const facts = inspectionFacts(inspected, inspectedOnBattlefield, seatNames);
+    return Boolean(
+      cardDetails(
+        inspected,
+        inspectedOnBattlefield,
+        reconstructed.activeDescriptors.get(inspected.handle),
+        facts,
+      ),
+    );
+  }, [
+    isPhysicalTabletopInspect,
+    physicalHasActions,
+    inspected,
+    inspectedOnBattlefield,
+    seatNames,
+    reconstructed.activeDescriptors,
+  ]);
+  const physicalInspectLayout = useMemo(
+    () =>
+      computePhysicalInspectLayout({
+        viewportWidth: viewport.width,
+        viewportHeight: viewport.height,
+        landscape: physicalLandscape,
+        hasActions: physicalHasActions,
+        hasDetails: physicalHasDetails,
+      }),
+    [
+      viewport.width,
+      viewport.height,
+      physicalLandscape,
+      physicalHasActions,
+      physicalHasDetails,
+    ],
+  );
+  const physicalInspection = useMemo(
+    () =>
+      physicalInspectKey
+        ? buildPhysicalInspectionState({
+            key: physicalInspectKey,
+            flipped: inspectFlipped,
+            layout: physicalInspectLayout,
+          })
+        : null,
+    [physicalInspectKey, inspectFlipped, physicalInspectLayout],
+  );
+  const handlePhysicalPointerTilt = useCallback((nx: number, ny: number) => {
+    tableSceneRef.current?.setInspectionPointer(nx, ny);
+  }, []);
+  const getPhysicalProjectedRect = useCallback(
+    () =>
+      physicalInspectKey
+        ? (tableSceneRef.current?.getProjectedCardRect(physicalInspectKey) ?? null)
+        : null,
+    [physicalInspectKey],
+  );
+  const closeInspection = useCallback(() => {
+    view.setInspection(null);
+  }, [view.setInspection]);
+  const handlePileCardInspect = useCallback(
+    (obj: PlayerObject, rect?: DOMRect) => handleCardInspect(obj, rect, "pile"),
+    [handleCardInspect],
+  );
   return (
     <>
       {!play?.table.prepared && (
@@ -425,14 +568,16 @@ export function GameExperience({
           onRoomFailure={room.onFailure}
           onReadyChange={setReady}
           onLoadProgress={onProgress}
-          inspectingHandle={inspection?.handle}
+          inspectingHandle={isPhysicalTabletopInspect ? undefined : inspection?.handle}
+          physicalInspection={physicalInspection}
           onCardInspect={handleCardInspect}
-          onInspectRole={rect => view.setInspection({ role: true, rect })}
+          onInspectRole={rect => view.setInspection({ role: true, rect, source: "table" })}
           onPile={(zone, seatId, back) => openPile({ zone, seatId, back })}
           {...(play?.table ?? {
             onCard: (obj: PlayerObject, _zone: string, rect: DOMRect) =>
-              handleCardInspect(obj, rect),
+              handleCardInspect(obj, rect, "table"),
           })}
+          onSceneHandle={handleSceneHandle}
           marks={play?.table.marks ?? reading.marks}
         />
         <CombatLines lines={combatLines} follow={follow} />
@@ -456,28 +601,53 @@ export function GameExperience({
         />
         {children}
       </ImmersiveFrame>
-      <CardInspectOverlay
-        object={inspectObject}
-        seatNames={seatNames}
-        stackCard={stackCard}
-        roleCard={inspection?.role ? view.kingdomFace : undefined}
-        onBattlefield={!!inspected && resolveObjectZoneType(snapshot, inspected) === "battlefield"}
-        sourceRect={inspection?.rect}
-        prints={prints}
-        fromPile={Boolean(pileView)}
-        artUrl={concealed ? publicFaceDownUrl
-          : inspectObject ? effectiveFaceOf(inspectObject) : undefined}
-        faceDownBackUrl={inspectObject?.faceDown ? publicFaceDownUrl : undefined}
-        reconstructedDescriptor={
-          inspected ? reconstructed.activeDescriptors.get(inspected.handle) : undefined
-        }
-        {...(!stackCard && play?.inspect ? play.inspect : {
-          hasPriority: false,
-          commandPending: false,
-          onActivateAbility: () => undefined,
-        })}
-        onClose={() => view.setInspection(null)}
-      />
+      {isPhysicalTabletopInspect && physicalInspectKey ? (
+        <PhysicalInspectChrome
+          inspectKey={physicalInspectKey}
+          object={inspected}
+          roleCard={inspection?.role ? view.kingdomFace : undefined}
+          seatNames={seatNames}
+          onBattlefield={inspectedOnBattlefield}
+          reconstructedDescriptor={
+            inspected ? reconstructed.activeDescriptors.get(inspected.handle) : undefined
+          }
+          layout={physicalInspectLayout}
+          canFlip={physicalCanFlip}
+          flipped={inspectFlipped}
+          onToggleFlip={() => setInspectFlipped((current) => !current)}
+          onPointerTilt={handlePhysicalPointerTilt}
+          getProjectedRect={getPhysicalProjectedRect}
+          {...(play?.inspect ?? {
+            hasPriority: false,
+            commandPending: false,
+            onActivateAbility: () => undefined,
+          })}
+          onClose={closeInspection}
+        />
+      ) : (
+        <CardInspectOverlay
+          object={inspectObject}
+          seatNames={seatNames}
+          stackCard={stackCard}
+          roleCard={inspection?.role ? view.kingdomFace : undefined}
+          onBattlefield={inspectedOnBattlefield}
+          sourceRect={inspection?.rect}
+          prints={prints}
+          fromPile={Boolean(pileView)}
+          artUrl={concealed ? publicFaceDownUrl
+            : inspectObject ? effectiveFaceOf(inspectObject) : undefined}
+          faceDownBackUrl={inspectObject?.faceDown ? publicFaceDownUrl : undefined}
+          reconstructedDescriptor={
+            inspected ? reconstructed.activeDescriptors.get(inspected.handle) : undefined
+          }
+          {...(!stackCard && play?.inspect ? play.inspect : {
+            hasPriority: false,
+            commandPending: false,
+            onActivateAbility: () => undefined,
+          })}
+          onClose={closeInspection}
+        />
+      )}
       <FoldedStackBrowser
         open={pileView !== null}
         title={pileView?.title ?? "Zone"}
@@ -496,10 +666,10 @@ export function GameExperience({
         }
         libraryBack={pile && "zone" in pile ? pile.back : undefined}
         reducedMotion={preferences.spikeFastMode}
-        onInspectCard={handleCardInspect}
+        onInspectCard={handlePileCardInspect}
         onSelectCard={(object, rect) => {
           if (play?.onPileTarget?.(object, rect)) view.setPile(null);
-          else handleCardInspect(object, rect);
+          else handlePileCardInspect(object, rect);
         }}
         onClose={() => view.setPile(null)}
       />

@@ -260,6 +260,7 @@ fn prepare(
                     &actor,
                     scope.game_id,
                     scope.context_id,
+                    update,
                 ) {
                     let cursor = IssuedNativeCursor::from_ram(
                         ram.snapshot.basis.clone(),
@@ -308,12 +309,21 @@ fn prepare(
                             fresh
                         }
                     };
-                    let frame = PlayerStreamFrame::Snapshot {
+                    let mut frame = PlayerStreamFrame::Snapshot {
                         snapshot: Box::new(native_view_routes::participant_snapshot(ram.snapshot)),
                         cursor: public,
                         presentation: appearance,
                     };
-                    encode(&frame)?;
+                    if encode(&frame).is_err() {
+                        if let PlayerStreamFrame::Snapshot { snapshot, .. } = &mut frame {
+                            snapshot.movements =
+                                Some(crate::native_game::movements::reset_movement_batch(
+                                    snapshot.through_event_sequence.clone(),
+                                    crate::player_wire::PlayerMovementContinuityMode::SnapshotReset,
+                                ));
+                        }
+                        encode(&frame)?;
+                    }
                     actor
                         .ensure_unexpired()
                         .map_err(|e| Box::new(actor_error(e)))?;
@@ -346,7 +356,7 @@ fn prepare(
                         .validate_current(access)
                         .map_err(|_| unavailable_failure())?;
                     let public = cursor.cursor();
-                    if let Some(prior) = prior {
+                    if let Some(ref prior) = prior {
                         public
                             .validate_progress_from(&prior.cursor())
                             .map_err(|_| cursor_failure())?;
@@ -378,15 +388,33 @@ fn prepare(
                             fresh
                         }
                     };
-                    let frame = PlayerStreamFrame::Snapshot {
-                        snapshot: Box::new(native_view_routes::participant_snapshot(
-                            issued.into_snapshot(),
-                        )),
+                    let allow_forward = update || prior.is_some();
+                    let mut snapshot =
+                        native_view_routes::participant_snapshot(issued.view().snapshot().clone());
+                    runtime.attach_movements_for_scope_deferred(
+                        issued.view().scope(),
+                        &mut snapshot,
+                        crate::native_game::NativeDisclosure::LiveParticipant,
+                        None,
+                        allow_forward,
+                        crate::player_wire::PlayerMovementContinuityMode::SnapshotReset,
+                    );
+                    let mut frame = PlayerStreamFrame::Snapshot {
+                        snapshot: Box::new(snapshot),
                         cursor: public,
                         presentation: appearance,
                     };
                     // Before headers, validate the actual complete record's serialized bound.
-                    encode(&frame)?;
+                    if encode(&frame).is_err() {
+                        if let PlayerStreamFrame::Snapshot { snapshot, .. } = &mut frame {
+                            snapshot.movements =
+                                Some(crate::native_game::movements::reset_movement_batch(
+                                    snapshot.through_event_sequence.clone(),
+                                    crate::player_wire::PlayerMovementContinuityMode::SnapshotReset,
+                                ));
+                        }
+                        encode(&frame)?;
+                    }
                     Ok((frame, access.clone(), roster, cursor))
                 })();
                 // Even a composition refusal renews the original bearer. The shared scope
@@ -458,6 +486,19 @@ fn renew(
         return Err(unavailable_failure());
     };
     *presentation = appearance?;
+    if encode(&prepared.frame).is_err() {
+        if let PlayerStreamFrame::Snapshot { snapshot, .. } = &mut prepared.frame {
+            snapshot.movements = Some(crate::native_game::movements::reset_movement_batch(
+                snapshot.through_event_sequence.clone(),
+                crate::player_wire::PlayerMovementContinuityMode::SnapshotReset,
+            ));
+        }
+        if encode(&prepared.frame).is_err()
+            && let PlayerStreamFrame::Snapshot { snapshot, .. } = &mut prepared.frame
+        {
+            snapshot.movements = None;
+        }
+    }
     let delivered = finish(prepared.frame, prepared.cursor, fresh)?;
     if let Some(runtime) = &config.native_views {
         runtime.archive_after_delivery(

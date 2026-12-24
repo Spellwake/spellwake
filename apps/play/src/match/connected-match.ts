@@ -80,6 +80,11 @@ import { canReopenStream, streamWatchdog, waitToReconnect, HEARTBEAT_STALE_MS } 
 import { coversBasis, sameView, staleSnapshot, waitingOnTable } from "./snapshot-progress";
 import { catchUpFinalView } from "./terminal-snapshot";
 import { checkConnectedView, recoverConnectedMatch } from "./connected-match-recovery";
+import {
+  MovementReconciler,
+  type MovementDeliveryKind,
+  type ReconciledMovementFrame,
+} from "./movement-reconciler";
 
 type ActiveGameTarget = {
   matchId: string | null;
@@ -313,6 +318,11 @@ export function useConnectedMatch(
       : undefined
   ), [baseSnapshot, loadedPrices]);
   const latestSnapshot = useRef<PlayerSnapshot | null>(null);
+  const movementReconcilerRef = useRef<MovementReconciler | null>(null);
+  if (!movementReconcilerRef.current) {
+    movementReconcilerRef.current = new MovementReconciler();
+  }
+  const [movementFrame, setMovementFrame] = useState<ReconciledMovementFrame | null>(null);
   const submitting = useRef(false);
   const awaitingView = useRef<{
     basis: PlayerSnapshot["basis"];
@@ -320,18 +330,25 @@ export function useConnectedMatch(
     onCovered?: () => void;
   } | null>(null);
   // A direct read, reconnect and stream can complete in any order.
-  const receiveSnapshot = useCallback((next: PlayerSnapshot) => {
-    const previous = latestSnapshot.current;
-    if (previous && staleSnapshot(previous, next)) return previous;
-    latestSnapshot.current = next;
-    setSnapshot(next);
-    const pending = awaitingView.current;
-    if (pending && coversBasis(next, pending.basis)) {
-      pending.onCovered?.();
-      pending.controller.abort();
-    }
-    return next;
-  }, []);
+  // Route every incoming snapshot through the single unified MovementReconciler.
+  const receiveSnapshot = useCallback(
+    (next: PlayerSnapshot, delivery: MovementDeliveryKind = "live") => {
+      const previous = latestSnapshot.current;
+      if (previous && staleSnapshot(previous, next)) return previous;
+      const frame = movementReconcilerRef.current!.reconcile(next, { delivery });
+      if (!frame.applied) return previous ?? next;
+      latestSnapshot.current = next;
+      setSnapshot(next);
+      setMovementFrame(frame);
+      const pending = awaitingView.current;
+      if (pending && coversBasis(next, pending.basis)) {
+        pending.onCovered?.();
+        pending.controller.abort();
+      }
+      return next;
+    },
+    [],
+  );
   const [lastServerSyncAtMs, setLastServerSyncAtMs] = useState(Date.now);
   const [connectionState, setConnectionState] =
     useState<MatchConnectionState>("connecting");
@@ -464,7 +481,9 @@ export function useConnectedMatch(
     if (!started || !matchId) return;
     cursorRef.current = null;
     latestSnapshot.current = null;
+    movementReconcilerRef.current?.reset();
     setSnapshot(null);
+    setMovementFrame(null);
     setSeatAppearances(new Map());
     setConnectionState("connecting");
     setFollowed({
@@ -582,7 +601,7 @@ export function useConnectedMatch(
             current: () => latestSnapshot.current,
             cursor: cursorRef.current,
             publish: (view, cursor) => {
-              receiveSnapshot(view);
+              receiveSnapshot(view, cursorRef.current ? "reconnect" : "live");
               cursorRef.current = cursor;
               confirmActivity();
             },
@@ -637,7 +656,7 @@ export function useConnectedMatch(
                   return;
                 }
                 setSeatAppearances(seatAppearanceMap(frame.presentation));
-                receiveSnapshot(frame.snapshot);
+                receiveSnapshot(frame.snapshot, "stream");
                 cursorRef.current = frame.cursor;
                 activity();
               },
@@ -1355,7 +1374,7 @@ export function useConnectedMatch(
           inlineSnapshot?: PlayerSnapshot,
         ) => {
           if (inlineSnapshot && sameView(inlineSnapshot, current)) {
-            current = receiveSnapshot(inlineSnapshot);
+            current = receiveSnapshot(inlineSnapshot, "command");
             if (!accepted || coversBasis(current, accepted)) return true;
           }
           const observed = () => {
@@ -1822,6 +1841,7 @@ export function useConnectedMatch(
     ...(formatName ? { formatName } : {}),
     ...(isSingleGame !== undefined ? { isSingleGame } : {}),
     snapshot,
+    ...(movementFrame ? { movementFrame } : {}),
     ...(opening?.gameId === target.gameId ? {
       opening: {
         ...opening,

@@ -688,26 +688,27 @@ await withPlayE2eRuntime(
                     ?.parentElement?.getAttribute("data-anchor") !== anchor), strips);
                 assertCondition(!missed.length, "Lost hand hit strips " + JSON.stringify(missed));
                 const card = page.locator(`[data-anchor="card:${source}"] > button[data-playable="true"]`);
-                const zoom = page.locator("[data-zoom-card]").first();
+                const inspect = page.locator(`[data-physical-inspect="${source}"]`).first();
                 assertCondition(await card.evaluate(el => getComputedStyle(el).cursor === "grab"),
                   "Hand card is missing the grab cursor");
                 await card.click({ timeout: 15_000 });
-                await zoom.waitFor({ timeout: 15_000 });
+                await inspect.waitFor({ timeout: 15_000 });
+                assertCondition(!await page.locator("[data-zoom-card]").count(),
+                  "Tabletop inspection must use the physical 3D actor without mounting CardZoomOverlay");
                 assertCondition(!await page.locator("[data-cast-handle]").count(), "Inspecting started a cast");
                 if (!fromInspection) {
-                  const surface = zoom.locator("[data-card-tilt]");
+                  const surface = inspect.locator("[data-physical-inspect-card]");
                   await surface.hover();
                   const box = await surface.boundingBox();
-                  if (!box) throw new Error("Missing card tilt surface");
+                  if (!box) throw new Error("Missing physical inspect hit surface");
                   for (const offset of [0, 2, 4]) {
                     await page.mouse.move(box.x + box.width * .75 + offset, box.y + box.height * .5);
                     const stable = await surface.evaluate(el =>
-                      getComputedStyle(el).cursor === "grab" && el.matches(":hover") &&
-                      !!el.querySelector<HTMLElement>("[data-card-face]")?.style.transform);
-                    assertCondition(stable, "Mouse movement reset the inspected face");
+                      getComputedStyle(el).cursor === "grab" && el.matches(":hover"));
+                    assertCondition(stable, "Mouse movement reset the physical inspected card surface");
                   }
                   await page.keyboard.press("Escape");
-                  await zoom.waitFor({ state: "hidden", timeout: 10_000 });
+                  await inspect.waitFor({ state: "hidden", timeout: 10_000 });
                   await page.mouse.move(60, 100);
                   const slot = await card.boundingBox();
                   if (!slot) throw new Error("Lost the hand slot after inspection");
@@ -781,7 +782,7 @@ await withPlayE2eRuntime(
                 await front.waitFor({ timeout: 15_000 });
                 const { first, before, flying } = await observer.evaluate(o => o.first);
                 await observer.dispose();
-                await zoom.waitFor({ state: "hidden", timeout: 10_000 });
+                await inspect.waitFor({ state: "hidden", timeout: 10_000 });
                 assertCondition(flying, "Missing cast handoff " + JSON.stringify({ before, first }));
                 assertCondition(Math.hypot(before.x - first.x, before.y - first.y, before.width - first.width) < 6,
                   "Cast jumped on acceptance " + JSON.stringify({ before, first }));

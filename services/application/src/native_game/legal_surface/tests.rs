@@ -744,6 +744,7 @@ fn empty_snapshot_with_pool(pool: BTreeMap<ManaColor, u32>) -> PlayerSnapshot {
         has_priority_action: None,
         planechase: None,
         archenemy: None,
+        movements: None,
         through_event_sequence: 1u64.into(),
     }
 }

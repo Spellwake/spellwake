@@ -19,6 +19,7 @@ import type { Portrait } from "../account/account-sources";
 import type { SourceGap } from "../decks/deck-sources";
 import type { CastOffer } from "./cast-draft";
 import type { MatchPrints } from "./match-prints";
+import type { ReconciledMovementFrame } from "./movement-reconciler";
 import type { PrintedModes } from "./printed-modes";
 import type { SideboardCard } from "./sideboard";
 
@@ -139,6 +140,8 @@ export type MatchSource =
       /** True for single-game matches (BO1 / Commander), false for multi-game series (BO3/BO5). */
       isSingleGame?: boolean;
       snapshot: PlayerSnapshot;
+      /** Authoritative reconciled visual-identity & movement frame for the current snapshot. */
+      movementFrame?: ReconciledMovementFrame;
       opening?: TableOpening;
       seatPets?: ReadonlyMap<string, string>;
       seatAppearances?: ReadonlyMap<string, AppearanceSelection>;

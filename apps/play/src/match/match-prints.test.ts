@@ -3,7 +3,7 @@ import type { PlayerObject } from "@spellwake/application-contracts";
 import { previewSnapshot } from "./preview-table";
 import { seatBoard } from "./table-model";
 import { FOIL_ONLY_FINISHES } from "../cosmetics/card-foils";
-import { customMatchPrint, matchPrint, missingCopyNames, visibleMatchPrints, visiblePrint } from "./match-prints";
+import { customMatchPrint, matchPrint, missingCopyNames, visibleFaceUrl, visibleMatchPrints, visiblePrint } from "./match-prints";
 
 const print = (finish: string, promoTypes?: string[]) =>
   matchPrint({
@@ -183,6 +183,12 @@ describe("match printings", () => {
 
     const baseDfc = card("dfc-id");
     if (baseDfc.identity.kind !== "known") throw new Error("expected known");
+    const frontDfc = {
+      identity: {
+        ...baseDfc.identity,
+        characteristics: { ...baseDfc.identity.characteristics, name: "Delver of Secrets" },
+      },
+    };
     const transformedDfc = {
       identity: {
         ...baseDfc.identity,
@@ -190,6 +196,28 @@ describe("match printings", () => {
       },
     };
     expect(visiblePrint(prints, transformedDfc)).toBe(dfcPrint);
+    const oppositeFace = {
+      name: "Delver of Secrets",
+      typeLine: "Creature — Human Wizard",
+      rulesText: "",
+      manaCost: "{U}",
+      printedPower: "1",
+      printedToughness: "1",
+      printedLoyalty: null,
+    };
+    expect(visibleFaceUrl(prints, frontDfc)).toBe(dfcPrint.url ?? undefined);
+    expect(
+      visibleFaceUrl(prints, {
+        ...transformedDfc,
+        transformFace: { backFaceUp: true, opposite: oppositeFace },
+      }),
+    ).toBe(dfcPrint.backUrl ?? undefined);
+    expect(
+      visibleFaceUrl(prints, {
+        ...frontDfc,
+        transformFace: { backFaceUp: false, opposite: oppositeFace },
+      }),
+    ).toBe(dfcPrint.url ?? undefined);
   });
 });
 

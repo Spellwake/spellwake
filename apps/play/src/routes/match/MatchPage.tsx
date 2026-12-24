@@ -1,7 +1,7 @@
 import { attackCostPayment, resolutionPool } from "../../match/decision-drafts";
 import { usePaymentRail } from "./use-payment-rail";
 import { useDecisionHistory } from "./use-decision-history";
-import { visiblePrint } from "../../match/match-prints";
+import { visibleFaceUrl } from "../../match/match-prints";
 import { useReconstructedCardFaces } from "../../match/reconstructed-card";
 import {
   useCallback,
@@ -1015,12 +1015,8 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
           source.customFaceByRevisionId?.get(obj.identity.customCardRevisionId))
         : undefined;
       if (customUrl) return customUrl;
-      const print = visiblePrint(prints, obj);
-      if (obj.transformFace?.backFaceUp && print?.backUrl) {
-        return print.backUrl;
-      }
       return (
-        print?.url ??
+        visibleFaceUrl(prints, obj) ??
         source.faceByName?.get(obj.identity.characteristics.name)
       );
     },
@@ -1429,10 +1425,13 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
   useEffect(() => {
     if (!source.commandPending && !manaChoices) setManaOrigin(null);
   }, [source.commandPending, manaChoices]);
-  const playableNow = (object: PlayerObject) =>
-    canStartAction &&
-    !source.commandPending &&
-    isOfferedPlayable(object, snapshot, casting.playable);
+  const playableNow = useCallback(
+    (object: PlayerObject) =>
+      canStartAction &&
+      !source.commandPending &&
+      isOfferedPlayable(object, snapshot, casting.playable),
+    [canStartAction, source.commandPending, snapshot, casting.playable],
+  );
   // Both mouse buttons and keyboard inspection use this same action set.
   const availableActions = (inspected: PlayerObject) => {
     const staged = plan?.some(t => t.source === inspected.handle);
@@ -1860,7 +1859,7 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
     setChatOpen(!chatOpen);
   };
   const inspectFocused = (handle: string) => {
-    if (objectByHandle.has(handle)) setInspection({ handle });
+    if (objectByHandle.has(handle)) setInspection({ handle, source: "table" });
   };
   const runPriority = (command: PriorityShortcutCommand) => {
     if (command.kind === "pass_or_resolve") {

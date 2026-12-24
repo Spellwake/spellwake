@@ -98,10 +98,19 @@ pub(super) async fn read(
                             // View. Its loader already checked native projection/registry facts;
                             // never manufacture PlayerProjectionFacts from response/request copies.
                             pending = access.pending_archive();
+                            let mut snapshot = native_view_routes::participant_snapshot(
+                                issued.view().snapshot().clone(),
+                            );
+                            runtime.attach_movements_for_scope_deferred(
+                                issued.view().scope(),
+                                &mut snapshot,
+                                crate::native_game::NativeDisclosure::LiveParticipant,
+                                None,
+                                false,
+                                crate::player_wire::PlayerMovementContinuityMode::SnapshotReset,
+                            );
                             success(PlayerReconnect {
-                                snapshot: native_view_routes::participant_snapshot(
-                                    issued.into_snapshot(),
-                                ),
+                                snapshot,
                                 cursor: public,
                                 receipts: data,
                             })

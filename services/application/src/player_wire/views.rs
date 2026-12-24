@@ -1454,6 +1454,13 @@ pub struct PlayerSnapshot {
     pub planechase: Option<PlayerPlanechase>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub archenemy: Option<PlayerArchenemy>,
+    /// Authoritative viewer-safe movement transitions covering `(fromEventSequence, throughEventSequence]`.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::provider_json::optional_object"
+    )]
+    pub movements: Option<PlayerMovementBatch>,
     pub through_event_sequence: Amount,
 }
 impl PlayerSnapshot {
@@ -2576,6 +2583,11 @@ impl PlayerSnapshot {
                     return false;
                 }
             }
+        }
+        if let Some(movements) = &self.movements
+            && !movements.valid(&self.through_event_sequence, &objects, &stack, f.roster)
+        {
+            return false;
         }
         true
     }
