@@ -113,5 +113,54 @@ class StagingWorkflowGateTests(unittest.TestCase):
         self.assertIn("tauri.yml", reason)
 
 
+class ActivePromoteRunDeferralTests(unittest.TestCase):
+    def test_detects_in_progress_pr_runs_and_ignores_completed_or_fork_runs(self):
+        repo = "Spellwake/spellwake"
+        branch = "promote/dev-to-staging"
+        sha = "c" * 40
+        runs = [
+            {
+                "id": 1,
+                "name": "Application API",
+                "head_branch": branch,
+                "head_sha": sha,
+                "status": "completed",
+                "repository": {"full_name": repo},
+                "head_repository": {"full_name": repo},
+            },
+            {
+                "id": 2,
+                "name": "Fork Run",
+                "head_branch": branch,
+                "head_sha": sha,
+                "status": "in_progress",
+                "repository": {"full_name": repo},
+                "head_repository": {"full_name": "attacker/spellwake"},
+            },
+        ]
+        active, names = promote.has_active_branch_runs(
+            repo, branch, sha, get=lambda _: {"workflow_runs": runs}
+        )
+        self.assertFalse(active)
+        self.assertEqual(names, [])
+
+        runs.append(
+            {
+                "id": 3,
+                "name": "Domain health checks",
+                "head_branch": branch,
+                "head_sha": sha,
+                "status": "in_progress",
+                "repository": {"full_name": repo},
+                "head_repository": {"full_name": repo},
+            }
+        )
+        active, names = promote.has_active_branch_runs(
+            repo, branch, sha, get=lambda _: {"workflow_runs": runs}
+        )
+        self.assertTrue(active)
+        self.assertEqual(names, ["Domain health checks"])
+
+
 if __name__ == "__main__":
     unittest.main()
