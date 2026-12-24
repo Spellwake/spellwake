@@ -19,12 +19,12 @@ import {
   type MenuCommand,
 } from "@spellwake/ui";
 import { ArrowRight, Check, ChevronDown } from "@spellwake/ui/icons";
-import { resolveDice3DSpec } from "@spellwake/game-scene";
+import { resolveDice3DSpec } from "@spellwake/game-scene/dice";
 import { resolvePlaymat } from "spellwake-renderer-benchmark/playmats";
 import {
   clearElementTilt,
   unifiedTileTilt,
-} from "../market/browse-tile-tilt";
+} from "../cards/card-tilt";
 import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
 import { useToastFeedback } from "../../lib/use-toast-feedback";
 import { openExternalUrl } from "../../lib/external-url";

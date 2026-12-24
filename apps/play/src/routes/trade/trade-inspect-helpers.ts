@@ -7,7 +7,7 @@ import type { OfferLine } from "../../trade/trade-sources";
 import {
   cardHasHoverFoilStage,
   shouldApplyTileCssTilt,
-} from "../market/browse-tile-tilt";
+} from "../cards/card-tilt";
 
 export type TradeOfferSide = "receive" | "give";
 

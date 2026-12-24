@@ -931,6 +931,11 @@ export const physicalStackHit = style({
   borderRadius: "5% / 3.6%",
   outline: "none",
   selectors: {
+    '&[data-card-cursor="grab"]': { cursor: "grab" },
+    '&[data-card-cursor="grabbing"]': { cursor: "grabbing" },
+    '&[data-card-cursor="pointer"]': { cursor: "pointer" },
+    '&[data-card-cursor="crosshair"]': { cursor: "crosshair" },
+    '&[data-card-cursor="default"]': { cursor: "default" },
     "&:focus-visible": {
       outline: `2PX solid ${t.ink.goldBright}`,
       outlineOffset: "2PX",

@@ -221,6 +221,18 @@ export function PhysicalInspectChrome({
         event.preventDefault();
         event.stopPropagation();
         onClose();
+        return;
+      }
+      if (
+        canFlip &&
+        !event.metaKey &&
+        !event.ctrlKey &&
+        !event.altKey &&
+        (event.key === "f" || event.key === "F")
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+        onToggleFlip();
       }
     };
     window.addEventListener("keydown", onKeyDown, true);
@@ -228,7 +240,7 @@ export function PhysicalInspectChrome({
       window.removeEventListener("keydown", onKeyDown, true);
       onPointerTilt(0, 0);
     };
-  }, [onClose, onPointerTilt]);
+  }, [canFlip, onClose, onPointerTilt, onToggleFlip]);
 
   const title = cardTitle(object, roleCard, stackCard, historyCard);
   const facts = useMemo(

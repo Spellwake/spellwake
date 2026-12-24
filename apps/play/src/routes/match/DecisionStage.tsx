@@ -2,10 +2,7 @@ import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type R
 import { DecisionConnection } from "./decision-connection";
 import { usePhysicalDecisionHost } from "./PhysicalDecisionHost";
 import { ActionButton } from "@spellwake/ui";
-import {
-  CompositedTriggerCard,
-  type CompositedTriggerCardSpec,
-} from "./CompositedTriggerCard";
+import type { CompositedTriggerCardSpec } from "./trigger-card-spec";
 import { Check, Minus, Plus, SkipForward, Undo2 } from "@spellwake/ui/icons";
 import * as hud from "./match-hud.css";
 import { manaSymbolUrl } from "@spellwake/card-renderer/mana-symbols";
@@ -213,11 +210,7 @@ export function DecisionWorkspace({
         >
           {hasCard && usePhysicalSubject ? (
             <div className={s.card} data-physical-decision-card={`subject:${subjectKey}`} aria-label={face?.name} />
-          ) : hasCard && face?.trigger ? (
-            <div className={s.card}>
-              <CompositedTriggerCard spec={face.trigger} />
-            </div>
-          ) : hasCard && face?.src ? (
+          ) : hasCard && (face?.src || face?.trigger) ? (
             <div className={s.card}>
               <p className={s.sourceName}>{face.name}</p>
             </div>

@@ -16,6 +16,7 @@ import {
   computePhysicalPileLayout,
   exposedPhysicalPileIndex,
   maxPhysicalPileScroll,
+  resolveCardCursor,
   type LivePhysicalPileKind,
   type PhysicalPileSlotPose,
 } from "@spellwake/game-scene";
@@ -455,7 +456,11 @@ export function PhysicalPileChrome({
             data-hidden-face={hiddenFace ? "true" : undefined}
             data-playable={Boolean(card.faceUp && card.playable) ? "true" : undefined}
             data-reserved-slot={slot.reserved ? "true" : undefined}
-            data-card-cursor={hiddenFace ? "default" : "grab"}
+            data-card-cursor={resolveCardCursor({
+              targetKind: "card",
+              held: Boolean(dragRef.current?.moved),
+              interactive: !hiddenFace,
+            })}
             className={s.physicalPileCardHit}
             style={{
               left: `${slot.stageCenterX - slot.stageWidth / 2}px`,

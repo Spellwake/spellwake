@@ -6,7 +6,7 @@ import {
 import {
   buildFrameInput,
   type CompositedTriggerCardSpec,
-} from "./CompositedTriggerCard";
+} from "./trigger-card-spec";
 
 export type StackAbilitySpecEntry = {
   readonly handle: string;

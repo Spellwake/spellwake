@@ -332,7 +332,6 @@ export function MatchTable({
   onChangeView,
   onLanding,
   onGroup,
-  inspectingHandle,
   physicalInspection = null,
   physicalPile = null,
   physicalCasting = null,
@@ -412,8 +411,6 @@ export function MatchTable({
   onLanding?: ((seatId: string | null) => void) | undefined;
   onGroup?:
     ((title: string, objects: readonly PlayerObject[]) => void) | undefined;
-  /** Active tabletop card handle inspected via the live 3D actor. */
-  inspectingHandle?: string | undefined;
   /** Physical 3D foreground inspection state for an existing tabletop card actor. */
   physicalInspection?: LivePhysicalInspectionState | null | undefined;
   /** Physical 3D foreground pile fan state (graveyard, exile, library). */
@@ -974,7 +971,7 @@ export function MatchTable({
     () => handHitSlots(visiblePlacements, handTucked, stage.height - handBottomInset),
     [visiblePlacements, handTucked, stage.height, handBottomInset],
   );
-  const activeInspectKey = physicalInspection?.key ?? inspectingHandle ?? null;
+  const activeInspectKey = physicalInspection?.key ?? null;
   // The server can replace every handle under a stationary mouse. Reacquire
   // the actual hit slot after commit, without retaining the retired card.
   useLayoutEffect(() => {

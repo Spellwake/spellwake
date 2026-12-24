@@ -4,7 +4,10 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react";
-import { tiltHoverHandlers, type TiltHoverOptions } from "./tilt-hover";
+import {
+  cardTileTiltHandlers,
+  type CardTileTiltOptions,
+} from "../../routes/cards/card-tilt";
 import * as s from "./split-stage.css";
 
 export type BrowseTileProps = Omit<
@@ -21,8 +24,8 @@ export type BrowseTileProps = Omit<
   children?: ReactNode;
   /** Enable pointer-tracked 3D tilt + zoom on hover. Default true. */
   tilt?: boolean;
-  /** Customize tilt angles or hover zoom scale. */
-  tiltOptions?: TiltHoverOptions;
+  /** Customize hover scale or tilt mode through the shared physical card tilt system. */
+  tiltOptions?: CardTileTiltOptions;
   /** Optional extra class on the outer artwork box. */
   artBoxClassName?: string;
 };
@@ -30,7 +33,7 @@ export type BrowseTileProps = Omit<
 /**
  * Shared interactive grid tile for Collection Cards, Collection Packs, Market
  * Listings, Predictions, and Supply. Supplies the canonical smoked-glass frame,
- * hover outline, selected ivory/brass outline, and pointer-tracked tilt + zoom.
+ * hover outline, selected ivory/brass outline, and unified physical-card tilt.
  */
 export function BrowseTile({
   selected,
@@ -43,10 +46,11 @@ export function BrowseTile({
   artBoxClassName,
   onPointerMove,
   onPointerLeave,
+  onPointerCancel,
   ...rest
 }: BrowseTileProps): ReactElement {
   const tiltHandlers = useMemo(
-    () => (tilt ? tiltHoverHandlers<HTMLButtonElement>(tiltOptions) : null),
+    () => (tilt ? cardTileTiltHandlers<HTMLButtonElement>(tiltOptions) : null),
     [tilt, tiltOptions],
   );
 
@@ -67,6 +71,10 @@ export function BrowseTile({
       onPointerLeave={(event) => {
         tiltHandlers?.onPointerLeave(event);
         onPointerLeave?.(event);
+      }}
+      onPointerCancel={(event) => {
+        tiltHandlers?.onPointerCancel(event);
+        onPointerCancel?.(event);
       }}
       {...rest}
     >

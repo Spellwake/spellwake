@@ -52,7 +52,7 @@ import { formatDisplayTreatment, ListingArt } from "../market/ListingDialogs";
 import {
   clearElementTilt,
   unifiedTileTilt,
-} from "../market/browse-tile-tilt";
+} from "../cards/card-tilt";
 import * as marketCss from "../market/market.css";
 import { SealedProductStill } from "../packs/SealedProductStill";
 import {
