@@ -7,13 +7,22 @@ import {
   type ComponentProps,
   type ReactNode,
 } from "react";
-import type {
-  LiveMatchSceneHandle,
-  LivePhysicalPileCard,
-  LivePhysicalPileKind,
-  LivePhysicalPileState,
-  LiveSceneCard,
+import {
+  clampPhysicalStackScroll,
+  maxPhysicalStackScroll,
+  type LiveMatchSceneHandle,
+  type LivePhysicalCastingCard,
+  type LivePhysicalPileCard,
+  type LivePhysicalPileKind,
+  type LivePhysicalPileState,
+  type LivePhysicalStackItem,
+  type LivePhysicalStackState,
+  type LiveSceneCard,
 } from "@spellwake/game-scene";
+import {
+  resolveFramePalette,
+  type CardFrameAccent,
+} from "@spellwake/card-renderer";
 import type {
   PlayerObject,
   PlayerSnapshot,
@@ -26,10 +35,29 @@ import {
 } from "../../match/browsed-pile";
 import type { useTableCameraHotkeys } from "../../match/camera-hotkeys";
 import type { ReadyMatch } from "../../match/match-sources";
+import type { ReconciledMovementFrame } from "../../match/movement-reconciler";
 import type { TableView } from "../../match/table-model";
 import { resolveObjectZoneType } from "../../match/action-wiring";
 import { visiblePrint } from "../../match/match-prints";
-import { stackDetails, stackFaceHandle, stackIdentity } from "../../match/stack-layout";
+import {
+  STACK_CARD,
+  STACK_PEEK,
+  publicStackEffect,
+  stackDetails,
+  stackFaceHandle,
+  stackIdentity,
+  type CastOrigin,
+} from "../../match/stack-layout";
+import type { CastTarget } from "../../match/cast-draft";
+import { toArtCropUrl } from "../../data/scryfall-images";
+import {
+  PhysicalCastingChrome,
+  type CastSourceView,
+} from "./casting";
+import {
+  useStackAbilityFaces,
+  type StackAbilitySpecEntry,
+} from "./stack-ability-faces";
 import {
   useReconstructedCardFaces,
   type ReconstructedBattlefieldState,
@@ -52,7 +80,7 @@ import { MAGIC_CARD_BACK_URL, resolveSleeveFinish } from "../../cosmetics/card-b
 import { wearTierOf } from "../../cosmetics/wear-effects";
 import { faceDownScryfallUrl } from "../../match/face-down-art";
 import { MatchSeatBar, type MatchSeatBarProps } from "./MatchSeatBar";
-import { MatchStack, useStackReading } from "./stack";
+import { MatchStack, useStackColumn, useStackReading } from "./stack";
 import { confirmedLines } from "../../match/combat-lines";
 import { CombatLines } from "./combat";
 import { MatchTable } from "./MatchTable";
@@ -176,13 +204,20 @@ type PlayBindings = {
     ComponentProps<typeof MatchStack>,
     | "pending"
     | "targets"
-    | "castOrigin"
     | "activationPayment"
     | "previewTargets"
     | "locked"
     | "suspended"
     | "casting"
   >;
+  casting?: {
+    view: CastSourceView | null;
+    activating: boolean;
+    showCursorArrow: boolean;
+    lockedTargets: readonly CastTarget[];
+    castOrigin: CastOrigin | null;
+    originPileKey?: string | null | undefined;
+  } | undefined;
   table: Pick<
     TableProps,
     | "prepared"
@@ -257,7 +292,53 @@ type Props = Pick<
   pileView: ReturnType<typeof browsePile> | null;
   /** Optional pre-computed battlefield reconstruction state shared from MatchPage so secondary sheets/prompts use the same rendered faces without duplicate work. */
   reconstructed?: ReconstructedBattlefieldState;
+  /** Authoritative reconciled visual-identity & movement frame for the current snapshot. */
+  movementFrame?: ReconciledMovementFrame | undefined;
   play?: PlayBindings;
+};
+
+function stackAbilityAccent(
+  characteristics:
+    | {
+        name: string;
+        typeLine: string;
+        rulesText: string;
+        manaCost: string | null;
+      }
+    | undefined,
+): CardFrameAccent {
+  if (!characteristics) return "gold";
+  const key = resolveFramePalette(
+    {
+      name: characteristics.name,
+      typeLine: characteristics.typeLine,
+      oracleText: characteristics.rulesText,
+      manaCost: characteristics.manaCost,
+    },
+    "auto",
+  ).key;
+  if (
+    key === "W" ||
+    key === "U" ||
+    key === "B" ||
+    key === "R" ||
+    key === "G" ||
+    key === "gold" ||
+    key === "artifact" ||
+    key === "colorless" ||
+    key === "land"
+  ) {
+    return key;
+  }
+  return "gold";
+}
+
+const STACK_COLOR_MAP: Record<string, "W" | "U" | "B" | "R" | "G"> = {
+  white: "W",
+  blue: "U",
+  black: "B",
+  red: "R",
+  green: "G",
 };
 
 export function GameExperience({
@@ -281,6 +362,7 @@ export function GameExperience({
   inspected,
   pileView,
   reconstructed: providedReconstructed,
+  movementFrame,
   play,
   leading,
   side,
@@ -321,6 +403,11 @@ export function GameExperience({
   const [inspectFlipped, setInspectFlipped] = useState(false);
   const [pileScroll, setPileScroll] = useState(0);
   const [pileHoverIndex, setPileHoverIndex] = useState<number | null>(null);
+  const stackHoverHandleRef = useRef<string | null>(null);
+  const [stackScrollOffset, setStackScrollOffset] = useState(0);
+  const [stackExpanded, setStackExpanded] = useState(false);
+  const stackColumnHostRef = useRef<HTMLDivElement>(null);
+  const inspectedStackVisualIdRef = useRef<string | null>(null);
   const [progress, setProgress] = useState(0.14);
   useEffect(() => setProgress(0.14), [request.manifestUrl]);
   const onProgress = useCallback((fraction: number) => {
@@ -329,12 +416,59 @@ export function GameExperience({
     );
   }, []);
   const reading = useStackReading(snapshot);
-  const stackEntry = inspection?.stack
-    ? snapshot.stack.find((entry) => entry.handle === inspection.stack)
-    : undefined;
+  const nonAwaitingStackEntries = useMemo(
+    () => snapshot.stack.filter((entry) => !entry.awaitingPayment),
+    [snapshot.stack],
+  );
+  const prevStackTopHandleRef = useRef<string | null>(null);
   useEffect(() => {
-    if (inspection?.stack && !stackEntry) view.setInspection(null);
-  }, [inspection, stackEntry, view.setInspection]);
+    const maxScroll = maxPhysicalStackScroll(
+      nonAwaitingStackEntries.length,
+      STACK_PEEK.most,
+    );
+    const nextTop = nonAwaitingStackEntries.at(-1)?.handle ?? null;
+    if (nextTop !== prevStackTopHandleRef.current) {
+      prevStackTopHandleRef.current = nextTop;
+      setStackScrollOffset(maxScroll);
+    } else {
+      setStackScrollOffset((curr) =>
+        clampPhysicalStackScroll(curr, nonAwaitingStackEntries.length, STACK_PEEK.most),
+      );
+    }
+  }, [nonAwaitingStackEntries]);
+
+  const stackEntry = useMemo(() => {
+    if (!inspection?.stack) return undefined;
+    const direct = snapshot.stack.find((entry) => entry.handle === inspection.stack);
+    if (direct) return direct;
+    // Preserve stack inspection across opaque stack handle rotations via Phase 1 VisualCardId.
+    const trackedVisual = inspectedStackVisualIdRef.current;
+    if (trackedVisual && movementFrame) {
+      for (const entry of snapshot.stack) {
+        if (movementFrame.stackVisualIds.get(entry.handle) === trackedVisual) {
+          return entry;
+        }
+      }
+    }
+    return undefined;
+  }, [inspection?.stack, snapshot.stack, movementFrame]);
+
+  useEffect(() => {
+    if (inspection?.stack) {
+      if (stackEntry) {
+        inspectedStackVisualIdRef.current =
+          movementFrame?.stackVisualIds.get(stackEntry.handle) ?? null;
+        if (stackEntry.handle !== inspection.stack) {
+          view.setInspection({ ...inspection, stack: stackEntry.handle });
+        }
+      } else {
+        inspectedStackVisualIdRef.current = null;
+        view.setInspection(null);
+      }
+    } else {
+      inspectedStackVisualIdRef.current = null;
+    }
+  }, [inspection, stackEntry, movementFrame, view.setInspection]);
   const stackFace = stackEntry && stackFaceHandle(snapshot.stack, stackEntry);
   const inspectObject = stackEntry
     ? snapshot.visibleObjects.find((object) => object.handle === stackFace) ?? null
@@ -469,6 +603,9 @@ export function GameExperience({
         (card) => card.faceUp && card.id === inspected.handle,
       ),
   );
+  const isPhysicalStackInspect = Boolean(
+    stackEntry && !stackEntry.awaitingPayment,
+  );
   // If an inspected pile card leaves or becomes concealed mid-inspection,
   // dismiss inspection cleanly instead of falling back to the legacy 2D overlay.
   useEffect(() => {
@@ -476,19 +613,22 @@ export function GameExperience({
       view.setInspection(null);
     }
   }, [isPhysicalPile, inspection?.source, isPhysicalPileInspect, view.setInspection]);
-  const candidatePhysicalKey = isPhysicalPileInspect
-    ? inspected!.handle
-    : !stackEntry &&
-        !pileView &&
-        inspection?.source !== "pile" &&
-        !play?.table.presentingHand
-      ? inspection?.role && view.kingdomFace
-        ? `${snapshot.viewerSeatId}:role`
-        : inspected?.handle ?? null
-      : null;
+  const candidatePhysicalKey = isPhysicalStackInspect
+    ? stackEntry!.handle
+    : isPhysicalPileInspect
+      ? inspected!.handle
+      : !stackEntry &&
+          !pileView &&
+          inspection?.source !== "pile" &&
+          !play?.table.presentingHand
+        ? inspection?.role && view.kingdomFace
+          ? `${snapshot.viewerSeatId}:role`
+          : inspected?.handle ?? null
+        : null;
   const isPhysicalTabletopInspect = Boolean(
     candidatePhysicalKey &&
-      (isPhysicalPileInspect ||
+      (isPhysicalStackInspect ||
+        isPhysicalPileInspect ||
         tableSceneRef.current?.hasCardActor(candidatePhysicalKey)),
   );
   const physicalInspectKey = isPhysicalTabletopInspect
@@ -497,6 +637,260 @@ export function GameExperience({
   useEffect(() => {
     setInspectFlipped(false);
   }, [physicalInspectKey]);
+
+  const castingView = play?.casting?.view ?? null;
+  const hasCasting = Boolean(castingView || play?.stack.casting);
+  const stackCol = useStackColumn(
+    stackColumnHostRef,
+    nonAwaitingStackEntries.length,
+    inset,
+    hasCasting,
+  );
+  const stackCompact = Boolean(
+    stackCol?.stack.compactStack &&
+      !play?.stack.pending &&
+      !play?.stack.targets &&
+      !play?.stack.locked,
+  );
+  const stackFolded = stackCompact && !stackExpanded;
+  useEffect(() => {
+    if (!nonAwaitingStackEntries.length || !stackCompact) {
+      setStackExpanded(false);
+    }
+  }, [nonAwaitingStackEntries.length, stackCompact]);
+
+  const objectsByHandle = useMemo(
+    () => new Map(snapshot.visibleObjects.map((o) => [o.handle, o] as const)),
+    [snapshot.visibleObjects],
+  );
+  const stackSpellHandles = useMemo(() => {
+    const stackZone = snapshot.zones.find((zone) => zone.zoneType === "stack");
+    return new Set(stackZone?.visibility === "visible" ? stackZone.objects : []);
+  }, [snapshot.zones]);
+
+  const stackAbilitySpecs = useMemo((): readonly StackAbilitySpecEntry[] => {
+    const list: StackAbilitySpecEntry[] = [];
+    for (const entry of nonAwaitingStackEntries) {
+      const faceHandle = stackFaceHandle(nonAwaitingStackEntries, entry);
+      const srcObj = faceHandle ? objectsByHandle.get(faceHandle) : undefined;
+      const rawUrl = srcObj ? faceOf(srcObj) : undefined;
+      const known = srcObj?.identity.kind === "known" ? srcObj.identity : null;
+      const isSpell =
+        !entry.oracleText && faceHandle !== null && stackSpellHandles.has(faceHandle);
+      if (isSpell && rawUrl && known) continue;
+      const controllerName = seatNames.get(entry.controllerSeatId) ?? "";
+      const frameAccent = stackAbilityAccent(known?.characteristics);
+      const wubrg = (srcObj?.publicProperties?.colors ?? [])
+        .map((c) => STACK_COLOR_MAP[c])
+        .filter((c): c is "W" | "U" | "B" | "R" | "G" => Boolean(c));
+      const artCropUrl = rawUrl ? (toArtCropUrl(rawUrl) ?? rawUrl) : undefined;
+      if (isSpell && known) {
+        const spec = {
+          name: known.characteristics.name,
+          typeLine: known.characteristics.typeLine,
+          oracleText: known.characteristics.rulesText,
+          artUrl: artCropUrl,
+          frameAccent,
+          ...(wubrg.length ? { colorIndicator: wubrg } : {}),
+        };
+        list.push({
+          handle: entry.handle,
+          cacheKey: `spell:${entry.handle}:${spec.name}:${spec.typeLine}:${spec.oracleText}:${artCropUrl ?? ""}`,
+          spec,
+        });
+      } else {
+        const name = known?.characteristics.name ?? entry.label;
+        const typeLine = !known && controllerName ? controllerName : entry.label;
+        const oracleText = publicStackEffect(entry, srcObj);
+        const spec = {
+          name,
+          typeLine,
+          oracleText,
+          artUrl: artCropUrl,
+          frameAccent,
+          ...(wubrg.length ? { colorIndicator: wubrg } : {}),
+        };
+        list.push({
+          handle: entry.handle,
+          cacheKey: `ability:${entry.handle}:${name}:${typeLine}:${oracleText}:${artCropUrl ?? ""}`,
+          spec,
+        });
+      }
+    }
+    return list;
+  }, [nonAwaitingStackEntries, objectsByHandle, stackSpellHandles, faceOf, seatNames]);
+
+  const stackAbilityFaceUrls = useStackAbilityFaces(stackAbilitySpecs);
+  const stackAbilityKeyByHandle = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const item of stackAbilitySpecs) {
+      map.set(item.handle, item.cacheKey);
+    }
+    return map;
+  }, [stackAbilitySpecs]);
+
+  const physicalCasting = useMemo((): LivePhysicalCastingCard | null => {
+    if (!castingView || !stackCol?.cast) return null;
+    const obj = objectsByHandle.get(castingView.source);
+    const print = obj ? visiblePrint(prints, obj) : undefined;
+    const isTransformed = Boolean(obj?.transformFace?.backFaceUp);
+    const faceUrl = obj ? (effectiveFaceOf(obj) ?? castingView.face.src) : castingView.face.src;
+    const backFaceUrl = print?.backUrl
+      ? ((isTransformed ? print.url : print.backUrl) ?? undefined)
+      : undefined;
+    const knownChars = obj?.identity.kind === "known" ? obj.identity.characteristics : null;
+    const widthPx = STACK_CARD.width * stackCol.cast.scale;
+    const heightPx = STACK_CARD.height * stackCol.cast.scale;
+    const ownerSeat = obj?.ownerSeatId ?? snapshot.viewerSeatId;
+    return {
+      key: castingView.source,
+      visualId: movementFrame?.objectVisualIds.get(castingView.source),
+      submittedFromKey: castingView.submittedFrom,
+      activating: play?.casting?.activating,
+      stageCenterX: stackCol.cast.x + widthPx / 2,
+      stageCenterY: stackCol.cast.y + heightPx / 2,
+      stageWidth: widthPx,
+      stageHeight: heightPx,
+      faceUrl,
+      backFaceUrl,
+      fallback: knownChars
+        ? {
+            name: knownChars.name,
+            typeLine: knownChars.typeLine,
+            rulesText: knownChars.rulesText,
+            stats:
+              knownChars.printedPower != null && knownChars.printedToughness != null
+                ? `${knownChars.printedPower}/${knownChars.printedToughness}`
+                : undefined,
+          }
+        : {
+            name: castingView.face.name,
+            rulesText: castingView.face.rulesText,
+          },
+      print: faceUrl ? print?.treatment : undefined,
+      deck: seatPileDecks.get(ownerSeat),
+      originPileKey: play?.casting?.originPileKey ?? undefined,
+      originStagePos: play?.casting?.castOrigin ?? undefined,
+    };
+  }, [
+    castingView,
+    stackCol?.cast,
+    objectsByHandle,
+    prints,
+    effectiveFaceOf,
+    snapshot.viewerSeatId,
+    movementFrame,
+    play?.casting?.activating,
+    play?.casting?.originPileKey,
+    play?.casting?.castOrigin,
+    seatPileDecks,
+  ]);
+
+  const physicalStack = useMemo((): LivePhysicalStackState | null => {
+    if (!nonAwaitingStackEntries.length || !stackCol?.stack) return null;
+    const targetIds = play?.stack.targets?.ids;
+    const items: LivePhysicalStackItem[] = nonAwaitingStackEntries.map((entry) => {
+      const faceHandle = stackFaceHandle(nonAwaitingStackEntries, entry);
+      const srcObj = faceHandle ? objectsByHandle.get(faceHandle) : undefined;
+      const isSpell =
+        !entry.oracleText && faceHandle !== null && stackSpellHandles.has(faceHandle);
+      const isCopy = Boolean(entry.copyOf);
+      const print = srcObj ? visiblePrint(prints, srcObj) : undefined;
+      const isTransformed = Boolean(srcObj?.transformFace?.backFaceUp);
+      const rawUrl = srcObj ? effectiveFaceOf(srcObj) : undefined;
+      const abilityKey = stackAbilityKeyByHandle.get(entry.handle);
+      const abilityUrl = abilityKey ? stackAbilityFaceUrls.get(abilityKey) : undefined;
+      const faceUrl = isSpell && rawUrl ? rawUrl : abilityUrl;
+      const backFaceUrl =
+        isSpell && print?.backUrl
+          ? ((isTransformed ? print.url : print.backUrl) ?? undefined)
+          : undefined;
+      const knownChars =
+        srcObj?.identity.kind === "known" ? srcObj.identity.characteristics : null;
+      const ownerSeat = srcObj?.ownerSeatId ?? entry.controllerSeatId;
+      const rim = targetIds?.has(entry.handle)
+        ? "offered"
+        : reading.selectedId === entry.handle
+          ? "gold"
+          : null;
+      return {
+        stackHandle: entry.handle,
+        sourceObjectHandle: entry.sourceObject,
+        visualId:
+          movementFrame?.stackVisualIds.get(entry.handle) ??
+          (isSpell && !isCopy && entry.sourceObject
+            ? movementFrame?.objectVisualIds.get(entry.sourceObject)
+            : undefined),
+        kind: isCopy ? "copy" : isSpell ? "spell" : "ability",
+        isCopy,
+        controllerSeatId: entry.controllerSeatId,
+        faceUrl,
+        backFaceUrl,
+        fallback: isSpell && knownChars
+          ? {
+              name: knownChars.name,
+              typeLine: knownChars.typeLine,
+              rulesText: knownChars.rulesText,
+              stats:
+                knownChars.printedPower != null && knownChars.printedToughness != null
+                  ? `${knownChars.printedPower}/${knownChars.printedToughness}`
+                  : undefined,
+            }
+          : {
+              name: knownChars?.name ?? entry.label,
+              typeLine: entry.label,
+              rulesText: publicStackEffect(entry, srcObj),
+            },
+        print: isSpell && faceUrl ? print?.treatment : undefined,
+        deck: seatPileDecks.get(ownerSeat),
+        rim,
+        originKey: entry.copyOf ?? entry.sourceObject ?? undefined,
+      };
+    });
+    const scale = stackCol.stack.scale;
+    return {
+      items,
+      anchorX: stackCol.stack.x,
+      anchorY: stackCol.stack.y,
+      scale,
+      cardWidthPx: STACK_CARD.width * scale,
+      cardHeightPx: STACK_CARD.height * scale,
+      titleStepPx: STACK_PEEK.y * scale,
+      visibleTitles: STACK_PEEK.most,
+      scrollOffset: stackScrollOffset,
+      folded: stackFolded,
+      hoveredStackHandle: isPhysicalStackInspect ? null : stackHoverHandleRef.current,
+      selectedStackHandle: reading.selectedId,
+      inspectedStackHandle: isPhysicalStackInspect ? physicalInspectKey : null,
+    };
+  }, [
+    nonAwaitingStackEntries,
+    stackCol?.stack,
+    play?.stack.targets?.ids,
+    objectsByHandle,
+    stackSpellHandles,
+    prints,
+    effectiveFaceOf,
+    stackAbilityKeyByHandle,
+    stackAbilityFaceUrls,
+    reading.selectedId,
+    movementFrame,
+    seatPileDecks,
+    stackScrollOffset,
+    stackFolded,
+    isPhysicalStackInspect,
+    physicalInspectKey,
+  ]);
+
+  const handleStackHover = useCallback((nextHandle: string | null) => {
+    if (stackHoverHandleRef.current === nextHandle) return;
+    stackHoverHandleRef.current = nextHandle;
+    tableSceneRef.current?.setStackHover(nextHandle);
+  }, []);
+  const handleStackScrollChange = useCallback((nextScroll: number) => {
+    setStackScrollOffset(nextScroll);
+    tableSceneRef.current?.setStackScroll(nextScroll);
+  }, []);
 
   const physicalPileCards = useMemo((): readonly LivePhysicalPileCard[] => {
     if (!isPhysicalPile || !pileView || !physicalPileSeatId) return [];
@@ -594,22 +988,26 @@ export function GameExperience({
   const inspectedOnBattlefield =
     Boolean(inspected) &&
     resolveObjectZoneType(snapshot, inspected!) === "battlefield";
+  const physicalInspectObject = isPhysicalStackInspect ? inspectObject : inspected;
   const physicalPrint =
-    isPhysicalTabletopInspect && inspected
-      ? visiblePrint(prints, inspected)
+    isPhysicalTabletopInspect && physicalInspectObject
+      ? visiblePrint(prints, physicalInspectObject)
       : undefined;
   const physicalCanFlip = Boolean(
     isPhysicalTabletopInspect &&
-      inspected &&
-      inspected.identity.kind === "known" &&
+      physicalInspectObject &&
+      physicalInspectObject.identity.kind === "known" &&
       (Boolean(physicalPrint?.backUrl) ||
-        (!isPhysicalPileInspect && Boolean(inspected.faceDown))),
+        (!isPhysicalPileInspect &&
+          !isPhysicalStackInspect &&
+          Boolean(physicalInspectObject.faceDown))),
   );
   const physicalLandscape = Boolean(
-    isPhysicalTabletopInspect && physicalPrint?.layout === "planar",
+    isPhysicalTabletopInspect && !isPhysicalStackInspect && physicalPrint?.layout === "planar",
   );
   const physicalHasActions = Boolean(
     isPhysicalTabletopInspect &&
+      !isPhysicalStackInspect &&
       inspected &&
       play?.inspect.hasPriority &&
       ((play.inspect.abilities?.length ?? 0) > 0 ||
@@ -619,6 +1017,14 @@ export function GameExperience({
   );
   const physicalHasDetails = useMemo(() => {
     if (!isPhysicalTabletopInspect) return false;
+    if (isPhysicalStackInspect) {
+      return Boolean(
+        stackCard &&
+          (stackCard.controller ||
+            stackCard.lines.length > 0 ||
+            stackCard.entry.oracleText?.trim()),
+      );
+    }
     if (physicalHasActions) return true;
     if (!inspected) return false;
     const facts = inspectionFacts(inspected, inspectedOnBattlefield, seatNames);
@@ -632,6 +1038,8 @@ export function GameExperience({
     );
   }, [
     isPhysicalTabletopInspect,
+    isPhysicalStackInspect,
+    stackCard,
     physicalHasActions,
     inspected,
     inspectedOnBattlefield,
@@ -675,6 +1083,10 @@ export function GameExperience({
         ? (tableSceneRef.current?.getProjectedCardRect(physicalInspectKey) ?? null)
         : null,
     [physicalInspectKey],
+  );
+  const getAnyProjectedCardRect = useCallback(
+    (key: string) => tableSceneRef.current?.getProjectedCardRect(key) ?? null,
+    [],
   );
   const closeInspection = useCallback(() => {
     view.setInspection(null);
@@ -764,6 +1176,9 @@ export function GameExperience({
           inspectingHandle={isPhysicalTabletopInspect ? undefined : inspection?.handle}
           physicalInspection={physicalInspection}
           physicalPile={physicalPile}
+          physicalCasting={physicalCasting}
+          physicalStack={physicalStack}
+          movementFrame={movementFrame}
           onCardInspect={handleCardInspect}
           onInspectRole={rect => view.setInspection({ role: true, rect, source: "table" })}
           onPile={(zone, seatId) => openPile({ zone, seatId })}
@@ -774,13 +1189,11 @@ export function GameExperience({
           onSceneHandle={handleSceneHandle}
           marks={play?.table.marks ?? reading.marks}
         />
+        <div ref={stackColumnHostRef} aria-hidden="true" style={{ display: "none" }} />
         <CombatLines lines={combatLines} follow={follow} />
         <MatchStack
           snapshot={snapshot}
           seatNames={seatNames}
-          // Pass the un-reconstructed `faceOf` so stack ability trigger cards crop
-          // the original Scryfall artwork instead of nesting a reconstructed card frame.
-          faceOf={faceOf}
           isMultiFace={object => {
             const print = visiblePrint(prints, object);
             return print?.layout === "split" || print?.layout === "adventure" || print?.layout === "aftermath";
@@ -788,22 +1201,45 @@ export function GameExperience({
           selectedId={reading.selectedId}
           onSelect={reading.select}
           onInspect={(stack, rect) => view.setInspection({ stack, rect })}
+          place={stackCol?.stack}
+          inspectedStackHandle={isPhysicalStackInspect ? physicalInspectKey : null}
+          scrollOffset={stackScrollOffset}
+          onScrollOffsetChange={handleStackScrollChange}
+          onHoverStackItem={handleStackHover}
+          folded={stackFolded}
+          onExpandedChange={setStackExpanded}
           fastMode={preferences.spikeFastMode}
           follow={follow}
           clearBottom={inset}
           {...play?.stack}
         />
+        {play?.casting && (
+          <PhysicalCastingChrome
+            view={play.casting.view}
+            activating={play.casting.activating}
+            stackCount={nonAwaitingStackEntries.length}
+            place={stackCol?.cast}
+            showCursorArrow={play.casting.showCursorArrow}
+            lockedTargets={play.casting.lockedTargets}
+            getProjectedCardRect={getAnyProjectedCardRect}
+            follow={follow}
+            clearBottom={clearBottom}
+          />
+        )}
         {children}
       </ImmersiveFrame>
       {isPhysicalTabletopInspect && physicalInspectKey ? (
         <PhysicalInspectChrome
           inspectKey={physicalInspectKey}
-          object={inspected}
+          object={physicalInspectObject}
           roleCard={inspection?.role ? view.kingdomFace : undefined}
+          stackCard={isPhysicalStackInspect ? stackCard : undefined}
           seatNames={seatNames}
-          onBattlefield={inspectedOnBattlefield}
+          onBattlefield={!isPhysicalStackInspect && inspectedOnBattlefield}
           reconstructedDescriptor={
-            inspected ? reconstructed.activeDescriptors.get(inspected.handle) : undefined
+            !isPhysicalStackInspect && inspected
+              ? reconstructed.activeDescriptors.get(inspected.handle)
+              : undefined
           }
           layout={physicalInspectLayout}
           canFlip={physicalCanFlip}
@@ -811,14 +1247,16 @@ export function GameExperience({
           onToggleFlip={() => setInspectFlipped((current) => !current)}
           onPointerTilt={handlePhysicalPointerTilt}
           getProjectedRect={getPhysicalProjectedRect}
-          {...(play?.inspect ?? {
-            hasPriority: false,
-            commandPending: false,
-            onActivateAbility: () => undefined,
-          })}
+          {...(!isPhysicalStackInspect && play?.inspect
+            ? play.inspect
+            : {
+                hasPriority: false,
+                commandPending: false,
+                onActivateAbility: () => undefined,
+              })}
           onClose={closeInspection}
         />
-      ) : !(isPhysicalPile && inspection?.source === "pile") ? (
+      ) : !(isPhysicalPile && inspection?.source === "pile") && !isPhysicalStackInspect ? (
         <CardInspectOverlay
           object={inspectObject}
           seatNames={seatNames}

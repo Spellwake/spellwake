@@ -32,7 +32,7 @@ enter(['[data-frame="hud-players"]'], rise, 300);
 enter(['[data-frame="hud-leading"]', '[data-frame="hud-trailing"]'], nudge, 240, 45);
 enter([hud.bottomHudDock, hud.bottomHudStatus, page.zonePill, fan.returnSeatWrap], nudge, 180);
 enter([hud.primaryActionBtn, hud.skipBtn, hud.waitActionLabel], rise, 220);
-enter([hud.stackPreview, table.pill, table.damageList], fade, 120);
+enter([table.pill, table.damageList], fade, 120);
 enter([permanent.wheel, page.decisionCard, page.damageHeader], nudge, 180);
 
 // Modal chrome fades in place. The title, choices and actions settle in

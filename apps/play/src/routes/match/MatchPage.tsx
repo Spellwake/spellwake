@@ -69,7 +69,6 @@ import {
 import { followDecisionRead } from "../../match/decision-read";
 import { useCombat, type CombatUi } from "./combat";
 import {
-  CastSource,
   ModeChoice,
   useCasting,
 } from "./casting";
@@ -1769,6 +1768,9 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
       if (special[0].kind !== "offered" && special[0].kind !== "land-face") return false;
       handleSpecialAction(obj, special[0]);
     } else {
+      setCastOriginPileKey(
+        fromPile && pile && "zone" in pile ? `${pile.seatId}:${pile.zone}` : null,
+      );
       castOrPlayObject(obj, rect ? castOriginAtRelease(rect, rect.x, rect.y) : null);
     }
     return true;
@@ -1791,13 +1793,18 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
   // A release over the table is an explicit play gesture. Inspection and
   // optional abilities remain accessible by clicking the card in the fan.
   const [castOrigin, setCastOrigin] = useState<CastOrigin | null>(null);
+  const [castOriginPileKey, setCastOriginPileKey] = useState<string | null>(null);
   const handleCardPlay = (obj: PlayerObject, releasePos?: CastOrigin) => {
     if (blockingCardAction || effectiveFreeLook || previewView) return;
+    setCastOriginPileKey(null);
     castOrPlayObject(obj, releasePos ?? null);
   };
 
   useEffect(() => {
-    if (!casting.activeSource) setCastOrigin(null);
+    if (!casting.activeSource) {
+      setCastOrigin(null);
+      setCastOriginPileKey(null);
+    }
   }, [casting.activeSource]);
 
 
@@ -2171,6 +2178,7 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
         }
         faceOf={rawArtFor}
         reconstructed={reconstructed}
+        movementFrame={source.movementFrame}
         view={gameView}
         camera={camera}
         cameraDisabled={modalBlockingShortcuts}
@@ -2187,7 +2195,6 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
             pending: casting.pending,
             activationPayment: activationPayment,
             previewTargets: tableChoice?.previewTargets,
-            castOrigin: castOrigin,
             targets:
               casting.stackTargets.size > 0
                 ? { ids: casting.stackTargets, choose: casting.chooseStack }
@@ -2196,6 +2203,14 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
               (!!tableChoice && !tableChoice.individualCards) || casting.ui !== null || abilityTarget.ui !== null || !!specialUi || !!releaseHeld,
             suspended: !!releaseHeld || !!manaChoices,
             casting: !!(casting.sourceFace || abilityTarget.sourceFace),
+          },
+          casting: {
+            view: casting.sourceFace ?? abilityTarget.sourceFace,
+            activating: !!abilityTarget.sourceFace,
+            showCursorArrow: tableChoice?.castingTargets?.cursor ?? casting.showCursorArrow,
+            lockedTargets: tableChoice?.castingTargets?.locked ?? casting.lockedTargets,
+            castOrigin,
+            originPileKey: castOriginPileKey,
           },
           onPileTarget: (object, rect) => declaring
             ? declaring.onCard(object)
@@ -2281,6 +2296,9 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
               inspected, inspectedZoneType, snapshot.castOffers?.find(offer => offer.source === inspected.handle)?.costOptions,
             ) : "Cast",
             onCastOrPlay: (obj, rect) => {
+              setCastOriginPileKey(
+                pile && "zone" in pile ? `${pile.seatId}:${pile.zone}` : null,
+              );
               setPile(null);
               const table = document.querySelector("[data-match-table]")?.getBoundingClientRect();
               castOrPlayObject(obj, rect && table ? castOriginAtRelease({
@@ -2615,17 +2633,6 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
           pills={damage?.pills ?? casting.pills}
           // A spell's shares stand above their cards, as approved (DC-02).
           prefer={damage ? "under" : "over"}
-          follow={follow}
-          clearBottom={dock.clearBottom}
-        />
-        <CastSource
-          view={casting.sourceFace ?? abilityTarget.sourceFace}
-          activating={!!abilityTarget.sourceFace}
-          stackCount={snapshot.stack.filter(entry => !entry.awaitingPayment).length}
-          fastMode={preferences.spikeFastMode}
-          showCursorArrow={tableChoice?.castingTargets?.cursor ?? casting.showCursorArrow}
-          lockedTargets={tableChoice?.castingTargets?.locked ?? casting.lockedTargets}
-          castOrigin={castOrigin}
           follow={follow}
           clearBottom={dock.clearBottom}
         />

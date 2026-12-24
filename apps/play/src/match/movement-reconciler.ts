@@ -567,8 +567,15 @@ export class MovementReconciler {
 
     const preExistingObjectHandles = new Set(this.objectToVisual.keys());
 
-    // Link stack entries that reference a visible `sourceObject` to share the
-    // exact same `VisualCardId` when the card object is currently on the stack.
+    const stackZone = snapshot.zones.find((z) => z.zoneType === "stack");
+    const stackZoneObjects = new Set(
+      stackZone?.visibility === "visible" ? stackZone.objects : [],
+    );
+
+    // Link stack entries that reference a visible `sourceObject` actually in
+    // the stack zone (and not a copy) to share the exact same `VisualCardId`.
+    // Triggered/activated abilities and spell copies are distinct stack objects
+    // and must NEVER inherit their source permanent's or original spell's VisualCardId.
     for (const obj of snapshot.visibleObjects) {
       activeObjects.add(obj.handle);
       if (freshOnly || !this.objectToVisual.has(obj.handle)) {
@@ -578,20 +585,29 @@ export class MovementReconciler {
 
     for (const entry of snapshot.stack) {
       activeStack.add(entry.handle);
+      const isCardSpellOnStack =
+        !entry.copyOf &&
+        entry.sourceObject !== null &&
+        stackZoneObjects.has(entry.sourceObject);
       const existingStackVisual = freshOnly
         ? undefined
         : this.stackToVisual.get(entry.handle);
       const sourceAlreadyTracked =
+        isCardSpellOnStack &&
         entry.sourceObject !== null &&
         preExistingObjectHandles.has(entry.sourceObject);
       const linkedObjectVisual =
-        entry.sourceObject !== null
+        isCardSpellOnStack && entry.sourceObject !== null
           ? this.objectToVisual.get(entry.sourceObject)
           : undefined;
       if (existingStackVisual !== undefined && !sourceAlreadyTracked) {
         // Preserve continuous stack identity (e.g. face-down stack spells) when
         // the sourceObject handle wasn't independently carried across this cut.
-        if (entry.sourceObject !== null && activeObjects.has(entry.sourceObject)) {
+        if (
+          isCardSpellOnStack &&
+          entry.sourceObject !== null &&
+          activeObjects.has(entry.sourceObject)
+        ) {
           this.objectToVisual.set(entry.sourceObject, existingStackVisual);
         }
       } else if (linkedObjectVisual !== undefined) {

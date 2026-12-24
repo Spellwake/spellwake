@@ -28,8 +28,10 @@ import {
   type LiveDraggedCard,
   type LiveMatchCosmeticsUpdate,
   type LiveMatchSceneHandle,
+  type LivePhysicalCastingCard,
   type LivePhysicalInspectionState,
   type LivePhysicalPileState,
+  type LivePhysicalStackState,
   type LiveSceneCard,
   type LiveSceneSeatSeal,
   type ProjectedCardRect,
@@ -54,6 +56,7 @@ import {
   type TableView,
 } from "../../match/table-model";
 import { castOriginAtRelease, type CastOrigin } from "../../match/stack-layout";
+import type { ReconciledMovementFrame } from "../../match/movement-reconciler";
 import { cardInsertion, moved } from "../../match/card-order";
 import type { AppearanceSelection } from "@spellwake/application-contracts";
 import { resolveDeckSleeve, resolveSleeve3DSpec } from "../../cosmetics/sleeve-catalog";
@@ -327,6 +330,9 @@ export function MatchTable({
   inspectingHandle,
   physicalInspection = null,
   physicalPile = null,
+  physicalCasting = null,
+  physicalStack = null,
+  movementFrame,
   hiddenHandHandle = null,
   pendingLand = null,
   targetableSeats,
@@ -405,7 +411,13 @@ export function MatchTable({
   physicalInspection?: LivePhysicalInspectionState | null | undefined;
   /** Physical 3D foreground pile fan state (graveyard, exile, library). */
   physicalPile?: LivePhysicalPileState | null | undefined;
-  /** Hand card currently lifted into a cast draft; hidden from the 3D hand so it never snaps back. */
+  /** Physical 3D foreground Casting card state (same persistent actor claimed from hand/inspect/pile). */
+  physicalCasting?: LivePhysicalCastingCard | null | undefined;
+  /** Physical 3D foreground Stack state (spells, copies, and abilities). */
+  physicalStack?: LivePhysicalStackState | null | undefined;
+  /** Authoritative reconciled visual-identity frame for the current snapshot. */
+  movementFrame?: ReconciledMovementFrame | undefined;
+  /** Hand card currently lifted into Casting; hidden from the hand fan while its 3D actor lives in Casting. */
   hiddenHandHandle?: string | null | undefined;
   pendingLand?: { handle: string; release: CastOrigin | null } | null;
   /** Seats currently legal to target directly on their 3D playmats during targeting or combat. */
@@ -541,6 +553,9 @@ export function MatchTable({
     startX: number;
     startY: number;
     lastX: number;
+    lastY: number;
+    gripOffsetX: number;
+    gripOffsetY: number;
     active: boolean;
   } | null>(null);
   const reduced = !useAllowsControlMotion();
@@ -931,7 +946,7 @@ export function MatchTable({
                 (presentingHand &&
                   placement.zone === "hand" &&
                   placement.seatId === snapshot.viewerSeatId) ||
-                ((placement.inHandFan || placement.zone === "hand") &&
+                (placement.zone !== "pile" &&
                   placement.object?.handle === hiddenHandHandle)
               ),
           )
@@ -1025,29 +1040,16 @@ export function MatchTable({
     if (activeInspectKey || physicalPile) setHoveredKey(null);
   }, [activeInspectKey, physicalPile]);
 
-  const previewKey = draggedCard?.key ?? hoveredKey;
-  // WebGL's CORS texture and the DOM stack face are different image requests.
-  // Keep the most recently picked face decoded across the release frame.
-  const preparedFace = useRef<HTMLImageElement | null>(null);
-  const previewCard = previewKey && visiblePlacements.find(
-    (placement) => placement.key === previewKey && placement.zone === "hand",
-  );
-  const pickup = previewCard && visibleObject(previewCard);
-  const pickupUrl = pickup && pickup.identity.kind === "known" && faceOf(pickup);
-  useEffect(() => {
-    if (!pickupUrl || preparedFace.current?.getAttribute("src") === pickupUrl) return;
-    const image = new Image();
-    image.src = pickupUrl;
-    preparedFace.current = image;
-    void image.decode().catch(() => {});
-  }, [pickupUrl]);
   const priorView = useRef(snapshot);
   const priorLand = useRef(pendingLand);
   useLayoutEffect(() => { priorLand.current = pendingLand; }, [pendingLand]);
-  const priorStack = useRef<DOMRect | undefined>(undefined);
+  const priorStackRect = useRef<ProjectedCardRect | undefined>(undefined);
   useLayoutEffect(() => {
     priorView.current = snapshot;
-    priorStack.current = document.querySelector("[data-match-stack] [data-front]")?.getBoundingClientRect();
+    const topStack = snapshot.stack.findLast((entry) => !entry.awaitingPayment);
+    priorStackRect.current = topStack
+      ? projectedRef.current.get(`stack:${topStack.handle}`)
+      : undefined;
   }, [snapshot]);
   const castOffersBySource = useMemo(() => {
     const map = new Map<string, CastOffer>();
@@ -1061,16 +1063,14 @@ export function MatchTable({
     const resolving = last.stack.length > snapshot.stack.length ? last.stack.at(-1) : undefined;
     const resolvingCard = resolving && last.visibleObjects.find((obj) => obj.handle === resolving.sourceObject);
     const entryRect = resolving
-      ? document.querySelector("[data-match-stack] [data-front]")?.getBoundingClientRect() ?? priorStack.current
+      ? projectedRef.current.get(`stack:${resolving.handle}`) ?? priorStackRect.current
       : undefined;
-    const bounds = root.current?.getBoundingClientRect();
     const land = priorLand.current;
     const played = land && last !== snapshot
       ? last.visibleObjects.find(o => o.handle === land.handle) : undefined;
     const held = played && projectedRef.current.get(played.handle);
-    const arrival = entryRect && bounds
-      ? { x: entryRect.left + entryRect.width / 2 - bounds.left,
-          y: entryRect.top + entryRect.height / 2 - bounds.top, width: entryRect.width }
+    const arrival = entryRect
+      ? { x: entryRect.centerX, y: entryRect.centerY, width: entryRect.width }
       : held ? { x: held.centerX, y: held.centerY, width: held.width } : land?.release;
     // Only the new permanent flies in, even if older copies have fresh handles.
     const entering = resolvingCard ?? played;
@@ -1150,6 +1150,10 @@ export function MatchTable({
         : undefined;
       return {
         key: placement.key,
+        visualId:
+          object && zone !== "pile"
+            ? movementFrame?.objectVisualIds.get(object.handle)
+            : undefined,
         visualIdentity: printed && object && zone !== "pile" && !isFaceDownPermanent
           ? JSON.stringify([placement.seatId, zone, object.ownerSeatId, printed.name, faceUrl]) : undefined,
         arrival: arrivalKey === placement.key ? arrival ?? undefined : undefined,
@@ -1215,6 +1219,7 @@ export function MatchTable({
     canActivate,
     castOffersBySource,
     snapshot,
+    movementFrame,
     isOffered,
     isPlayable,
   ]);
@@ -1341,6 +1346,8 @@ export function MatchTable({
           : hoveredKey,
       inspection: physicalInspection,
       pile: physicalPile,
+      casting: physicalCasting,
+      stack: physicalStack,
       reducedMotion: reduced,
       fastMode,
       seatCount,
@@ -1375,6 +1382,8 @@ export function MatchTable({
     activeInspectKey,
     physicalInspection,
     physicalPile,
+    physicalCasting,
+    physicalStack,
     reduced,
     fastMode,
     seatCount,
@@ -1581,6 +1590,16 @@ export function MatchTable({
               // Synthetic pointer events in tests may not have an active pointerId.
             }
             skipHandClick.current = false;
+            const bounds = root.current?.getBoundingClientRect();
+            const proj = projectedRef.current.get(placement.key);
+            const pointerStageX = bounds ? event.clientX - bounds.left : event.clientX;
+            const pointerStageY = bounds ? event.clientY - bounds.top : event.clientY;
+            const gripOffsetX = proj
+              ? Math.max(-proj.width * 0.42, Math.min(proj.width * 0.42, pointerStageX - proj.centerX))
+              : 0;
+            const gripOffsetY = proj
+              ? Math.max(-proj.height * 0.42, Math.min(proj.height * 0.42, pointerStageY - proj.centerY))
+              : 0;
             handDragRef.current = {
               pointerId: event.pointerId,
               key: placement.key,
@@ -1588,6 +1607,9 @@ export function MatchTable({
               startX: event.clientX,
               startY: event.clientY,
               lastX: event.clientX,
+              lastY: event.clientY,
+              gripOffsetX,
+              gripOffsetY,
               active: false,
             };
           }}
@@ -1608,13 +1630,18 @@ export function MatchTable({
             const x = bounds ? event.clientX - bounds.left : event.clientX;
             const y = bounds ? event.clientY - bounds.top : event.clientY;
             const velocityX = event.clientX - drag.lastX;
+            const velocityY = event.clientY - drag.lastY;
             drag.lastX = event.clientX;
+            drag.lastY = event.clientY;
             const overPlayZone = canDrop(drag, x, y, event.clientY);
             setDraggedCard({
               key: placement.key,
               x,
               y,
+              gripOffsetX: drag.gripOffsetX,
+              gripOffsetY: drag.gripOffsetY,
               velocityX,
+              velocityY,
               overPlayZone,
             });
           }}

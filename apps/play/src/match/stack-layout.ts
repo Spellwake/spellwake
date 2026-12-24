@@ -35,15 +35,25 @@ export function stackColumn({
     room / Math.max(faces, STACK_CARD.height),
   );
   const cardWidth = STACK_CARD.width * scale;
+  const cardHeight = STACK_CARD.height * scale;
   const left = "center" in anchor ? anchor.center - cardWidth / 2 : anchor.right - cardWidth;
   const x = Math.max(8, Math.min(left, width - 8 - cardWidth));
-  const centered = (extent: number) =>
-    Math.max(ceiling, Math.min(floor - extent, (height - extent) / 2));
-  // With an empty stack, the only change on acceptance is the caption.
-  const castY = count ? floor - STACK_CARD.height * scale : centered(STACK_CARD.height * scale);
+  // Casting and Stack are always distinct Foreground destinations, even on an
+  // empty stack and on constrained short-landscape / compact-portrait viewports:
+  // Stack anchors in the upper portion of [ceiling, floor] while Casting sits
+  // cleanly lower so committing a spell visibly travels upward Casting -> Stack.
+  const spare = Math.max(0, floor - ceiling - cardHeight);
+  const emptyCastInset = Math.min(18, spare * 0.12);
+  const castY = count
+    ? Math.max(ceiling, floor - cardHeight)
+    : Math.max(ceiling, floor - cardHeight - emptyCastInset);
+  const stackExtent = (pile || STACK_CARD.height) * scale;
+  const stackSpare = Math.max(0, floor - ceiling - stackExtent);
+  const stackUpperAnchor =
+    ceiling + Math.min(stackSpare * 0.34, Math.max(0, (height - stackExtent) / 2 - ceiling - 44));
   const stackY = casting && count
-    ? castY - between - pile * scale
-    : centered((pile || STACK_CARD.height) * scale);
+    ? Math.max(ceiling, castY - between - pile * scale)
+    : Math.max(ceiling, Math.min(floor - stackExtent, stackUpperAnchor));
   return {
     stack: {
       x, y: stackY, scale,

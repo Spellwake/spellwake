@@ -8,9 +8,7 @@ import {
   useState,
   type ReactElement,
 } from "react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { controlMotion } from "@spellwake/ui/motion";
-import { OriginalCardFace } from "@spellwake/ui";
+import type { ProjectedCardRect } from "@spellwake/game-scene";
 import type {
   PlayerDecision,
   PlayerDecisionProbeRequest,
@@ -97,7 +95,6 @@ import {
   pendingInView,
   remainingPaymentSources,
   submittedSpell,
-  type CastOrigin,
   type PendingSpell,
 } from "../../match/stack-layout";
 import { useStackColumn } from "./stack";
@@ -1262,18 +1259,21 @@ export function ModeChoice({ choice }: { choice: ModeChoiceView | null }): React
 }
 
 /**
- * The spell being cast on its complete face, gliding smoothly from where it
- * was dragged to the edge of the stack with a live cursor and locked-in
- * target arrows that track every 3D camera frame.
+ * Lightweight zero-card-rendering HTML chrome paired with the live persistent
+ * 3D Casting actor rendered in Foreground space by `live-match-scene.ts`.
+ *
+ * Owns ONLY the "Casting" / "Activating" caption, optional tag pill, interactive
+ * choice controls (modes, X, alternative costs), and targeting arrows tracking
+ * the real 3D card's projected center. Never renders a DOM card face or image.
  */
-export function CastSource({
+export function PhysicalCastingChrome({
   view,
   activating,
   stackCount,
-  fastMode = false,
+  place: providedPlace,
   showCursorArrow = false,
   lockedTargets = [],
-  castOrigin = null,
+  getProjectedCardRect,
   follow,
   clearBottom = 0,
 }: {
@@ -1281,22 +1281,22 @@ export function CastSource({
   activating: boolean;
   /** Number of stack items beside the spell being drafted. */
   stackCount: number;
-  fastMode?: boolean;
+  /** Shared Foreground column slot from GameExperience (guarantees 1:1 3D alignment). */
+  place?: { x: number; y: number; scale: number } | null | undefined;
   /** Show the live luminous blue arrow pointing straight to the player's cursor while targeting/dividing. */
   showCursorArrow?: boolean;
   /** Locked-in targets (for divided damage or multi-target spells) to connect with luminous blue arrows. */
   lockedTargets?: readonly CastTarget[];
-  /** Screen coordinates relative to the match stage where the player released a dragged spell. */
-  castOrigin?: CastOrigin | null;
+  /** Live projected rect lookup for the 3D Casting actor. */
+  getProjectedCardRect?: ((key: string) => ProjectedCardRect | null) | undefined;
   /** Changes whenever the cards may have moved. */
   follow: unknown;
   clearBottom?: number;
 }): ReactElement {
   const root = useRef<HTMLDivElement>(null);
-  const prefersReduced = useReducedMotion();
-  const reduced = prefersReduced || fastMode;
   const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null);
-  const place = useStackColumn(root, stackCount, clearBottom, !!view)?.cast;
+  const measuredPlace = useStackColumn(root, stackCount, clearBottom, !!view)?.cast;
+  const place = providedPlace ?? measuredPlace;
   const allAnchorNames = useMemo(() => {
     const set = new Set<string>();
     for (const link of view?.links ?? []) {
@@ -1343,24 +1343,23 @@ export function CastSource({
     return () => window.removeEventListener("pointermove", onMove);
   }, [view, showCursorArrow]);
 
-  // An empty anchor list has no measured width. The first target and a
-  // payment with no targets still need a visible source and cursor arrow.
   const shown = view && place ? { view, place } : null;
-  const [moving, setMoving] = useState<{ source: string; x: number; y: number } | null>(null);
-  useLayoutEffect(() => {
-    setMoving(null);
-  }, [view?.source]);
-  const cardCenterOrigin = shown && !reduced && moving?.source === shown.view.source
-    ? moving
-    : shown
-    ? {
-        x: shown.place.x + (FACE.width * shown.place.scale) / 2,
-        y: shown.place.y + (FACE.height * shown.place.scale) / 2,
-      }
+  const faceW = shown ? FACE.width * shown.place.scale : FACE.width;
+  const faceH = shown ? FACE.height * shown.place.scale : FACE.height;
+  const liveProjected = shown
+    ? (getProjectedCardRect?.(`cast:${shown.view.source}`) ??
+      getProjectedCardRect?.(shown.view.source) ??
+      null)
+    : null;
+  const cardCenterOrigin = shown
+    ? liveProjected
+      ? { x: liveProjected.centerX, y: liveProjected.centerY }
+      : {
+          x: shown.place.x + faceW / 2,
+          y: shown.place.y + faceH / 2,
+        }
     : null;
 
-  // Build locked-in blue arrows for both printed-slot links and divided-damage targets,
-  // originating from the exact center of the cast card and landing at the center of each target.
   const lockedArrows: { id: string; geom: CurvedArrowGeom }[] = [];
   if (shown && cardCenterOrigin) {
     const linkedAnchors = new Set<string>();
@@ -1386,98 +1385,44 @@ export function CastSource({
       ? buildCurvedArrow(cardCenterOrigin, cursor)
       : null;
 
-  const faceW = shown ? FACE.width * shown.place.scale : FACE.width;
-  const faceH = shown ? FACE.height * shown.place.scale : FACE.height;
-  const startX =
-    shown && castOrigin ? castOrigin.x - faceW / 2 : (shown?.place.x ?? 0);
-  const startY =
-    shown && castOrigin ? castOrigin.y - faceH / 2 : (shown?.place.y ?? 0) + 56;
-
   return (
     <div ref={root} className={s.sourceLayer}>
       {shown?.view.choices && (
-        <div className={s.railChoices}
-          style={{ left: shown.place.x - 12, top: shown.place.y + faceH,
-            maxWidth: shown.place.x - 24, maxHeight: Math.max(100, shown.place.y + faceH - 80) }}>
+        <div
+          className={s.railChoices}
+          style={{
+            left: shown.place.x - 12,
+            top: shown.place.y + faceH,
+            maxWidth: Math.max(180, shown.place.x - 24),
+            maxHeight: Math.max(100, shown.place.y + faceH - 80),
+          }}
+        >
           {shown.view.choices}
         </div>
       )}
       {(lockedArrows.length > 0 || liveArrow) && (
         <TargetArrows links={lockedArrows} cursor={liveArrow} />
       )}
-      <AnimatePresence>
-        {shown && (
-          <motion.div
-            key={shown.view.submittedFrom ?? shown.view.source}
-            aria-hidden="true"
-            className={s.sourceFace}
-            data-stack-tag={shown.view.face.tag}
-            data-cast-source={shown.view.face.name}
-            data-cast-handle={shown.view.source}
-            data-submitted={shown.view.submittedFrom ? "" : undefined}
-            onUpdate={({ x, y }) => {
-              if (reduced || (!showCursorArrow && !lockedTargets.length && !shown.view.links.length) ||
-                  typeof x !== "number" || typeof y !== "number") return;
-              setMoving({ source: shown.view.source, x: x + faceW / 2, y: y + faceH / 2 });
-            }}
-            onAnimationComplete={() => setMoving(null)}
-            style={{ width: faceW }}
-            initial={
-              reduced
-                ? false
-                : {
-                    opacity: castOrigin ? 1 : 0,
-                    x: startX,
-                    y: startY,
-                    scale: castOrigin?.width ? castOrigin.width / faceW : 0.88,
-                  }
-            }
-            animate={{
-              opacity: 1,
-              x: shown.place.x,
-              y: shown.place.y,
-              scale: 1,
-            }}
-            exit={{
-              opacity: 0,
-              transition: { duration: reduced || shown.view.submittedFrom ? 0 : controlMotion.feedback },
-            }}
-            transition={
-              reduced
-                ? { duration: 0 }
-                : {
-                    type: "spring",
-                    stiffness: 175,
-                    damping: 26,
-                    mass: 1,
-                  }
-            }
-          >
-            <div className={hud.cardCaption}>{activating ? "Activating" : "Casting"}</div>
-            {shown.view.face.src ? (
-              <OriginalCardFace
-                image={{
-                  src: shown.view.face.src,
-                  name: shown.view.face.name,
-                  width: shown.view.face.printed?.width ?? 488,
-                  height: shown.view.face.printed?.height ?? 680,
-                }}
-                highlights={shown.view.highlights}
-              />
-            ) : (
-              <div
-                className={s.pendingCastFallback}
-                style={{ width: faceW, height: faceH, borderRadius: 11 }}
-              >
-                <strong>{shown.view.face.name}</strong>
-                {shown.view.face.rulesText && (
-                  <span>{shown.view.face.rulesText}</span>
-                )}
-              </div>
-            )}
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {shown && (
+        <div
+          aria-hidden="true"
+          className={s.physicalCastHost}
+          data-physical-cast={shown.view.source}
+          data-physical-cast-name={shown.view.face.name}
+          data-stack-tag={shown.view.face.tag}
+          data-submitted={shown.view.submittedFrom ? "" : undefined}
+          style={{
+            left: shown.place.x,
+            top: shown.place.y,
+            width: faceW,
+            height: faceH,
+          }}
+        >
+          <div className={hud.cardCaption}>
+            {activating ? "Activating" : "Casting"}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
