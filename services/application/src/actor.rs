@@ -22,8 +22,8 @@ use std::{
 use uuid::Uuid;
 
 const MAX_BEARER: usize = 16 * 1024;
-const VERIFIED_ACTOR_CACHE_CAPACITY: usize = 32_768;
-const VERIFIED_ACTOR_CACHE_TTL: Duration = Duration::from_secs(60);
+const VERIFIED_ACTOR_CACHE_CAPACITY: usize = 65_536;
+const VERIFIED_ACTOR_CACHE_TTL: Duration = Duration::from_secs(300);
 
 type VerifiedActorEntries = Arc<Mutex<lru::LruCache<[u8; 32], (Instant, RequestActor)>>>;
 
@@ -64,11 +64,20 @@ impl VerifiedActorCache {
         {
             return;
         }
-        let ttl = actor.remaining_ttl().min(VERIFIED_ACTOR_CACHE_TTL);
+        let digest: [u8; 32] = Sha256::digest(bearer.as_bytes()).into();
+        // Spread expirations across 240s..360s (strictly capped by JWT `exp`) to avoid
+        // synchronized thundering-herd `read_current_session` refreshes under high CCU.
+        let jitter_secs = (u64::from(digest[0]) * 120) / 256;
+        let target_ttl = Duration::from_secs(
+            VERIFIED_ACTOR_CACHE_TTL
+                .as_secs()
+                .saturating_sub(60)
+                .saturating_add(jitter_secs),
+        );
+        let ttl = actor.remaining_ttl().min(target_ttl);
         if ttl.is_zero() {
             return;
         }
-        let digest: [u8; 32] = Sha256::digest(bearer.as_bytes()).into();
         if let Ok(mut guard) = self.entries.lock() {
             guard.put(digest, (Instant::now() + ttl, actor.clone()));
         }

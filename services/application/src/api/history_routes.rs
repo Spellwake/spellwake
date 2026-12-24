@@ -83,6 +83,7 @@ async fn own(state: ApiState, request: Request, kind: OwnKind) -> Response {
             } else {
                 None
             };
+            let _lobby_permit = cache.try_acquire_lobby_read_permit();
             match kind {
                 OwnKind::Matches => {
                     let result = config
@@ -96,7 +97,7 @@ async fn own(state: ApiState, request: Request, kind: OwnKind) -> Response {
                             account_id,
                             cache_key,
                             value,
-                            Duration::from_secs(15),
+                            Duration::from_secs(60),
                         );
                     }
                     economy_routes::projection(result, None)
@@ -113,7 +114,7 @@ async fn own(state: ApiState, request: Request, kind: OwnKind) -> Response {
                             account_id,
                             cache_key,
                             value,
-                            Duration::from_secs(20),
+                            Duration::from_secs(60),
                         );
                     }
                     economy_routes::projection(result, None)
@@ -130,7 +131,7 @@ async fn own(state: ApiState, request: Request, kind: OwnKind) -> Response {
                             account_id,
                             cache_key,
                             value,
-                            Duration::from_secs(20),
+                            Duration::from_secs(60),
                         );
                     }
                     economy_routes::projection(result, None)

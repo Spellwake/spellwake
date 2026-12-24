@@ -23,9 +23,9 @@ use std::{
 };
 
 const ENTROPY_REFILL_THRESHOLD: usize = 256;
-const RAM_FLUSH_INTERVAL: Duration = Duration::from_secs(60);
-const RAM_FLUSH_IDLE: Duration = Duration::from_secs(30);
-const RAM_FLUSH_STEP_THRESHOLD: usize = 64;
+const RAM_FLUSH_INTERVAL: Duration = Duration::from_secs(120);
+const RAM_FLUSH_IDLE: Duration = Duration::from_secs(45);
+const RAM_FLUSH_STEP_THRESHOLD: usize = 128;
 const RAM_EVICT_IDLE: Duration = Duration::from_secs(600);
 const RAM_MAX_BATCH_CHUNK: usize = 128;
 const RAM_MAX_RECEIPTS_PER_GAME: usize = 512;
@@ -164,10 +164,15 @@ impl LiveGameSession {
     }
 
     fn needs_background_flush(&self) -> bool {
-        !self.pending.is_empty()
-            && (self.pending.len() >= RAM_FLUSH_STEP_THRESHOLD
-                || self.last_flushed_at.elapsed() >= RAM_FLUSH_INTERVAL
-                || self.last_activity_at.elapsed() >= RAM_FLUSH_IDLE)
+        if self.pending.is_empty() {
+            return false;
+        }
+        // Deterministic per-game jitter (0..59s) spreads background SQL flushes evenly
+        // instead of creating synchronized 60s checkpoint bursts on small Postgres tiers.
+        let jitter = Duration::from_secs((self.game_id.as_u128() % 60) as u64);
+        self.pending.len() >= RAM_FLUSH_STEP_THRESHOLD
+            || self.last_flushed_at.elapsed() >= RAM_FLUSH_INTERVAL + jitter
+            || self.last_activity_at.elapsed() >= RAM_FLUSH_IDLE
     }
 
     fn is_evictable(&self) -> bool {
@@ -996,7 +1001,9 @@ impl NativeGameRuntime {
                 .collect()
         };
         let to_evict: Mutex<Vec<Uuid>> = Mutex::new(Vec::new());
-        let worker_count = candidates.len().clamp(1, 8);
+        // Bound background SQL batch flush concurrency to 2 per VM so checkpoints never
+        // starve foreground interactive RPCs on small Postgres tiers.
+        let worker_count = candidates.len().clamp(1, 2);
         let chunk_size = candidates.len().div_ceil(worker_count).max(1);
         std::thread::scope(|scope| {
             let evict_ref = &to_evict;

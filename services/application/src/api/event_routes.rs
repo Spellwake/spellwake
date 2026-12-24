@@ -142,6 +142,7 @@ pub(super) async fn list(
             } else {
                 None
             };
+            let _lobby_permit = cache.try_acquire_lobby_read_permit();
             let result = config.actor().and_then(|c| {
                 c.authenticated_rpc(
                     &token,
@@ -160,7 +161,7 @@ pub(super) async fn list(
                     account_id,
                     cache_key,
                     data.clone(),
-                    Duration::from_secs(15),
+                    Duration::from_secs(30),
                 );
             }
             relay_event_rpc(result, &["event"], StatusCode::OK)
