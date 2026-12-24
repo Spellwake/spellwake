@@ -783,6 +783,49 @@ class FullSystemJourneyTests(unittest.TestCase):
             self.assertIn("<svg", svg.read_text(encoding="utf-8"))
             self.assertTrue((badges_dir / "journey-endpoints.json").is_file())
 
+    def test_every_cargo_test_target_in_suites_and_journeys_exists_in_manifest(self) -> None:
+        import tomllib
+
+        manifests = {
+            "spellwake-engine": ROOT / "crates" / "engine" / "Cargo.toml",
+            "spellwake-card-programs": ROOT / "crates" / "card_programs" / "Cargo.toml",
+            "spellwake-reference-tools": ROOT / "crates" / "reference_tools" / "Cargo.toml",
+            "spellwake-oracle-compiler": ROOT / "crates" / "oracle_compiler" / "Cargo.toml",
+            "spellwake-application": ROOT / "services" / "application" / "Cargo.toml",
+        }
+        valid_targets: dict[str, set[str]] = {}
+        for pkg, manifest in manifests.items():
+            doc = tomllib.loads(manifest.read_text(encoding="utf-8"))
+            names = {t["name"] for t in doc.get("test", [])}
+            if doc["package"].get("autotests", True):
+                tdir = manifest.parent / "tests"
+                if tdir.is_dir():
+                    names |= {p.stem for p in tdir.glob("*.rs")}
+            valid_targets[pkg] = names
+
+        checked = 0
+        for domain in health_checks.load_domains_from_registry():
+            for spec in domain.rust_checks:
+                args = list(spec.args)
+                pkg = args[args.index("-p") + 1] if "-p" in args else "spellwake-application"
+                for idx, arg in enumerate(args):
+                    if arg == "--test":
+                        target = args[idx + 1]
+                        self.assertIn(target, valid_targets[pkg], f"{domain.slug}: missing --test {target} in {pkg}")
+                        checked += 1
+        for journey in run_journeys.load_journeys_from_registry():
+            for step in journey.steps:
+                if step.kind != "cargo":
+                    continue
+                args = list(step.args)
+                pkg = args[args.index("-p") + 1] if "-p" in args else "spellwake-application"
+                for idx, arg in enumerate(args):
+                    if arg == "--test":
+                        target = args[idx + 1]
+                        self.assertIn(target, valid_targets[pkg], f"{journey.slug}: missing --test {target} in {pkg}")
+                        checked += 1
+        self.assertGreater(checked, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

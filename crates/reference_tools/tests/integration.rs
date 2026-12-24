@@ -12,24 +12,18 @@ mod cli;
 mod current10_applicability_bytes;
 #[path = "current_epoch.rs"]
 mod current_epoch;
-#[path = "interaction_games.rs"]
-mod interaction_games;
 #[path = "legacy_finite_normalization.rs"]
 mod legacy_finite_normalization;
 #[path = "library_top_opening.rs"]
 mod library_top_opening;
 #[path = "library_top_prepared_eight.rs"]
 mod library_top_prepared_eight;
-#[path = "mandatory_games.rs"]
-mod mandatory_games;
 #[path = "native_registry.rs"]
 mod native_registry;
 #[path = "optional_source_programs.rs"]
 mod optional_source_programs;
 #[path = "ordinary_games.rs"]
 mod ordinary_games;
-#[path = "predecessor_api.rs"]
-mod predecessor_api;
 #[path = "resolution_selection_cases.rs"]
 mod resolution_selection_cases;
 #[path = "resolution_selection_natural_prefixes.rs"]
@@ -38,8 +32,6 @@ mod resolution_selection_natural_prefixes;
 mod resolution_selection_natural_source_programs;
 #[path = "resolution_selection_source_programs.rs"]
 mod resolution_selection_source_programs;
-#[path = "teaching_decks.rs"]
-mod teaching_decks;
 #[path = "trigger_frame_view.rs"]
 mod trigger_frame_view;
 #[path = "vocabulary_input.rs"]

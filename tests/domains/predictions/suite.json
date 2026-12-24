@@ -62,7 +62,8 @@
           "--manifest-path",
           "{APP_MANIFEST}",
           "--test",
-          "price_source"
+          "integration",
+          "price_source::"
         ],
         "cwd": ".",
         "envExtra": {}
