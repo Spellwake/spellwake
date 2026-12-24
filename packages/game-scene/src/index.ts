@@ -144,6 +144,50 @@ export {
 } from "./physical-casting-stack";
 
 export {
+  MovementLifecycleBus,
+  computeBatchStaggerSec,
+  computeCombatPostureOffset,
+  planAuthoritativeJourneys,
+  type LiveCombatAttackerEntry,
+  type LiveCombatBlockerEntry,
+  type LiveCombatState,
+  type LiveMovementContinuityMode,
+  type LiveMovementEndpoint,
+  type LiveMovementEvent,
+  type LiveMovementFrame,
+  type LiveMovementZone,
+  type PlannedMovementFrame,
+  type PlannedZoneJourney,
+  type PlannedZoneJourneyKind,
+} from "./physical-zone-travel";
+
+export {
+  PHYSICAL_DECISION_DRAG_Z,
+  PHYSICAL_DECISION_HOVER_Z,
+  PHYSICAL_DECISION_Z_BASE,
+  PHYSICAL_DECISION_Z_STEP,
+  PHYSICAL_OPENING_DRAG_Z,
+  PHYSICAL_OPENING_HOVER_Z,
+  PHYSICAL_OPENING_Z_BASE,
+  PHYSICAL_OPENING_Z_STEP,
+  computeDecisionTrayLayout,
+  computeOpeningHandLayout,
+  resolveDecisionDropTarget,
+  type LivePhysicalDecisionCard,
+  type LivePhysicalDecisionDrag,
+  type LivePhysicalDecisionTrayState,
+  type LivePhysicalDecisionZone,
+  type LivePhysicalOpeningHandCard,
+  type LivePhysicalOpeningHandDrag,
+  type LivePhysicalOpeningHandState,
+  type PhysicalDecisionSlotPose,
+  type PhysicalDecisionTrayLayout,
+  type PhysicalDecisionZoneRect,
+  type PhysicalOpeningHandLayout,
+  type PhysicalOpeningSlotPose,
+} from "./physical-opening-decision";
+
+export {
   parseHarnessScreenshotRequest,
   registerWindowSceneHarness,
   type HarnessScreenshotRequest,

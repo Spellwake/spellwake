@@ -116,7 +116,7 @@ export const emptyNote = style({
   color: t.ink.muted,
 });
 
-/* Quiet Inspect Action Bar (below card in CardInspectOverlay) */
+/* Quiet Inspect Action Bar (below card in PhysicalInspectChrome) */
 
 export const inspectActionRow = style({
   position: "absolute",

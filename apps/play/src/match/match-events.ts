@@ -5,6 +5,7 @@ import type {
 } from "@spellwake/application-contracts";
 import type { BoardWipeVariant, DepartureKind, VfxImpactTier } from "@spellwake/game-scene";
 import { combatStrikes, confirmedLines } from "./combat-lines";
+import type { ReconciledMovementFrame } from "./movement-reconciler";
 
 export type MatchEventTarget =
   | { kind: "card"; handle: string }
@@ -100,6 +101,7 @@ export type MatchFeedbackEvent =
 
 type BattlefieldRecord = {
   handle: string;
+  visualId?: string | undefined;
   ownerSeatId: string;
   controllerSeatId: string | null;
   name: string | null;
@@ -114,6 +116,7 @@ type BattlefieldRecord = {
 
 type StackRecord = {
   handle: string;
+  visualId?: string | undefined;
   controllerSeatId: string;
   sourceObject: string | null;
   sourceName: string | null;
@@ -249,6 +252,7 @@ function buildCursor(
   snapshot: PlayerSnapshot,
   stagedMana: number,
   hasResult: boolean,
+  movementFrame?: ReconciledMovementFrame | undefined,
 ): MatchEventCursor {
   const sessionKey = [
     snapshot.basis.gameId,
@@ -322,6 +326,7 @@ function buildCursor(
       const cardTypes = obj.publicProperties?.cardTypes ?? [];
       battlefield.set(obj.handle, {
         handle: obj.handle,
+        visualId: movementFrame?.objectVisualIds.get(obj.handle),
         ownerSeatId: obj.ownerSeatId,
         controllerSeatId: obj.controllerSeatId,
         name,
@@ -367,6 +372,7 @@ function buildCursor(
       );
     stack.set(entry.handle, {
       handle: entry.handle,
+      visualId: movementFrame?.stackVisualIds.get(entry.handle),
       controllerSeatId: entry.controllerSeatId,
       sourceObject: entry.sourceObject,
       sourceName:
@@ -431,11 +437,16 @@ export function diffMatchFeedback(
   options?: {
     stagedMana?: number | undefined;
     outcome?: "victory" | "defeat" | null | undefined;
+    movementFrame?: ReconciledMovementFrame | undefined;
   },
 ): { cursor: MatchEventCursor; events: MatchFeedbackEvent[] } {
   const stagedMana = options?.stagedMana ?? 0;
   const outcome = options?.outcome ?? null;
-  const next = buildCursor(snapshot, stagedMana, outcome !== null);
+  const movementFrame =
+    options?.movementFrame?.toEventSequence === snapshot.throughEventSequence
+      ? options.movementFrame
+      : undefined;
+  const next = buildCursor(snapshot, stagedMana, outcome !== null, movementFrame);
   const events: MatchFeedbackEvent[] = [];
 
   // First snapshot or different game/epoch/seat: seed silently (except initial opening deal).
@@ -490,6 +501,50 @@ export function diffMatchFeedback(
   const viewerSeatId = snapshot.viewerSeatId;
   const nextZoneByHandle = new Map(snapshot.zones.map((z) => [z.handle, z.zoneType]));
   const nextObjectByHandle = new Map(snapshot.visibleObjects.map((o) => [o.handle, o]));
+  // Translate stationary handles across opaque handle rotations via VisualCardId
+  // and server handleContinuity so rotated permanents never fire false departures/entries!
+  const nextBfByVisual = new Map<string, BattlefieldRecord>();
+  for (const rec of next.battlefield.values()) {
+    if (rec.visualId) nextBfByVisual.set(rec.visualId, rec);
+  }
+  const prevBfByVisual = new Map<string, BattlefieldRecord>();
+  for (const rec of prev.battlefield.values()) {
+    if (rec.visualId) prevBfByVisual.set(rec.visualId, rec);
+  }
+  const nextStackByVisual = new Map<string, StackRecord>();
+  for (const rec of next.stack.values()) {
+    if (rec.visualId) nextStackByVisual.set(rec.visualId, rec);
+  }
+  const prevStackByVisual = new Map<string, StackRecord>();
+  for (const rec of prev.stack.values()) {
+    if (rec.visualId) prevStackByVisual.set(rec.visualId, rec);
+  }
+  const rotatedHandleMap = new Map<string, string>();
+  for (const link of snapshot.movements?.handleContinuity ?? []) {
+    rotatedHandleMap.set(link.previousHandle, link.currentHandle);
+  }
+  const resolveRotatedHandle = (oldHandle: string): string => {
+    const direct = rotatedHandleMap.get(oldHandle);
+    if (direct) return direct;
+    const prevRec = prev.battlefield.get(oldHandle);
+    if (prevRec?.visualId) {
+      const nextRec = nextBfByVisual.get(prevRec.visualId);
+      if (nextRec) return nextRec.handle;
+    }
+    return oldHandle;
+  };
+  const matchPrevBf = (nextRec: BattlefieldRecord): BattlefieldRecord | undefined =>
+    prev.battlefield.get(nextRec.handle) ??
+    (nextRec.visualId ? prevBfByVisual.get(nextRec.visualId) : undefined);
+  const matchNextBf = (prevRec: BattlefieldRecord): BattlefieldRecord | undefined =>
+    next.battlefield.get(prevRec.handle) ??
+    (prevRec.visualId ? nextBfByVisual.get(prevRec.visualId) : undefined);
+  const matchPrevStack = (nextRec: StackRecord): StackRecord | undefined =>
+    prev.stack.get(nextRec.handle) ??
+    (nextRec.visualId ? prevStackByVisual.get(nextRec.visualId) : undefined);
+  const matchNextStack = (prevRec: StackRecord): StackRecord | undefined =>
+    next.stack.get(prevRec.handle) ??
+    (prevRec.visualId ? nextStackByVisual.get(prevRec.visualId) : undefined);
 
   // 1. Turn start & Planechase planar die rolls.
   if (next.turnKey && next.turnKey !== prev.turnKey && snapshot.turn) {
@@ -544,15 +599,22 @@ export function diffMatchFeedback(
     const blockedSet = new Set(
       lines
         .filter((line) => line.tone === "gold" && line.to.startsWith("card:"))
-        .map((line) => line.to.slice(5)),
+        .map((line) => resolveRotatedHandle(line.to.slice(5))),
     );
     const strikes: MatchCombatStrike[] = rawStrikes.map((strike) => {
-      const bf = next.battlefield.get(strike.attacker) ?? prev.battlefield.get(strike.attacker);
+      const attacker = resolveRotatedHandle(strike.attacker);
+      const target =
+        "card" in strike.target
+          ? { card: resolveRotatedHandle(strike.target.card) }
+          : strike.target;
+      const bf =
+        next.battlefield.get(attacker) ??
+        prev.battlefield.get(strike.attacker);
       return {
-        attacker: strike.attacker,
-        target: strike.target,
+        attacker,
+        target,
         power: Math.max(1, bf?.power ?? 1),
-        blocked: blockedSet.has(strike.attacker),
+        blocked: blockedSet.has(attacker),
       };
     });
     const blockerCounterStrikes = lines
@@ -563,11 +625,13 @@ export function diffMatchFeedback(
           line.to.startsWith("card:"),
       )
       .map((line) => {
-        const blocker = line.from.slice(5);
-        const bf = next.battlefield.get(blocker) ?? prev.battlefield.get(blocker);
+        const rawBlocker = line.from.slice(5);
+        const blocker = resolveRotatedHandle(rawBlocker);
+        const bf =
+          next.battlefield.get(blocker) ?? prev.battlefield.get(rawBlocker);
         return {
           from: blocker,
-          to: line.to.slice(5),
+          to: resolveRotatedHandle(line.to.slice(5)),
           power: Math.max(1, bf?.power ?? 1),
         };
       });
@@ -582,15 +646,15 @@ export function diffMatchFeedback(
 
   // 5. Battlefield departures: classify each into destroy / exile / bounce or board-wipe!
   const departed: BattlefieldRecord[] = [];
-  for (const [handle, record] of prev.battlefield) {
-    if (!next.battlefield.has(handle)) {
+  for (const [, record] of prev.battlefield) {
+    if (!matchNextBf(record)) {
       departed.push(record);
     }
   }
 
   const entered: BattlefieldRecord[] = [];
-  for (const [handle, record] of next.battlefield) {
-    if (!prev.battlefield.has(handle)) {
+  for (const [, record] of next.battlefield) {
+    if (!matchPrevBf(record)) {
       entered.push(record);
     }
   }
@@ -777,8 +841,8 @@ export function diffMatchFeedback(
   }
 
   // 7. Stack additions (spells cast & triggered/activated abilities).
-  for (const [handle, entry] of next.stack) {
-    if (prev.stack.has(handle)) continue;
+  for (const [, entry] of next.stack) {
+    if (matchPrevStack(entry)) continue;
     const firstTarget = entry.targets[0];
     const target: MatchEventTarget = !firstTarget
       ? { kind: "center" }
@@ -800,8 +864,8 @@ export function diffMatchFeedback(
 
   // 8. Stack removals: distinguish counterspell vs normal resolution.
   const removedStack: StackRecord[] = [];
-  for (const [handle, entry] of prev.stack) {
-    if (!next.stack.has(handle)) removedStack.push(entry);
+  for (const [, entry] of prev.stack) {
+    if (!matchNextStack(entry)) removedStack.push(entry);
   }
   if (removedStack.length > 0) {
     const targetedByRemoved = new Set<string>();
@@ -853,9 +917,9 @@ export function diffMatchFeedback(
   const newlyTappedViewer: BattlefieldRecord[] = [];
   const newlyTappedOther: BattlefieldRecord[] = [];
   for (const [handle, rec] of next.battlefield) {
-    const old = prev.battlefield.get(handle);
+    const old = matchPrevBf(rec);
     if (!old || old.tapped || !rec.tapped) continue;
-    if (next.attackers.has(handle) && !prev.attackers.has(handle)) continue;
+    if (next.attackers.has(handle) && !prev.attackers.has(old.handle)) continue;
     if (rec.controllerSeatId === viewerSeatId) newlyTappedViewer.push(rec);
     else newlyTappedOther.push(rec);
   }
@@ -914,7 +978,7 @@ export function diffMatchFeedback(
   }
 
   for (const [handle, rec] of next.battlefield) {
-    const old = prev.battlefield.get(handle);
+    const old = matchPrevBf(rec);
     if (!old) continue;
     const delta = rec.damageMarked - old.damageMarked;
     if (delta > 0) {

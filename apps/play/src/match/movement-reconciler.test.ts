@@ -599,4 +599,95 @@ describe("MovementReconciler", () => {
     expect(seek.events).toHaveLength(0);
     expect(seek.objectVisualIds.get("n1.c")).toBeDefined();
   });
+
+  test("preserves host VisualCardId on Meld merge and preserves identity across combat non-transfer events", () => {
+    const reconciler = new MovementReconciler();
+
+    const snap1 = makeSnapshot({
+      revision: 1,
+      seq: 1,
+      objects: [
+        makeObject("n1.gisela", "Gisela, the Broken Blade", "z.bf"),
+        makeObject("n1.bruna", "Bruna, the Fading Light", "z.bf"),
+        makeObject("n1.bear", "Grizzly Bears", "z.bf"),
+      ],
+    });
+    const f1 = reconciler.reconcile(snap1);
+    const giselaId = f1.objectVisualIds.get("n1.gisela")!;
+    const bearId = f1.objectVisualIds.get("n1.bear")!;
+
+    // Meld merge (two battlefield sources -> one melded destination) + combat declare-attacker
+    // non-transfer event (sources only, destinations empty) in the same batch.
+    const snap2 = makeSnapshot({
+      revision: 2,
+      seq: 2,
+      objects: [
+        makeObject("n1.brisela", "Brisela, Voice of Nightmares", "z.bf"),
+        makeObject("n1.bear-2", "Grizzly Bears", "z.bf"),
+      ],
+      movements: {
+        fromEventSequence: "1",
+        toEventSequence: "2",
+        continuityMode: "forward",
+        events: [
+          {
+            eventSequence: "2",
+            batchId: "ev-meld",
+            category: "zone",
+            reason: "merge",
+            sources: [
+              {
+                handle: "n1.gisela",
+                zone: "battlefield",
+                ownerSeatId: SEAT_A,
+                controllerSeatId: SEAT_A,
+                visibility: "known",
+              },
+              {
+                handle: "n1.bruna",
+                zone: "battlefield",
+                ownerSeatId: SEAT_A,
+                controllerSeatId: SEAT_A,
+                visibility: "known",
+              },
+            ],
+            destinations: [
+              {
+                handle: "n1.brisela",
+                zone: "battlefield",
+                ownerSeatId: SEAT_A,
+                controllerSeatId: SEAT_A,
+                visibility: "known",
+              },
+            ],
+            breaksContinuity: false,
+          },
+          {
+            eventSequence: "2",
+            batchId: "ev-combat",
+            category: "combat",
+            reason: "declare-attacker",
+            sources: [
+              {
+                handle: "n1.bear",
+                zone: "battlefield",
+                ownerSeatId: SEAT_A,
+                controllerSeatId: SEAT_A,
+                visibility: "known",
+              },
+            ],
+            destinations: [],
+            breaksContinuity: false,
+          },
+        ],
+        handleContinuity: [
+          { previousHandle: "n1.bear", currentHandle: "n1.bear-2" },
+        ],
+      },
+    });
+    const f2 = reconciler.reconcile(snap2, { delivery: "stream" });
+    expect(f2.objectVisualIds.get("n1.brisela")).toBe(giselaId);
+    expect(f2.objectVisualIds.get("n1.bear-2")).toBe(bearId);
+    expect(f2.events[1]?.sources[0]?.visualId).toBe(bearId);
+  });
 });

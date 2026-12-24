@@ -25,11 +25,15 @@ import {
   type GraphicsQuality,
   type LiveCameraTuning,
   type LiveCardRim,
+  type LiveCombatState,
   type LiveDraggedCard,
   type LiveMatchCosmeticsUpdate,
   type LiveMatchSceneHandle,
+  type LiveMovementFrame,
   type LivePhysicalCastingCard,
+  type LivePhysicalDecisionTrayState,
   type LivePhysicalInspectionState,
+  type LivePhysicalOpeningHandState,
   type LivePhysicalPileState,
   type LivePhysicalStackState,
   type LiveSceneCard,
@@ -332,6 +336,9 @@ export function MatchTable({
   physicalPile = null,
   physicalCasting = null,
   physicalStack = null,
+  physicalOpeningHand = null,
+  physicalDecisionTray = null,
+  combatState = null,
   movementFrame,
   hiddenHandHandle = null,
   pendingLand = null,
@@ -405,7 +412,7 @@ export function MatchTable({
   onLanding?: ((seatId: string | null) => void) | undefined;
   onGroup?:
     ((title: string, objects: readonly PlayerObject[]) => void) | undefined;
-  /** Active tabletop card handle inspected via the live 3D actor (or legacy pile/stack overlay). */
+  /** Active tabletop card handle inspected via the live 3D actor. */
   inspectingHandle?: string | undefined;
   /** Physical 3D foreground inspection state for an existing tabletop card actor. */
   physicalInspection?: LivePhysicalInspectionState | null | undefined;
@@ -415,7 +422,13 @@ export function MatchTable({
   physicalCasting?: LivePhysicalCastingCard | null | undefined;
   /** Physical 3D foreground Stack state (spells, copies, and abilities). */
   physicalStack?: LivePhysicalStackState | null | undefined;
-  /** Authoritative reconciled visual-identity frame for the current snapshot. */
+  /** Physical 3D foreground Opening Hand / Mulligan / Companion state. */
+  physicalOpeningHand?: LivePhysicalOpeningHandState | null | undefined;
+  /** Physical 3D foreground Decision Tray (Scry, Surveil, Ordering, Search, Partition). */
+  physicalDecisionTray?: LivePhysicalDecisionTrayState | null | undefined;
+  /** Unified combat attacker/blocker choreography state. */
+  combatState?: LiveCombatState | null | undefined;
+  /** Authoritative reconciled visual-identity & movement frame for the current snapshot. */
   movementFrame?: ReconciledMovementFrame | undefined;
   /** Hand card currently lifted into Casting; hidden from the hand fan while its 3D actor lives in Casting. */
   hiddenHandHandle?: string | null | undefined;
@@ -1040,17 +1053,17 @@ export function MatchTable({
     if (activeInspectKey || physicalPile) setHoveredKey(null);
   }, [activeInspectKey, physicalPile]);
 
-  const priorView = useRef(snapshot);
   const priorLand = useRef(pendingLand);
   useLayoutEffect(() => { priorLand.current = pendingLand; }, [pendingLand]);
-  const priorStackRect = useRef<ProjectedCardRect | undefined>(undefined);
-  useLayoutEffect(() => {
-    priorView.current = snapshot;
-    const topStack = snapshot.stack.findLast((entry) => !entry.awaitingPayment);
-    priorStackRect.current = topStack
-      ? projectedRef.current.get(`stack:${topStack.handle}`)
-      : undefined;
-  }, [snapshot]);
+  const liveMovementFrame = useMemo((): LiveMovementFrame | null => {
+    if (!movementFrame) return null;
+    return {
+      continuityMode: movementFrame.continuityMode,
+      fromEventSequence: movementFrame.fromEventSequence,
+      toEventSequence: movementFrame.toEventSequence,
+      events: movementFrame.events,
+    };
+  }, [movementFrame]);
   const castOffersBySource = useMemo(() => {
     const map = new Map<string, CastOffer>();
     for (const offer of castOffers ?? []) {
@@ -1059,31 +1072,12 @@ export function MatchTable({
     return map;
   }, [castOffers]);
   const sceneCards = useMemo((): LiveSceneCard[] => {
-    const last = priorView.current;
-    const resolving = last.stack.length > snapshot.stack.length ? last.stack.at(-1) : undefined;
-    const resolvingCard = resolving && last.visibleObjects.find((obj) => obj.handle === resolving.sourceObject);
-    const entryRect = resolving
-      ? projectedRef.current.get(`stack:${resolving.handle}`) ?? priorStackRect.current
-      : undefined;
     const land = priorLand.current;
-    const played = land && last !== snapshot
-      ? last.visibleObjects.find(o => o.handle === land.handle) : undefined;
-    const held = played && projectedRef.current.get(played.handle);
-    const arrival = entryRect
-      ? { x: entryRect.centerX, y: entryRect.centerY, width: entryRect.width }
-      : held ? { x: held.centerX, y: held.centerY, width: held.width } : land?.release;
-    // Only the new permanent flies in, even if older copies have fresh handles.
-    const entering = resolvingCard ?? played;
-    let arrivalKey: string | undefined;
-    if (arrival && entering?.identity.kind === "known") {
-      const matches = (o: PlayerObject) => o.ownerSeatId === entering.ownerSeatId &&
-        o.identity.kind === "known" && cardName(o) === cardName(entering);
-      const battlefield = last.zones.find(z => z.zoneType === "battlefield");
-      const before = last.visibleObjects.filter(o => o.zone === battlefield?.handle && matches(o));
-      const after = visiblePlacements.filter(p => p.zone === "battlefield" && p.object && matches(p.object));
-      if (after.length > before.length)
-        arrivalKey = after.filter(p => !before.some(o => o.handle === p.key)).at(-1)?.key;
-    }
+    const heldLandRect = land ? projectedRef.current.get(land.handle) : undefined;
+    const landArrival = heldLandRect
+      ? { x: heldLandRect.centerX, y: heldLandRect.centerY, width: heldLandRect.width }
+      : land?.release;
+    const landVisualId = land ? movementFrame?.objectVisualIds.get(land.handle) : undefined;
     return visiblePlacements.map((placement) => {
       const { kind, zone } = placement;
       const slot = handPreview?.positions.get(placement.key) ?? placement;
@@ -1092,7 +1086,7 @@ export function MatchTable({
         !placement.opponentFan && (zone === "hand" || placement.inHandFan);
       const y =
         slot.y + (handTucked && inFan ? placement.width * 0.24 : 0) +
-        (attackers?.has(placement.key) && zone === "battlefield"
+        (!combatState && attackers?.has(placement.key) && zone === "battlefield"
           ? Math.sign(stage.height / 2 - placement.y) * placement.width * .23 : 0);
       // Keep the original hand actor above the table while awaiting the
       // server. A rejected drop settles back into its reserved fan slot.
@@ -1148,15 +1142,25 @@ export function MatchTable({
       const foldedKeys = placement.landStack?.folded.length
         ? placement.landStack.folded.map((card) => card.handle)
         : undefined;
+      const resolvedVisualId =
+        object && zone !== "pile"
+          ? movementFrame?.objectVisualIds.get(object.handle)
+          : undefined;
+      const isPendingLandArrival = Boolean(
+        land &&
+          landArrival &&
+          zone === "battlefield" &&
+          (placement.key === land.handle ||
+            (landVisualId && resolvedVisualId === landVisualId)),
+      );
       return {
         key: placement.key,
-        visualId:
-          object && zone !== "pile"
-            ? movementFrame?.objectVisualIds.get(object.handle)
+        visualId: resolvedVisualId,
+        visualIdentity:
+          !movementFrame && printed && object && zone !== "pile" && !isFaceDownPermanent
+            ? JSON.stringify([placement.seatId, zone, object.ownerSeatId, printed.name, faceUrl])
             : undefined,
-        visualIdentity: printed && object && zone !== "pile" && !isFaceDownPermanent
-          ? JSON.stringify([placement.seatId, zone, object.ownerSeatId, printed.name, faceUrl]) : undefined,
-        arrival: arrivalKey === placement.key ? arrival ?? undefined : undefined,
+        arrival: isPendingLandArrival ? landArrival ?? undefined : undefined,
         deck: cosmeticsOverride
           ? undefined
           : seatDecks.get(object?.ownerSeatId ?? placement.seatId),
@@ -1218,7 +1222,7 @@ export function MatchTable({
     marks,
     canActivate,
     castOffersBySource,
-    snapshot,
+    combatState,
     movementFrame,
     isOffered,
     isPlayable,
@@ -1345,9 +1349,43 @@ export function MatchTable({
           ? null
           : hoveredKey,
       inspection: physicalInspection,
-      pile: physicalPile,
-      casting: physicalCasting,
-      stack: physicalStack,
+      pile:
+        cosmeticsOverride && physicalPile
+          ? {
+              ...physicalPile,
+              cards: physicalPile.cards.map((c) => ({ ...c, deck: undefined })),
+            }
+          : physicalPile,
+      casting:
+        cosmeticsOverride && physicalCasting
+          ? { ...physicalCasting, deck: undefined }
+          : physicalCasting,
+      stack:
+        cosmeticsOverride && physicalStack
+          ? {
+              ...physicalStack,
+              items: physicalStack.items.map((item) => ({ ...item, deck: undefined })),
+            }
+          : physicalStack,
+      openingHand:
+        cosmeticsOverride && physicalOpeningHand
+          ? {
+              ...physicalOpeningHand,
+              cards: physicalOpeningHand.cards.map((c) => ({ ...c, deck: undefined })),
+            }
+          : physicalOpeningHand,
+      decisionTray:
+        cosmeticsOverride && physicalDecisionTray
+          ? {
+              ...physicalDecisionTray,
+              zones: physicalDecisionTray.zones.map((z) => ({
+                ...z,
+                cards: z.cards.map((c) => ({ ...c, deck: undefined })),
+              })),
+            }
+          : physicalDecisionTray,
+      combat: combatState,
+      movementFrame: liveMovementFrame,
       reducedMotion: reduced,
       fastMode,
       seatCount,
@@ -1384,6 +1422,11 @@ export function MatchTable({
     physicalPile,
     physicalCasting,
     physicalStack,
+    physicalOpeningHand,
+    physicalDecisionTray,
+    cosmeticsOverride,
+    combatState,
+    liveMovementFrame,
     reduced,
     fastMode,
     seatCount,
@@ -1394,6 +1437,7 @@ export function MatchTable({
 
   useMatchFeedback({
     snapshot: feedbackSnapshot ?? snapshot,
+    movementFrame,
     sceneRef,
     stagedMana,
     active: feedbackActive,
@@ -1751,7 +1795,7 @@ export function MatchTable({
               if (onActivatePermanent?.(object, originRect)) return;
               // In a stable folded land stack containing mixed tapped/untapped
               // copies, tapping the leading card activates an untapped folded
-              // copy in place instead of opening the group modal.
+              // copy in place instead of expanding the physical 3D group fan.
               const untappedFolded = placement.landStack?.folded.find((card) => !card.tapped);
               if (untappedFolded && onActivatePermanent?.(untappedFolded, originRect)) return;
             }

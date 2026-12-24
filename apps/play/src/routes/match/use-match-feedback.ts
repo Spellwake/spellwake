@@ -18,10 +18,13 @@ import {
   type MatchEventCursor,
   type MatchEventTarget,
 } from "../../match/match-events";
+import type { ReconciledMovementFrame } from "../../match/movement-reconciler";
 
 export interface MatchFeedbackOptions {
   /** Authoritative game snapshot currently shown on the table. */
   snapshot: PlayerSnapshot;
+  /** Authoritative Phase 1 movement continuity frame (used for replay-seek & reconnect safety). */
+  movementFrame?: ReconciledMovementFrame | undefined;
   /** Live 3D tabletop scene handle ref. */
   sceneRef: RefObject<LiveMatchSceneHandle | null>;
   /** Number of locally staged mana taps waiting to be committed. */
@@ -60,6 +63,7 @@ function resolveTargetPoint(
  */
 export function useMatchFeedback({
   snapshot,
+  movementFrame,
   sceneRef,
   stagedMana = 0,
   active = true,
@@ -100,11 +104,33 @@ export function useMatchFeedback({
       setMatchMusicIntensity(nextIntensity);
     }
 
+    const hadPrevCursor = cursorRef.current !== null;
     const { cursor, events } = diffMatchFeedback(cursorRef.current, snapshot, {
       stagedMana,
       outcome,
+      movementFrame,
     });
     cursorRef.current = cursor;
+    // Replay-seek, reconnects, explicit server resets, and mid-game sequence-gap
+    // snapshot-resets must NEVER trigger invented forward departures, combat
+    // strikes, or audio cues!
+    const frameMatchesSnapshot =
+      movementFrame?.toEventSequence === snapshot.throughEventSequence;
+    const rawMode = snapshot.movements?.continuityMode;
+    const reconciledMode = frameMatchesSnapshot
+      ? movementFrame?.continuityMode
+      : undefined;
+    if (
+      rawMode === "replay-seek" ||
+      rawMode === "snapshot-reset" ||
+      reconciledMode === "replay-seek" ||
+      (frameMatchesSnapshot && movementFrame?.delivery === "reconnect") ||
+      (hadPrevCursor &&
+        reconciledMode === "snapshot-reset" &&
+        snapshot.movements !== undefined)
+    ) {
+      return;
+    }
     if (events.length === 0) return;
 
     const scene = sceneRef.current;
@@ -344,5 +370,5 @@ export function useMatchFeedback({
         }
       }
     }
-  }, [snapshot, sceneRef, stagedMana, active, audible, volume, fastMode, outcome]);
+  }, [snapshot, movementFrame, sceneRef, stagedMana, active, audible, volume, fastMode, outcome]);
 }

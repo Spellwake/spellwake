@@ -9,28 +9,8 @@ import {
 } from "../../components/shell/glass.css";
 import * as choice from "./decision-stage.css";
 import { bottomHudDock } from "./match-hud.css";
-import { shellTokens } from "../../components/shell/shell.css";
 
-/* Direct Up-In-Your-Face Card Inspection (S1-07 Rev 2) ------------------- */
-
-export const inspectBackdrop = style({
-  position: "fixed",
-  inset: 0,
-  width: "100vw",
-  height: "100dvh",
-  maxWidth: "none",
-  maxHeight: "none",
-  boxSizing: "border-box",
-  border: 0,
-  margin: 0,
-  outline: "none",
-  color: t.ink.ivory,
-  background: "transparent",
-  overflow: "visible",
-  selectors: {
-    "&::backdrop": { background: "transparent" },
-  },
-});
+/* Physical tabletop seat return pill ----------------------------------- */
 
 export const physicalInspectLayer = style({
   position: "fixed",
@@ -65,6 +45,9 @@ export const physicalPileCardHit = style({
   outline: "none",
   touchAction: "none",
   selectors: {
+    '&[data-card-cursor="grab"]': { cursor: "grab" },
+    '&[data-card-cursor="grabbing"]': { cursor: "grabbing" },
+    '&[data-card-cursor="default"]': { cursor: "default" },
     "&:focus-visible": {
       outline: `2px solid ${t.ink.goldBright}`,
       outlineOffset: "3px",
@@ -180,6 +163,11 @@ export const physicalInspectCardHit = style({
   borderRadius: "5% / 3.6%",
   cursor: "grab",
   touchAction: "none",
+  selectors: {
+    '&[data-card-cursor="grab"]': { cursor: "grab" },
+    '&[data-card-cursor="grabbing"]': { cursor: "grabbing" },
+    '&[data-card-cursor="default"]': { cursor: "default" },
+  },
 });
 
 export const physicalInspectSrSummary = style({
@@ -243,7 +231,7 @@ export const inspectConfirm = style({
 const stackedPicker = `${inspectBelow}:has(${inspectConfirm})`;
 globalStyle(stackedPicker, { paddingBottom: 0 });
 globalStyle(
-  `body:has(${inspectBackdrop}[open] ${inspectBelow} ${inspectConfirm}) ${bottomHudDock}, body:has(${physicalInspectLayer} ${inspectBelow} ${inspectConfirm}) ${bottomHudDock}`,
+  `body:has(${physicalInspectLayer} ${inspectBelow} ${inspectConfirm}) ${bottomHudDock}`,
   {
     visibility: "hidden",
   },
@@ -386,214 +374,6 @@ globalStyle(`${legendItem} > [aria-hidden]`, {
 export const legendName = style({
   overflowWrap: "anywhere",
   selectors: { "&::first-letter": { textTransform: "uppercase" } },
-});
-
-export const inspectCardImg = style({
-  display: "block",
-  width: "100%",
-  height: "100%",
-  objectFit: "cover",
-  userSelect: "none",
-  pointerEvents: "none",
-});
-
-export const inspectFallbackFace = style({
-  position: "relative",
-  width: "100%",
-  aspectRatio: "488 / 680",
-  borderRadius: t.radius.lg,
-  overflow: "hidden",
-  display: "flex",
-  flexDirection: "column",
-  padding: "18px",
-  gap: "10px",
-  background: t.glass.elevated,
-  color: t.ink.ivory,
-  fontFamily: shellTokens.serif,
-});
-
-export const inspectFallbackHeader = style({
-  display: "flex",
-  justifyContent: "space-between",
-  alignItems: "baseline",
-  gap: "8px",
-  paddingBottom: "8px",
-  borderBottom: `1px solid ${glassEdge}`,
-  fontSize: t.type.xl,
-  fontWeight: 600,
-});
-
-export const inspectFallbackType = style({
-  fontSize: t.type.sm,
-  color: t.ink.gold,
-  letterSpacing: "0.02em",
-});
-
-export const inspectFallbackRules = style({
-  flex: 1,
-  margin: 0,
-  fontSize: t.type.sm,
-  lineHeight: 1.45,
-  color: t.ink.secondary,
-  whiteSpace: "pre-wrap",
-  overflowY: "auto",
-});
-
-/* All table piles share the same modal, including mixed libraries. */
-export const fanBackdrop = style({
-  position: "fixed",
-  inset: 0,
-  padding: 0,
-  margin: 0,
-  border: 0,
-  width: "100vw",
-  height: "100dvh",
-  maxWidth: "none",
-  maxHeight: "none",
-  overflow: "hidden",
-  overscrollBehavior: "contain",
-  userSelect: "none",
-  background: "transparent",
-  color: t.ink.ivory,
-  selectors: {
-    "&::backdrop": {
-      background: `radial-gradient(ellipse at center, ${t.glass.recessed}, ${t.glass.elevated})`,
-      "@media": {
-        "(max-height: 480px)": {
-          background: `radial-gradient(ellipse at center, ${t.glass.panel}, ${t.glass.elevated})`,
-        },
-      },
-    },
-  },
-});
-
-export const fanTitle = style({
-  position: "absolute",
-  left: "50%",
-  top: "11%",
-  transform: "translate(-50%, -50%)",
-  margin: 0,
-  maxWidth: "calc(100% - 132PX)",
-  textOverflow: "ellipsis",
-  whiteSpace: "nowrap",
-  overflow: "hidden",
-  color: t.ink.ivory,
-  font: `500 clamp(${t.type.lg}, 3.5dvh, ${t.type.hero})/1.3 ${t.font.display}`,
-  pointerEvents: "none",
-  "@media": { "(max-aspect-ratio:3/4)": { top: "22%", maxWidth: "90vw" } },
-});
-
-export const fanClose = style({
-  position: "absolute",
-  top: t.space.md,
-  right: t.space.md,
-  zIndex: 1,
-});
-
-export const fanStage = style({
-  position: "absolute",
-  width: "100%",
-  left: "50%",
-  top: "51%",
-  transform: "translate(-50%,-50%)",
-  touchAction: "none",
-  outline: "none",
-});
-
-export const fanCard = style({
-  position: "absolute",
-  left: "50%",
-  top: "50%",
-  aspectRatio: "63 / 88",
-  borderRadius: "5%",
-  overflow: "hidden",
-  background: t.ink.inverse,
-  boxShadow: t.shadow.card,
-  filter: "brightness(.84)",
-  "@media": {
-    [standardMotion]: {
-      transition: `transform ${feedbackTransition}, filter ${feedbackTransition}`,
-    },
-  },
-  selectors: {
-    [`${fanBackdrop}[data-still] &`]: { transition: "none" },
-    '&[aria-selected="true"]': {
-      filter: "none",
-      boxShadow: `0 0 0 1px ${t.color.goldEdge}, ${t.shadow.panel}`,
-    },
-    [`${fanStage}:focus-visible &[data-current]`]: {
-      outline: `2px solid ${t.ink.goldBright}`,
-      outlineOffset: "3px",
-    },
-    [`${fanStage} &[data-playable]`]: {
-      /* token-allow: exile permission halo matching the playable exile shortcut */
-      boxShadow: `0 0 0 2px #d6baff, 0 0 23px #af76ffd9, ${t.shadow.panel}`,
-    },
-  },
-});
-
-export const fanCardFallback = style({
-  position: "absolute",
-  inset: 0,
-  display: "flex",
-  flexDirection: "column",
-  justifyContent: "space-between",
-  padding: "6%",
-  background: t.glass.elevated,
-  color: t.ink.ivory,
-  textAlign: "left",
-  fontFamily: t.font.display,
-  fontSize: t.type.md,
-  overflowWrap: "anywhere",
-  pointerEvents: "none",
-});
-
-export const fanScrubWrap = style({
-  position: "absolute",
-  left: "50%",
-  transform: "translate(-50%,-50%)",
-  width: "clamp(300PX,30vw,560PX)",
-  "@media": { "(max-width:560px)": { width: "80vw" } },
-});
-
-export const fanEmpty = style({
-  position: "absolute",
-  left: "50%",
-  top: "51%",
-  transform: "translate(-50%,-50%)",
-  margin: 0,
-  color: t.ink.secondary,
-  font: `400 ${t.type.lg}/1.3 ${t.font.face}`,
-  pointerEvents: "none",
-});
-
-export const fanPlane = style({
-  position: "absolute",
-  left: "50%",
-  top: "50%",
-  width: "calc(100% * 63 / 88)",
-  height: "calc(100% * 88 / 63)",
-  transform: "translate(-50%, -50%) rotate(90deg)",
-  pointerEvents: "none",
-});
-
-export const fanAbility = style({
-  ...navigationGlass,
-  position: "absolute",
-  left: "50%",
-  top: "51%",
-  transform: "translate(-50%,-50%)",
-  display: "grid",
-  gap: t.space.md,
-  width: "min(80vw,420px)",
-  maxHeight: "65dvh",
-  overflowY: "auto",
-  padding: t.space.lg,
-  borderRadius: t.radius.lg,
-  border: `1px solid ${glassEdge}`,
-  color: t.ink.ivory,
-  font: `400 ${t.type.lg}/1.45 ${t.font.display}`,
-  cursor: "pointer",
 });
 
 /** Anchor below the tallest resource strip, even as it grows or disappears. */

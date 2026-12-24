@@ -10,6 +10,9 @@ import {
 import {
   clampPhysicalStackScroll,
   maxPhysicalStackScroll,
+  type LiveCombatAttackerEntry,
+  type LiveCombatBlockerEntry,
+  type LiveCombatState,
   type LiveMatchSceneHandle,
   type LivePhysicalCastingCard,
   type LivePhysicalPileCard,
@@ -38,7 +41,12 @@ import type { ReadyMatch } from "../../match/match-sources";
 import type { ReconciledMovementFrame } from "../../match/movement-reconciler";
 import type { TableView } from "../../match/table-model";
 import { resolveObjectZoneType } from "../../match/action-wiring";
-import { visiblePrint } from "../../match/match-prints";
+import {
+  planarPrint,
+  schemePrint,
+  visiblePrint,
+  type MatchPrints,
+} from "../../match/match-prints";
 import {
   STACK_CARD,
   STACK_PEEK,
@@ -62,23 +70,24 @@ import {
   useReconstructedCardFaces,
   type ReconstructedBattlefieldState,
 } from "../../match/reconstructed-card";
-import { CardInspectOverlay } from "./CardInspectOverlay";
-import { FoldedStackBrowser } from "./FoldedStackBrowser";
 import { MatchGlobalTrailing } from "./MatchGlobalTrailing";
 import { MatchLoadingScreen } from "./MatchLoadingScreen";
 import {
   PhysicalInspectChrome,
   buildPhysicalInspectionState,
   computePhysicalInspectLayout,
+  type PhysicalHistoryCard,
 } from "./PhysicalInspectChrome";
 import { PhysicalPileChrome } from "./PhysicalPileChrome";
+import {
+  PhysicalDecisionProvider,
+  usePhysicalDecisionTrayHost,
+} from "./PhysicalDecisionHost";
 import { cardDetails } from "./CardCounters";
 import { inspectionFacts } from "../../match/battlefield-stats";
 import { resolveDeckSleeve, resolveSleeve3DSpec } from "../../cosmetics/sleeve-catalog";
-import { usePaintedSleeveDataUrl } from "../../cosmetics/use-painted-sleeve";
-import { MAGIC_CARD_BACK_URL, resolveSleeveFinish } from "../../cosmetics/card-backs";
+import { resolveSleeveFinish } from "../../cosmetics/card-backs";
 import { wearTierOf } from "../../cosmetics/wear-effects";
-import { faceDownScryfallUrl } from "../../match/face-down-art";
 import { MatchSeatBar, type MatchSeatBarProps } from "./MatchSeatBar";
 import { MatchStack, useStackColumn, useStackReading } from "./stack";
 import { confirmedLines } from "../../match/combat-lines";
@@ -148,9 +157,10 @@ export function useGameView(
       ? view
       : { kind: "seat", seatId: snapshot.viewerSeatId });
   const [inspection, setInspection] = useState<(
-    | { handle: string; role?: never; stack?: never }
-    | { role: true; handle?: never; stack?: never }
-    | { stack: string; handle?: never; role?: never }
+    | { handle: string; role?: never; stack?: never; history?: never }
+    | { role: true; handle?: never; stack?: never; history?: never }
+    | { stack: string; handle?: never; role?: never; history?: never }
+    | { history: PhysicalHistoryCard; handle?: never; role?: never; stack?: never }
   ) & {
     rect?: DOMRect | undefined;
     source?: "table" | "pile" | undefined;
@@ -192,7 +202,18 @@ export function useGameView(
 }
 
 type TableProps = ComponentProps<typeof MatchTable>;
-type InspectProps = ComponentProps<typeof CardInspectOverlay>;
+type InspectProps = Pick<
+  ComponentProps<typeof PhysicalInspectChrome>,
+  | "hasPriority"
+  | "abilities"
+  | "commandPending"
+  | "canCastOrPlay"
+  | "castOrPlayLabel"
+  | "onCastOrPlay"
+  | "specialActions"
+  | "onSpecialAction"
+  | "onActivateAbility"
+>;
 type FrameProps = ComponentProps<typeof ImmersiveFrame>;
 
 /** Only the playing route supplies game commands. Observation never fabricates a player source. */
@@ -251,11 +272,9 @@ type PlayBindings = {
     | "feedbackActive"
     | "audible"
     | "outcome"
+    | "physicalOpeningHand"
   >;
-  inspect: Omit<
-    InspectProps,
-    "object" | "onBattlefield" | "fromPile" | "artUrl" | "sourceRect" | "prints" | "onClose"
-  >;
+  inspect: InspectProps;
   seatMarks: MatchSeatBarProps["seatMarks"];
   gameEnded: boolean;
   onSeat: (id: string) => boolean | undefined;
@@ -294,8 +313,27 @@ type Props = Pick<
   reconstructed?: ReconstructedBattlefieldState;
   /** Authoritative reconciled visual-identity & movement frame for the current snapshot. */
   movementFrame?: ReconciledMovementFrame | undefined;
+  /** Active mandatory decision id (when present, card decisions render in 3D Foreground). */
+  activeDecisionId?: string | null | undefined;
+  /** Optional board pile key (e.g. `${viewerSeatId}:library`) decision cards emerge from. */
+  decisionOriginPileKey?: string | undefined;
   play?: PlayBindings;
 };
+
+function resolvePublicPilePrint(
+  card: NonNullable<ReturnType<typeof browsePile>>["cards"][number],
+  prints: MatchPrints,
+) {
+  if (!card.faceUp) return undefined;
+  if (card.planarName) return planarPrint(card.planarName);
+  if (card.schemeName) return schemePrint(card.schemeName);
+  if (card.revealedFace) {
+    const face = card.revealedFace;
+    const print = prints.get("name:" + face.name.trim().toLowerCase());
+    if (print?.cardName === face.name && print.typeLine === face.typeLine) return print;
+  }
+  return undefined;
+}
 
 function stackAbilityAccent(
   characteristics:
@@ -363,6 +401,8 @@ export function GameExperience({
   pileView,
   reconstructed: providedReconstructed,
   movementFrame,
+  activeDecisionId = null,
+  decisionOriginPileKey,
   play,
   leading,
   side,
@@ -473,13 +513,6 @@ export function GameExperience({
   const inspectObject = stackEntry
     ? snapshot.visibleObjects.find((object) => object.handle === stackFace) ?? null
     : inspected;
-  const concealed = inspectObject?.identity.kind === "concealed" ? inspectObject : null;
-  const faceDownBack = Boolean(concealed || inspectObject?.faceDown);
-  const appearance = inspectObject && seatAppearances?.get(inspectObject.ownerSeatId);
-  const reminder = faceDownScryfallUrl(inspectObject?.faceDown);
-  const reverse = usePaintedSleeveDataUrl(appearance ? resolveDeckSleeve(appearance) : null,
-    faceDownBack && !reminder, 512);
-  const publicFaceDownUrl = faceDownBack ? (reminder ?? reverse ?? MAGIC_CARD_BACK_URL) : undefined;
   const stackCard = useMemo(() => {
     if (!stackEntry) return undefined;
     const objects = new Map(snapshot.visibleObjects.map((object) => [object.handle, object]));
@@ -502,6 +535,56 @@ export function GameExperience({
   const combatLines = useMemo(() => play?.combat.lines ??
     (snapshot.combat ? confirmedLines(snapshot.combat) : []),
     [play?.combat.lines, snapshot.combat]);
+  const combatState = useMemo((): LiveCombatState | null => {
+    const attackers: LiveCombatAttackerEntry[] = [];
+    const blockers: LiveCombatBlockerEntry[] = [];
+    const attackerSet = new Set<string>();
+    const confirmedAttackers = new Set(
+      (snapshot.combat?.attackers ?? []).map((a) => a.attacker),
+    );
+    const confirmedBlockerPairs = new Set(
+      (snapshot.combat?.blockers ?? []).flatMap(({ blocker, attackers: blocked }) =>
+        blocked.map((attacker) => `${blocker}->${attacker}`),
+      ),
+    );
+    for (const line of combatLines) {
+      if (line.tone === "copper" && line.from.startsWith("card:")) {
+        const attacker = line.from.slice(5);
+        if (!attackerSet.has(attacker)) {
+          attackerSet.add(attacker);
+          attackers.push({
+            attacker,
+            targetSeatId: line.to.startsWith("seat:") ? line.to.slice(5) : undefined,
+            targetObjectHandle: line.to.startsWith("card:") ? line.to.slice(5) : undefined,
+            declared: confirmedAttackers.has(attacker),
+          });
+        }
+      } else if (
+        line.tone === "gold" &&
+        line.from.startsWith("card:") &&
+        line.to.startsWith("card:")
+      ) {
+        const blocker = line.from.slice(5);
+        const attacker = line.to.slice(5);
+        blockers.push({
+          blocker,
+          attacker,
+          declared: confirmedBlockerPairs.has(`${blocker}->${attacker}`),
+        });
+      }
+    }
+    for (const attacker of play?.table.attackers ?? []) {
+      if (!attackerSet.has(attacker)) {
+        attackerSet.add(attacker);
+        attackers.push({
+          attacker,
+          declared: confirmedAttackers.has(attacker),
+        });
+      }
+    }
+    if (attackers.length === 0 && blockers.length === 0) return null;
+    return { attackers, blockers };
+  }, [combatLines, play?.table.attackers, snapshot.combat]);
   const battlefieldObjects = useMemo(
     () =>
       providedReconstructed
@@ -526,17 +609,31 @@ export function GameExperience({
   ].join(":");
   const visit = (seatId: string) => camera.visit({ kind: "seat", seatId });
 
-  const physicalPileKind: LivePhysicalPileKind | null =
-    pile &&
-    "zone" in pile &&
-    (pile.zone === "graveyard" || pile.zone === "exile" || pile.zone === "library")
-      ? pile.zone
-      : null;
+  const physicalPileKind: LivePhysicalPileKind | null = (() => {
+    if (!pile) return null;
+    if ("zone" in pile) return pile.zone;
+    if (pile.cards.some((c) => Boolean(c.revealedFace))) return "reveal";
+    return "group";
+  })();
   const physicalPileSeatId =
-    physicalPileKind && pile && "zone" in pile ? pile.seatId : null;
+    pile && "zone" in pile ? pile.seatId : snapshot.viewerSeatId;
   const physicalPileKey =
-    physicalPileKind && physicalPileSeatId
-      ? `${physicalPileSeatId}:${physicalPileKind}`
+    physicalPileKind && pile
+      ? "zone" in pile
+        ? `${pile.seatId}:${pile.zone}`
+        : `${physicalPileKind}:${pile.title}`
+      : null;
+  const physicalPileOriginKey =
+    physicalPileKind && pile
+      ? physicalPileKind === "planar"
+        ? "plane:departed"
+        : physicalPileKind === "scheme"
+          ? "scheme:departed"
+          : physicalPileKind === "group"
+            ? (pileView?.cards[0]?.id ?? `${physicalPileSeatId}:battlefield`)
+            : physicalPileKind === "reveal"
+              ? `${physicalPileSeatId}:library`
+              : `${physicalPileSeatId}:${physicalPileKind}`
       : null;
   const isPhysicalPileZone = Boolean(physicalPileKey && pileView !== null);
   const isPhysicalPile = Boolean(
@@ -594,20 +691,42 @@ export function GameExperience({
     return decks;
   }, [seatAppearances, snapshot.viewerSeatId]);
 
+  const decisionHost = usePhysicalDecisionTrayHost({
+    sceneRef: tableSceneRef,
+    decisionId: activeDecisionId,
+    defaultDeck: seatPileDecks.get(snapshot.viewerSeatId),
+    originPileKey: decisionOriginPileKey,
+  });
+
+  const inspectedHistoryCard = inspection?.history ?? undefined;
   const isPhysicalPileInspect = Boolean(
     isPhysicalPile &&
       !stackEntry &&
       inspection?.source === "pile" &&
-      inspected &&
-      pileView?.cards.some(
-        (card) => card.faceUp && card.id === inspected.handle,
-      ),
+      ((inspected &&
+        pileView?.cards.some(
+          (card) => card.faceUp && card.id === inspected.handle,
+        )) ||
+        (inspectedHistoryCard &&
+          pileView?.cards.some(
+            (card) => card.faceUp && card.id === inspectedHistoryCard.id,
+          ))),
   );
   const isPhysicalStackInspect = Boolean(
     stackEntry && !stackEntry.awaitingPayment,
   );
+  const isPhysicalOpeningInspect = Boolean(
+    play?.table.physicalOpeningHand &&
+      !stackEntry &&
+      !pileView &&
+      ((inspection?.role && view.kingdomFace) ||
+        (inspected &&
+          play.table.physicalOpeningHand.cards.some(
+            (card) => card.key === inspected.handle,
+          ))),
+  );
   // If an inspected pile card leaves or becomes concealed mid-inspection,
-  // dismiss inspection cleanly instead of falling back to the legacy 2D overlay.
+  // dismiss inspection cleanly.
   useEffect(() => {
     if (isPhysicalPile && inspection?.source === "pile" && !isPhysicalPileInspect) {
       view.setInspection(null);
@@ -616,19 +735,21 @@ export function GameExperience({
   const candidatePhysicalKey = isPhysicalStackInspect
     ? stackEntry!.handle
     : isPhysicalPileInspect
-      ? inspected!.handle
-      : !stackEntry &&
-          !pileView &&
-          inspection?.source !== "pile" &&
-          !play?.table.presentingHand
+      ? (inspected?.handle ?? inspectedHistoryCard?.id ?? null)
+      : isPhysicalOpeningInspect
         ? inspection?.role && view.kingdomFace
           ? `${snapshot.viewerSeatId}:role`
           : inspected?.handle ?? null
-        : null;
+        : !stackEntry && !pileView && inspection?.source !== "pile"
+          ? inspection?.role && view.kingdomFace
+            ? `${snapshot.viewerSeatId}:role`
+            : inspected?.handle ?? null
+          : null;
   const isPhysicalTabletopInspect = Boolean(
     candidatePhysicalKey &&
       (isPhysicalStackInspect ||
         isPhysicalPileInspect ||
+        isPhysicalOpeningInspect ||
         tableSceneRef.current?.hasCardActor(candidatePhysicalKey)),
   );
   const physicalInspectKey = isPhysicalTabletopInspect
@@ -903,12 +1024,39 @@ export function GameExperience({
       const ownerDeck = obj
         ? (seatPileDecks.get(obj.ownerSeatId) ?? pileDefaultDeck)
         : pileDefaultDeck;
-      if (!obj) {
+      if (!card.faceUp) {
         // Strict viewer privacy: concealed cards carry zero face/print/playable data.
         return {
           key: card.id,
           index,
           faceDown: true,
+          deck: ownerDeck,
+        };
+      }
+      if (!obj) {
+        // Public history/revealed/planar/scheme card with no actionable live PlayerObject.
+        const publicMatch = resolvePublicPilePrint(card, prints);
+        const faceUrl = publicMatch?.url ?? undefined;
+        return {
+          key: card.id,
+          index,
+          faceDown: false,
+          landscape: Boolean(card.planarName || publicMatch?.layout === "planar"),
+          faceUrl,
+          backFaceUrl: publicMatch?.backUrl ?? undefined,
+          fallback: {
+            name: card.fallbackTitle ?? card.planarName ?? card.schemeName ?? "Card",
+            typeLine: card.revealedFace?.typeLine ?? card.fallbackSubtitle,
+            rulesText: card.revealedFace?.rulesText,
+            stats:
+              card.revealedFace &&
+              card.revealedFace.printedPower !== null &&
+              card.revealedFace.printedToughness !== null
+                ? `${card.revealedFace.printedPower}/${card.revealedFace.printedToughness}`
+                : undefined,
+          },
+          print: faceUrl ? publicMatch?.treatment : undefined,
+          playable: false,
           deck: ownerDeck,
         };
       }
@@ -923,6 +1071,7 @@ export function GameExperience({
         key: card.id,
         index,
         faceDown: false,
+        landscape: print?.layout === "planar",
         faceUrl,
         backFaceUrl,
         fallback: chars
@@ -951,14 +1100,20 @@ export function GameExperience({
   ]);
 
   const physicalPile = useMemo((): LivePhysicalPileState | null => {
-    if (!isPhysicalPile || !physicalPileKind || !physicalPileSeatId || !physicalPileKey) {
+    if (
+      !isPhysicalPile ||
+      !physicalPileKind ||
+      !physicalPileSeatId ||
+      !physicalPileKey ||
+      !physicalPileOriginKey
+    ) {
       return null;
     }
     return {
       pileKey: physicalPileKey,
       kind: physicalPileKind,
       seatId: physicalPileSeatId,
-      originKey: physicalPileKey,
+      originKey: physicalPileOriginKey,
       cards: physicalPileCards,
       scrollPosition: pileScroll,
       hoveredIndex: isPhysicalPileInspect ? null : pileHoverIndex,
@@ -969,6 +1124,7 @@ export function GameExperience({
     physicalPileKind,
     physicalPileSeatId,
     physicalPileKey,
+    physicalPileOriginKey,
     physicalPileCards,
     pileScroll,
     pileHoverIndex,
@@ -993,21 +1149,36 @@ export function GameExperience({
     isPhysicalTabletopInspect && physicalInspectObject
       ? visiblePrint(prints, physicalInspectObject)
       : undefined;
+  const inspectedHistoryPileCard = inspectedHistoryCard
+    ? pileView?.cards.find((c) => c.id === inspectedHistoryCard.id)
+    : undefined;
+  const inspectedHistoryPrint = inspectedHistoryPileCard
+    ? resolvePublicPilePrint(inspectedHistoryPileCard, prints)
+    : undefined;
   const physicalCanFlip = Boolean(
     isPhysicalTabletopInspect &&
-      physicalInspectObject &&
-      physicalInspectObject.identity.kind === "known" &&
-      (Boolean(physicalPrint?.backUrl) ||
-        (!isPhysicalPileInspect &&
-          !isPhysicalStackInspect &&
-          Boolean(physicalInspectObject.faceDown))),
+      ((physicalInspectObject &&
+        physicalInspectObject.identity.kind === "known" &&
+        (Boolean(physicalPrint?.backUrl) ||
+          (!isPhysicalPileInspect &&
+            !isPhysicalStackInspect &&
+            Boolean(physicalInspectObject.faceDown)))) ||
+        Boolean(inspectedHistoryPrint?.backUrl)),
   );
   const physicalLandscape = Boolean(
-    isPhysicalTabletopInspect && !isPhysicalStackInspect && physicalPrint?.layout === "planar",
+    isPhysicalTabletopInspect &&
+      !isPhysicalStackInspect &&
+      (physicalPrint?.layout === "planar" ||
+        Boolean(
+          inspectedHistoryCard &&
+            pileView?.cards.find((c) => c.id === inspectedHistoryCard.id)?.planarName,
+        )),
   );
   const physicalHasActions = Boolean(
     isPhysicalTabletopInspect &&
       !isPhysicalStackInspect &&
+      !isPhysicalOpeningInspect &&
+      !inspectedHistoryCard &&
       inspected &&
       play?.inspect.hasPriority &&
       ((play.inspect.abilities?.length ?? 0) > 0 ||
@@ -1017,6 +1188,11 @@ export function GameExperience({
   );
   const physicalHasDetails = useMemo(() => {
     if (!isPhysicalTabletopInspect) return false;
+    if (inspectedHistoryCard) {
+      return Boolean(
+        inspectedHistoryCard.subtitle || inspectedHistoryCard.revealedFace,
+      );
+    }
     if (isPhysicalStackInspect) {
       return Boolean(
         stackCard &&
@@ -1038,6 +1214,7 @@ export function GameExperience({
     );
   }, [
     isPhysicalTabletopInspect,
+    inspectedHistoryCard,
     isPhysicalStackInspect,
     stackCard,
     physicalHasActions,
@@ -1096,7 +1273,7 @@ export function GameExperience({
     [handleCardInspect],
   );
   return (
-    <>
+    <PhysicalDecisionProvider value={decisionHost.contextValue}>
       {!play?.table.prepared && (
         <MatchLoadingScreen
           ready={ready}
@@ -1178,6 +1355,8 @@ export function GameExperience({
           physicalPile={physicalPile}
           physicalCasting={physicalCasting}
           physicalStack={physicalStack}
+          physicalDecisionTray={decisionHost.decisionTray}
+          combatState={combatState}
           movementFrame={movementFrame}
           onCardInspect={handleCardInspect}
           onInspectRole={rect => view.setInspection({ role: true, rect, source: "table" })}
@@ -1234,10 +1413,11 @@ export function GameExperience({
           object={physicalInspectObject}
           roleCard={inspection?.role ? view.kingdomFace : undefined}
           stackCard={isPhysicalStackInspect ? stackCard : undefined}
+          historyCard={inspectedHistoryCard}
           seatNames={seatNames}
-          onBattlefield={!isPhysicalStackInspect && inspectedOnBattlefield}
+          onBattlefield={!isPhysicalStackInspect && !inspectedHistoryCard && inspectedOnBattlefield}
           reconstructedDescriptor={
-            !isPhysicalStackInspect && inspected
+            !isPhysicalStackInspect && !inspectedHistoryCard && inspected
               ? reconstructed.activeDescriptors.get(inspected.handle)
               : undefined
           }
@@ -1247,36 +1427,13 @@ export function GameExperience({
           onToggleFlip={() => setInspectFlipped((current) => !current)}
           onPointerTilt={handlePhysicalPointerTilt}
           getProjectedRect={getPhysicalProjectedRect}
-          {...(!isPhysicalStackInspect && play?.inspect
+          {...(!isPhysicalStackInspect && !isPhysicalOpeningInspect && !inspectedHistoryCard && play?.inspect
             ? play.inspect
             : {
                 hasPriority: false,
                 commandPending: false,
                 onActivateAbility: () => undefined,
               })}
-          onClose={closeInspection}
-        />
-      ) : !(isPhysicalPile && inspection?.source === "pile") && !isPhysicalStackInspect ? (
-        <CardInspectOverlay
-          object={inspectObject}
-          seatNames={seatNames}
-          stackCard={stackCard}
-          roleCard={inspection?.role ? view.kingdomFace : undefined}
-          onBattlefield={inspectedOnBattlefield}
-          sourceRect={inspection?.rect}
-          prints={prints}
-          fromPile={Boolean(pileView)}
-          artUrl={concealed ? publicFaceDownUrl
-            : inspectObject ? effectiveFaceOf(inspectObject) : undefined}
-          faceDownBackUrl={inspectObject?.faceDown ? publicFaceDownUrl : undefined}
-          reconstructedDescriptor={
-            inspected ? reconstructed.activeDescriptors.get(inspected.handle) : undefined
-          }
-          {...(!stackCard && play?.inspect ? play.inspect : {
-            hasPriority: false,
-            commandPending: false,
-            onActivateAbility: () => undefined,
-          })}
           onClose={closeInspection}
         />
       ) : null}
@@ -1293,6 +1450,18 @@ export function GameExperience({
           onHoverIndexChange={handlePhysicalPileHover}
           inspectedKey={isPhysicalPileInspect ? physicalInspectKey : null}
           onInspectCard={handlePileCardInspect}
+          onInspectHistoryCard={(card, rect) =>
+            view.setInspection({
+              history: {
+                id: card.id,
+                name: card.fallbackTitle ?? card.planarName ?? card.schemeName ?? "Card",
+                subtitle: card.fallbackSubtitle,
+                revealedFace: card.revealedFace,
+              },
+              rect,
+              source: "pile",
+            })
+          }
           onSelectCard={(object, rect) => {
             if (play?.onPileTarget?.(object, rect)) view.setPile(null);
             else handlePileCardInspect(object, rect);
@@ -1303,25 +1472,6 @@ export function GameExperience({
           }}
         />
       )}
-      <FoldedStackBrowser
-        open={pileView !== null && !isPhysicalPileZone}
-        title={pileView?.title ?? "Zone"}
-        cards={pileView?.cards ?? []}
-        faceOf={effectiveFaceOf}
-        inspecting={Boolean(inspection)}
-        prints={prints}
-        appearances={seatAppearances}
-        appearance={
-          pile && "zone" in pile ? seatAppearances?.get(pile.seatId) : undefined
-        }
-        reducedMotion={preferences.spikeFastMode}
-        onInspectCard={handlePileCardInspect}
-        onSelectCard={(object, rect) => {
-          if (play?.onPileTarget?.(object, rect)) view.setPile(null);
-          else handlePileCardInspect(object, rect);
-        }}
-        onClose={() => view.setPile(null)}
-      />
-    </>
+    </PhysicalDecisionProvider>
   );
 }

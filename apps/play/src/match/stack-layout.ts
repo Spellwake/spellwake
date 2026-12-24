@@ -4,7 +4,7 @@ import type {
 } from "@spellwake/application-contracts";
 import { castAction, effectiveCastVariant, type CastDraft, type CastOffer } from "./cast-draft";
 
-/** CompactSpellStack uses these design pixels before the table scales the pile. */
+/** Design-pixel dimensions for foreground stack cards before table scaling. */
 export const STACK_CARD = { width: 178, height: 249 };
 export const STACK_PEEK = { y: 34, most: 5 };
 
@@ -162,7 +162,7 @@ export function publicStackEffect(entry: Entry, source?: PlayerObject): string {
 }
 
 /** Resolve only an unambiguous, single printed mode list on the visible spell. */
-export function stackModes(entry: Entry, source?: PlayerObject): string[] {
+function stackModes(entry: Entry, source?: PlayerObject): string[] {
   if (!entry.modes?.length || entry.oracleText || source?.identity.kind !== "known") return [];
   const rules = source.identity.characteristics.rulesText;
   const groups = rules.match(/(?:^[ \t]*•[^\n]+(?:\r?\n|$))+/gm);
