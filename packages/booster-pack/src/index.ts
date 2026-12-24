@@ -9,15 +9,20 @@ export type { Curve, MotionBeats, MotionCurves } from "./pack-timeline";
 export type { PackThickness } from "./pack-geometry";
 export type {
   CardBorderColor,
+  CardWearTierId,
   FoilCardHandle,
   FoilFinishId,
+  MenuCardStagePoolStats,
   OriginalFoilFrame,
   NeonInkColor,
   PatternFoilKind,
+  PhysicalMenuCardHandle,
+  PhysicalMenuCardStageOptions,
 } from "./foil-card-stage";
 export {
   getFoilStageDiagnostics,
   isCardDiagnosticsEnabled,
+  recordFoilStagePoolReuse,
   resetFoilStageDiagnostics,
   setCardDiagnosticsEnabled,
   type FoilStageDiagnostics,

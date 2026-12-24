@@ -148,6 +148,9 @@ const PAPER = /* glsl */ `
     }
 
     col = col / (1.0 + max(col - 1.18, 0.0) * 0.38);
+    if (uWearLevel > 0.001) {
+      col = applyMenuCardWear(col, uv);
+    }
     gl_FragColor = vec4(col, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -769,11 +772,35 @@ export const FOIL_PRINT_GLSL = PRINT_INPUTS + /* glsl */ `
 
 export const FOIL_FRAGMENT_SHADER = /* glsl */ `
   precision highp float;
+  uniform float uWearLevel;
+  uniform float uWearSeed;
+  vec3 applyMenuCardWear(vec3 col, vec2 uv);
   ${FOIL_PRINT_GLSL}
   ${PAPER}
+
+  vec3 applyMenuCardWear(vec3 col, vec2 uv) {
+      if (uWearLevel <= 0.001) return col;
+      vec2 edgeDist = min(uv, 1.0 - uv) * vec2(1.0, 1.396);
+      float minEdge = min(edgeDist.x, edgeDist.y);
+      float cornerDist = length(edgeDist);
+      vec2 seedOffset = vec2(fract(uWearSeed * 0.137), fract(uWearSeed * 0.293)) * 37.0;
+      float chipNoise = vnoise(uv * 28.0 + seedOffset) * 0.65 + vnoise(uv * 76.0 - seedOffset) * 0.35;
+      float edgeBand = (1.0 - smoothstep(0.0, 0.022 + uWearLevel * 0.032, minEdge)) * smoothstep(0.42 - uWearLevel * 0.22, 0.78, chipNoise);
+      float cornerWear = (1.0 - smoothstep(0.0, 0.065 + uWearLevel * 0.055, cornerDist)) * (0.45 + 0.55 * chipNoise);
+      float scuff = smoothstep(0.68 - uWearLevel * 0.18, 0.94, vnoise(uv * vec2(18.0, 52.0) + seedOffset * 0.7)) * uWearLevel * 0.18;
+      float whitening = clamp((edgeBand * 0.65 + cornerWear * 0.55) * uWearLevel + scuff, 0.0, 0.72);
+      // Linear-space paper core matching sRGB ~(0.76, 0.73, 0.67) for foil & nonfoil parity.
+      vec3 paperCore = vec3(0.54, 0.49, 0.41);
+      return mix(col, paperCore, whitening);
+  }
+
   void main() {
-      if (uFinish == 0) { renderPaper(); return; }
-      gl_FragColor = vec4(foilPrint(vUv),1.);
+      if (uFinish == 0) {
+          renderPaper();
+          return;
+      }
+      vec3 col = applyMenuCardWear(foilPrint(vUv), vUv);
+      gl_FragColor = vec4(col, 1.);
       #include <colorspace_fragment>
   }
 `;
