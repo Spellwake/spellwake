@@ -23,10 +23,10 @@ pub(super) async fn read(
     let cache = state.read_cache.clone();
     let result = state
         .blocking_value(move |config| {
-            let Some(runtime) = &config.native_views else {
-                return Err(Box::new(unavailable()));
-            };
-            let ram_fast_eligible = runtime.is_ram_live_enabled()
+            let ram_fast_eligible = config
+                .native_views
+                .as_ref()
+                .is_some_and(|runtime| runtime.is_ram_live_enabled())
                 && query.receipts.outstanding.is_empty()
                 && query
                     .cursor
@@ -53,6 +53,9 @@ pub(super) async fn read(
                     "unavailable",
                 )));
             }
+            let Some(runtime) = &config.native_views else {
+                return Err(Box::new(unavailable()));
+            };
             let repository = match delivery::repository(config, "spellwake-native-reconnect") {
                 Ok(repo) => repo,
                 Err(response) => return Err(response),
