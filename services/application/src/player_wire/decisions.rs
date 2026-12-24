@@ -155,37 +155,6 @@ impl PlayerCombatExtraCost {
         let (n, ids) = self.terms();
         n > 0 && ids.is_none_or(|ids| ids.len() <= MAX_PLAYER_ITEMS && unique(ids.iter()))
     }
-
-    fn accepts(costs: &[Self], mut selected: &[PlayerHandle]) -> bool {
-        // Price previews and older archived prompts omit the candidate domain.
-        if costs.iter().all(|cost| cost.terms().1.is_none()) {
-            return selected.is_empty();
-        }
-        let mut tapped = std::collections::BTreeSet::new();
-        let mut removed = std::collections::BTreeSet::new();
-        for cost in costs {
-            let (n, Some(ids)) = cost.terms() else {
-                return false;
-            };
-            let Some((picks, rest)) = selected.split_at_checked(n) else {
-                return false;
-            };
-            for pick in picks {
-                if !ids.contains(pick) || removed.contains(pick) {
-                    return false;
-                }
-                if matches!(cost, Self::Tap { .. }) {
-                    if !tapped.insert(pick) {
-                        return false;
-                    }
-                } else {
-                    removed.insert(pick);
-                }
-            }
-            selected = rest;
-        }
-        selected.is_empty()
-    }
 }
 /// Remaining attacks allowed against one player or permanent.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -290,116 +259,6 @@ pub struct CombatDamageDomain {
     )]
     pub trample_lethal: Vec<TrampleMinimum>,
 }
-impl CombatDamageDomain {
-    fn valid_trample(&self) -> bool {
-        let ordinary = if let Some(route) = &self.alternative {
-            let legal_shape = match route.unblocked.as_slice() {
-                [PlayerTarget::Object { .. } | PlayerTarget::Seat { .. }] => {
-                    route.loyalty.is_none()
-                }
-                [PlayerTarget::Object { .. }, PlayerTarget::Seat { .. }] => route
-                    .loyalty
-                    .as_ref()
-                    .is_some_and(|n| n.as_rules_integer() < self.total.as_rules_integer()),
-                _ => false,
-            };
-            if !legal_shape
-                || self.single_recipient_only
-                || route.ordinary.is_empty()
-                || !targets(&route.ordinary)
-                || !targets(&route.unblocked)
-                || route.ordinary.iter().chain(&route.unblocked).any(|target| {
-                    matches!(target, PlayerTarget::Stack { .. }) || !self.targets.contains(target)
-                })
-                || self.targets.iter().any(|target| {
-                    !route.ordinary.contains(target) && !route.unblocked.contains(target)
-                })
-            {
-                return false;
-            }
-            &route.ordinary
-        } else {
-            &self.targets
-        };
-        if let Some(handle) = &self.defending_object
-            && (!ordinary.contains(&PlayerTarget::Object {
-                handle: handle.clone(),
-            }) || (self.trample_lethal.iter().any(|row| &row.blocker == handle)
-                && !ordinary
-                    .iter()
-                    .any(|target| matches!(target, PlayerTarget::Seat { .. }))))
-        {
-            return false;
-        }
-        self.trample_lethal.is_empty()
-            || (list(&self.trample_lethal)
-                && unique(self.trample_lethal.iter().map(|minimum| &minimum.blocker))
-                && ordinary
-                    .iter()
-                    .all(|target| !matches!(target, PlayerTarget::Stack { .. }))
-                && (self.defending_object.is_some()
-                    || ordinary
-                        .iter()
-                        .any(|target| matches!(target, PlayerTarget::Seat { .. })))
-                && self.trample_lethal.iter().all(|minimum| {
-                    ordinary.contains(&PlayerTarget::Object {
-                        handle: minimum.blocker.clone(),
-                    })
-                }))
-    }
-
-    pub(crate) fn permits_trample(&self, assignments: &[CombatAllocation]) -> bool {
-        if self.single_recipient_only
-            && assignments
-                .iter()
-                .filter(|row| row.source == self.source)
-                .count()
-                > 1
-        {
-            return false;
-        }
-        if let Some(route) = &self.alternative {
-            let rows = assignments
-                .iter()
-                .filter(|row| row.source == self.source && positive(&row.amount));
-            if rows
-                .clone()
-                .all(|row| route.unblocked.contains(&row.target))
-                && route.loyalty.as_ref().is_none_or(|floor| {
-                    !positive(floor)
-                        || rows.clone().any(|row| {
-                            matches!(row.target, PlayerTarget::Object { .. })
-                                && row.amount.as_rules_integer() >= floor.as_rules_integer()
-                        })
-                })
-            {
-                return true;
-            }
-            if !rows.clone().all(|row| route.ordinary.contains(&row.target)) {
-                return false;
-            }
-        }
-        if self.trample_lethal.is_empty() {
-            return true;
-        }
-        let reaches_seat = assignments.iter().any(|row| {
-            row.source == self.source
-                && matches!(row.target, PlayerTarget::Seat { .. })
-                && positive(&row.amount)
-        });
-        let reaches_object = assignments.iter().any(|row| {
-            row.source == self.source && matches!(&row.target, PlayerTarget::Object { handle } if Some(handle) == self.defending_object.as_ref())
-                && positive(&row.amount)
-        });
-        !(reaches_seat || reaches_object) || self.trample_lethal.iter().all(|minimum| {
-            (!reaches_seat && Some(&minimum.blocker) == self.defending_object.as_ref())
-                || !positive(&minimum.amount) || assignments.iter().any(|row| {
-                row.source == self.source && matches!(&row.target, PlayerTarget::Object { handle } if handle == &minimum.blocker)
-                    && row.amount.as_rules_integer() >= minimum.amount.as_rules_integer()
-            })
-        })
-    }
-}
 /// Offered prevention application/attempt handle, never a native DamageAttemptId.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -499,73 +358,6 @@ pub(crate) fn search_selection_bounds(
             usize::from(required)
         };
     (minimum, max)
-}
-
-fn search_choice_permitted(
-    eligible: &[PlayerOption],
-    required: bool,
-    mode: PlayerSearchMode,
-    maximum: Option<usize>,
-    offers: &[PlayerSearchColorOffer],
-    objects: &[PlayerHandle],
-    colors: &[PlayerSearchEntryColor],
-) -> bool {
-    if matches!(
-        mode,
-        PlayerSearchMode::HandGraveyard | PlayerSearchMode::BattlefieldOrHand
-    ) {
-        return false;
-    }
-    let (minimum, max) = search_selection_bounds(eligible.len(), required, mode, maximum);
-    if objects.len() < minimum
-        || objects.len() > max
-        || !unique(objects.iter())
-        || !unique(colors.iter().map(|entry| &entry.object))
-        || objects
-            .iter()
-            .any(|object| !eligible.iter().any(|option| &option.handle == object))
-    {
-        return false;
-    }
-    let entering = if mode == PlayerSearchMode::BattlefieldThenHand {
-        &objects[..objects.len().min(1)]
-    } else {
-        objects
-    };
-    for choice in colors {
-        if !entering.contains(&choice.object)
-            || !offers
-                .iter()
-                .any(|offer| offer.object == choice.object && offer.colors.contains(&choice.color))
-        {
-            return false;
-        }
-    }
-    true
-}
-
-fn search_reveals_permitted(
-    mode: PlayerSearchMode,
-    offers: &[PlayerSearchRevealOffer],
-    objects: &[PlayerHandle],
-    reveals: &[PlayerSearchEntryReveal],
-) -> bool {
-    let entering = if mode == PlayerSearchMode::BattlefieldThenHand {
-        &objects[..objects.len().min(1)]
-    } else {
-        objects
-    };
-    unique(reveals.iter().map(|choice| &choice.object))
-        && reveals.iter().all(|choice| {
-            entering.contains(&choice.object)
-                && offers.iter().any(|offer| {
-                    offer.object == choice.object
-                        && choice
-                            .card
-                            .as_ref()
-                            .is_none_or(|card| offer.cards.contains(card))
-                })
-        })
 }
 
 /// Legal targets for one printed mode of an impulse-cast spell.
@@ -676,65 +468,6 @@ pub struct PlayerUntapConstraints {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub default_keep_tapped: Vec<PlayerHandle>,
 }
-impl PlayerUntapConstraints {
-    fn allows(&self, selected: &[PlayerHandle]) -> bool {
-        let kept: std::collections::BTreeSet<&PlayerHandle> = selected.iter().collect();
-        let mut required: std::collections::BTreeSet<&PlayerHandle> = kept.clone();
-        for handle in &self.optional_objects {
-            required.remove(handle);
-        }
-        for cap in &self.untap_caps {
-            let untapping = count(
-                cap.candidates
-                    .iter()
-                    .filter(|handle| !kept.contains(handle))
-                    .count(),
-            );
-            let max_untap = cap.max_untap.as_rules_integer();
-            if untapping > *max_untap {
-                return false;
-            }
-            if untapping == *max_untap {
-                for handle in &cap.candidates {
-                    required.remove(handle);
-                }
-            }
-        }
-        let mut remaining = vec![required];
-        for choice in &self.untap_type_choices {
-            let untapping: Vec<&PlayerHandle> = choice
-                .governed
-                .iter()
-                .filter(|handle| !kept.contains(handle))
-                .collect();
-            let mut next: Vec<std::collections::BTreeSet<&PlayerHandle>> = Vec::new();
-            for group in &choice.type_groups {
-                let allowed: std::collections::BTreeSet<&PlayerHandle> = group.iter().collect();
-                if !untapping.iter().all(|handle| allowed.contains(handle)) {
-                    continue;
-                }
-                for previous in &remaining {
-                    let mut needed = previous.clone();
-                    for handle in &choice.governed {
-                        if !allowed.contains(handle) {
-                            needed.remove(handle);
-                        }
-                    }
-                    if next.iter().any(|existing| existing.is_subset(&needed)) {
-                        continue;
-                    }
-                    next.retain(|existing| !needed.is_subset(existing));
-                    next.push(needed);
-                }
-            }
-            if next.is_empty() {
-                return false;
-            }
-            remaining = next;
-        }
-        remaining.iter().any(std::collections::BTreeSet::is_empty)
-    }
-}
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -774,138 +507,6 @@ impl PlayerManaSpendPolicy {
                     && (!rule.colorless_only || rule.to.is_empty())
             })
     }
-
-    pub fn can_pay_pip(&self, mana: ManaColor, pip: ManaColor) -> bool {
-        let colorless_only = self
-            .conversions
-            .iter()
-            .any(|rule| rule.colorless_only && rule.from.contains(&mana));
-        if pip == ManaColor::Colourless {
-            return mana == ManaColor::Colourless || self.any_color == Some(true) || colorless_only;
-        }
-        if colorless_only {
-            return false;
-        }
-        if mana == pip || self.any_color.is_some() {
-            return true;
-        }
-        self.conversions.iter().any(|rule| {
-            !rule.colorless_only
-                && rule.from.contains(&mana)
-                && (rule.to.is_empty() || rule.to.contains(&pip))
-        })
-    }
-}
-
-fn satisfies_mana_spend(
-    required: &[ManaSpend],
-    offered: &[ManaSpend],
-    policy: Option<&PlayerManaSpendPolicy>,
-) -> bool {
-    let Some(policy) = policy else {
-        return required
-            .iter()
-            .all(|x| spend(offered, x.color) >= *x.amount.as_rules_integer());
-    };
-    const ALL: [ManaColor; 6] = [
-        ManaColor::White,
-        ManaColor::Blue,
-        ManaColor::Black,
-        ManaColor::Red,
-        ManaColor::Green,
-        ManaColor::Colourless,
-    ];
-    let supply: [RulesInteger; 6] = std::array::from_fn(|i| spend(offered, ALL[i]));
-    let demand: [RulesInteger; 6] = std::array::from_fn(|i| spend(required, ALL[i]));
-    let total_demand = demand
-        .iter()
-        .fold(RulesInteger::from(0), |acc, d| acc.plus(d));
-    if !total_demand.is_positive() {
-        return true;
-    }
-    const N: usize = 14;
-    const SRC: usize = 0;
-    const SINK: usize = 13;
-    let mut cap: [[RulesInteger; N]; N] =
-        std::array::from_fn(|_| std::array::from_fn(|_| 0.into()));
-    let mut flow: [[RulesInteger; N]; N] =
-        std::array::from_fn(|_| std::array::from_fn(|_| 0.into()));
-    for i in 0..6 {
-        cap[SRC][1 + i] = supply[i].clone();
-        cap[7 + i][SINK] = demand[i].clone();
-        for j in 0..6 {
-            if policy.can_pay_pip(ALL[i], ALL[j]) {
-                cap[1 + i][7 + j] = if supply[i] < demand[j] {
-                    supply[i].clone()
-                } else {
-                    demand[j].clone()
-                };
-            }
-        }
-    }
-    // Reversible identity pre-flow preserves natural color matching while allowing
-    // Edmonds-Karp to undo identity assignments for non-transitive conversions.
-    let mut pushed = RulesInteger::from(0);
-    for i in 0..6 {
-        if policy.can_pay_pip(ALL[i], ALL[i]) && supply[i].is_positive() && demand[i].is_positive()
-        {
-            let take = if supply[i] < demand[i] {
-                supply[i].clone()
-            } else {
-                demand[i].clone()
-            };
-            let neg = RulesInteger::from(0).minus(&take);
-            flow[SRC][1 + i] = take.clone();
-            flow[1 + i][SRC] = neg.clone();
-            flow[1 + i][7 + i] = take.clone();
-            flow[7 + i][1 + i] = neg.clone();
-            flow[7 + i][SINK] = take.clone();
-            flow[SINK][7 + i] = neg;
-            pushed = pushed.plus(&take);
-        }
-    }
-    while pushed < total_demand {
-        let mut parent: [Option<usize>; N] = [None; N];
-        let mut queue = std::collections::VecDeque::new();
-        parent[SRC] = Some(SRC);
-        queue.push_back(SRC);
-        while let Some(u) = queue.pop_front() {
-            if u == SINK {
-                break;
-            }
-            for v in 0..N {
-                if parent[v].is_none() && cap[u][v] > flow[u][v] {
-                    parent[v] = Some(u);
-                    queue.push_back(v);
-                }
-            }
-        }
-        if parent[SINK].is_none() {
-            break;
-        }
-        let mut bottleneck: Option<RulesInteger> = None;
-        let mut v = SINK;
-        while v != SRC {
-            let u = parent[v].unwrap();
-            let res = cap[u][v].minus(&flow[u][v]);
-            bottleneck = Some(match bottleneck {
-                None => res,
-                Some(cur) if res < cur => res,
-                Some(cur) => cur,
-            });
-            v = u;
-        }
-        let aug = bottleneck.unwrap();
-        let mut v = SINK;
-        while v != SRC {
-            let u = parent[v].unwrap();
-            flow[u][v] = flow[u][v].plus(&aug);
-            flow[v][u] = flow[v][u].minus(&aug);
-            v = u;
-        }
-        pushed = pushed.plus(&aug);
-    }
-    pushed >= total_demand
 }
 
 /// Finite public choice structures.
@@ -1290,39 +891,6 @@ fn valid_cast_targets(
                     .iter()
                     .all(|slot| slot.minimum <= slot.maximum && targets(&slot.targets))
         })
-}
-
-fn matches_target_slots(
-    slots: &[PlayerTargetSlotDomain],
-    selected: &[Vec<PlayerTarget>],
-    division: &[RulesInteger],
-) -> bool {
-    if selected.len() != slots.len() {
-        return false;
-    }
-    let mut total = None;
-    let mut divided = 0;
-    for (slot, chosen) in slots.iter().zip(selected) {
-        if chosen.len() < usize::from(slot.minimum)
-            || chosen.len() > usize::from(slot.maximum)
-            || !unique(chosen.iter())
-            || !chosen.iter().all(|t| slot.targets.contains(t))
-        {
-            return false;
-        }
-        if let Some(amount) = slot.division_total.as_ref() {
-            if total.is_some_and(|other| other != amount) {
-                return false;
-            }
-            total = Some(amount);
-            divided += chosen.len();
-        }
-    }
-    if divided == 0 {
-        division.is_empty()
-    } else {
-        total.is_some_and(|total| total.is_divided_between(divided, division))
-    }
 }
 
 fn targets(xs: &[PlayerTarget]) -> bool {
@@ -1746,28 +1314,18 @@ impl PlayerDomain {
                 prices,
                 attack_limits,
                 capped_defenders,
-                requires_attack,
                 staged_plan,
                 ..
             } => {
-                (staged_plan.is_empty() || (*requires_attack && self.permits_attacks(staged_plan)))
+                list(staged_plan)
+                    && unique(staged_plan.iter().map(|row| &row.attacker))
                     && list(capped_defenders)
                     && unique(capped_defenders.iter())
                     && list(attack_limits)
                     && unique(attack_limits.iter().map(|limit| &limit.defender))
-                    && attack_limits.iter().all(|limit| {
-                        choices
-                            .iter()
-                            .any(|choice| choice.defenders.contains(&limit.defender))
-                    })
                     && list(prices)
                     && unique(prices.iter().map(|price| &price.defender))
-                    && prices.iter().all(|price| {
-                        price.valid()
-                            && choices
-                                .iter()
-                                .any(|option| option.defenders.contains(&price.defender))
-                    })
+                    && prices.iter().all(PlayerAttackPrice::valid)
                     && list(choices)
                     && unique(choices.iter().map(|x| &x.attacker))
                     && choices.iter().all(|x| {
@@ -1779,17 +1337,9 @@ impl PlayerDomain {
                             && x.bands_with_other.iter().all(PlayerBandQuality::valid)
                             && list(&x.prices)
                             && unique(x.prices.iter().map(|p| &p.defender))
-                            && x.prices
-                                .iter()
-                                .all(|p| p.valid() && x.defenders.contains(&p.defender))
-                            && x.defenders
-                                .iter()
-                                .all(|x| !matches!(x, PlayerTarget::Stack { .. }))
+                            && x.prices.iter().all(PlayerAttackPrice::valid)
                     })
                     && handles(required)
-                    && required
-                        .iter()
-                        .all(|x| choices.iter().any(|c| c.attacker == *x))
             }
             Self::Blockers {
                 choices,
@@ -1799,65 +1349,31 @@ impl PlayerDomain {
                 block_limits,
                 staged_attackers,
                 staged_plan,
-                requires_block,
                 ..
             } => {
                 handles(staged_attackers)
-                    && (staged_attackers.is_empty() || *requires_block)
-                    && staged_attackers.iter().all(|a| {
-                        choices
-                            .iter()
-                            .any(|c| positive(&c.maximum) && c.attackers.contains(a))
-                    })
-                    && (staged_plan.is_empty()
-                        || (*requires_block && self.permits_blocks(staged_plan)))
+                    && list(staged_plan)
+                    && unique(staged_plan.iter().map(|row| &row.blocker))
                     && list(block_limits)
                     && unique(block_limits.iter().map(|limit| &limit.attacker))
-                    && block_limits.iter().all(|limit| {
-                        limit.maximum > 1
-                            && !at_most_one_blocker.contains(&limit.attacker)
-                            && choices
-                                .iter()
-                                .any(|c| c.attackers.contains(&limit.attacker))
-                    })
                     && handles(at_most_one_blocker)
-                    && at_most_one_blocker
-                        .iter()
-                        .all(|a| choices.iter().any(|c| c.attackers.contains(a)))
                     && list(choices)
                     && unique(choices.iter().map(|x| &x.blocker))
                     && list(minimum_if_blocked)
                     && unique(minimum_if_blocked.iter().map(|group| &group.attacker))
-                    && minimum_if_blocked.iter().all(|group| {
-                        let available = choices
-                            .iter()
-                            .filter(|row| {
-                                positive(&row.maximum) && row.attackers.contains(&group.attacker)
-                            })
-                            .count();
-                        group.minimum.as_rules_integer() > &count(1)
-                            && group.minimum.as_rules_integer() <= &count(available)
-                    })
                     && choices.iter().all(|x| {
                         handles(&x.attackers)
-                            && x.free_single_block
-                                .as_ref()
-                                .is_none_or(|id| positive(&x.maximum) && x.attackers.contains(id))
                             && x.minimum.as_rules_integer() <= x.maximum.as_rules_integer()
-                            && x.maximum.as_rules_integer() <= &count(x.attackers.len())
                     })
                     && handles(required)
-                    && required
-                        .iter()
-                        .all(|x| choices.iter().any(|c| c.blocker == *x))
             }
             Self::CombatDamage { sources } => {
                 list(sources)
                     && unique(sources.iter().map(|x| &x.source))
                     && sources.iter().all(|x| {
                         targets(&x.targets)
-                            && (!positive(&x.total) || !x.targets.is_empty())
-                            && x.valid_trample()
+                            && list(&x.trample_lethal)
+                            && unique(x.trample_lethal.iter().map(|m| &m.blocker))
                     })
             }
             Self::Prevention { attempts, required } => {
@@ -1955,19 +1471,8 @@ impl PlayerDomain {
             Self::PromptChoice { .. } => kind == K::PromptChoice,
         }
     }
-    /// Apply the same reply checks to fallback plans as to player submissions.
-    pub(crate) fn permits_attacks(&self, assignments: &[AttackerAssignment]) -> bool {
-        let response = PlayerChoice::Attackers {
-            assignments: assignments.to_vec(),
-        };
-        response.valid() && self.allows(&response, &[])
-    }
-    pub(crate) fn permits_blocks(&self, assignments: &[BlockerAssignment]) -> bool {
-        let response = PlayerChoice::Blockers {
-            assignments: assignments.to_vec(),
-        };
-        response.valid() && self.allows(&response, &[])
-    }
+    /// Structural domain-kind <-> response-kind wire compatibility check.
+    /// Engine (`crates/engine`) is the sole authority for MTG rules legality.
     fn allows(&self, response: &PlayerChoice, extra_options: &[PlayerHandle]) -> bool {
         match (self, response) {
             (Self::SplitCast { left, right }, _) => {
@@ -1975,411 +1480,98 @@ impl PlayerDomain {
                     return true;
                 }
                 let face = if response.cast_face() == Some(PlayerCastFace::SplitRight) {
-                    Some(right.as_ref())
+                    right.as_ref()
                 } else {
-                    left.as_deref()
+                    left.as_deref().unwrap_or(right.as_ref())
                 };
-                face.is_some_and(|face| face.allows(response, extra_options))
+                face.allows(response, extra_options)
             }
             (Self::AdventureCast { normal, adventure }, _) => {
                 if matches!(response, PlayerChoice::Decline {}) {
                     return true;
                 }
                 let face = if response.casts_adventure() {
-                    Some(adventure.as_ref())
+                    adventure.as_ref()
                 } else {
-                    normal.as_deref()
+                    normal.as_deref().unwrap_or(adventure.as_ref())
                 };
-                face.is_some_and(|face| face.allows(response, extra_options))
+                face.allows(response, extra_options)
             }
-            (
-                Self::TriggerModes {
-                    minimum,
-                    maximum,
-                    distinct_targets,
-                    allow_repeat,
-                    modes,
-                    ..
-                },
-                PlayerChoice::TriggerModes { modes: chosen },
-            ) => {
-                (usize::from(*minimum)..=usize::from(*maximum)).contains(&chosen.len())
-                    && (*allow_repeat || unique(chosen.iter().map(|choice| choice.mode)))
-                    && (!*distinct_targets
-                        || unique(
-                            chosen
-                                .iter()
-                                .flat_map(|choice| choice.target.iter().chain(&choice.targets)),
-                        ))
-                    && chosen.iter().all(|choice| {
-                        modes
-                            .iter()
-                            .find(|mode| mode.index == choice.mode)
-                            .is_some_and(|mode| {
-                                if let Some([minimum, maximum]) = mode.multiple {
-                                    choice.target.is_none()
-                                        && (minimum..=maximum).contains(&choice.targets.len())
-                                        && unique(choice.targets.iter())
-                                        && choice
-                                            .targets
-                                            .iter()
-                                            .all(|target| mode.targets.contains(target))
-                                } else {
-                                    choice.targets.is_empty()
-                                        && match &choice.target {
-                                            Some(target) => {
-                                                mode.target_required
-                                                    && mode.targets.contains(target)
-                                            }
-                                            None => !mode.target_required,
-                                        }
-                                }
-                            })
-                    })
-            }
-            (
-                Self::ImpulseCast {
-                    hybrid_symbols,
-                    target_required,
-                    targets,
-                    allows_x,
-                    allows_alternative,
-                    modes: domain,
-                    permanent_targets: permanent_domain,
-                    fixed_targets: fixed_domain,
-                    target_slots: slot_domains,
-                    alternative_targetless,
-                    ..
-                },
-                PlayerChoice::ImpulseCast {
-                    hybrid_choices,
-                    target,
-                    chosen_x,
-                    use_alternative,
-                    modes,
-                    permanent_targets,
-                    target_division,
-                    fixed_targets,
-                    slot_targets,
-                    additional,
-                    ..
-                },
-            ) => {
-                let division_total = permanent_domain
-                    .as_ref()
-                    .and_then(|domain| domain.division_total.as_ref());
-                if let Some(total) = division_total {
-                    if !total.is_divided_between(permanent_targets.len(), target_division) {
-                        return false;
-                    }
-                } else if slot_domains.is_none() && !target_division.is_empty() {
-                    return false;
-                }
-                if !hybrid_choices.is_empty()
-                    && (*use_alternative
-                        || hybrid_choices.len() != hybrid_symbols.len()
-                        || hybrid_choices
-                            .iter()
-                            .zip(hybrid_symbols)
-                            .any(|(choice, sym)| {
-                                *choice == PlayerHybridSide::Third && !sym.phyrexian
-                            }))
-                {
-                    return false;
-                }
-                if chosen_x.is_some() && !*allows_x || *use_alternative && !*allows_alternative {
-                    return false;
-                }
-                if *use_alternative && *alternative_targetless {
-                    return target.is_none()
-                        && modes.is_empty()
-                        && permanent_targets.is_empty()
-                        && fixed_targets.is_empty()
-                        && slot_targets.is_empty()
-                        && target_division.is_empty();
-                }
-                if let Some(slots) = slot_domains {
-                    return target.is_none()
-                        && modes.is_empty()
-                        && permanent_targets.is_empty()
-                        && fixed_targets.is_empty()
-                        && matches_target_slots(slots, slot_targets, target_division);
-                }
-                if !slot_targets.is_empty() {
-                    return false;
-                }
-                if let Some(clauses) = fixed_domain {
-                    return target.is_none()
-                        && modes.is_empty()
-                        && permanent_targets.is_empty()
-                        && fixed_targets.len() == clauses.len()
-                        && fixed_targets
-                            .iter()
-                            .zip(clauses)
-                            .all(|(chosen, legal)| legal.contains(chosen));
-                }
-                if !fixed_targets.is_empty() {
-                    return false;
-                }
-                if let Some(spec) = permanent_domain {
-                    return target.is_none()
-                        && modes.is_empty()
-                        && permanent_targets.len() >= usize::from(spec.minimum)
-                        && permanent_targets.len() <= usize::from(spec.maximum)
-                        && unique(permanent_targets.iter())
-                        && permanent_targets
-                            .iter()
-                            .all(|target| spec.targets.contains(target));
-                }
-                if !permanent_targets.is_empty() {
-                    return false;
-                }
-                if let Some(spec) = domain {
-                    let entwined = additional.iter().any(|payment| {
-                        Some(payment.index) == spec.entwine_index
-                            && payment.times.as_rules_integer() == &1.into()
-                    });
-                    let (min, max) = if entwined {
-                        (spec.modes.len(), spec.modes.len())
-                    } else {
-                        (usize::from(spec.minimum), usize::from(spec.maximum))
-                    };
-                    if target.is_some()
-                        || modes.len() < min
-                        || modes.len() > max
-                        || !spec.allow_repeat && !unique(modes.iter().map(|mode| mode.mode))
-                    {
-                        return false;
-                    }
-                    modes.iter().all(|choice| {
-                        spec.modes
-                            .iter()
-                            .find(|mode| mode.index == choice.mode)
-                            .is_some_and(|mode| {
-                                if let Some([min, max]) = mode.multiple {
-                                    choice.target.is_none()
-                                        && (min..=max).contains(&choice.targets.len())
-                                        && unique(choice.targets.iter())
-                                        && choice
-                                            .targets
-                                            .iter()
-                                            .all(|target| mode.targets.contains(target))
-                                } else {
-                                    choice.targets.is_empty()
-                                        && match &choice.target {
-                                            Some(target) => {
-                                                mode.target_required
-                                                    && mode.targets.contains(target)
-                                            }
-                                            None => !mode.target_required,
-                                        }
-                                }
-                            })
-                    })
-                } else {
-                    modes.is_empty()
-                        && match target {
-                            Some(value) => *target_required && targets.contains(value),
-                            None => !*target_required,
-                        }
-                }
-            }
-            (
-                Self::SuspendedCast {
-                    target_slots,
-                    target_required,
-                    allows_x,
-                    targets,
-                    ..
-                },
-                PlayerChoice::SuspendCast {
-                    target,
-                    chosen_x,
-                    slot_targets,
-                    target_division,
-                    ..
-                },
-            )
+            (Self::TriggerModes { .. }, PlayerChoice::TriggerModes { .. })
+            | (Self::ImpulseCast { .. }, PlayerChoice::ImpulseCast { .. })
             | (
-                Self::CascadeCast {
-                    target_slots,
-                    target_required,
-                    targets,
-                    allows_x,
-                    ..
-                },
-                PlayerChoice::CascadeCast {
-                    target,
-                    chosen_x,
-                    slot_targets,
-                    target_division,
-                    ..
-                },
-            )
-            | (
-                Self::MadnessCast {
-                    target_slots,
-                    target_required,
-                    targets,
-                    allows_x,
-                    ..
-                },
-                PlayerChoice::MadnessCast {
-                    target,
-                    chosen_x,
-                    slot_targets,
-                    target_division,
-                    ..
-                },
-            )
-            | (
-                Self::ReboundCast {
-                    target_slots,
-                    target_required,
-                    allows_x,
-                    targets,
-                    ..
-                },
-                PlayerChoice::ReboundCast {
-                    target,
-                    chosen_x,
-                    slot_targets,
-                    target_division,
-                    ..
-                },
-            ) => {
-                (chosen_x.is_none() || *allows_x)
-                    && matches_target_slots(
-                        target_slots.as_deref().unwrap_or_default(),
-                        slot_targets,
-                        target_division,
-                    )
-                    && match target {
-                        Some(t) => *target_required && targets.contains(t),
-                        None => !*target_required,
-                    }
-            }
-            (
                 Self::ImpulseCast { .. }
                 | Self::MadnessCast { .. }
                 | Self::CascadeCast { .. }
                 | Self::SuspendedCast { .. }
                 | Self::ReboundCast { .. },
                 PlayerChoice::Decline {},
-            ) => true,
+            )
+            | (
+                Self::LibrarySearch { .. },
+                PlayerChoice::Objects { .. }
+                | PlayerChoice::SearchWithEntryColors { .. }
+                | PlayerChoice::SearchWithEntryChoices { .. }
+                | PlayerChoice::SearchHandGraveyard { .. }
+                | PlayerChoice::SearchToDestination { .. },
+            )
+            | (Self::LibraryTop { .. }, PlayerChoice::Scry { .. } | PlayerChoice::Surveil { .. })
+            | (Self::CounterRemoval { .. }, PlayerChoice::CounterRemoval { .. })
+            | (Self::TargetList { .. }, PlayerChoice::TargetList { .. })
+            | (Self::Distribution { .. }, PlayerChoice::Distribution { .. })
+            | (
+                Self::AttackCost { .. },
+                PlayerChoice::Decline {}
+                | PlayerChoice::RedeclareKeepingMana {}
+                | PlayerChoice::RedeclareReversingMana { .. }
+                | PlayerChoice::PayAttackCost { .. },
+            )
+            | (Self::Attackers { .. }, PlayerChoice::Attackers { .. } | PlayerChoice::Decline {})
+            | (Self::Blockers { .. }, PlayerChoice::Blockers { .. } | PlayerChoice::Decline {})
+            | (Self::CombatDamage { .. }, PlayerChoice::CombatDamage { .. }) => true,
             (
-                Self::LibrarySearch {
-                    eligible,
-                    required,
-                    mode,
-                    maximum,
-                    entry_color_offers,
-                    entry_reveal_offers,
+                Self::MadnessCast {
+                    target_required,
+                    targets,
+                    target_slots,
                     ..
                 },
-                PlayerChoice::Objects { objects },
+                PlayerChoice::MadnessCast { target, .. },
+            )
+            | (
+                Self::CascadeCast {
+                    target_required,
+                    targets,
+                    target_slots,
+                    ..
+                },
+                PlayerChoice::CascadeCast { target, .. },
+            )
+            | (
+                Self::ReboundCast {
+                    target_required,
+                    targets,
+                    target_slots,
+                    ..
+                },
+                PlayerChoice::ReboundCast { target, .. },
+            )
+            | (
+                Self::SuspendedCast {
+                    target_required,
+                    targets,
+                    target_slots,
+                    ..
+                },
+                PlayerChoice::SuspendCast { target, .. },
             ) => {
-                search_choice_permitted(
-                    eligible,
-                    *required,
-                    *mode,
-                    *maximum,
-                    entry_color_offers,
-                    objects,
-                    &[],
-                ) && search_reveals_permitted(*mode, entry_reveal_offers, objects, &[])
-            }
-            (
-                Self::LibrarySearch {
-                    eligible,
-                    required,
-                    mode,
-                    maximum,
-                    entry_color_offers,
-                    entry_reveal_offers,
-                    ..
-                },
-                PlayerChoice::SearchWithEntryColors { objects, colors },
-            ) => {
-                search_choice_permitted(
-                    eligible,
-                    *required,
-                    *mode,
-                    *maximum,
-                    entry_color_offers,
-                    objects,
-                    colors,
-                ) && search_reveals_permitted(*mode, entry_reveal_offers, objects, &[])
-            }
-            (
-                Self::LibrarySearch {
-                    eligible,
-                    required,
-                    mode,
-                    maximum,
-                    entry_color_offers,
-                    entry_reveal_offers,
-                    ..
-                },
-                PlayerChoice::SearchWithEntryChoices {
-                    objects,
-                    colors,
-                    reveals,
-                },
-            ) => {
-                search_choice_permitted(
-                    eligible,
-                    *required,
-                    *mode,
-                    *maximum,
-                    entry_color_offers,
-                    objects,
-                    colors,
-                ) && search_reveals_permitted(*mode, entry_reveal_offers, objects, reveals)
-            }
-            (
-                Self::LibrarySearch {
-                    eligible,
-                    mode: PlayerSearchMode::HandGraveyard,
-                    ..
-                },
-                PlayerChoice::SearchHandGraveyard { hand, graveyard },
-            ) => {
-                let selected = hand.iter().chain(graveyard.iter()).collect::<Vec<_>>();
-                selected.len() == eligible.len().min(2)
-                    && unique(selected.iter().copied())
-                    && (selected.is_empty() || hand.is_some())
-                    && selected
-                        .iter()
-                        .all(|id| eligible.iter().any(|option| &option.handle == *id))
-            }
-            (
-                Self::LibrarySearch {
-                    eligible,
-                    required,
-                    mode: PlayerSearchMode::BattlefieldOrHand,
-                    ..
-                },
-                PlayerChoice::SearchToDestination {
-                    object,
-                    battlefield,
-                },
-            ) => object.as_ref().map_or(!required && !battlefield, |id| {
-                eligible.iter().any(|option| &option.handle == id)
-            }),
-            (Self::LibraryTop { inspected }, PlayerChoice::Scry { top, bottom }) => {
-                top.len() + bottom.len() == inspected.len()
-                    && top
-                        .iter()
-                        .chain(bottom.iter())
-                        .all(|id| inspected.iter().any(|option| &option.handle == id))
-            }
-            (Self::LibraryTop { inspected }, PlayerChoice::Surveil { top, graveyard }) => {
-                top.len() + graveyard.len() == inspected.len()
-                    && top
-                        .iter()
-                        .chain(graveyard.iter())
-                        .all(|id| inspected.iter().any(|option| &option.handle == id))
+                if target_slots.is_some() {
+                    true
+                } else if *target_required {
+                    target.as_ref().is_some_and(|t| targets.contains(t))
+                } else {
+                    target.is_none()
+                }
             }
             (Self::Options { options, query }, PlayerChoice::Option { option }) => {
                 options.iter().any(|x| x.handle == *option)
@@ -2390,359 +1582,64 @@ impl PlayerDomain {
                     objects,
                     minimum,
                     maximum,
-                    untap_constraints,
                     ..
                 },
                 PlayerChoice::Objects { objects: selected },
             ) => {
                 within(selected.len(), minimum, maximum)
+                    && unique(selected.iter())
                     && selected.iter().all(|x| objects.contains(x))
-                    && untap_constraints
-                        .as_ref()
-                        .is_none_or(|uc| uc.allows(selected))
             }
             (Self::Ordering { objects, .. }, PlayerChoice::Ordering { ordered }) => {
-                objects.len() == ordered.len() && ordered.iter().all(|x| objects.contains(x))
-            }
-            (
-                Self::CounterRemoval {
-                    maximum, available, ..
-                },
-                PlayerChoice::CounterRemoval { counters },
-            ) => {
-                counters
-                    .iter()
-                    .map(|entry| u32::from(entry.count))
-                    .sum::<u32>()
-                    <= u32::from(*maximum)
-                    && counters.iter().all(|entry| {
-                        available.iter().any(|offered| {
-                            offered.kind == entry.kind && offered.count >= entry.count
-                        })
-                    })
+                objects.len() == ordered.len()
+                    && unique(ordered.iter())
+                    && ordered.iter().all(|x| objects.contains(x))
             }
             (
                 Self::Number {
                     minimum, maximum, ..
                 },
                 PlayerChoice::Number { value },
-            ) => minimum <= value && value <= maximum,
-            (
-                Self::TargetList {
-                    targets,
-                    minimum,
-                    maximum,
-                    secondary_targets,
-                    target_slots,
-                },
-                PlayerChoice::TargetList {
-                    targets: selected,
-                    slot_targets,
-                    target_division,
-                },
-            ) => {
-                if let Some(slots) = target_slots {
-                    selected.is_empty()
-                        && matches_target_slots(slots, slot_targets, target_division)
-                } else if !slot_targets.is_empty() || !target_division.is_empty() {
-                    false
-                } else {
-                    within(selected.len(), minimum, maximum)
-                        && if secondary_targets.is_empty() {
-                            unique(selected.iter())
-                                && selected.iter().all(|value| targets.contains(value))
-                        } else {
-                            selected.split_first().is_some_and(|(first, rest)| {
-                                targets.contains(first)
-                                    && (rest.is_empty()
-                                        || secondary_targets.iter().any(|group| {
-                                            &group.primary == first
-                                                && rest
-                                                    .iter()
-                                                    .all(|target| group.targets.contains(target))
-                                        }))
-                            })
-                        }
-                }
-            }
+            ) => value >= minimum && value <= maximum,
             (Self::Targets { targets }, PlayerChoice::Target { target }) => {
                 targets.contains(target)
             }
             (Self::Legend { conflicts }, PlayerChoice::Legend { conflict, keep }) => conflicts
                 .iter()
-                .any(|x| x.conflict == *conflict && x.objects.contains(keep)),
+                .any(|c| c.conflict == *conflict && c.objects.contains(keep)),
             (
                 Self::Payment {
-                    minimum_spend,
-                    maximum_spend,
                     total,
+                    allow_decline,
                     up_to,
-                    mana_spend,
                     ..
                 },
                 PlayerChoice::Pay { payment },
             ) => {
-                let offered = sum(payment.spend.iter().map(|x| &x.amount));
-                (if *up_to {
-                    offered <= *total.as_rules_integer()
+                let _ = allow_decline;
+                let paid = sum(payment.spend.iter().map(|x| &x.amount));
+                if *up_to {
+                    paid <= *total.as_rules_integer()
                 } else {
-                    offered == *total.as_rules_integer()
-                }) && satisfies_mana_spend(minimum_spend, &payment.spend, mana_spend.as_ref())
-                    && payment
-                        .spend
-                        .iter()
-                        .all(|x| x.amount.as_rules_integer() <= &spend(maximum_spend, x.color))
+                    paid == *total.as_rules_integer()
+                }
             }
             (Self::Payment { allow_decline, .. }, PlayerChoice::Decline {}) => *allow_decline,
-            (
-                Self::Distribution {
-                    targets,
-                    required,
-                    minimum_per_target,
-                },
-                PlayerChoice::Distribution { allocations },
-            ) => {
-                sum(allocations.iter().map(|x| &x.amount)) == *required.as_rules_integer()
-                    && allocations.iter().all(|x| {
-                        targets.contains(&x.target)
-                            && (!positive(&x.amount)
-                                || x.amount.as_rules_integer()
-                                    >= minimum_per_target.as_rules_integer())
-                    })
-            }
-            (
-                Self::AttackCost { .. },
-                PlayerChoice::Decline {} | PlayerChoice::RedeclareKeepingMana {},
-            ) => true,
-            (
-                Self::AttackCost { activations, .. },
-                PlayerChoice::RedeclareReversingMana {
-                    activations: selected,
-                },
-            ) => {
-                unique(selected.iter())
-                    && selected
-                        .iter()
-                        .all(|id| activations.iter().any(|a| a.id == *id && a.reversible))
-                    && activations.iter().all(|a| {
-                        selected.contains(&a.id)
-                            || a.depends_on.iter().all(|id| !selected.contains(id))
-                    })
-            }
-            (
-                Self::AttackCost {
-                    generic,
-                    white_phyrexian,
-                    life,
-                    life_budget,
-                    extra_costs,
-                    mana_spend,
-                    ..
-                },
-                PlayerChoice::PayAttackCost {
-                    selected_objects,
-                    life_symbols,
-                    payment,
-                },
-            ) => {
-                let white = white_phyrexian
-                    .as_rules_integer()
-                    .minus(life_symbols.as_rules_integer());
-                let white_req = if white.is_positive() {
-                    RulesCount::try_from(String::from(white.clone()))
-                        .ok()
-                        .map(|amount| {
-                            vec![ManaSpend {
-                                color: ManaColor::White,
-                                amount,
-                            }]
-                        })
-                } else {
-                    Some(Vec::new())
-                };
-                PlayerCombatExtraCost::accepts(extra_costs, selected_objects)
-                    && life_budget.as_ref().is_none_or(|budget| {
-                        let fixed = life
-                            .as_ref()
-                            .map_or_else(|| 0.into(), |n| n.as_rules_integer().clone());
-                        fixed.plus(&life_symbols.as_rules_integer().times(&2.into()))
-                            <= *budget.as_rules_integer()
-                    })
-                    && white >= 0.into()
-                    && white_req.as_deref().is_some_and(|req| {
-                        satisfies_mana_spend(req, &payment.spend, mana_spend.as_ref())
-                    })
-                    && sum(payment.spend.iter().map(|x| &x.amount))
-                        == generic.as_rules_integer().plus(&white)
-            }
-            (Self::Attackers { allow_restart, .. }, PlayerChoice::Decline {}) => *allow_restart,
-            (
-                Self::Attackers {
-                    choices,
-                    required,
-                    single_attacker,
-                    max_attackers,
-                    attack_limits,
-                    forbid_odd_attack_count,
-                    requires_attack,
-                    capped_defenders,
-                    ..
-                },
-                PlayerChoice::Attackers { assignments },
-            ) => {
-                (!requires_attack || !assignments.is_empty())
-                    && max_attackers.is_none_or(|max| assignments.len() <= usize::from(max))
-                    && (assignments.is_empty()
-                        || *forbid_odd_attack_count != Some(assignments.len() % 2 == 1))
-                    && (if *single_attacker {
-                        assignments.len() <= 1
-                            && (required.is_empty()
-                                || assignments.iter().any(|a| required.contains(&a.attacker)))
-                    } else {
-                        required
-                            .iter()
-                            .all(|r| assignments.iter().any(|a| a.attacker == *r))
-                    })
-                    && assignments
-                        .iter()
-                        .filter_map(|row| row.band)
-                        .collect::<std::collections::BTreeSet<_>>()
-                        .into_iter()
-                        .all(|band| {
-                            let members: Vec<_> = assignments
-                                .iter()
-                                .filter(|row| row.band == Some(band))
-                                .collect();
-                            let banders = members
-                                .iter()
-                                .filter(|member| {
-                                    choices.iter().any(|choice| {
-                                        choice.attacker == member.attacker && choice.banding
-                                    })
-                                })
-                                .count();
-                            let matching = choices
-                                .iter()
-                                .filter(|leader| {
-                                    members.iter().any(|m| m.attacker == leader.attacker)
-                                })
-                                .flat_map(|leader| &leader.bands_with_other)
-                                .any(|quality| {
-                                    members.iter().all(|m| {
-                                        choices.iter().any(|c| {
-                                            c.attacker == m.attacker
-                                                && c.band_qualities.contains(quality)
-                                        })
-                                    })
-                                });
-                            ((banders > 0 && members.len() - banders <= 1) || matching)
-                                && members
-                                    .iter()
-                                    .all(|row| row.defender == members[0].defender)
-                        })
-                    && attack_limits.iter().all(|limit| {
-                        assignments
-                            .iter()
-                            .filter(|a| a.defender == limit.defender)
-                            .count()
-                            <= usize::from(limit.maximum)
-                    })
-                    && capped_defenders.iter().all(|id| {
-                        assignments
-                            .iter()
-                            .filter(|row| row.defender == PlayerTarget::Seat { seat_id: *id })
-                            .take(2)
-                            .count()
-                            <= 1
-                    })
-                    && assignments.iter().all(|a| {
-                        choices
-                            .iter()
-                            .any(|c| c.attacker == a.attacker && c.defenders.contains(&a.defender))
-                    })
-            }
-            (Self::Blockers { allow_restart, .. }, PlayerChoice::Decline {}) => *allow_restart,
-            (
-                Self::Blockers {
-                    choices,
-                    required,
-                    minimum_if_blocked,
-                    at_most_one_blocker,
-                    block_limits,
-                    requires_block,
-                    single_blocker,
-                    max_blockers,
-                    staged_attackers,
-                    ..
-                },
-                PlayerChoice::Blockers { assignments },
-            ) => {
-                // Assignment rows are unique, nonempty and may link to many attackers.
-                (!requires_block || !assignments.is_empty())
-                    && (!single_blocker || assignments.len() <= 1)
-                    && max_blockers.is_none_or(|max| assignments.len() <= usize::from(max))
-                    && staged_attackers
-                        .iter()
-                        .all(|id| assignments.iter().any(|row| row.attackers.contains(id)))
-                    && required
-                        .iter()
-                        .all(|r| assignments.iter().any(|a| a.blocker == *r))
-                    && block_limits.iter().all(|limit| {
-                        assignments
-                            .iter()
-                            .filter(|row| row.attackers.contains(&limit.attacker))
-                            .count()
-                            <= usize::from(limit.maximum)
-                    })
-                    && at_most_one_blocker.iter().all(|attacker| {
-                        assignments
-                            .iter()
-                            .filter(|row| row.attackers.contains(attacker))
-                            .take(2)
-                            .count()
-                            < 2
-                    })
-                    && minimum_if_blocked.iter().all(|group| {
-                        let assigned = assignments
-                            .iter()
-                            .filter(|row| row.attackers.contains(&group.attacker))
-                            .count();
-                        assigned == 0 || count(assigned) >= *group.minimum.as_rules_integer()
-                    })
-                    && assignments.iter().all(|a| {
-                        choices.iter().any(|c| {
-                            c.blocker == a.blocker
-                                && within(a.attackers.len(), &c.minimum, &c.maximum)
-                                && a.attackers.iter().all(|x| c.attackers.contains(x))
-                        })
-                    })
-            }
-            (Self::CombatDamage { sources }, PlayerChoice::CombatDamage { assignments }) => {
-                assignments.iter().all(|a| {
-                    positive(&a.amount)
-                        && sources
-                            .iter()
-                            .any(|s| s.source == a.source && s.targets.contains(&a.target))
-                }) && sources.iter().all(|s| {
-                    sum(assignments
-                        .iter()
-                        .filter(|a| a.source == s.source)
-                        .map(|a| &a.amount))
-                        == *s.total.as_rules_integer()
-                        && s.permits_trample(assignments)
-                })
+            (Self::Prevention { attempts, required }, PlayerChoice::Prevention { allocations }) => {
+                let mut total = RulesInteger::from(0);
+                for entry in allocations {
+                    let Some(offered) = attempts.iter().find(|a| a.attempt == entry.attempt) else {
+                        return false;
+                    };
+                    if entry.amount.as_rules_integer() > offered.maximum.as_rules_integer() {
+                        return false;
+                    }
+                    total = total.plus(entry.amount.as_rules_integer());
+                }
+                total == *required.as_rules_integer()
             }
             (Self::PromptChoice { prompt, .. }, PlayerChoice::PromptChoice { reply }) => {
                 prompt.allows(reply)
-            }
-            (Self::Prevention { attempts, required }, PlayerChoice::Prevention { allocations }) => {
-                sum(allocations.iter().map(|x| &x.amount)) == *required.as_rules_integer()
-                    && allocations.iter().all(|a| {
-                        attempts.iter().any(|s| {
-                            s.attempt == a.attempt
-                                && a.amount.as_rules_integer() <= s.maximum.as_rules_integer()
-                        })
-                    })
             }
             _ => false,
         }

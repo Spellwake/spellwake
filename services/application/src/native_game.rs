@@ -41,7 +41,7 @@ pub(crate) use source_reader::{
     open_custom_playtest_game_with_runtime, open_qualified_game_with_runtime,
     open_reserved_game_with_runtime, sweep_due_response_clocks_with_runtime,
 };
-mod translate;
+pub(crate) mod translate;
 
 // Player-facing counter names cover all 109 permanent counter kinds and exclude player-only counters.
 impl From<crate::player_wire::PlayerCounterKind> for spellwake_engine::effects::CounterKind {
@@ -549,7 +549,7 @@ impl<'a> NativeScope<'a> {
             candidate,
         })
     }
-    fn seat(&self, seat_id: Uuid) -> Result<SeatId, NativeBridgeError> {
+    pub(crate) fn seat(&self, seat_id: Uuid) -> Result<SeatId, NativeBridgeError> {
         self.binding
             .seats
             .iter()

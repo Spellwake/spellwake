@@ -12,16 +12,16 @@ import {
 import { motion, useReducedMotion } from "motion/react";
 import type {
   PlayerDecision,
+  PlayerCombatProbe,
   PlayerCombatProbeRequest,
   PlayerObject,
 } from "@spellwake/application-contracts";
 import { combatActions, type MatchAction } from "../../match/combat-actions";
 import { attackLine, blockLines, blockPreview, confirmedLines, type CombatLine } from "../../match/combat-lines";
-import { checkDeclaration, checkedDeclaration, type CombatDeclaration } from "../../match/combat-probe";
+import { checkDeclaration, checkedDeclaration, combatProbeStatus, type CombatDeclaration } from "../../match/combat-probe";
 import { useDecisionHistory } from "./use-decision-history";
 import {
   attackBands,
-  attackCountIssue,
   attackTarget,
   attackTargets,
   attackWithAll,
@@ -35,9 +35,7 @@ import {
   canSkipBlock,
   canSelectBlocker,
   cancelPending,
-  defenderTax,
   eligibleAttackers,
-  missingBlockers,
   EMPTY_ATTACK,
   EMPTY_BLOCK,
   reconcileAttack,
@@ -233,6 +231,46 @@ export function useCombat(
     [key, sendAction, commandPending, source.snapshot],
   );
 
+  const [answer, setAnswer] = useState<{
+    key: string;
+    result: PlayerCombatProbe | null;
+  } | null>(null);
+  const currentProposal = useMemo((): CombatDeclaration | null => {
+    if (attack) {
+      const groups = attackBands(attackDraft, attack, bands, bandSelection ?? []);
+      return { kind: "attackers", assignments: groups.assignments };
+    }
+    if (block) {
+      return {
+        kind: "blockers",
+        assignments: [...blockDraft.assigned].map(([blocker, chosen]) => ({
+          blocker,
+          attackers: [...chosen],
+        })),
+      };
+    }
+    return null;
+  }, [attack, block, attackDraft, bands, bandSelection, blockDraft]);
+  const { probeCombat, snapshot: { viewerSeatId, basis } } = source;
+  const probeKey = currentProposal && key
+    ? JSON.stringify([key, basis, viewerSeatId, currentProposal])
+    : null;
+  useEffect(() => {
+    if (!currentProposal || !key || !probeCombat || !probeKey) return;
+    const request: PlayerCombatProbeRequest = {
+      viewerSeatId,
+      command: {
+        requestId: crypto.randomUUID(),
+        basis,
+        action: { kind: "choose", decision: key, response: currentProposal },
+      },
+    };
+    return checkDeclaration(probeCombat, request, (result) =>
+      setAnswer({ key: probeKey, result }),
+    );
+  }, [probeKey, currentProposal, key, viewerSeatId, basis, probeCombat]);
+  const liveProbe = answer && answer.key === probeKey ? answer.result : null;
+
   const ui = useMemo((): (CombatUi & { proposal?: CombatDeclaration }) | null => {
     const failed =
       sent && sent.key === key && commandError && !commandPending
@@ -273,7 +311,7 @@ export function useCombat(
         !attackDraft.pending && !attackDraft.assigned.size
           ? attackWithAll(attack)
           : null;
-      const eligible = eligibleAttackers(attackDraft, attack, targets);
+      const eligible = eligibleAttackers(attackDraft, attack, targets, liveProbe);
       const marks = new Map<string, CardMark>();
       for (const { attacker } of attack.choices) {
         if (
@@ -401,7 +439,7 @@ export function useCombat(
           count: attackDraft.assigned.size,
           choosing: !!attackDraft.pending,
           busy: commandPending,
-          canDeclare: canAttack(attackDraft, attack),
+          canDeclare: canAttack(attackDraft, attack, liveProbe),
           onAll: all && (() => change({ attackDraft: all })),
           onUndo,
           onDeclare: () =>
@@ -410,7 +448,7 @@ export function useCombat(
               "Attackers declared",
               "Couldn’t declare attackers.",
             ),
-          onSkip: canSkipAttack(attack)
+          onSkip: canSkipAttack(attack, liveProbe)
             ? () =>
                 submit(
                   { kind: "attackers", assignments: [] },
@@ -425,10 +463,10 @@ export function useCombat(
             ? "Attack selection changed."
             : attackDraft.pending
               ? "Choose a defender"
-              : attackCountIssue(attackDraft, attack) ??
-                (!canSkipAttack(attack) && !canAttack(attackDraft, attack)
+              : combatProbeStatus(liveProbe, "attackers") ??
+                (!canSkipAttack(attack, liveProbe) && !canAttack(attackDraft, attack, liveProbe)
                   ? "Assign required attackers"
-                  : defenderTax(attackDraft, attack))),
+                  : null)),
       };
     }
     if (block) {
@@ -439,7 +477,7 @@ export function useCombat(
       );
       for (const attacker of attackers) marks.set(attacker, "copper");
       for (const choice of block.choices) {
-        if (!Number(choice.maximum) || !canSelectBlocker(blockDraft, block, choice.blocker)) continue;
+        if (!Number(choice.maximum) || !canSelectBlocker(blockDraft, block, choice.blocker, liveProbe)) continue;
         marks.set(
           choice.blocker,
           blockDraft.assigned.has(choice.blocker) ||
@@ -449,8 +487,8 @@ export function useCombat(
         );
       }
       for (const target of targets) marks.set(target, "teal");
-      const short = missingBlockers(blockDraft, block);
-      if (short) marks.set(short.attacker, "gold");
+      const menaceDeficit = liveProbe?.menaceDeficits?.[0];
+      if (menaceDeficit) marks.set(menaceDeficit.attacker, "gold");
       const pending = blockDraft.pending;
       const choosing = !!pending && !blockDraft.assigned.has(pending);
       if (
@@ -491,7 +529,7 @@ export function useCombat(
           count: blockDraft.assigned.size,
           choosing,
           busy: commandPending,
-          canDeclare: canBlock(blockDraft, block),
+          canDeclare: canBlock(blockDraft, block, liveProbe),
           onUndo,
           onDeclare: () =>
             submit(
@@ -499,7 +537,7 @@ export function useCombat(
               "Blocks declared",
               "Couldn’t declare blockers.",
             ),
-          onSkip: canSkipBlock(block)
+          onSkip: canSkipBlock(block, liveProbe)
             ? () =>
                 submit(
                   { kind: "blockers", assignments: [] },
@@ -512,13 +550,12 @@ export function useCombat(
           failed ??
           (changed
             ? "Block selection changed."
-            : short
-              ? `Choose ${short.missing} more blocker${short.missing === 1 ? "" : "s"}`
-              : choosing
+            : combatProbeStatus(liveProbe, "blockers") ??
+              (choosing
                 ? "Choose an attacker"
                 : block.required.some(id => !blockDraft.assigned.has(id))
                   ? "Assign required blockers"
-                  : "Choose blockers"),
+                  : "Choose blockers")),
       };
     }
     return null;
@@ -539,36 +576,21 @@ export function useCombat(
     undo,
     reset,
     confirmed,
+    liveProbe,
     source.snapshot.viewerSeatId,
     source.snapshot.players.length,
   ]);
-  const { probeCombat, snapshot: { viewerSeatId, basis } } = source;
-  const response = !ui?.primary.disabled && !ui?.primary.cancelOnly && ui?.proposal?.assignments.length
-    ? ui.proposal : null;
-  const query = useMemo(() => {
-    if (!response || !key || !probeCombat) return null;
-    return { response, decision: key, viewerSeatId, basis, probeCombat };
-  }, [response, key, viewerSeatId, basis, probeCombat]);
-  const [answer, setAnswer] = useState<{
-    query: NonNullable<typeof query>; result: boolean | null;
-  } | null>(null);
-  useEffect(() => {
-    if (!query) return;
-    const { viewerSeatId, basis, decision, response, probeCombat } = query;
-    const request: PlayerCombatProbeRequest = {
-      viewerSeatId,
-      command: {
-        requestId: crypto.randomUUID(),
-        basis,
-        action: { kind: "choose", decision, response },
-      },
-    };
-    return checkDeclaration(probeCombat, request, result => setAnswer({ query, result }));
-  }, [query]);
+  const needsSubmitCheck = Boolean(
+    probeCombat &&
+    ui &&
+    !ui.primary.disabled &&
+    !ui.primary.cancelOnly &&
+    ui.proposal?.assignments.length,
+  );
   return {
-    ui: ui && query ? checkedDeclaration(
-      ui, query.response.kind, answer?.query === query ? answer.result : undefined,
-    ) : ui,
+    ui: ui && needsSubmitCheck && ui.proposal
+      ? checkedDeclaration(ui, ui.proposal.kind, liveProbe)
+      : ui,
     note:
       !ui &&
       note &&

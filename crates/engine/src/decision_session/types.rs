@@ -1072,11 +1072,22 @@ pub struct CombatDamageDraftValidation {
     pub reasons: Vec<CombatDamageReason>,
 }
 
+/// Step-by-step evaluation of constrained target slots (Domain 1 / 4).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TargetSlotStepQuery {
+    pub complete: bool,
+    pub can_submit: bool,
+    pub legal_next_targets: Vec<TargetRef>,
+    pub remaining_min: usize,
+    pub remaining_max: usize,
+}
+
 /// Authoritative combat damage & trample allocation query result (Domain 3b).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CombatDamageQuery {
     pub chooser: SeatId,
     pub sources: Vec<CombatDamageSourceConstraint>,
+    pub suggested_assignments: Vec<crate::combat::CombatDamageAssignment>,
     pub draft: Option<CombatDamageDraftValidation>,
 }
 

@@ -102,7 +102,7 @@ impl NativeScope<'_> {
     }
 
     /// Map a native `SeatId` back to its application seat UUID within this scope's roster.
-    pub(super) fn app_seat(&self, seat: SeatId) -> Option<Uuid> {
+    pub(crate) fn app_seat(&self, seat: SeatId) -> Option<Uuid> {
         self.binding
             .seats
             .iter()
@@ -184,7 +184,7 @@ impl NativeScope<'_> {
             return Ok(handle);
         }
     }
-    pub(super) fn reference(
+    pub(crate) fn reference(
         &self,
         handle: &PlayerHandle,
     ) -> Result<NativeReference, NativeBridgeError> {
@@ -194,7 +194,7 @@ impl NativeScope<'_> {
             .map(|(_, value)| *value)
             .ok_or(NativeBridgeError::InvalidReference)
     }
-    pub(super) fn object(&self, handle: &PlayerHandle) -> Result<ObjectId, NativeBridgeError> {
+    pub(crate) fn object(&self, handle: &PlayerHandle) -> Result<ObjectId, NativeBridgeError> {
         match self.reference(handle)? {
             NativeReference::Object(id) => Ok(id),
             _ => Err(NativeBridgeError::WrongReferenceKind),

@@ -510,6 +510,101 @@ impl DecisionSession<'_> {
     }
 }
 
+fn suggest_source_damage(
+    domain: &crate::combat::DamageAssignmentDomain,
+) -> Vec<CombatDamageAssignment> {
+    if !domain.power().is_positive() || domain.recipients().is_empty() {
+        return Vec::new();
+    }
+    if domain.single_recipient_only() || domain.alternative().is_some() {
+        let first = if let Some(route) = domain.alternative() {
+            route
+                .ordinary
+                .first()
+                .or_else(|| route.unblocked.first())
+                .copied()
+        } else {
+            domain.recipients().first().copied()
+        };
+        return first
+            .map(|target| {
+                vec![CombatDamageAssignment {
+                    source: domain.source(),
+                    target,
+                    amount: domain.power().clone(),
+                }]
+            })
+            .unwrap_or_default();
+    }
+    if domain.trample_lethal().is_empty() {
+        return vec![CombatDamageAssignment {
+            source: domain.source(),
+            target: domain.recipients()[0],
+            amount: domain.power().clone(),
+        }];
+    }
+    let mut left = domain.power().clone();
+    let mut out = Vec::new();
+    let mut defender_target = domain
+        .recipients()
+        .iter()
+        .copied()
+        .find(|r| matches!(r, DamageRecipient::Player(_)));
+    if defender_target.is_none() {
+        defender_target = domain.recipients().iter().copied().find(|r| {
+            matches!(
+                r,
+                DamageRecipient::Planeswalker(_) | DamageRecipient::Battle(_)
+            )
+        });
+    }
+    for &recipient in domain.recipients() {
+        if !left.is_positive() {
+            break;
+        }
+        let blocker_id = match recipient {
+            DamageRecipient::Creature(id) => Some(id),
+            DamageRecipient::Planeswalker(id)
+                if matches!(defender_target, Some(DamageRecipient::Player(_))) =>
+            {
+                Some(id)
+            }
+            _ => None,
+        };
+        if let Some(id) = blocker_id
+            && let Some(floor) = domain.trample_lethal().get(&id)
+            && floor.is_positive()
+        {
+            let given = if floor < &left {
+                floor.clone()
+            } else {
+                left.clone()
+            };
+            if given.is_positive() {
+                out.push(CombatDamageAssignment {
+                    source: domain.source(),
+                    target: recipient,
+                    amount: given.clone(),
+                });
+                left = left.minus(&given);
+            }
+        }
+    }
+    if left.is_positive() {
+        let target = defender_target.unwrap_or(domain.recipients()[0]);
+        if let Some(existing) = out.iter_mut().find(|row| row.target == target) {
+            existing.amount = existing.amount.plus(&left);
+        } else {
+            out.push(CombatDamageAssignment {
+                source: domain.source(),
+                target,
+                amount: left,
+            });
+        }
+    }
+    out
+}
+
 fn evaluate_combat_damage(
     frame: &DamageAssignmentsDecision,
     draft: Option<&[CombatDamageAssignment]>,
@@ -525,6 +620,11 @@ fn evaluate_combat_damage(
             alternative: d.alternative().cloned(),
             trample_lethal: d.trample_lethal().clone(),
         })
+        .collect();
+    let suggested_assignments: Vec<CombatDamageAssignment> = frame
+        .domains()
+        .iter()
+        .flat_map(suggest_source_damage)
         .collect();
 
     let draft_validation = draft.map(|selected| {
@@ -669,6 +769,7 @@ fn evaluate_combat_damage(
     CombatDamageQuery {
         chooser: frame.chooser(),
         sources,
+        suggested_assignments,
         draft: draft_validation,
     }
 }

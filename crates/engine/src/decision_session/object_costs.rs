@@ -181,6 +181,205 @@ impl DecisionSession<'_> {
         }
     }
 
+    /// Engine-owned step-by-step legality for combat declaration extra object costs
+    /// (`AttackCost` tap / sacrifice / return-to-hand), where taps and zone-removals
+    /// reserve independently while removed permanents are excluded from later steps.
+    pub fn query_combat_object_cost_step(
+        &self,
+        selected: &[ObjectId],
+    ) -> Result<Option<(ObjectPaymentStepQuery, Vec<ObjectCostStep>)>, DecisionSessionError> {
+        let Some(pending) = self.state.pending_decision() else {
+            return Ok(None);
+        };
+        if pending.chooser() != self.actor {
+            return Ok(None);
+        }
+        let cost = match pending.frame() {
+            crate::game::RuleFrame::Combat(crate::combat::CombatDecision::Attackers(f)) => {
+                f.payment()
+            }
+            crate::game::RuleFrame::Combat(crate::combat::CombatDecision::Blockers(f)) => {
+                f.payment()
+            }
+            _ => None,
+        };
+        let Some(cost) = cost else {
+            return Ok(None);
+        };
+        if cost.extra_costs.is_empty() {
+            return Ok(None);
+        }
+        let Ok(options) = self.state.execution().combat_payment_options() else {
+            return Ok(None);
+        };
+        let mut steps = Vec::with_capacity(cost.extra_costs.len());
+        for (extra, candidates) in cost.extra_costs.iter().zip(options.candidates) {
+            let (kind, count) = match extra {
+                Cost::TapPermanent { count: Some(n), .. } => {
+                    (ObjectCostKind::Tap, u16::from(n.get()))
+                }
+                Cost::SacrificePermanent { count: Some(n), .. } => {
+                    (ObjectCostKind::Sacrifice, u16::from(n.get()))
+                }
+                Cost::BouncePermanent { count: Some(n), .. } => {
+                    (ObjectCostKind::Return, u16::from(n.get()))
+                }
+                _ => return Ok(None),
+            };
+            steps.push(ObjectCostStep {
+                kind,
+                count,
+                candidates,
+            });
+        }
+
+        let mut per_step_remaining = Vec::with_capacity(steps.len());
+        let mut cursor = 0usize;
+        let mut current_step_index = None;
+        let mut tapped = BTreeSet::new();
+        let mut removed = BTreeSet::new();
+        let mut invalid = false;
+
+        for (step_idx, step) in steps.iter().enumerate() {
+            let need = usize::from(step.count);
+            let taken = selected.len().saturating_sub(cursor).min(need);
+            let slice = &selected[cursor..cursor + taken];
+            let is_tap = step.kind == ObjectCostKind::Tap;
+            let mut seen_in_step = BTreeSet::new();
+            for &obj in slice {
+                if !step.candidates.contains(&obj)
+                    || !seen_in_step.insert(obj)
+                    || removed.contains(&obj)
+                    || (is_tap && tapped.contains(&obj))
+                {
+                    invalid = true;
+                }
+                if is_tap {
+                    tapped.insert(obj);
+                } else {
+                    removed.insert(obj);
+                }
+            }
+            cursor += taken;
+            let rem = need.saturating_sub(taken);
+            per_step_remaining.push(rem);
+            if rem > 0 && current_step_index.is_none() {
+                current_step_index = Some(step_idx);
+            }
+        }
+        if selected.len() > cursor {
+            invalid = true;
+        }
+        let total_remaining: usize = per_step_remaining.iter().sum();
+        if invalid {
+            return Ok(Some((
+                ObjectPaymentStepQuery {
+                    complete: false,
+                    can_submit: false,
+                    current_step_index,
+                    remaining_in_current_step: current_step_index
+                        .map_or(0, |idx| per_step_remaining[idx]),
+                    total_remaining,
+                    per_step_remaining,
+                    legal_next_candidates: Vec::new(),
+                },
+                steps,
+            )));
+        }
+        if total_remaining == 0 {
+            return Ok(Some((
+                ObjectPaymentStepQuery {
+                    complete: true,
+                    can_submit: true,
+                    current_step_index: None,
+                    remaining_in_current_step: 0,
+                    total_remaining: 0,
+                    per_step_remaining,
+                    legal_next_candidates: Vec::new(),
+                },
+                steps,
+            )));
+        }
+
+        let active_idx = current_step_index.expect("total_remaining > 0");
+        let active_step = &steps[active_idx];
+        let is_tap = active_step.kind == ObjectCostKind::Tap;
+        let step_start: usize = steps[..active_idx]
+            .iter()
+            .map(|s| usize::from(s.count))
+            .sum();
+        let already_in_active: BTreeSet<ObjectId> =
+            selected[step_start..].iter().copied().collect();
+
+        let mut legal_next_candidates = Vec::new();
+        for &cand in &active_step.candidates {
+            if already_in_active.contains(&cand)
+                || removed.contains(&cand)
+                || (is_tap && tapped.contains(&cand))
+            {
+                continue;
+            }
+            let mut next_tapped = tapped.clone();
+            let mut next_removed = removed.clone();
+            if is_tap {
+                next_tapped.insert(cand);
+            } else {
+                next_removed.insert(cand);
+            }
+            // Check remaining steps of the same conflict class (taps vs removals) via `object_payment`.
+            let mut remaining_pools: Vec<(Vec<ObjectId>, usize)> = Vec::new();
+            for (idx, step) in steps.iter().enumerate().skip(active_idx) {
+                if (step.kind == ObjectCostKind::Tap) != is_tap {
+                    continue;
+                }
+                let rem = if idx == active_idx {
+                    per_step_remaining[idx].saturating_sub(1)
+                } else {
+                    per_step_remaining[idx]
+                };
+                if rem == 0 {
+                    continue;
+                }
+                let pool: Vec<ObjectId> = step
+                    .candidates
+                    .iter()
+                    .copied()
+                    .filter(|id| {
+                        !next_removed.contains(id)
+                            && (!is_tap || !next_tapped.contains(id))
+                            && (idx != active_idx
+                                || (*id != cand && !already_in_active.contains(id)))
+                    })
+                    .collect();
+                remaining_pools.push((pool, rem));
+            }
+            let demands: Vec<ObjectDemand<'_, ObjectId>> = remaining_pools
+                .iter()
+                .map(|(pool, count)| ObjectDemand {
+                    candidates: pool.as_slice(),
+                    count: *count,
+                    reveal: false,
+                })
+                .collect();
+            if demands.is_empty() || object_payment(&demands).is_some() {
+                legal_next_candidates.push(cand);
+            }
+        }
+
+        Ok(Some((
+            ObjectPaymentStepQuery {
+                complete: false,
+                can_submit: false,
+                current_step_index: Some(active_idx),
+                remaining_in_current_step: per_step_remaining[active_idx],
+                total_remaining,
+                per_step_remaining,
+                legal_next_candidates,
+            },
+            steps,
+        )))
+    }
+
     pub(crate) fn activation_object_selections(
         &self,
         source: ObjectId,

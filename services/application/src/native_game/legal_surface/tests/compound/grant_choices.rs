@@ -1001,6 +1001,121 @@ fn a2_2_synthetic_new_card_end_to_end_zero_service_code() {
             .contains(&beta_h)
     );
 
+    // Phase 1b: PR A2.3 `/decision-probe` (`object-cost` & `mana-plan`) on Synthetic Card A
+    // drives interactive step legality and staged land-tap planning directly from `DecisionSession`
+    // with ZERO client solver math and ZERO service rules code.
+    let obj_cost_empty = crate::api::decision_probe_test(
+        &scope,
+        snap,
+        view.legal_surface(),
+        serde_json::json!({
+            "viewerSeatId": viewer_a(),
+            "basis": snap.basis,
+            "requestId": Uuid::new_v4(),
+            "kind": "object-cost",
+            "source": alpha_h,
+            "ability": granted_view.handle,
+            "selected": [],
+        }),
+    )
+    .expect("object-cost probe empty");
+    assert_eq!(obj_cost_empty["complete"], serde_json::json!(false));
+    assert_eq!(obj_cost_empty["canSubmit"], serde_json::json!(false));
+    assert!(
+        obj_cost_empty["legalNextCandidates"]
+            .as_array()
+            .is_some_and(|xs| xs.contains(&serde_json::json!(beta_h))),
+        "object-cost probe must surface beta as legal sacrifice candidate: {obj_cost_empty}"
+    );
+    let obj_cost_done = crate::api::decision_probe_test(
+        &scope,
+        snap,
+        view.legal_surface(),
+        serde_json::json!({
+            "viewerSeatId": viewer_a(),
+            "basis": snap.basis,
+            "requestId": Uuid::new_v4(),
+            "kind": "object-cost",
+            "source": alpha_h,
+            "ability": granted_view.handle,
+            "selected": [beta_h],
+        }),
+    )
+    .expect("object-cost probe completed");
+    assert_eq!(obj_cost_done["complete"], serde_json::json!(true));
+    assert_eq!(obj_cost_done["canSubmit"], serde_json::json!(true));
+
+    // Staged reversible land tap -> engine `mana-plan` batches the staged tap + granted activation.
+    let forest_h = scope.handle_of_object(object_id(&state, 4)).unwrap();
+    let forest_mana_ab = snap
+        .visible_objects
+        .iter()
+        .find(|o| o.handle == forest_h)
+        .unwrap()
+        .abilities
+        .iter()
+        .find(|a| a.kind == PlayerAbilityKind::Mana)
+        .unwrap()
+        .handle
+        .clone();
+    let illegal_mana_plan = crate::api::decision_probe_test(
+        &scope,
+        snap,
+        view.legal_surface(),
+        serde_json::json!({
+            "viewerSeatId": viewer_a(),
+            "basis": snap.basis,
+            "requestId": Uuid::new_v4(),
+            "kind": "mana-plan",
+            "stagedTaps": [{ "source": forest_h, "ability": forest_mana_ab }],
+            "action": {
+                "kind": "activate-with-cost-objects",
+                "source": alpha_h,
+                "ability": granted_view.handle,
+                "objects": [beta_h],
+                "target": { "kind": "seat", "seatId": viewer_b() },
+                "payment": null
+            },
+            "autoTap": true
+        }),
+    )
+    .expect("illegal mana-plan probe");
+    assert_eq!(illegal_mana_plan["valid"], serde_json::json!(false));
+
+    let mana_plan = crate::api::decision_probe_test(
+        &scope,
+        snap,
+        view.legal_surface(),
+        serde_json::json!({
+            "viewerSeatId": viewer_a(),
+            "basis": snap.basis,
+            "requestId": Uuid::new_v4(),
+            "kind": "mana-plan",
+            "stagedTaps": [{ "source": forest_h, "ability": forest_mana_ab }],
+            "action": {
+                "kind": "activate-with-cost-objects",
+                "source": alpha_h,
+                "ability": granted_view.handle,
+                "objects": [beta_h],
+                "target": { "kind": "object", "handle": alpha_h },
+                "payment": null
+            },
+            "autoTap": true
+        }),
+    )
+    .expect("mana-plan probe");
+    assert_eq!(
+        mana_plan["valid"],
+        serde_json::json!(true),
+        "DecisionSession mana-plan must validate staged tap + granted activation: {mana_plan}"
+    );
+    assert!(
+        mana_plan["actions"]
+            .as_array()
+            .is_some_and(|xs| xs.len() >= 3),
+        "mana-plan must return staged tap + auto-tap + granted activation: {mana_plan}"
+    );
+
     // AI affordances receive the exact same engine-owned discovery & verifier.
     let aff = PriorityAffordances::from_legal_surface(view.legal_surface().unwrap());
     assert!(

@@ -862,4 +862,156 @@ impl DecisionSession<'_> {
             }
         }
     }
+
+    /// Authoritatively plan an atomic cast/action batch starting from uncommitted
+    /// reversible mana taps staged by the player (up to `MAX_CAST_BATCH_TAPS`, zero
+    /// 32-tap cap, zero client mana-rule math).
+    pub fn plan_staged_mana_commands(
+        &self,
+        staged_taps: &[PlannedTap],
+        action: &GameCommand,
+        auto_tap: bool,
+    ) -> Result<Option<Vec<GameCommand>>, DecisionSessionError> {
+        if staged_taps.is_empty() || staged_taps.len() > MAX_CAST_BATCH_TAPS {
+            return Ok(None);
+        }
+        let mut seen_sources = std::collections::BTreeSet::new();
+        for tap in staged_taps {
+            if tap.chosen_color.is_some() || !seen_sources.insert(tap.source) {
+                return Ok(None);
+            }
+        }
+        let Some(post_state) = self.resolve_post_tap_state(staged_taps) else {
+            self.check_error()?;
+            return Ok(None);
+        };
+        let mut commands: Vec<GameCommand> = staged_taps
+            .iter()
+            .map(|tap| GameCommand::ActivateMana {
+                source: tap.source,
+                ability: tap.ability,
+            })
+            .collect();
+
+        if let GameCommand::ActivateMana { source, ability } = action {
+            let last = staged_taps.last().expect("non-empty staged_taps");
+            if last.source == *source && last.ability == *ability {
+                self.check_error()?;
+                return Ok(Some(commands));
+            }
+            if seen_sources.contains(source) || commands.len() >= MAX_CAST_BATCH_TAPS {
+                return Ok(None);
+            }
+            if self.validate_command_on(&post_state, action).is_ok() {
+                commands.push(action.clone());
+                self.check_error()?;
+                return Ok(Some(commands));
+            }
+            self.check_error()?;
+            return Ok(None);
+        }
+
+        // First try executing `action` directly on the post-tap state (floating mana).
+        let post_session = DecisionSession::new(&post_state, self.actor);
+        if post_session.validate_command(action).is_ok() {
+            commands.push(action.clone());
+            self.check_error()?;
+            return Ok(Some(commands));
+        }
+
+        // Solve exact payment (and optional auto-tap completion) on the post-tap state.
+        let post_surface = post_session.query_priority()?;
+        let mut candidate_plans: Vec<(ManaPlan, bool)> = Vec::new();
+        for spell in &post_surface.castable_spells {
+            let mut push_plan = |taps: &[PlannedTap], payment: Option<&NativePayment>| {
+                if !auto_tap && !taps.is_empty() {
+                    return;
+                }
+                if taps.iter().any(|t| t.chosen_color.is_some()) {
+                    return;
+                }
+                if commands.len() + taps.len() > MAX_CAST_BATCH_TAPS {
+                    return;
+                }
+                candidate_plans.push((
+                    ManaPlan {
+                        taps: taps.to_vec(),
+                        payment: payment.cloned().unwrap_or_default(),
+                        hybrid_choices: Vec::new(),
+                        requires_color_choice: false,
+                    },
+                    true,
+                ));
+            };
+            push_plan(&spell.taps, spell.payment.as_ref());
+            for x in spell.x_choices.iter().flatten() {
+                push_plan(&x.taps, x.payment.as_ref());
+            }
+            for k in spell.kicker_options.iter().flatten() {
+                push_plan(&k.taps, k.payment.as_ref());
+            }
+            for o in spell.cost_options.iter().flatten() {
+                push_plan(&o.taps, o.payment.as_ref());
+            }
+        }
+        for (_, act) in &post_surface.activation_offers {
+            if (auto_tap || act.taps.is_empty())
+                && !act.taps.iter().any(|t| t.chosen_color.is_some())
+                && commands.len() + act.taps.len() <= MAX_CAST_BATCH_TAPS
+            {
+                candidate_plans.push((
+                    ManaPlan {
+                        taps: act.taps.clone(),
+                        payment: act.payment.clone().unwrap_or_default(),
+                        hybrid_choices: Vec::new(),
+                        requires_color_choice: false,
+                    },
+                    true,
+                ));
+            }
+        }
+        for offer in &post_surface.action_offers {
+            if (auto_tap || offer.taps.is_empty())
+                && !offer.taps.iter().any(|t| t.chosen_color.is_some())
+                && commands.len() + offer.taps.len() <= MAX_CAST_BATCH_TAPS
+            {
+                candidate_plans.push((
+                    ManaPlan {
+                        taps: offer.taps.clone(),
+                        payment: offer.payment.clone().unwrap_or_default(),
+                        hybrid_choices: Vec::new(),
+                        requires_color_choice: false,
+                    },
+                    true,
+                ));
+            }
+        }
+
+        let refs: Vec<(&ManaPlan, bool)> = candidate_plans.iter().map(|(p, a)| (p, *a)).collect();
+        let mana_sources = if auto_tap {
+            post_surface.mana_sources.as_slice()
+        } else {
+            &[]
+        };
+        if let Some((verified_cmd, extra_taps)) =
+            post_session.verify_action_and_taps(action, mana_sources, &refs)?
+        {
+            if (!auto_tap && !extra_taps.is_empty())
+                || extra_taps.iter().any(|t| t.chosen_color.is_some())
+                || commands.len() + extra_taps.len() > MAX_CAST_BATCH_TAPS
+            {
+                return Ok(None);
+            }
+            for tap in extra_taps {
+                commands.push(GameCommand::ActivateMana {
+                    source: tap.source,
+                    ability: tap.ability,
+                });
+            }
+            commands.push(verified_cmd);
+            return Ok(Some(commands));
+        }
+
+        Ok(None)
+    }
 }

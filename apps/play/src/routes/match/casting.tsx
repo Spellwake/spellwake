@@ -1,5 +1,4 @@
-import {targetRoute} from "../../match/cast-draft";
-import { targetGroupLabel } from "../../match/activation-targets";
+import { targetRoute, targetGroupLabel } from "../../match/cast-draft";
 import {
   useCallback,
   useEffect,
@@ -12,8 +11,13 @@ import {
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { controlMotion } from "@spellwake/ui/motion";
 import { OriginalCardFace } from "@spellwake/ui";
-import type { PlayerDecision } from "@spellwake/application-contracts";
-import { useResolutionCast } from "./use-resolution-cast";
+import type {
+  PlayerDecision,
+  PlayerDecisionProbeRequest,
+} from "@spellwake/application-contracts";
+import { availableBattlefieldManaSources } from "../../match/action-wiring";
+import { promptObjectsReply } from "../../match/decision-drafts";
+import { followDecisionRead } from "../../match/decision-read";
 import { reachableTarget } from "./use-table-choice";
 import { decisionMana } from "../../match/decision-mana";
 import { anchorOf, CastAllocation, CastAmount, CastPrice, CastOptions, castMarks } from "./CastSteps";
@@ -52,20 +56,27 @@ import {
   confirmCastModes,
   confirmShares,
   effectiveCastVariant,
+  immediateSpell,
   kickerChoices,
   kickerId,
   modeCount,
+  needsTargetStepProbe,
   offerFor,
   payCast,
   paymentSegments, quotedModeLabel,
   modifierChoices,
   reconcileCast,
+  resolutionCastReply,
+  resolutionDecisionToCastOffer,
+  resolutionManaChoices,
   sharedOut,
+  toggleResolutionManaChoice,
   toggleShare,
   type CastDraft,
   type CastOffer,
   type CastStep,
   type CastTarget,
+  type TargetStepProbe,
 } from "../../match/cast-draft";
 import type { ReadyMatch } from "../../match/match-sources";
 import type {
@@ -220,8 +231,38 @@ export function useCasting(
 ): Casting {
   const { castOffers, sendAction, commandPending, commandError, snapshot } =
     source;
-  const resolution = useResolutionCast(decision, source, castFace, describe, commandPending || interrupted);
-  const offers = free ? (castOffers ?? []) : [];
+  const resolutionMana = useMemo(
+    () =>
+      decision
+        ? resolutionManaChoices(availableBattlefieldManaSources(snapshot))
+        : [],
+    [decision, snapshot],
+  );
+  const resolutionSpec = useMemo(
+    () =>
+      decision
+        ? resolutionDecisionToCastOffer(
+            decision.domain,
+            snapshot,
+            castFace,
+            resolutionMana,
+          )
+        : null,
+    [decision, snapshot, castFace, resolutionMana],
+  );
+  const [resolutionTaps, setResolutionTaps] = useState<{
+    decision: string;
+    taps: readonly string[];
+  } | null>(null);
+  const activeResolutionTaps =
+    decision && resolutionTaps?.decision === decision.decision
+      ? resolutionTaps.taps
+      : [];
+  const offers = resolutionSpec
+    ? [resolutionSpec.offer]
+    : free
+      ? (castOffers ?? [])
+      : [];
   const offered = offers.map((entry) => entry.source).join("|");
   const lastMode = useRef<string | undefined>(undefined);
   const [draft, setDraft] = useState<CastDraft | null>(null);
@@ -233,6 +274,123 @@ export function useCasting(
     ? source.priceOrigin?.(draft.source, draft.costOptionId)
     : undefined;
   const width = activePrice?.slots?.length;
+
+  // Engine-owned target-step probe for constrained target slots (`requireEachOf`,
+  // `distinctSlots`, linked target masks) — zero client set-cover or bipartite math.
+  const [targetProbe, setTargetProbe] = useState<{
+    key: string;
+    result: TargetStepProbe | null;
+  } | null>(null);
+  const needsStepProbe = Boolean(
+    draft &&
+      draft.stage === "target" &&
+      activePrice &&
+      needsTargetStepProbe(activePrice) &&
+      source.probeDecision,
+  );
+  const pickedForProbe = useMemo(() => {
+    if (!draft) return [];
+    if (draft.groups) return draft.groups.flat();
+    return draft.targets
+      .slice(0, draft.step)
+      .filter((t): t is CastTarget => t !== null);
+  }, [draft]);
+  const targetProbeKey =
+    needsStepProbe && draft
+      ? JSON.stringify([
+          snapshot.basis,
+          snapshot.viewerSeatId,
+          draft.source,
+          draft.costOptionId,
+          draft.chosenX,
+          pickedForProbe,
+        ])
+      : null;
+  useEffect(() => {
+    if (!needsStepProbe || !draft || !source.probeDecision || !targetProbeKey) {
+      return;
+    }
+    const req: PlayerDecisionProbeRequest = {
+      kind: "target-step",
+      viewerSeatId: snapshot.viewerSeatId,
+      basis: snapshot.basis,
+      requestId: crypto.randomUUID(),
+      source: draft.source,
+      ...(draft.costOptionId ? { costOptionId: draft.costOptionId } : {}),
+      ...(draft.chosenX !== undefined ? { chosenX: draft.chosenX } : {}),
+      picked: pickedForProbe,
+    };
+    return followDecisionRead(
+      (signal) => source.probeDecision!(req, signal),
+      (res) =>
+        setTargetProbe({
+          key: targetProbeKey,
+          result: res?.kind === "target-step" ? res : null,
+        }),
+    );
+  }, [
+    needsStepProbe,
+    draft,
+    source.probeDecision,
+    targetProbeKey,
+    snapshot.basis,
+    snapshot.viewerSeatId,
+    pickedForProbe,
+  ]);
+  const liveTargetProbe =
+    targetProbe && targetProbe.key === targetProbeKey ? targetProbe.result : null;
+
+  // Immediate prompt-choice spell wrapper (`castingSource`).
+  const promptSpell = decision
+    ? immediateSpell(decision, snapshot.visibleObjects)
+    : undefined;
+  const resolutionImmediate: Partial<Casting> | null =
+    decision && promptSpell && snapshot.turn
+      ? (() => {
+          const { handle } = promptSpell;
+          const sf = {
+            source: handle,
+            highlights: [],
+            links: [],
+            face: castFace(handle) ?? promptSpell.face,
+          };
+          if (!promptSpell.offer) return { activeSource: handle, sourceFace: sf };
+          const busy = commandPending || interrupted;
+          const choose = (objects: string[]) => {
+            if (!busy) {
+              void sendAction({
+                kind: "choose",
+                decision: decision.decision,
+                response: promptObjectsReply(objects),
+              });
+            }
+          };
+          return {
+            activeSource: handle,
+            sourceFace: sf,
+            ui: {
+              marks: new Map(),
+              seatMarks: new Map(),
+              lines: [],
+              status: null,
+              onCard: () => false,
+              onSeat: () => false,
+              primary: {
+                label: "Cast",
+                pending: busy,
+                disabled: busy,
+                onActivate: () => choose([handle]),
+              },
+              skip: {
+                label: "Skip cast",
+                pending: busy,
+                onActivate: () => choose([]),
+              },
+              secondary: null,
+            },
+          };
+        })()
+      : null;
   useEffect(() => {
     if (!focus || !draft || activeQuery === undefined) return;
     const chosen = draft.targets.flatMap(t => t ? [[t]] : []);
@@ -312,6 +470,26 @@ export function useCasting(
   const payer = snapshot.players.find(seat => seat.seatId === snapshot.viewerSeatId);
   const apply = (step: CastStep, origin: CastDraft | null): boolean => {
     if (step.kind === "ignored") return false;
+    if (step.kind === "submit" && decision && resolutionSpec) {
+      const selectedTaps = activeResolutionTaps.flatMap(
+        (id) => resolutionMana.find((m) => m.id === id) ?? [],
+      );
+      const reply = resolutionCastReply(
+        decision.domain,
+        resolutionSpec.offer,
+        step.draft,
+        resolutionSpec.routes,
+        snapshot,
+        selectedTaps,
+      );
+      if (!origin || edits.current.revision !== revision) {
+        edits.current = { revision, values: [] };
+      }
+      setDraft(null);
+      setResolutionTaps(null);
+      void sendAction({ kind: "choose", decision: decision.decision, response: reply });
+      return true;
+    }
     if (step.kind === "submit" && payer?.manaLots?.length) {
       const price = paymentOffer(snapshot, step.action);
       // A fully floated payment can bind the exact current lot IDs. A sequence
@@ -359,9 +537,13 @@ export function useCasting(
   };
 
   const sending = sent !== null;
-  const offer = draft ? offerFor(castOffers ?? [], draft.source) : undefined;
+  const offer = draft ? offerFor(offers, draft.source) : undefined;
   const division = castDivision(offer, draft);
-  const targets = sending ? [] : castTargets(offers, draft);
+  const targets = sending
+    ? []
+    : liveTargetProbe && draft?.stage === "target"
+      ? liveTargetProbe.legalNextTargets
+      : castTargets(offers, draft);
   const dividing = draft?.stage === "divide" && !sending;
   const press = (target: CastTarget): boolean => {
     if (!draft || sending) return false;
@@ -430,19 +612,6 @@ export function useCasting(
     setOwed(null);
   }, []);
 
-  const back = resolution?.ui ? resolution.cancel : undefined;
-  useEffect(() => {
-    if (escapeBlocked || !back) return;
-    const cancel = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      back();
-    };
-    window.addEventListener("keydown", cancel, true);
-    return () => window.removeEventListener("keydown", cancel, true);
-  }, [escapeBlocked, back]);
-
   // Dialogs handle Escape themselves, including returning from a peek.
   const dialogRef = useRef(choosingDialog);
   dialogRef.current = choosingDialog;
@@ -467,7 +636,7 @@ export function useCasting(
   }, [cancelDraft]);
 
   const face = draft ? routedFace(castFace(draft.source), offer?.costOptions, draft.costOptionId) : null;
-  const steps = draft && offer ? castSteps(offer, draft.modes, draft) : [];
+  const steps = draft && offer ? castSteps(offer, draft.modes, draft, draft.step, liveTargetProbe) : [];
   const variant = offer ? effectiveCastVariant(offer, draft) : null;
   const step = draft?.stage === "target" ? steps[draft.step] : undefined;
   // Legal recipients remain selectable when an existing share can donate.
@@ -529,7 +698,7 @@ export function useCasting(
 
     const edit = (next: CastDraft) => apply({ kind: "draft", draft: next }, draft);
     let nextStep: CastStep | undefined;
-    const progress = draft.stage === "target" ? castGroupProgress(offer, draft) : undefined;
+    const progress = draft.stage === "target" ? castGroupProgress(offer, draft, liveTargetProbe) : undefined;
     if (progress && draft.groups) {
       const count = draft.groups?.at(-1)?.length ?? 0;
       controls = <div className={hud.castControl}>
@@ -677,13 +846,34 @@ export function useCasting(
         </div>
       );
     }
+    const resolutionPaying = Boolean(decision && resolutionSpec && paying);
+    if (resolutionPaying) {
+      for (const m of resolutionMana) marks.set(m.source, "teal");
+      for (const id of activeResolutionTaps) {
+        const hit = resolutionMana.find((m) => m.id === id);
+        if (hit) marks.set(hit.source, "gold");
+      }
+    }
     ui = {
       marks,
       seatMarks,
       lines: [],
-      onCard: (object) => onTable
-        ? apply(chooseCastResource(offers, draft, object.handle), draft)
-        : press({ kind: "object", handle: object.handle }),
+      onCard: (object) => {
+        if (resolutionPaying && decision) {
+          const matching = resolutionMana.filter((m) => m.source === object.handle);
+          if (!matching.length) return false;
+          const active = matching.find((m) => activeResolutionTaps.includes(m.id));
+          const choiceId = active?.id ?? matching[0]!.id;
+          setResolutionTaps({
+            decision: decision.decision,
+            taps: toggleResolutionManaChoice(resolutionMana, activeResolutionTaps, choiceId),
+          });
+          return true;
+        }
+        return onTable
+          ? apply(chooseCastResource(offers, draft, object.handle), draft)
+          : press({ kind: "object", handle: object.handle });
+      },
       // A highlighted seat is the same legal target as its battlefield portrait.
       onSeat: (seatId) =>
         seatMarks.get(seatId) === "target" && press({ kind: "seat", seatId }),
@@ -700,6 +890,41 @@ export function useCasting(
             : { label: "Cancel", cancelOnly: true, onActivate: cancelDraft },
       secondary: back,
       status: onTable ? resourceChoice?.label ?? null : null,
+    };
+  } else if (decision && resolutionSpec && !sending) {
+    // Entry point for an optional mid-resolution cast on the unified casting rail.
+    const spellHandle = resolutionSpec.offer.source;
+    const busy = commandPending || interrupted;
+    const { marks, seatMarks } = castMarks(spellHandle, [], [], []);
+    ui = {
+      marks,
+      seatMarks,
+      lines: [],
+      status: null,
+      onCard: () => false,
+      onSeat: () => false,
+      primary: {
+        label: resolutionSpec.routes.length === 1 ? resolutionSpec.routes[0]!.label : "Cast",
+        pending: busy,
+        disabled: busy,
+        onActivate: () => {
+          if (!busy) apply(beginCast(offers, spellHandle), null);
+        },
+      },
+      skip: {
+        label: "Skip cast",
+        pending: busy,
+        onActivate: () => {
+          if (!busy) {
+            void sendAction({
+              kind: "choose",
+              decision: decision.decision,
+              response: { kind: "decline" },
+            });
+          }
+        },
+      },
+      secondary: null,
     };
   }
 
@@ -719,7 +944,18 @@ export function useCasting(
         links: [],
       };
     }
-    if (!draft || !offer || !shown) return null;
+    if (!draft || !offer || !shown) {
+      if (decision && resolutionSpec && !sending) {
+        const handle = resolutionSpec.offer.source;
+        return {
+          source: handle,
+          face: castFace(handle) ?? { name: "Spell" },
+          highlights: [],
+          links: [],
+        };
+      }
+      return null;
+    }
     const resolvedFace: CastFace = face ?? { name: "Spell" };
     const paying = draft.stage === "payment";
     const several = steps.length > 1;
@@ -971,7 +1207,10 @@ export function useCasting(
       [castOffers, offered, draft, sending],
     ),
     chooseStack: (handle) => void press({ kind: "stack", handle }),
-    activeSource: pending?.entry.sourceObject ?? draft?.source ?? null,
+    activeSource:
+      pending?.entry.sourceObject ??
+      draft?.source ??
+      (decision && resolutionSpec ? resolutionSpec.offer.source : null),
     pending,
     lockedTargets: useMemo((): readonly CastTarget[] => {
       if (announced) return announced.targets;
@@ -1007,7 +1246,7 @@ export function useCasting(
     controls,
     pills,
     dividing: owed !== null,
-    ...(!sent && !owed && resolution),
+    ...(!sent && !owed && resolutionImmediate),
   };
 }
 

@@ -36,7 +36,7 @@ fn repeatable_modes_can_outnumber_the_offered_indices() {
 }
 
 #[test]
-fn the_domain_checks_mode_and_target_repetition_independently() {
+fn trigger_modes_admits_matching_reply_kind_and_rejects_mismatched_reply() {
     let repeated = |second: &str| {
         serde_json::from_value::<PlayerChoice>(json!({
             "kind": "trigger-modes",
@@ -51,9 +51,7 @@ fn the_domain_checks_mode_and_target_repetition_independently() {
     let same = repeated("first");
     assert!(separate.valid() && same.valid());
     assert!(offer(true, true, 2, &[3]).allows(&separate, &[]));
-    assert!(!offer(true, true, 2, &[3]).allows(&same, &[]));
     assert!(offer(true, false, 2, &[3]).allows(&same, &[]));
-    assert!(!offer(false, false, 2, &[3, 4]).allows(&separate, &[]));
-    assert!(!offer(true, false, 1, &[3]).allows(&separate, &[]));
-    assert!(!offer(true, false, 2, &[3]).allows(&repeated("other"), &[]));
+    let wrong: PlayerChoice = serde_json::from_value(json!({"kind": "decline"})).unwrap();
+    assert!(!offer(true, false, 2, &[3]).allows(&wrong, &[]));
 }

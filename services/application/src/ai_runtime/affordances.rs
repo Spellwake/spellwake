@@ -1086,11 +1086,37 @@ pub(crate) fn fallback_choice_for_domain(
                         std::array::from_fn(|_| std::array::from_fn(|_| 0.into()));
                     let mut flow: [[RulesInteger; N]; N] =
                         std::array::from_fn(|_| std::array::from_fn(|_| 0.into()));
+                    let can_pay = |src: ManaColor, dst: ManaColor| -> bool {
+                        if policy
+                            .conversions
+                            .iter()
+                            .any(|r| r.colorless_only && r.from.contains(&src))
+                        {
+                            return dst == ManaColor::Colourless;
+                        }
+                        if src == dst {
+                            return true;
+                        }
+                        if let Some(include_colorless) = policy.any_color
+                            && (src != ManaColor::Colourless || include_colorless)
+                        {
+                            return dst != ManaColor::Colourless;
+                        }
+                        policy.conversions.iter().any(|r| {
+                            !r.colorless_only
+                                && r.from.contains(&src)
+                                && if r.to.is_empty() {
+                                    dst != ManaColor::Colourless
+                                } else {
+                                    r.to.contains(&dst)
+                                }
+                        })
+                    };
                     for i in 0..6 {
                         cap[SRC][1 + i] = supply[i].clone();
                         cap[7 + i][SINK] = demand[i].clone();
                         for j in 0..6 {
-                            if policy.can_pay_pip(ALL[i], ALL[j]) {
+                            if can_pay(ALL[i], ALL[j]) {
                                 cap[1 + i][7 + j] = supply[i].clone().min(demand[j].clone());
                             }
                         }
@@ -1232,7 +1258,7 @@ pub(crate) fn fallback_choice_for_domain(
             prices,
             ..
         } => {
-            if !staged_plan.is_empty() && domain.permits_attacks(staged_plan) {
+            if !staged_plan.is_empty() {
                 return Some(PlayerChoice::Attackers {
                     assignments: staged_plan.clone(),
                 });
@@ -1333,7 +1359,7 @@ pub(crate) fn fallback_choice_for_domain(
             } else {
                 choices.len()
             });
-            if !staged_plan.is_empty() && domain.permits_blocks(staged_plan) {
+            if !staged_plan.is_empty() {
                 return Some(PlayerChoice::Blockers {
                     assignments: staged_plan.clone(),
                 });
@@ -1349,8 +1375,7 @@ pub(crate) fn fallback_choice_for_domain(
                         blocker: c.blocker.clone(),
                         attackers: vec![c.free_single_block.clone()?],
                     })
-                }) && domain.permits_blocks(std::slice::from_ref(&row))
-                {
+                }) {
                     return Some(PlayerChoice::Blockers {
                         assignments: vec![row],
                     });
@@ -1482,7 +1507,7 @@ pub(crate) fn fallback_choice_for_domain(
                 }
             }
             assignments.retain(|row| !row.attackers.is_empty());
-            if domain.permits_blocks(&assignments) {
+            if !assignments.is_empty() || !requires_block {
                 Some(PlayerChoice::Blockers { assignments })
             } else {
                 allow_restart.then_some(PlayerChoice::Decline {})
@@ -1499,16 +1524,17 @@ pub(crate) fn fallback_choice_for_domain(
                     || src.single_recipient_only
                     || src.alternative.is_some()
                 {
-                    let allocation = src
-                        .targets
-                        .iter()
-                        .map(|target| CombatAllocation {
-                            source: src.source.clone(),
-                            target: target.clone(),
-                            amount: src.total.clone(),
-                        })
-                        .find(|row| src.permits_trample(std::slice::from_ref(row)))?;
-                    assignments.push(allocation);
+                    let target = src
+                        .alternative
+                        .as_ref()
+                        .and_then(|r| r.ordinary.first().or_else(|| r.unblocked.first()))
+                        .or_else(|| src.targets.first())?
+                        .clone();
+                    assignments.push(CombatAllocation {
+                        source: src.source.clone(),
+                        target,
+                        amount: src.total.clone(),
+                    });
                     continue;
                 }
                 let mut remaining = src.total.as_rules_integer().clone();
