@@ -29,6 +29,7 @@ import type {
   AppearanceOptions,
   DefaultSelection,
 } from "../../cosmetics/cosmetic-sources";
+import type { CardBorderColor } from "../../cosmetics/card-foils";
 import { useWholeInventory } from "../../collection/connected-inventory";
 import { usePageTitle } from "../../atoms/page-title";
 import { CardSearchPane } from "../../components/CardSearchPane";
@@ -37,6 +38,7 @@ import {
   BuilderInspectorPane,
   BuilderListPane,
   BuilderShell,
+  buildBuilderZoomCard,
   findNextVisualSelection,
   focusBuilderEntry,
   useBuilderArrowNavigation,
@@ -45,7 +47,12 @@ import {
   type BuilderListItem,
   type BuilderPane,
   type BuilderStepperModifiers,
+  type InspectorCardPreview,
 } from "../../components/builder";
+import {
+  CardZoomOverlay,
+  type CardZoomCard,
+} from "../cards/CardZoomOverlay";
 import { IssueTooltipList } from "../../components/stage/ObjectShelfLayout";
 import {
   PrintingPicker,
@@ -112,13 +119,18 @@ export type CubeCard = {
   /** Optional alternate printing / flavor name (Godzilla reskin or Universes Within title). */
   flavorName?: string | null;
   type: string;
+  rules?: string | null;
   manaValue: number;
   colors: readonly string[];
   cost: readonly string[];
   faceUrl: string | null;
+  backUrl?: string | null;
   finish?: string | null;
   layout?: string | null;
   promoTypes?: readonly string[] | null;
+  serialNumber?: string | null;
+  borderColor?: CardBorderColor | null;
+  squareCorners?: boolean;
   setCode?: string | null;
   collectorNumber?: string | null;
   isUniversesBeyond?: boolean;
@@ -603,6 +615,11 @@ function ReadyCubeBuilder({
   }, [tagPopoverOpen]);
   const [isRulesOpen, setIsRulesOpen] = useState(false);
   const [isShellModalOpen, setIsShellModalOpen] = useState(false);
+  const [promotedZoom, setPromotedZoom] = useState<{
+    card: CardZoomCard;
+    sourceElement: HTMLElement | null;
+  } | null>(null);
+  const inspectorContainerRef = useRef<HTMLDivElement>(null);
 
   const [activePrinting, setActivePrinting] = useState<{
     key: string;
@@ -780,6 +797,8 @@ function ReadyCubeBuilder({
                 printingId: candidate.choice.printingId,
                 flavorName: candidate.choice.flavorName ?? null,
                 faceUrl: candidate.choice.faceUrl ?? fallbackCard.faceUrl,
+                backUrl:
+                  candidate.choice.backUrl ?? fallbackCard.backUrl ?? null,
                 setCode: candidate.choice.setCode ?? fallbackCard.setCode ?? null,
                 collectorNumber:
                   candidate.choice.collectorNumber ??
@@ -813,6 +832,7 @@ function ReadyCubeBuilder({
           printingId: chosenPrinting.printingId,
           flavorName: chosenPrinting.flavorName ?? null,
           faceUrl: chosenPrinting.faceUrl ?? card.faceUrl,
+          backUrl: chosenPrinting.backUrl ?? card.backUrl ?? null,
           setCode: chosenPrinting.setCode ?? card.setCode ?? null,
           collectorNumber:
             chosenPrinting.collectorNumber ?? card.collectorNumber ?? null,
@@ -1181,6 +1201,15 @@ function ReadyCubeBuilder({
               canIncrease: entry.quantity < 99,
               artUrl,
               faceUrl: entry.card?.faceUrl ?? null,
+              backUrl: entry.card?.backUrl ?? null,
+              finish: entry.card?.finish ?? null,
+              setCode: entry.card?.setCode ?? null,
+              collectorNumber: entry.card?.collectorNumber ?? null,
+              layout: entry.card?.layout ?? null,
+              promoTypes: entry.card?.promoTypes ?? null,
+              serialNumber: entry.card?.serialNumber ?? null,
+              borderColor: entry.card?.borderColor ?? null,
+              squareCorners: entry.card?.squareCorners ?? false,
               subLabel: entry.card?.type ?? "",
               ...(entry.card?.cost ? { cost: entry.card.cost } : {}),
               manaValue: entry.card?.manaValue ?? null,
@@ -1240,6 +1269,96 @@ function ReadyCubeBuilder({
     }
     return items;
   }, [isPlayable, mainCards, draft.rules, draft.entries]);
+
+  const inspectorPreview: InspectorCardPreview | null = inspectedCard
+    ? {
+        url: resolvedPrinting?.faceUrl || inspectedCard.faceUrl || null,
+        backUrl: resolvedPrinting?.backUrl ?? inspectedCard.backUrl ?? null,
+        name: inspectedCard.name,
+        setCode: resolvedPrinting
+          ? resolvedPrinting.setCode
+          : (inspectedCard.setCode ?? null),
+        collectorNumber: resolvedPrinting
+          ? resolvedPrinting.collectorNumber
+          : (inspectedCard.collectorNumber ?? null),
+        layout: resolvedPrinting?.layout ?? inspectedCard.layout ?? null,
+        typeLine: inspectedCard.type ?? null,
+        rulesText: inspectedCard.rules ?? null,
+        finish: resolvedPrinting?.finish || inspectedCard.finish || "Nonfoil",
+        promoTypes:
+          resolvedPrinting?.promoTypes ?? inspectedCard.promoTypes ?? null,
+        serialNumber: inspectedCard.serialNumber ?? null,
+        borderColor: inspectedCard.borderColor ?? null,
+        ...(inspectedCard.squareCorners ? { squareCorners: true } : {}),
+        hideFinishTag: !resolvedPrinting && !inspectedCard.finish,
+      }
+    : null;
+
+  useEffect(() => {
+    if (isRulesOpen || isShellModalOpen || promotedZoom || !inspectorPreview?.url) {
+      return;
+    }
+    const onInspectKey = (event: KeyboardEvent): void => {
+      if (
+        event.defaultPrevented ||
+        event.repeat ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.altKey
+      ) {
+        return;
+      }
+      if (event.key.toLowerCase() !== "i") return;
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (
+        document.querySelector(
+          '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]',
+        )
+      ) {
+        return;
+      }
+      event.preventDefault();
+      const tileFaceEl =
+        !previewSearchCard && selectedId && view === "cards"
+          ? (deckScrollRef.current?.querySelector<HTMLElement>(
+              `[data-entry-id="${CSS.escape(selectedId)}"] [data-card-face]`,
+            ) ?? null)
+          : null;
+      if (tileFaceEl) {
+        setPromotedZoom({
+          card: buildBuilderZoomCard(inspectorPreview),
+          sourceElement: tileFaceEl,
+        });
+        return;
+      }
+      // Delegate to the active inspector CardPreviewStage so it preserves
+      // rotation/flip sync and avoids mounting a second live WebGL foil stage.
+      const inspectorFrameEl =
+        inspectorContainerRef.current?.querySelector<HTMLElement>(
+          '[data-card-preview-frame="active"]',
+        ) ?? null;
+      inspectorFrameEl?.click();
+    };
+    window.addEventListener("keydown", onInspectKey);
+    return () => window.removeEventListener("keydown", onInspectKey);
+  }, [
+    isRulesOpen,
+    isShellModalOpen,
+    promotedZoom,
+    inspectorPreview,
+    previewSearchCard,
+    selectedId,
+    view,
+  ]);
 
   usePageTitle(draft.name.trim() || (cube.id === "new" ? "New Cube" : null));
 
@@ -1312,19 +1431,28 @@ function ReadyCubeBuilder({
       onPaneChange={setPane}
       onModalOpenChange={setIsShellModalOpen}
       extraDialogs={
-        <CubeDraftRulesDialog
-          open={isRulesOpen}
-          cubeName={draft.name}
-          faceArtUrl={showcaseCardFaceUrl}
-          mainCardCount={mainCards}
-          availableTags={allTags}
-          rules={draft.rules}
-          onChange={(rules) => setDraft((prev) => ({ ...prev, rules }))}
-          onClose={() => setIsRulesOpen(false)}
-        />
+        <>
+          <CubeDraftRulesDialog
+            open={isRulesOpen}
+            cubeName={draft.name}
+            faceArtUrl={showcaseCardFaceUrl}
+            mainCardCount={mainCards}
+            availableTags={allTags}
+            rules={draft.rules}
+            onChange={(rules) => setDraft((prev) => ({ ...prev, rules }))}
+            onClose={() => setIsRulesOpen(false)}
+          />
+          <CardZoomOverlay
+            card={promotedZoom?.card ?? null}
+            origin={null}
+            sourceElement={promotedZoom?.sourceElement ?? null}
+            onClose={() => setPromotedZoom(null)}
+          />
+        </>
       }
     >
-      <BuilderInspectorPane
+      <div ref={inspectorContainerRef} style={{ display: "contents" }}>
+        <BuilderInspectorPane
         ariaLabel="Card details"
         backdropUrl={resolvedPrinting?.faceUrl || inspectedCard?.faceUrl || null}
         showcase={
@@ -1476,28 +1604,7 @@ function ReadyCubeBuilder({
             : null
         }
         hasSelection={Boolean(previewSearchCard || selectedEntry)}
-        preview={
-          inspectedCard
-            ? {
-                url: resolvedPrinting?.faceUrl || inspectedCard.faceUrl || null,
-                backUrl: resolvedPrinting?.backUrl ?? null,
-                name: inspectedCard.name,
-                setCode: resolvedPrinting ? resolvedPrinting.setCode : inspectedCard.setCode ?? null,
-                collectorNumber: resolvedPrinting
-                  ? resolvedPrinting.collectorNumber
-                  : inspectedCard.collectorNumber ?? null,
-                layout: resolvedPrinting?.layout ?? inspectedCard.layout ?? null,
-                typeLine: inspectedCard.type ?? null,
-                finish:
-                  resolvedPrinting?.finish || inspectedCard.finish || "Nonfoil",
-                promoTypes:
-                  resolvedPrinting?.promoTypes ??
-                  inspectedCard.promoTypes ??
-                  null,
-                hideFinishTag: !resolvedPrinting && !inspectedCard.finish,
-              }
-            : null
-        }
+        preview={inspectorPreview}
         fallbackName={
           debouncedSearchCard?.name ??
           previewSearchCard?.name ??
@@ -1678,6 +1785,22 @@ function ReadyCubeBuilder({
                                         flavorName: choice.flavorName ?? null,
                                         faceUrl:
                                           choice.faceUrl ?? entry.card.faceUrl,
+                                        backUrl:
+                                          choice.backUrl ??
+                                          entry.card.backUrl ??
+                                          null,
+                                        setCode:
+                                          choice.setCode ??
+                                          entry.card.setCode ??
+                                          null,
+                                        collectorNumber:
+                                          choice.collectorNumber ??
+                                          entry.card.collectorNumber ??
+                                          null,
+                                        layout:
+                                          choice.layout ??
+                                          entry.card.layout ??
+                                          null,
                                         finish:
                                           choice.finish ??
                                           entry.card.finish ??
@@ -1776,6 +1899,7 @@ function ReadyCubeBuilder({
           )
         )}
       </BuilderInspectorPane>
+      </div>
 
       <BuilderListPane
         paneAriaLabel="Cube contents"
@@ -1832,6 +1956,32 @@ function ReadyCubeBuilder({
         }
         selectedEntryId={previewSearchCard ? null : selectedId}
         onSelectEntry={(item) => selectEntry(item.id)}
+        onInspectEntry={(item, sourceElement) => {
+          selectEntry(item.id);
+          if (!item.faceUrl) return;
+          const card = item.raw.card;
+          setPromotedZoom({
+            card: buildBuilderZoomCard({
+              url: item.faceUrl,
+              backUrl: item.backUrl ?? card?.backUrl ?? null,
+              name: item.name,
+              finish: item.finish ?? card?.finish ?? "Nonfoil",
+              setCode: item.setCode ?? card?.setCode ?? null,
+              collectorNumber:
+                item.collectorNumber ?? card?.collectorNumber ?? null,
+              layout: item.layout ?? card?.layout ?? null,
+              typeLine: card?.type ?? null,
+              rulesText: card?.rules ?? null,
+              promoTypes: item.promoTypes ?? card?.promoTypes ?? null,
+              serialNumber: item.serialNumber ?? card?.serialNumber ?? null,
+              borderColor: item.borderColor ?? card?.borderColor ?? null,
+              ...(item.squareCorners || card?.squareCorners
+                ? { squareCorners: true }
+                : {}),
+            }),
+            sourceElement,
+          });
+        }}
         onDecreaseEntry={(item, modifiers) =>
           handleEntryStep(
             item.raw,

@@ -1,6 +1,9 @@
 export { BuilderExportDialog } from "./BuilderExportDialog";
 export type { BuilderExportDialogProps } from "./BuilderExportDialog";
-export { BuilderInspectorPane } from "./BuilderInspectorPane";
+export {
+  BuilderInspectorPane,
+  buildBuilderZoomCard,
+} from "./BuilderInspectorPane";
 export type {
   BuilderInspectorPaneProps,
   InspectorCardPreview,
