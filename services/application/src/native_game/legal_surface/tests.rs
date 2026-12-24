@@ -2236,10 +2236,10 @@ fn companion_reveal_is_private_until_chosen_and_excludes_commanders() {
             Program::creature(None, 1.into(), 1.into(), BTreeSet::new()),
             name,
         );
-        card.continuous = Some(StaticContinuousAbility::Companion {
+        card.continuous = Some(Box::new(StaticContinuousAbility::Companion {
             id: StaticAbilityId(1),
             constraint: CompanionConstraint::NonlandDistinctNames,
-        });
+        }));
         card
     };
     let mut cards = vec![
@@ -3766,7 +3766,7 @@ fn escape_over_eight_cards_and_granted_escape_ignore_rules_text() {
         ),
         ..Default::default()
     };
-    breach.continuous = Some(
+    breach.continuous = Some(Box::new(
         spellwake_engine::characteristics::StaticContinuousAbility::Battlefield {
             id: spellwake_engine::characteristics::StaticAbilityId(1),
             selector,
@@ -3780,7 +3780,7 @@ fn escape_over_eight_cards_and_granted_escape_ignore_rules_text() {
                 ),
             ]),
         },
-    );
+    ));
     let granted_state = main_phase_state(vec![
         seed_card(
             1,
@@ -3969,12 +3969,12 @@ fn trinisphere_and_stacked_tax_over_two_are_quoted_from_engine() {
     );
     let free_spell = named(Program::sorcery(ManaCost::free(), gain), "Zero Spell");
     let mut sphere = named(Program::artifact(None, vec![]), "Trinisphere");
-    sphere.continuous = Some(
+    sphere.continuous = Some(Box::new(
         spellwake_engine::characteristics::StaticContinuousAbility::CostModifier {
             id: spellwake_engine::characteristics::StaticAbilityId(1),
             modifier: spellwake_engine::characteristics::SpellCostModifier::MinimumSpellCost(3),
         },
-    );
+    ));
     let mut cards = vec![
         seed_card(1, SEAT_A, ObjectDestination::Hand, free_spell),
         seed_card(
@@ -4032,7 +4032,7 @@ fn face_down_cast_quotes_engine_cost_reduction_and_tap_cap_overflow_fails_closed
             ManaCost::generic(4.into()),
         ));
     let mut reducer = named(Program::enchantment(None), "Face-Down Reducer");
-    reducer.continuous = Some(
+    reducer.continuous = Some(Box::new(
         spellwake_engine::characteristics::StaticContinuousAbility::CostModifier {
             id: spellwake_engine::characteristics::StaticAbilityId(1),
             modifier: spellwake_engine::characteristics::SpellCostModifier::Discount {
@@ -4044,7 +4044,7 @@ fn face_down_cast_quotes_engine_cost_reduction_and_tap_cap_overflow_fails_closed
                 ),
             },
         },
-    );
+    ));
     let state = main_phase_state(vec![
         seed_card(1, SEAT_A, ObjectDestination::Hand, morph),
         seed_card(
@@ -4652,7 +4652,7 @@ fn colored_pip_cost_reducer_surfaces_spell_when_base_cost_unaffordable() {
     discount_mana.required.insert(ManaType::Red, 1.into());
     discount_mana.required.insert(ManaType::Green, 1.into());
     let mut reducer = named(Program::enchantment(None), "Colored Pip Reducer");
-    reducer.continuous = Some(StaticContinuousAbility::CostModifier {
+    reducer.continuous = Some(Box::new(StaticContinuousAbility::CostModifier {
         id: StaticAbilityId(1),
         modifier: SpellCostModifier::DiscountMana {
             any_player: false,
@@ -4662,7 +4662,7 @@ fn colored_pip_cost_reducer_surfaces_spell_when_base_cost_unaffordable() {
             colored_only: true,
             scale: None,
         },
-    });
+    }));
     let mut spell_cost = ManaCost::generic(2.into());
     spell_cost.required.insert(ManaType::Red, 1.into());
     spell_cost.required.insert(ManaType::Green, 1.into());
@@ -5897,13 +5897,13 @@ fn build112_legal_surface_and_wire_honor_mana_spend_policy() {
         Program::artifact(Some(ManaCost::one(ManaType::White)), vec![]),
         "Celestial Dawn",
     );
-    celestial_dawn.continuous = Some(StaticContinuousAbility::ManaSpendConversion {
+    celestial_dawn.continuous = Some(Box::new(StaticContinuousAbility::ManaSpendConversion {
         id: StaticAbilityId(0),
         from: BTreeSet::from([Color::White]),
         to: BTreeSet::new(),
         colorless_only: false,
         self_activations_only: false,
-    });
+    }));
     celestial_dawn.additional_battlefield_abilities.push(
         StaticContinuousAbility::ManaSpendConversion {
             id: StaticAbilityId(1),
@@ -6244,13 +6244,13 @@ fn build113_round6_legal_surface_restricted_floating_carve_hybrid_and_attack_wir
         Program::artifact(Some(ManaCost::one(ManaType::White)), vec![]),
         "Celestial Dawn",
     );
-    celestial_dawn.continuous = Some(StaticContinuousAbility::ManaSpendConversion {
+    celestial_dawn.continuous = Some(Box::new(StaticContinuousAbility::ManaSpendConversion {
         id: StaticAbilityId(0),
         from: BTreeSet::from([Color::White]),
         to: BTreeSet::new(),
         colorless_only: false,
         self_activations_only: false,
-    });
+    }));
     celestial_dawn.additional_battlefield_abilities.push(
         StaticContinuousAbility::ManaSpendConversion {
             id: StaticAbilityId(1),
@@ -6612,7 +6612,7 @@ fn build114_round7_mana_ability_inputs_feed_the_cycle_carve_no_generic_and_utf8_
         Program::artifact(Some(ManaCost::generic(7.into())), vec![]),
         "Chromatic Orrery",
     );
-    chromatic_orrery.continuous = Some(StaticContinuousAbility::Modifier {
+    chromatic_orrery.continuous = Some(Box::new(StaticContinuousAbility::Modifier {
         id: StaticAbilityId(10),
         rule: StaticModifierRule::SpendManaAsAnyColor {
             player: PlayerRelation::Controller,
@@ -6620,7 +6620,7 @@ fn build114_round7_mana_ability_inputs_feed_the_cycle_carve_no_generic_and_utf8_
             ability_source: None,
             any_type: true,
         },
-    });
+    }));
     let mut filter_rock = named(
         Program::artifact(Some(ManaCost::generic(2.into())), vec![]),
         "Red-to-Green Filter",
@@ -6703,13 +6703,13 @@ fn build114_round7_mana_ability_inputs_feed_the_cycle_carve_no_generic_and_utf8_
         Program::artifact(Some(ManaCost::generic(3.into())), vec![]),
         "Sunglasses of Urza",
     );
-    sunglasses.continuous = Some(StaticContinuousAbility::ManaSpendConversion {
+    sunglasses.continuous = Some(Box::new(StaticContinuousAbility::ManaSpendConversion {
         id: StaticAbilityId(11),
         from: BTreeSet::from([Color::White]),
         to: BTreeSet::from([Color::Red]),
         colorless_only: false,
         self_activations_only: false,
-    });
+    }));
     let ambig_state = main_phase_state_with_mana(
         vec![
             seed_card(
@@ -7070,13 +7070,13 @@ fn build115_round8_privacy_variable_resolution_payment_mrv_no_overflow_and_ai_ex
         Program::artifact(Some(ManaCost::generic(3.into())), vec![]),
         "Celestial Dawn Probe",
     );
-    dawn.continuous = Some(StaticContinuousAbility::ManaSpendConversion {
+    dawn.continuous = Some(Box::new(StaticContinuousAbility::ManaSpendConversion {
         id: StaticAbilityId(101),
         from: BTreeSet::from([Color::White]),
         to: BTreeSet::new(),
         colorless_only: false,
         self_activations_only: false,
-    });
+    }));
     dawn.additional_battlefield_abilities
         .push(StaticContinuousAbility::ManaSpendConversion {
             id: StaticAbilityId(102),
@@ -7416,13 +7416,13 @@ fn build115_round8_privacy_variable_resolution_payment_mrv_no_overflow_and_ai_ex
         Program::artifact(Some(ManaCost::generic(3.into())), vec![]),
         "Sunglasses Probe",
     );
-    sunglasses.continuous = Some(StaticContinuousAbility::ManaSpendConversion {
+    sunglasses.continuous = Some(Box::new(StaticContinuousAbility::ManaSpendConversion {
         id: StaticAbilityId(103),
         from: BTreeSet::from([Color::White]),
         to: BTreeSet::from([Color::Red]),
         colorless_only: false,
         self_activations_only: false,
-    });
+    }));
     let red_bolt = named(
         Program::sorcery(
             ManaCost::one(ManaType::Red),

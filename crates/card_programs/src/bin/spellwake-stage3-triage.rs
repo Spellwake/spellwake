@@ -1158,7 +1158,7 @@ fn run_static_ir_lints(
         let has_unscoped = all_programs.iter().any(|prog| {
             prog.triggered.iter().any(|trig| {
                 matches!(
-                    trig.condition.event,
+                    *trig.condition.event,
                     spellwake_engine::program::TriggerEvent::PutIntoGraveyard {
                         subject,
                         player: spellwake_engine::program::PlayerRelation::AnyParticipant,
@@ -1215,7 +1215,7 @@ fn run_static_ir_lints(
     if all_programs.iter().any(|prog| {
         prog.triggered.iter().any(|trig| {
             matches!(
-                trig.condition.event,
+                *trig.condition.event,
                 spellwake_engine::program::TriggerEvent::Dies {
                     subject,
                     mode: spellwake_engine::program::DiesTriggerMode::Creature,
@@ -1314,7 +1314,8 @@ fn run_static_ir_lints(
     // Lint 41 (Ratchet: InheritZoneAbilities with EXILED_WITH_SELF must scan LinkedExile, not AnyBattlefield):
     let has_exiled_inherit_on_battlefield = program
         .continuous
-        .iter()
+        .as_deref()
+        .into_iter()
         .chain(program.additional_battlefield_abilities.iter())
         .any(|ab| {
             let spellwake_engine::characteristics::StaticContinuousAbility::Battlefield {
@@ -1728,7 +1729,8 @@ fn run_static_ir_lints(
     {
         let exile_perm_unlinked = program
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(program.additional_battlefield_abilities.iter())
             .any(|ab| {
                 matches!(
@@ -1838,7 +1840,7 @@ fn run_static_ir_lints(
         && oracle_clean_lower.contains("whenever enchanted ")
         && oracle_clean_lower.contains("is tapped for mana")
     {
-        let bad_aura_mana_trig = program.triggered.iter().any(|t| match &t.condition.event {
+        let bad_aura_mana_trig = program.triggered.iter().any(|t| match &*t.condition.event {
             spellwake_engine::program::TriggerEvent::PlayerAction {
                 action:
                     spellwake_engine::program::PlayerTriggerAction::PermanentTappedForMana(filter),
@@ -1896,7 +1898,7 @@ fn run_static_ir_lints(
     {
         let bad_counter_trig = program.triggered.iter().any(|t| {
             matches!(
-                &t.condition.event,
+                &*t.condition.event,
                 spellwake_engine::program::TriggerEvent::CountersChanged {
                     kind: spellwake_engine::program::CounterTriggerKind::PlusOnePlaced {
                         by_controller_only: false,
@@ -1918,7 +1920,8 @@ fn run_static_ir_lints(
     if oracle_clean_lower.contains("nonland permanent cards") {
         let nonland_perm_allows_instants = program
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(program.additional_battlefield_abilities.iter())
             .any(|ab| {
                 let spellwake_engine::characteristics::StaticContinuousAbility::CastPermission {
@@ -2157,7 +2160,8 @@ fn run_static_ir_lints(
         }
         let has_guarded_static = p
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(p.additional_battlefield_abilities.iter())
             .any(|sa| {
                 matches!(
@@ -2662,7 +2666,7 @@ fn run_static_ir_lints(
                 .ordered_any_target_bounds()
                 .is_some_and(|(min, max)| min == 0 && max >= 2)
             || matches!(
-                &body.target,
+                &*body.target,
                 spellwake_engine::program::BodyTarget::MultiTarget(spec)
                     if spec.slots.iter().any(|s| matches!(
                         s.min,
@@ -3195,7 +3199,7 @@ fn run_static_ir_lints(
         let mut raw_targets_in_multi = false;
         for p in &all_programs {
             for body in collect_bodies(p) {
-                if let spellwake_engine::program::BodyTarget::MultiTarget(spec) = &body.target
+                if let spellwake_engine::program::BodyTarget::MultiTarget(spec) = &*body.target
                     && spec.slots.len() >= 2
                 {
                     let body_dbg = format!("{:?}", body.instructions);
@@ -3247,7 +3251,7 @@ fn run_static_ir_lints(
                 let has_controller_only = all_programs.iter().any(|p| {
                     p.triggered.iter().any(|t| {
                         matches!(
-                            t.condition.event,
+                            *t.condition.event,
                             spellwake_engine::program::TriggerEvent::StepBegan {
                                 step,
                                 player: spellwake_engine::program::TriggerPlayerScope::Relation(
@@ -3260,7 +3264,7 @@ fn run_static_ir_lints(
                 let has_any_participant = all_programs.iter().any(|p| {
                     p.triggered.iter().any(|t| {
                         matches!(
-                            t.condition.event,
+                            *t.condition.event,
                             spellwake_engine::program::TriggerEvent::StepBegan {
                                 step,
                                 player: spellwake_engine::program::TriggerPlayerScope::Relation(
@@ -4268,12 +4272,12 @@ mod lint_negative_controls {
             .push(spellwake_engine::program::TriggeredAbility {
                 id: spellwake_engine::program::TriggeredAbilityId(0),
                 condition: spellwake_engine::program::TriggerSpec {
-                    event: spellwake_engine::program::TriggerEvent::StepBegan {
+                    event: Box::new(spellwake_engine::program::TriggerEvent::StepBegan {
                         step: spellwake_engine::turn::Step::End,
                         player: spellwake_engine::program::TriggerPlayerScope::Relation(
                             spellwake_engine::program::PlayerRelation::Controller,
                         ),
-                    },
+                    }),
                     zone: spellwake_engine::program::TriggerZone::Battlefield,
                     intervening_if: None,
                     recheck_on_resolution: false,
@@ -4289,7 +4293,7 @@ mod lint_negative_controls {
             "Lint 83 must fire when 'each end step' lowers to PlayerRelation::Controller"
         );
         let mut good_l83 = bad_l83.clone();
-        good_l83.triggered[0].condition.event =
+        *good_l83.triggered[0].condition.event =
             spellwake_engine::program::TriggerEvent::StepBegan {
                 step: spellwake_engine::turn::Step::End,
                 player: spellwake_engine::program::TriggerPlayerScope::Relation(

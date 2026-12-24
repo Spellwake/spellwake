@@ -3,7 +3,6 @@ import { globalStyle, style } from "@vanilla-extract/css";
 import { dividerTokens } from "@spellwake/ui/dividers";
 import { controlTokens as t } from "@spellwake/ui/tokens";
 import { glassEdge, navigationGlass } from "../../components/shell/glass.css";
-import { shellTokens } from "../../components/shell/shell.css";
 
 /**
  * The live Three.js 3D match table (NP-01 to NP-03) and its overlays.
@@ -14,7 +13,6 @@ import { shellTokens } from "../../components/shell/shell.css";
 const ivory = t.ink.ivory;
 const gold = t.ink.goldBright;
 const combatTeal = "#5ec7c4";
-const teal = "#7fe9e0";
 
 export const stage = style({
   position: "absolute",
@@ -301,16 +299,6 @@ export const counterName = style({
   textOverflow: "ellipsis",
   selectors: { "&::first-letter": { textTransform: "uppercase" } },
 });
-export const seatLabel = style({
-  position: "absolute",
-  transform: "translate(-50%, -50%)",
-  font: `20PX/1.2 ${shellTokens.serif}`,
-  letterSpacing: "0.02em",
-  color: ivory,
-  textShadow: "0 1PX 6PX #000a",
-  pointerEvents: "none",
-  whiteSpace: "nowrap",
-});
 /**
  * Lightweight interactive overlay aligned directly over each seat's native 3D
  * Portrait Seal in the WebGL scene: zero 2D image duplication, compact
@@ -523,25 +511,6 @@ export const lineHead = style({
     '&[data-tone="copper"]': { fill: t.status.dangerInk },
   },
 });
-/** A player offered as a defender, or chosen as one. */
-export const seatAnchor = style({
-  position: "relative",
-  display: "inline-flex",
-  borderRadius: "999PX",
-  selectors: {
-    '&[data-recipient="offered"]': {
-      boxShadow: `0 0 0 2PX ${combatTeal}cc`,
-    },
-    '&[data-recipient="assigned"]': {
-      boxShadow: `0 0 0 2.5PX ${combatTeal}, 0 0 16PX ${combatTeal}99`,
-    },
-    // A player who is out of the game stays in their seat, muted.
-    "&[data-out]": { opacity: 0.54 },
-    '&[data-recipient="marked"]': {
-      boxShadow: `0 0 0 2PX ${gold}, 0 0 14PX color-mix(in srgb, ${gold} 53%, transparent)`,
-    },
-  },
-});
 
 /** Damage controls, beside the cards and portraits they assign to (DA-01 to DA-08). */
 export const pillLayer = style({
@@ -585,42 +554,14 @@ globalStyle(`${damageList} > div`, {
   fontSize: t.type.md,
 });
 
-/** The spell pile, to the right of the table and facing the camera (CP-01 to CP-10). */
+/** Lightweight accessible hit & caption host aligned over the 3D Foreground stack. */
 export const pileHost = style({
   position: "absolute",
-  // Shared layer with the outgoing arrow. The pile paints next, covering the
-  // arrow at its origin, including any value tab attached to the card.
   zIndex: 4,
   left: 0,
   top: 0,
   transformOrigin: "0 0",
   userSelect: "none",
-});
-// Hide the floating corner controller-initial ("Y") medallion over stack cards.
-globalStyle(`${pileHost} [role="option"] > span`, { display: "none" });
-
-/**
- * While a spell waits for its target, a player is chosen by their portrait:
- * this button covers the picture, and the rest of the chip still moves the
- * camera.
- */
-export const seatTarget = style({
-  appearance: "none",
-  position: "absolute",
-  inset: "-2PX",
-  padding: 0,
-  border: 0,
-  borderRadius: "999PX",
-  background: `${teal}20`,
-  boxShadow: `inset 0 0 0 2PX ${teal}, 0 0 12PX ${teal}66`,
-  cursor: "pointer",
-  selectors: {
-    "&:hover": { background: `${teal}3d` },
-    "&:focus-visible": {
-      outline: `3PX solid ${ivory}`,
-      outlineOffset: "2PX",
-    },
-  },
 });
 
 /**
@@ -665,23 +606,12 @@ globalStyle(`${railOptions} button[data-choice] > svg`, {
   height: "16PX",
   flexShrink: 0,
 });
-export const sourceFace = style({
+/** Zero-face caption/tag anchor positioned cleanly over the 3D Foreground Casting card. */
+export const physicalCastHost = style({
   position: "absolute",
   left: 0,
   top: 0,
-  filter: "drop-shadow(0 6PX 14PX #000a)",
-});
-
-export const pendingCastFallback = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "6px",
-  padding: "12px",
-  height: "100%",
-  boxSizing: "border-box",
-  color: ivory,
-  font: `500 ${t.type.sm}/1.25 ${shellTokens.serif}`,
-  background: t.glass.elevated,
+  pointerEvents: "none",
 });
 
 export const targetArrows = style({

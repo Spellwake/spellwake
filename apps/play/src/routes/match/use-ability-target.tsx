@@ -427,7 +427,7 @@ export function useAbilityTarget(
       sourceFace = {
         source: object.handle,
         face: { name, src: faceOf(object), rulesText },
-        links: [], highlights: [],
+        links: [],
       };
     }
     if (!draft.aiming) {

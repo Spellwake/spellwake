@@ -491,7 +491,7 @@ impl EffectWindow {
         evaluated: &EvaluatedCharacteristics,
     ) -> bool {
         let source = current.object;
-        if (matches!(body.target,
+        if (matches!(*body.target,
             BodyTarget::Object { zone: crate::program::TargetZone::Battlefield, filter }
             | BodyTarget::SpellOrPermanent { permanent: filter, .. }
             if filter.excludes_ability_source()
@@ -509,7 +509,7 @@ impl EffectWindow {
             names: Some(&current.current_names),
             related_player: None,
         };
-        if bound_target == &body.target {
+        if bound_target == body.target.as_ref() {
             self.legal_body_target_in_with_source(body, target, actor, ctx, evaluated)
         } else {
             self.legal_target_kind_with_source(bound_target, target, actor, ctx, evaluated)
@@ -532,7 +532,7 @@ impl EffectWindow {
             || body.has_multi_target_constraints()
             || body.target_division_total().is_some()
             || body.unpaid_target_bounds.is_some()
-            || !matches!(body.target, BodyTarget::Object { .. })
+            || !matches!(*body.target, BodyTarget::Object { .. })
             || body
                 .instructions
                 .iter()
@@ -1239,11 +1239,11 @@ impl EffectWindow {
             if let BodyTarget::Object {
                 zone: crate::program::TargetZone::Battlefield,
                 filter,
-            } = selected.body.target
+            } = *selected.body.target
                 && filter.has_power_at_most_x()
             {
                 bound_ability = selected.clone();
-                bound_ability.body.target = BodyTarget::filtered_permanent(
+                *bound_ability.body.target = BodyTarget::filtered_permanent(
                     filter.bind_power_at_most_x(u16::try_from(count).unwrap_or(u16::MAX)),
                 );
                 &bound_ability
@@ -1328,7 +1328,7 @@ impl EffectWindow {
                         names: Some(&current.current_names),
                         related_player: None,
                     };
-                    let legal_target = if bound == mode_body.target {
+                    let legal_target = if bound == *mode_body.target {
                         self.legal_body_target_in_with_source(
                             mode_body, target, actor, source_ctx, &evaluated,
                         )
@@ -1337,8 +1337,7 @@ impl EffectWindow {
                             &bound, target, actor, source_ctx, &evaluated,
                         )
                     };
-                    !(matches!(
-                        mode_body.target,
+                    !(matches!(*mode_body.target,
                         BodyTarget::Object {
                             zone: crate::program::TargetZone::Battlefield,
                             filter,
@@ -1423,7 +1422,7 @@ impl EffectWindow {
         };
         let multi_target_activation = if modal_activation.is_none()
             && fixed_activation.is_none()
-            && let BodyTarget::MultiTarget(multi_spec) = &selected.body.target
+            && let BodyTarget::MultiTarget(multi_spec) = &*selected.body.target
         {
             let empty_slots: Vec<Vec<TargetRef>> = Vec::new();
             let single_slot: [Vec<TargetRef>; 1];
@@ -2239,7 +2238,7 @@ impl EffectWindow {
             if card.zone() != ObjectZone::Graveyard(actor) {
                 return Err(EffectError::NotAbilitySource);
             }
-            match (&origin, &selected.body.target) {
+            match (&origin, selected.body.target.as_ref()) {
                 (ActivationOrigin::Untargeted, BodyTarget::None) => {}
                 (ActivationOrigin::Targeted(_), target) if *target != BodyTarget::None => {}
                 (ActivationOrigin::PermanentTargets(_), _)
@@ -2280,7 +2279,7 @@ impl EffectWindow {
             if card.zone() != ObjectZone::Graveyard(actor) {
                 return Err(EffectError::NotAbilitySource);
             }
-            match (&origin, &selected.body.target) {
+            match (&origin, selected.body.target.as_ref()) {
                 (ActivationOrigin::Untargeted, BodyTarget::None) => {}
                 (ActivationOrigin::Targeted(_), target) if *target != BodyTarget::None => {}
                 (ActivationOrigin::PermanentTargets(_), _)
@@ -2361,9 +2360,9 @@ impl EffectWindow {
                     }
                 }
                 (HandDiscardKeyword::Channel, ActivationOrigin::Untargeted)
-                    if selected.body.target == BodyTarget::None => {}
+                    if *selected.body.target == BodyTarget::None => {}
                 (HandDiscardKeyword::Channel, ActivationOrigin::Targeted(_))
-                    if selected.body.target != BodyTarget::None
+                    if *selected.body.target != BodyTarget::None
                         && selected.body.permanent_target_bounds().is_none() => {}
                 (HandDiscardKeyword::Channel, ActivationOrigin::PermanentTargets(_))
                     if selected.body.permanent_target_bounds().is_some() => {}
@@ -2523,7 +2522,7 @@ impl EffectWindow {
             {
                 Self::validate_current_source(actor, card)?;
             }
-            match (&origin, &selected.body.target) {
+            match (&origin, selected.body.target.as_ref()) {
                 (ActivationOrigin::SelectedCost { target, objects }, body_target) => {
                     let optional_single = selected.body.is_up_to_one_target()
                         || selected.body.permanent_target_bounds() == Some((0, 1));
@@ -2807,7 +2806,7 @@ impl EffectWindow {
                             .as_ref()
                             .and_then(|r| r.tap_to_pay_mana_filter())
                             .is_some()
-                            && matches!(selected.body.target, BodyTarget::None) =>
+                            && matches!(*selected.body.target, BodyTarget::None) =>
                         {
                             let tap_filter = restriction
                                 .as_ref()
@@ -3084,7 +3083,7 @@ impl EffectWindow {
         if !is_mana_ability {
             self.check_split_second(&evaluated)?;
         }
-        if selected.body.target == same_name_ability_target()
+        if *selected.body.target == same_name_ability_target()
             && !target.is_some_and(|target| {
                 self.target_shares_ability_source_name(source, target, &evaluated)
             })
@@ -3106,7 +3105,7 @@ impl EffectWindow {
                 names: Some(&current.current_names),
                 related_player: None,
             };
-            let legal_target = if bound_target == selected.body.target {
+            let legal_target = if bound_target == *selected.body.target {
                 self.legal_body_target_in_with_source(
                     &selected.body,
                     target,
@@ -3123,8 +3122,7 @@ impl EffectWindow {
                     &evaluated,
                 )
             };
-            if (matches!(
-                selected.body.target,
+            if (matches!(*selected.body.target,
                 BodyTarget::Object {
                     zone: crate::program::TargetZone::Battlefield,
                     filter,
@@ -4323,13 +4321,14 @@ impl EffectWindow {
             (None, Some((body, segments, _))) => (body, segments, None),
             (None, None) => (selected.body.clone(), Vec::new(), None),
         };
-        body.target = body.target.with_ability_source(source);
+        body.target = Box::new(body.target.with_ability_source(source));
         if let Some(ref x_val) = chosen_x
             && let Some(x_usize) = x_val.to_usize()
         {
-            body.target = body
-                .target
-                .with_chosen_x(u32::try_from(x_usize).unwrap_or(u32::MAX));
+            body.target = Box::new(
+                body.target
+                    .with_chosen_x(u32::try_from(x_usize).unwrap_or(u32::MAX)),
+            );
         }
         for instruction in &mut body.instructions {
             if let Instruction::DealDamage(spec) = instruction

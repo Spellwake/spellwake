@@ -1934,7 +1934,7 @@ fn interaction_program(program: &spellwake_engine::program::Program) -> bool {
         ProgramKind::Spell(spell)
             if program.has_type(CardType::Instant) || program.has_type(CardType::Sorcery) =>
         {
-            match (&spell.body.target, spell.body.instructions.as_slice()) {
+            match (&*spell.body.target, spell.body.instructions.as_slice()) {
                 (
                     BodyTarget::Object {
                         zone: TargetZone::Battlefield,

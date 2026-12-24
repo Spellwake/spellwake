@@ -5,7 +5,6 @@ import { formatFaceUpCost } from "../../match/action-wiring";
 import type { PlayerTarget } from "@spellwake/application-contracts";
 import type { CardMark, SeatMark } from "./combat";
 import { RulesText } from "./DecisionStage";
-import * as s from "./match.css";
 
 export const anchorOf = (target: PlayerTarget): string =>
   target.kind === "seat"
@@ -105,17 +104,6 @@ export function ManaAllocation({ step, onChange, paying = false }: {
         onIncrease={() => onChange(String(count + 1n))}
       />
       <CastPrice cost={price} />
-    </div>
-  );
-}
-
-export function CastTotal({ cost }: { cost: string }) {
-  return (
-    <div className={s.decisionRow} style={{ justifyContent: "space-between" }}>
-      <span>Total cost</span>
-      <span>
-        <RulesText text={cost} />
-      </span>
     </div>
   );
 }

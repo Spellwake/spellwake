@@ -312,7 +312,8 @@ fn queue_of_beetles_resolves_stack_fifo() {
     assert!(
         queue_prog
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(&queue_prog.additional_battlefield_abilities)
             .any(|ab| matches!(
                 ab,
@@ -603,7 +604,8 @@ fn squirrel_powered_scheme_increases_die_roll_results_by_two() {
     assert!(
         scheme
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(&scheme.additional_battlefield_abilities)
             .any(|ab| matches!(
                 ab,
@@ -738,7 +740,8 @@ fn siege_elemental_allows_tapped_creatures_to_block() {
     assert!(
         siege
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(&siege.additional_battlefield_abilities)
             .any(|ab| matches!(
                 ab,
@@ -932,7 +935,8 @@ fn psychic_network_reveals_library_top_only_to_other_players() {
     );
     assert!(
         net.continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(&net.additional_battlefield_abilities)
             .any(|ab| matches!(
                 ab,
@@ -1112,7 +1116,7 @@ fn bloodletter_triggers_when_three_nonlands_share_starting_letter() {
         "When the names of three or more nonland permanents begin with the same letter, sacrifice this creature. If you do, it deals 2 damage to each creature and each player.",
     );
     assert!(bloodletter.triggered.iter().any(|t| matches!(
-        t.condition.event,
+        *t.condition.event,
         TriggerEvent::StateThreshold(StateThresholdKind::SharedStartingLetter { min_count: 3, .. })
     )));
     let bear1 = compile_normal(
@@ -1244,7 +1248,7 @@ fn activate_ability_with_tap_and_claire_dloon_and_chatzuk_and_burning_cinder_com
         "Enchant creature\nWhenever a player activates an ability of enchanted creature with {T} in its activation cost that isn't a mana ability, you may pay {1}. If you do, counter that ability. If you don't, destroy this Aura.",
     );
     assert!(tap_lock.triggered.iter().any(|t| matches!(
-        t.condition.event,
+        *t.condition.event,
         TriggerEvent::AbilityActivated {
             kind: ActivatedAbilityKindFilter::WithTapCost {
                 non_mana_only: true,
@@ -1272,7 +1276,7 @@ fn activate_ability_with_tap_and_claire_dloon_and_chatzuk_and_burning_cinder_com
         "Banding\nWhenever two or more creatures you control attack in a band, you gain 2 life.",
     );
     assert!(band_lord.triggered.iter().any(|t| matches!(
-        t.condition.event,
+        *t.condition.event,
         TriggerEvent::Attacks {
             mode: AttackTriggerMode::Band { min_count: 2 },
             ..
@@ -1288,7 +1292,7 @@ fn activate_ability_with_tap_and_claire_dloon_and_chatzuk_and_burning_cinder_com
         "Whenever any player taps a permanent, you gain 1 life.",
     );
     assert!(tap_watcher.triggered.iter().any(|t| matches!(
-        t.condition.event,
+        *t.condition.event,
         TriggerEvent::StatusChanged {
             kind: StatusTriggerKind::PlayerTaps(_),
             ..

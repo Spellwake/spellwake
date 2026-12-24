@@ -67,7 +67,7 @@ fn check_optional_sacrifice(tax: u16) {
     };
     let mut modifier = Program::artifact(None, vec![]);
     if tax > 0 {
-        modifier.continuous = Some(StaticContinuousAbility::CostModifier {
+        modifier.continuous = Some(Box::new(StaticContinuousAbility::CostModifier {
             id: StaticAbilityId(11),
             modifier: SpellCostModifier::AdditionalExtraCost {
                 filter: Box::new(ObjectFilter::any()),
@@ -77,7 +77,7 @@ fn check_optional_sacrifice(tax: u16) {
                 self_only: false,
                 scale: AdditionalCostScale::PerTarget,
             },
-        });
+        }));
     }
     let source = compile(vec![face(
         "Yawgmoth, Thran Physician",
@@ -474,11 +474,13 @@ fn cost_only_prohibition_excludes_first_or_last_candidate_without_losing_a_legal
         "{T}: You gain 1 life.",
         None,
     )]);
-    source.continuous = Some(StaticContinuousAbility::CostSacrificeRestriction {
-        id: StaticAbilityId(42),
-        filter: Box::new(ObjectFilter::artifact()),
-        except_mana: true,
-    });
+    source.continuous = Some(Box::new(
+        StaticContinuousAbility::CostSacrificeRestriction {
+            id: StaticAbilityId(42),
+            filter: Box::new(ObjectFilter::artifact()),
+            except_mana: true,
+        },
+    ));
     source.activation_tables.extra_costs.insert(
         source.activated[0].id,
         vec![Cost::SacrificePermanent {
@@ -617,9 +619,9 @@ fn team_controller_and_state_filters_agree_on_quote_and_payment() {
         let mut source = engine.clone();
         let mut modifier = Program::artifact(None, vec![]);
         if own_only && owner == actor {
-            source.continuous = Some(rule);
+            source.continuous = Some(Box::new(rule));
         } else {
-            modifier.continuous = Some(rule);
+            modifier.continuous = Some(Box::new(rule));
         }
         let mut seed = GameSeed::with_uniform_life(
             vec![actor, ally, foe, other],
@@ -792,7 +794,7 @@ fn optional_target_has_no_sacrifice_until_a_target_is_named() {
         None,
     )]);
     let mut modifier = Program::artifact(None, vec![]);
-    modifier.continuous = Some(StaticContinuousAbility::CostModifier {
+    modifier.continuous = Some(Box::new(StaticContinuousAbility::CostModifier {
         id: StaticAbilityId(41),
         modifier: SpellCostModifier::AdditionalExtraCost {
             filter: Box::new(ObjectFilter::artifact()),
@@ -807,7 +809,7 @@ fn optional_target_has_no_sacrifice_until_a_target_is_named() {
             self_only: false,
             scale: AdditionalCostScale::PerTarget,
         },
-    });
+    }));
     let board = ObjectDestination::Battlefield { controller: SEAT_A };
     let (game, display) = fixture(
         vec![

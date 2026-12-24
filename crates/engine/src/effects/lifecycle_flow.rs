@@ -2790,7 +2790,8 @@ impl EffectWindow {
                 source
                     .printed_text
                     .continuous
-                    .iter()
+                    .as_deref()
+                    .into_iter()
                     .chain(&source.printed_text.additional_battlefield_abilities)
                     .collect()
             };

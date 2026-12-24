@@ -1,5 +1,5 @@
 //! Application API entry point.
-use spellwake_application::api::{ApiConfig, router};
+use spellwake_application::api::{ApiConfig, router_with_watchdog};
 use std::net::SocketAddr;
 use tokio::sync::watch;
 use tracing_subscriber::{EnvFilter, fmt};
@@ -55,7 +55,7 @@ fn main() -> Result<(), &'static str> {
     #[cfg(debug_assertions)]
     let config = config.with_local_developer_tools(bind);
     let rules = config.dynamic_table_rules();
-    let app = router(config);
+    let (app, overload_watchdog) = router_with_watchdog(config);
     // Configure a 16 MiB stack so native custom-card compilation and oracle parsing
     // satisfy `card_programs::custom_card`'s stack depth invariant on every worker/blocking thread.
     let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -80,6 +80,7 @@ fn main() -> Result<(), &'static str> {
             tokio::spawn(matchmaking_supervisor.run_supervisor(shutdown_rx.clone()));
         let lifecycle_handle =
             tokio::spawn(lifecycle_supervisor.run_supervisor(shutdown_rx.clone()));
+        let overload_handle = tokio::spawn(overload_watchdog.run(shutdown_rx.clone()));
         let ram_flusher_for_shutdown = ram_flusher.clone();
         let ram_flush_handle = ram_flusher.map(|flusher| {
             let mut rx = shutdown_rx.clone();
@@ -121,6 +122,7 @@ fn main() -> Result<(), &'static str> {
         let _ = supervisor.await;
         let _ = matchmaking_handle.await;
         let _ = lifecycle_handle.await;
+        let _ = overload_handle.await;
         if let Some(handle) = ram_flush_handle {
             let _ = handle.await;
         }

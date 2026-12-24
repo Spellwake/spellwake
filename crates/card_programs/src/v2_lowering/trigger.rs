@@ -626,7 +626,7 @@ fn lower_triggered_ability_with_engine_guards(
     if !specs.is_empty()
         && specs
             .iter()
-            .all(|s| matches!(s.event, EngineTriggerEvent::PutOnStack { .. }))
+            .all(|s| matches!(&*s.event, EngineTriggerEvent::PutOnStack { .. }))
         && let Some(v2::ConditionExpr::SubjectMatches { subject, filter }) = remaining_cond
         && matches!(
             subject.as_ref(),
@@ -641,7 +641,7 @@ fn lower_triggered_ability_with_engine_guards(
         for s in &mut specs {
             if let EngineTriggerEvent::PutOnStack {
                 single_target_only, ..
-            } = &mut s.event
+            } = &mut *s.event
             {
                 *single_target_only = true;
             }
@@ -655,7 +655,7 @@ fn lower_triggered_ability_with_engine_guards(
         if specs.is_empty()
             || !specs.iter().all(|s| {
                 matches!(
-                    s.event,
+                    *s.event,
                     EngineTriggerEvent::DealsDamage { .. }
                         | EngineTriggerEvent::DealsNoncombatDamage { .. }
                 )
@@ -670,9 +670,9 @@ fn lower_triggered_ability_with_engine_guards(
                 source,
                 recipient,
                 combat_only,
-            } = s.event
+            } = *s.event
             {
-                s.event = EngineTriggerEvent::DealsAtLeastDamage {
+                *s.event = EngineTriggerEvent::DealsAtLeastDamage {
                     source,
                     recipient,
                     min_damage,
@@ -680,8 +680,9 @@ fn lower_triggered_ability_with_engine_guards(
                     combat_only: combat_only.then_some(true),
                     batch_by_source: true,
                 };
-            } else if let EngineTriggerEvent::DealsNoncombatDamage { source, recipient } = s.event {
-                s.event = EngineTriggerEvent::DealsAtLeastDamage {
+            } else if let EngineTriggerEvent::DealsNoncombatDamage { source, recipient } = *s.event
+            {
+                *s.event = EngineTriggerEvent::DealsAtLeastDamage {
                     source,
                     recipient,
                     min_damage,
@@ -813,7 +814,7 @@ fn lower_triggered_ability_with_engine_guards(
         || (!specs.is_empty()
             && specs
                 .iter()
-                .all(|s| matches!(s.event, EngineTriggerEvent::PutOnStack { .. })));
+                .all(|s| matches!(&*s.event, EngineTriggerEvent::PutOnStack { .. })));
     ctx.trigger_damage_event = infer_trigger_damage_event(&specs);
     ctx.trigger_spell_color_mana_symbols = infer_trigger_spell_color_mana_symbols(&specs);
     ctx.trigger_event_kind = infer_trigger_event_kind(&effective_spec.events);
@@ -1107,7 +1108,7 @@ fn lower_triggered_ability_with_engine_guards(
     let mut out = Vec::with_capacity(specs.len());
     for mut cond_spec in specs {
         let is_self_or_attached_dies = matches!(
-            cond_spec.event,
+            &*cond_spec.event,
             EngineTriggerEvent::Dies {
                 subject: spellwake_engine::program::ObjectFilter::Clause(c),
                 ..
@@ -1204,7 +1205,7 @@ fn lower_triggered_ability_with_engine_guards(
         }
         // An explore qualifier selects the triggering event, including when
         // the revealed card has already moved. Empty libraries match neither.
-        if let EngineTriggerEvent::StatusChanged { kind, .. } = &mut cond_spec.event
+        if let EngineTriggerEvent::StatusChanged { kind, .. } = &mut *cond_spec.event
             && *kind == StatusTriggerKind::Explored
             && let Some(Instruction::BranchCondition { condition, .. }) =
                 body.instructions.first_mut()
@@ -1501,7 +1502,7 @@ fn lower_triggered_body_inner(
                 Vec::new()
             } else {
                 let pb = lower_effect_body(prefix_effs, ctx)?;
-                if pb.target != BodyTarget::None
+                if *pb.target != BodyTarget::None
                     || pb.triggered_modes().is_some()
                     || pb
                         .instructions
@@ -1516,7 +1517,7 @@ fn lower_triggered_body_inner(
                 Vec::new()
             } else {
                 let sb = lower_effect_body(suffix_effs, ctx)?;
-                if sb.target != BodyTarget::None
+                if *sb.target != BodyTarget::None
                     || sb.triggered_modes().is_some()
                     || sb
                         .instructions
@@ -1538,7 +1539,7 @@ fn lower_triggered_body_inner(
                         "v2:trigger:modal-option-invalid",
                     ));
                 }
-                if mb.target != BodyTarget::None {
+                if *mb.target != BodyTarget::None {
                     return Err(LoweringError::Unsupported(
                         "v2:modal:unsupported-choice-count",
                     ));
@@ -1583,7 +1584,7 @@ fn lower_triggered_body_inner(
             None
         } else {
             let mut pb = lower_effect_body(prefix_effs, ctx)?;
-            if pb.target != BodyTarget::None
+            if *pb.target != BodyTarget::None
                 || pb.triggered_modes().is_some()
                 || pb
                     .instructions
@@ -1601,7 +1602,7 @@ fn lower_triggered_body_inner(
             None
         } else {
             let mut sb = lower_effect_body(suffix_effs, ctx)?;
-            if sb.target != BodyTarget::None
+            if *sb.target != BodyTarget::None
                 || sb.triggered_modes().is_some()
                 || sb
                     .instructions
@@ -1787,7 +1788,7 @@ fn lower_trigger_events_inner(
             for s in &mut ev_specs {
                 if let EngineTriggerEvent::SpellCast {
                     ref mut self_cast, ..
-                } = s.event
+                } = *s.event
                     && *self_cast
                 {
                     *self_cast = false;
@@ -3496,7 +3497,7 @@ fn infer_trigger_spell_color_mana_symbols(
     let [spec] = specs else {
         return None;
     };
-    let EngineTriggerEvent::SpellCast { filter, .. } = &spec.event else {
+    let EngineTriggerEvent::SpellCast { filter, .. } = &*spec.event else {
         return None;
     };
     let ObjectFilter::Clause(clause) = filter.object else {
@@ -3646,13 +3647,13 @@ fn merge_compatible_trigger_specs(specs: Vec<EngineTriggerSpec>) -> Vec<EngineTr
     let intervening_if = specs[0].intervening_if.clone();
     let mut events = Vec::new();
     for s in specs {
-        match s.event {
+        match *s.event {
             EngineTriggerEvent::AnyOf(inner) => events.extend(inner),
             other => events.push(other),
         }
     }
     vec![EngineTriggerSpec {
-        event: EngineTriggerEvent::AnyOf(events),
+        event: Box::new(EngineTriggerEvent::AnyOf(events)),
         zone: first_zone,
         intervening_if,
         recheck_on_resolution: first_recheck,
@@ -4165,12 +4166,12 @@ fn lower_single_trigger_event(
                 ctx,
             )?;
             if extracted.spell_or_ability_has_x_in_cost
-                && let EngineTriggerEvent::SpellCast { ref mut filter, .. } = spec.event
+                && let EngineTriggerEvent::SpellCast { ref mut filter, .. } = *spec.event
             {
                 filter.object = filter.object.with_flags(ObjectFilterFlags::HAS_X_IN_COST);
             }
             if extracted.assisted_by_another_player {
-                let EngineTriggerEvent::SpellCast { ref mut filter, .. } = spec.event else {
+                let EngineTriggerEvent::SpellCast { ref mut filter, .. } = *spec.event else {
                     return Err(LoweringError::Unsupported(
                         "v2:trigger:assisted-non-spell-cast",
                     ));
@@ -4271,9 +4272,9 @@ fn lower_single_trigger_event(
                     source,
                     recipient,
                     combat_only,
-                } = s.event
+                } = *s.event
                 {
-                    s.event = EngineTriggerEvent::DealsAtLeastDamage {
+                    *s.event = EngineTriggerEvent::DealsAtLeastDamage {
                         source,
                         recipient,
                         min_damage: *amount,
@@ -4282,9 +4283,9 @@ fn lower_single_trigger_event(
                         batch_by_source: false,
                     };
                 } else if let EngineTriggerEvent::DealsNoncombatDamage { source, recipient } =
-                    s.event
+                    *s.event
                 {
-                    s.event = EngineTriggerEvent::DealsAtLeastDamage {
+                    *s.event = EngineTriggerEvent::DealsAtLeastDamage {
                         source,
                         recipient,
                         min_damage: *amount,
@@ -6312,10 +6313,10 @@ fn lower_dies_trigger(
     {
         return Ok((
             vec![EngineTriggerSpec {
-                event: EngineTriggerEvent::Dies {
+                event: Box::new(EngineTriggerEvent::Dies {
                     subject: ObjectFilter::permanent(),
                     mode: spellwake_engine::program::DiesTriggerMode::HauntedCreature,
-                },
+                }),
                 zone: TriggerZone::Exile,
                 intervening_if: None,
                 recheck_on_resolution: false,
@@ -8391,10 +8392,10 @@ fn lower_subject_state_trigger(
                 EngineTriggerSpec::status_changed(f, StatusTriggerKind::BecomesUnattached)
             }
             v2::SubjectTriggerKind::DiesOrHauntedDies => EngineTriggerSpec {
-                event: EngineTriggerEvent::Dies {
+                event: Box::new(EngineTriggerEvent::Dies {
                     subject: ObjectFilter::permanent(),
                     mode: spellwake_engine::program::DiesTriggerMode::HauntedCreature,
-                },
+                }),
                 zone: TriggerZone::Exile,
                 intervening_if: None,
                 recheck_on_resolution: false,

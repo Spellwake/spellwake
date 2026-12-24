@@ -13,6 +13,7 @@ import {
   type BoardWipeVariant,
   type DepartureKind,
   type DepartureTiming,
+  type LifecycleAudioCue,
   type VfxImpactTier,
 } from "@spellwake/game-scene";
 import { notifyMusicDuck } from "../audio/audio-ducking";
@@ -46,13 +47,18 @@ import victoryUrl from "./audio/victory.wav";
 
 export type MatchSoundCue =
   | { kind: "shuffle"; delay?: number }
-  | { kind: "draw"; delay?: number }
-  | { kind: "play"; tier?: VfxImpactTier; isLand?: boolean; delay?: number }
-  | { kind: "tap"; isMana?: boolean; quieter?: boolean; delay?: number }
+  | { kind: "draw"; delay?: number; quieter?: boolean; batchIndex?: number; batchSize?: number }
+  | { kind: "draw-settle"; delay?: number; batchIndex?: number }
+  | { kind: "play"; tier?: VfxImpactTier; isLand?: boolean; quieter?: boolean; batchIndex?: number; batchSize?: number; delay?: number }
+  | { kind: "tap"; isMana?: boolean; quieter?: boolean; batchIndex?: number; batchSize?: number; delay?: number }
+  | { kind: "untap"; quieter?: boolean; batchIndex?: number; batchSize?: number; delay?: number }
+  | { kind: "cast-release"; quieter?: boolean; delay?: number }
   | { kind: "spell-cast"; isAbility?: boolean; colorHex?: number; delay?: number }
   | { kind: "stack-resolve"; delay?: number }
   | { kind: "counterspell"; delay?: number }
   | { kind: "attack-declare"; delay?: number }
+  | { kind: "block-declare"; delay?: number }
+  | { kind: "combat-swish"; power?: number; index?: number; delay?: number }
   | {
       kind: "combat-strike";
       power?: number;
@@ -62,14 +68,21 @@ export type MatchSoundCue =
       index?: number;
       /** Unblocked strike into the defending player's seat. */
       seat?: boolean;
+      /** When true, omits the pre-contact swish (already fired on `leave`). */
+      impactOnly?: boolean;
     }
+  | { kind: "combat-return"; delay?: number }
+  | { kind: "pile-expand"; delay?: number }
+  | { kind: "pile-collapse"; delay?: number }
+  | { kind: "inspect-enter"; delay?: number }
+  | { kind: "inspect-return"; delay?: number }
   | { kind: "damage-hit"; amount?: number; delay?: number }
   | { kind: "life-gain"; amount?: number; delay?: number }
-  | ({ kind: "card-destroy"; tier?: VfxImpactTier } & DepartureCueTiming)
-  | ({ kind: "card-exile"; tier?: VfxImpactTier } & DepartureCueTiming)
-  | ({ kind: "card-bounce" } & DepartureCueTiming)
-  | ({ kind: "card-tuck" } & DepartureCueTiming)
-  | ({ kind: "board-wipe"; variant: BoardWipeVariant } & DepartureCueTiming)
+  | ({ kind: "card-destroy"; tier?: VfxImpactTier; batchIndex?: number; batchSize?: number } & DepartureCueTiming)
+  | ({ kind: "card-exile"; tier?: VfxImpactTier; batchIndex?: number; batchSize?: number } & DepartureCueTiming)
+  | ({ kind: "card-bounce"; batchIndex?: number; batchSize?: number } & DepartureCueTiming)
+  | ({ kind: "card-tuck"; batchIndex?: number; batchSize?: number } & DepartureCueTiming)
+  | ({ kind: "board-wipe"; variant: BoardWipeVariant; departureKind?: DepartureKind; batchIndex?: number; batchSize?: number } & DepartureCueTiming)
   | { kind: "turn-start"; isViewer: boolean; delay?: number }
   | { kind: "dice-roll"; delay?: number }
   | { kind: "coin-flip"; delay?: number }
@@ -211,19 +224,177 @@ export type MatchVoice = {
 };
 
 const COOLDOWN_MS: Partial<Record<MatchSoundCue["kind"], number>> = {
-  shuffle: 480,
-  draw: 85,
-  play: 80,
-  tap: 75,
-  "spell-cast": 110,
-  "stack-resolve": 110,
+  shuffle: 460,
+  draw: 55,
+  "draw-settle": 85,
+  play: 55,
+  tap: 18,
+  untap: 18,
+  "cast-release": 110,
+  "spell-cast": 95,
+  "stack-resolve": 100,
   "damage-hit": 95,
   "life-gain": 140,
   "turn-start": 260,
-  "attack-declare": 160,
+  "attack-declare": 150,
+  "block-declare": 150,
+  "combat-return": 160,
+  "pile-expand": 160,
+  "pile-collapse": 160,
+  "inspect-enter": 130,
+  "inspect-return": 130,
   "dice-roll": 220,
   "coin-flip": 180,
 };
+
+/**
+ * Translate a `LifecycleAudioCue` emitted by `MovementLifecycleFxCoordinator`
+ * directly into a `MatchSoundCue` for `MatchAudioEngine`.
+ */
+export function lifecycleCueToMatchSoundCue(cue: LifecycleAudioCue): MatchSoundCue {
+  switch (cue.kind) {
+    case "draw":
+      return {
+        kind: "draw",
+        quieter: !cue.isViewer,
+        batchIndex: cue.batchIndex,
+        batchSize: cue.batchSize,
+        delay: cue.delaySec,
+      };
+    case "draw-settle":
+      return {
+        kind: "draw-settle",
+        batchIndex: cue.batchIndex,
+        delay: cue.delaySec,
+      };
+    case "play":
+      return {
+        kind: "play",
+        isLand: cue.isLand,
+        tier: cue.tier,
+        quieter: !cue.isViewer,
+        batchIndex: cue.batchIndex,
+        batchSize: cue.batchSize,
+      };
+    case "tap":
+      return {
+        kind: "tap",
+        isMana: cue.isMana,
+        quieter: cue.quieter,
+        batchIndex: cue.batchIndex,
+        batchSize: cue.batchSize,
+        delay: cue.delaySec,
+      };
+    case "untap":
+      return {
+        kind: "untap",
+        quieter: cue.quieter,
+        batchIndex: cue.batchIndex,
+        batchSize: cue.batchSize,
+        delay: cue.delaySec,
+      };
+    case "cast-release":
+      return { kind: "cast-release", quieter: !cue.isViewer };
+    case "spell-cast":
+      return {
+        kind: "spell-cast",
+        isAbility: cue.isAbility,
+        ...(cue.colorHex !== undefined ? { colorHex: cue.colorHex } : {}),
+      };
+    case "stack-resolve":
+      return { kind: "stack-resolve" };
+    case "counterspell":
+      return { kind: "counterspell" };
+    case "attack-declare":
+      return { kind: "attack-declare" };
+    case "block-declare":
+      return { kind: "block-declare" };
+    case "combat-swish":
+      return {
+        kind: "combat-swish",
+        power: cue.power,
+        index: cue.index,
+        delay: cue.delaySec,
+      };
+    case "combat-strike":
+      return {
+        kind: "combat-strike",
+        power: cue.power,
+        index: cue.index,
+        seat: cue.seat,
+        delay: cue.delaySec,
+        impactOnly: true,
+      };
+    case "combat-return":
+      return { kind: "combat-return" };
+    case "shuffle":
+      return { kind: "shuffle", delay: cue.delaySec };
+    case "pile-expand":
+      return { kind: "pile-expand" };
+    case "pile-collapse":
+      return { kind: "pile-collapse" };
+    case "inspect-enter":
+      return { kind: "inspect-enter" };
+    case "inspect-return":
+      return { kind: "inspect-return" };
+    case "departure": {
+      const accent = Math.max(0, cue.accentDelaySec);
+      const timing: DepartureTiming = {
+        kind: cue.departureKind,
+        start: 0,
+        accent,
+        end: accent + 0.5,
+      };
+      if (cue.isBoardWipe) {
+        return {
+          kind: "board-wipe",
+          variant: cue.variant,
+          departureKind: cue.departureKind,
+          batchIndex: cue.batchIndex,
+          batchSize: cue.batchSize,
+          speed: cue.speedScale,
+          departures: [timing],
+        };
+      }
+      if (cue.departureKind === "burn") {
+        return {
+          kind: "card-exile",
+          tier: cue.tier,
+          batchIndex: cue.batchIndex,
+          batchSize: cue.batchSize,
+          speed: cue.speedScale,
+          departures: [timing],
+        };
+      }
+      if (cue.departureKind === "hand") {
+        return {
+          kind: "card-bounce",
+          batchIndex: cue.batchIndex,
+          batchSize: cue.batchSize,
+          speed: cue.speedScale,
+          departures: [timing],
+        };
+      }
+      if (cue.departureKind === "library") {
+        return {
+          kind: "card-tuck",
+          batchIndex: cue.batchIndex,
+          batchSize: cue.batchSize,
+          speed: cue.speedScale,
+          departures: [timing],
+        };
+      }
+      return {
+        kind: "card-destroy",
+        tier: cue.tier,
+        batchIndex: cue.batchIndex,
+        batchSize: cue.batchSize,
+        speed: cue.speedScale,
+        departures: [timing],
+      };
+    }
+  }
+}
 
 // Fixed detune ladder so simultaneous strikes in a wave never phase.
 const WAVE_DETUNE = [1, 0.962, 1.036, 0.978, 1.02, 0.95];
@@ -264,15 +435,66 @@ export function matchCueVoices(cue: MatchSoundCue, rand: () => number = Math.ran
 
   switch (cue.kind) {
     case "shuffle":
-      return [voice("shuffle", 1, jitter(0.015))];
-    case "draw":
-      return [voice("draw", 1, jitter(0.03))];
-    case "play": {
-      const heavy = cue.tier === "heavy" || cue.tier === "epic";
-      return [voice("play", heavy ? 1.05 : 0.92, heavy ? 0.94 * jitter(0.02) : jitter(0.03))];
+      return [voice("shuffle", 0.92, jitter(0.015))];
+    case "draw": {
+      const idx = Math.max(0, Math.floor(cue.batchIndex ?? 0));
+      const size = Math.max(1, Math.floor(cue.batchSize ?? 1));
+      const groupAtten = size > 1 ? Math.min(1, 1.15 / Math.sqrt(size)) : 1;
+      const baseGain = (cue.quieter ? 0.52 : 0.88) * groupAtten * (1 - 0.06 * Math.min(idx, 3));
+      const rate = WAVE_DETUNE[idx % WAVE_DETUNE.length]! * jitter(0.025);
+      return [voice("draw", baseGain, rate)];
     }
-    case "tap":
-      return [voice("tap", cue.quieter ? 0.55 : 1, jitter(0.035))];
+    case "draw-settle": {
+      // Soft card-stock arrival tap as a drawn card settles into hand.
+      const idx = Math.max(0, Math.floor(cue.batchIndex ?? 0));
+      return [voice("play", 0.26 * (1 - 0.08 * Math.min(idx, 2)), 1.12 * jitter(0.025))];
+    }
+    case "play": {
+      // Softer physical tabletop contact: lands rest gently on felt, larger creatures land with warm weight (never harsh slams).
+      const idx = Math.max(0, Math.floor(cue.batchIndex ?? 0));
+      const size = Math.max(1, Math.floor(cue.batchSize ?? 1));
+      const groupAtten = size > 1 ? Math.min(1, 1.2 / Math.sqrt(size)) : 1;
+      const heavy = !cue.isLand && (cue.tier === "heavy" || cue.tier === "epic");
+      const baseGain = cue.isLand ? 0.68 : heavy ? 0.96 : 0.84;
+      const gain = baseGain * (cue.quieter ? 0.72 : 1) * groupAtten;
+      const rate =
+        (cue.isLand ? 1.02 : heavy ? 0.94 : 0.99) *
+        WAVE_DETUNE[idx % WAVE_DETUNE.length]! *
+        jitter(0.02);
+      return [voice("play", gain, rate)];
+    }
+    case "tap": {
+      // Crisp short pivot sound with subtle pitch/gain variation and polyphony attenuation for 5+ land batches.
+      const idx = Math.max(0, Math.floor(cue.batchIndex ?? 0));
+      const size = Math.max(1, Math.floor(cue.batchSize ?? 1));
+      const groupAtten = size > 1 ? Math.min(1, 1.18 / Math.sqrt(Math.min(size, 6))) : 1;
+      const gain = (cue.quieter ? 0.52 : 0.92) * groupAtten * (1 - 0.08 * Math.min(idx, 3));
+      const rate = WAVE_DETUNE[idx % WAVE_DETUNE.length]! * jitter(0.025);
+      return [voice("tap", gain, rate)];
+    }
+    case "untap": {
+      // Lighter, brighter short pivot cue when untapping permanents.
+      const idx = Math.max(0, Math.floor(cue.batchIndex ?? 0));
+      const size = Math.max(1, Math.floor(cue.batchSize ?? 1));
+      const groupAtten = size > 1 ? Math.min(1, 1.12 / Math.sqrt(Math.min(size, 6))) : 1;
+      const gain = (cue.quieter ? 0.42 : 0.68) * groupAtten * (1 - 0.08 * Math.min(idx, 3));
+      const rate = 1.07 * WAVE_DETUNE[idx % WAVE_DETUNE.length]! * jitter(0.025);
+      return [voice("tap", gain, rate)];
+    }
+    case "cast-release":
+      // Tactile physical card release cue when lifting a spell into Casting space.
+      return [voice("bounce", cue.quieter ? 0.28 : 0.42, 1.12 * jitter(0.025))];
+    case "combat-swish": {
+      const power = Math.max(1, Number.isFinite(cue.power) ? cue.power! : 2);
+      const index = Math.max(0, Math.floor(cue.index ?? 0));
+      const tier = strikeTier(power);
+      const base = tier === "heavy" ? 5 : tier === "medium" ? 3 : 1;
+      const weight = Math.max(0.93, 1 - 0.012 * (power - base));
+      const rate = WAVE_DETUNE[index % WAVE_DETUNE.length]! * weight * jitter(0.02);
+      const whip = tier === "heavy" ? 0.92 : tier === "medium" ? 0.76 : 0.58;
+      const level = (whip / (1 + 0.07 * Math.min(index, 4))) * jitter(0.04);
+      return [voice("swish", level, rate)];
+    }
     case "combat-strike": {
       const power = Math.max(1, Number.isFinite(cue.power) ? cue.power! : 2);
       const index = Math.max(0, Math.floor(cue.index ?? 0));
@@ -282,31 +504,47 @@ export function matchCueVoices(cue: MatchSoundCue, rand: () => number = Math.ran
       // Within a tier, a bigger body drops the pitch a touch.
       const weight = Math.max(0.93, 1 - 0.012 * (power - base));
       const rate = WAVE_DETUNE[index % WAVE_DETUNE.length]! * weight * jitter(0.012);
-      const level = (cue.seat ? 1.08 : 1) * jitter(0.05) / (1 + 0.07 * Math.min(index, 4));
+      const level = (cue.seat ? 1.06 : 0.96) * jitter(0.05) / (1 + 0.07 * Math.min(index, 4));
       const strike = voice(`strike-${tier}-${take}` as MatchSampleId, level, rate);
+      if (cue.impactOnly) return [strike];
       const lead = delay - SWISH_LEAD_SECONDS;
       if (lead < 0) return [strike];
-      const whip = tier === "heavy" ? 1 : tier === "medium" ? 0.8 : 0.6;
+      const whip = tier === "heavy" ? 0.95 : tier === "medium" ? 0.78 : 0.58;
       return [voice("swish", whip * level, rate * jitter(0.02), lead), strike];
     }
+    case "block-declare":
+      return [voice("tap", 0.62, 0.92 * jitter(0.03))];
+    case "combat-return":
+      return [voice("play", 0.28, 1.06 * jitter(0.025))];
+    case "pile-expand":
+      // Gentle tactile card-fan rustle when expanding graveyard/exile/library.
+      return [voice("draw", 0.42, 0.88 * jitter(0.02))];
+    case "pile-collapse":
+      return [voice("draw", 0.34, 0.98 * jitter(0.02))];
+    case "inspect-enter":
+      // Whisper-soft tactile card lift when opening physical inspection.
+      return [voice("draw", 0.24, 1.14 * jitter(0.02))];
+    case "inspect-return":
+      // Whisper-soft tactile return tap when closing physical inspection.
+      return [voice("play", 0.22, 1.12 * jitter(0.02))];
     case "spell-cast":
-      return [voice("spell-cast", cue.isAbility ? 0.72 : 1, jitter(0.03))];
+      return [voice("spell-cast", cue.isAbility ? 0.68 : 0.94, jitter(0.03))];
     case "stack-resolve":
-      return [voice("stack-resolve", 1, jitter(0.03))];
+      return [voice("stack-resolve", 0.92, jitter(0.03))];
     case "counterspell":
-      return [voice("counterspell", 1, jitter(0.02))];
+      return [voice("counterspell", 0.96, jitter(0.02))];
     case "attack-declare":
-      return [voice("attack-declare", 1, jitter(0.03))];
+      return [voice("attack-declare", 0.9, jitter(0.03))];
     case "damage-hit": {
       const amount = Math.max(1, Number.isFinite(cue.amount) ? cue.amount! : 2);
-      const scale = Math.min(1.18, 0.86 + Math.min(amount, 8) * 0.04);
+      const scale = Math.min(1.14, 0.84 + Math.min(amount, 8) * 0.036);
       const pitch = Math.max(0.9, 1.03 - Math.min(amount, 8) * 0.015) * jitter(0.02);
       return [voice("damage-hit", scale, pitch)];
     }
     case "life-gain":
-      return [voice("life-gain", 1, jitter(0.015))];
+      return [voice("life-gain", 0.96, jitter(0.015))];
     case "turn-start":
-      return [voice("turn-start", cue.isViewer ? 1 : 0.62, cue.isViewer ? jitter(0.02) : 0.94 * jitter(0.02))];
+      return [voice("turn-start", cue.isViewer ? 0.96 : 0.58, cue.isViewer ? jitter(0.02) : 0.94 * jitter(0.02))];
     case "dice-roll":
       return [voice("dice-roll", 1, jitter(0.04))];
     case "coin-flip":
@@ -327,16 +565,19 @@ export function matchCueVoices(cue: MatchSoundCue, rand: () => number = Math.ran
           cue.speed ?? 1,
         );
       const voices: MatchVoice[] = [];
-      const total = timeline.length;
-      if (total === 0) return voices;
+      const total = Math.max(timeline.length, Math.floor(cue.batchSize ?? timeline.length));
+      if (timeline.length === 0) return voices;
       // Stacked takes sit together through the bus compressor, not on top of it.
-      const group = total > 1 ? 1.35 / Math.sqrt(total) : 1;
+      const group = total > 1 ? Math.min(1, 1.35 / Math.sqrt(Math.min(total, MAX_DEPARTURE_VOICES))) : 1;
+      const baseIndex = Math.max(0, Math.floor(cue.batchIndex ?? 0));
       const first = rand() < 0.5 ? 0 : 1;
-      for (let index = 0; index < Math.min(total, MAX_DEPARTURE_VOICES); index++) {
-        const entry = timeline[index]!;
-        const take = (((index + first) % 2) + 1) as 1 | 2;
-        const rate = WAVE_DETUNE[index % WAVE_DETUNE.length]! * jitter(0.015);
-        const level = group * (1 - 0.04 * index) * jitter(0.05);
+      for (let i = 0; i < Math.min(timeline.length, MAX_DEPARTURE_VOICES); i++) {
+        const entry = timeline[i]!;
+        const idx = baseIndex + i;
+        if (idx >= MAX_DEPARTURE_VOICES) break;
+        const take = (((idx + first) % 2) + 1) as 1 | 2;
+        const rate = WAVE_DETUNE[idx % WAVE_DETUNE.length]! * jitter(0.015);
+        const level = group * (1 - 0.04 * idx) * jitter(0.05);
         const at = delay + entry.accent - DEPARTURE_LEAD[entry.kind];
         const sample: MatchSampleId =
           entry.kind === "rip"

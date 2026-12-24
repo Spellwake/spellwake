@@ -32,9 +32,15 @@ export const stage = style({
       zIndex: -1,
       background: `linear-gradient(${t.glass.panel}, ${t.glass.control} 45%, ${t.glass.panel} 95%)`,
     },
+    '&[data-physical-cards="true"]::before': {
+      background: "transparent",
+    },
     '&[data-peeking="true"]': { pointerEvents: "none", zIndex: 40 },
     '&[data-peeking="true"]::before': { opacity: 0 },
   },
+});
+globalStyle(`${stage}[data-dragging="true"], ${stage}[data-dragging="true"] *`, {
+  cursor: "grabbing !important",
 });
 
 export const content = style({

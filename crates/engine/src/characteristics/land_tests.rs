@@ -109,7 +109,8 @@ fn printed_land() -> Program {
         vec![StaticPart::Color(ColorOperation::Add(
             StaticColorOperand::Literal(BTreeSet::from([Color::Green])),
         ))],
-    );
+    )
+    .map(Box::new);
     program.supertypes = BTreeSet::from([
         crate::program::Supertype::Legendary,
         crate::program::Supertype::Snow,
@@ -334,7 +335,7 @@ fn setting_basic_subtypes_without_the_land_carrier_cannot_remove_printed_text() 
 #[test]
 fn source_current_land_operands_regenerate_after_a_dependency_changes_the_source() {
     let mut donor = land([LandType::Forest]);
-    donor.continuous = Some(StaticContinuousAbility::Battlefield {
+    donor.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(1),
         selector: PermanentSelector {
             required_types: BTreeSet::from([CardType::Land]),
@@ -349,7 +350,7 @@ fn source_current_land_operands_regenerate_after_a_dependency_changes_the_source
                 StaticLandSubtypeOperand::SourceCurrentLandSubtypes,
             ),
         })]),
-    });
+    }));
     let mut fixture = Fixture::new(
         vocabulary(),
         vec![
@@ -396,7 +397,7 @@ fn source_current_land_operands_regenerate_after_a_dependency_changes_the_source
 #[test]
 fn basic_type_text_loss_preserves_effects_that_already_started_in_an_earlier_layer() {
     let mut program = land([LandType::Forest]);
-    program.continuous = Some(StaticContinuousAbility::Battlefield {
+    program.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(1),
         selector: PermanentSelector::default(),
         parts: StaticParts(vec![
@@ -407,7 +408,7 @@ fn basic_type_text_loss_preserves_effects_that_already_started_in_an_earlier_lay
                 spellwake_contracts::names::ObjectNames::nameless(),
             ))),
         ]),
-    });
+    }));
     let mut fixture = fixture(program);
     apply(
         &mut fixture,
@@ -440,7 +441,7 @@ fn land_filter_counts_current_controller_battlefield_and_intersects_creature_fil
         ..PermanentSelector::default()
     };
     let mut generator = Program::artifact(None, vec![]);
-    generator.continuous = Some(StaticContinuousAbility::Battlefield {
+    generator.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(1),
         selector: PermanentSelector {
             required_types: BTreeSet::from([CardType::Creature]),
@@ -461,7 +462,7 @@ fn land_filter_counts_current_controller_battlefield_and_intersects_creature_fil
                 offset: 1.into(),
             },
         })]),
-    });
+    }));
     let mut target = Program::creature(None, 2.into(), 3.into(), BTreeSet::from([goblin]));
     target.card_types.insert(CardType::Land);
     target.land_subtypes.insert(LandType::Forest);
@@ -504,7 +505,7 @@ fn creature_text_substitution_rewrites_creature_words_and_preserves_land_operand
     let elf = v.resolve_label("Elf").unwrap();
     let goblin = v.resolve_label("Goblin").unwrap();
     let mut source = Program::artifact(None, vec![]);
-    source.continuous = Some(StaticContinuousAbility::Battlefield {
+    source.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(1),
         selector: PermanentSelector {
             creature_subtype: Some(elf),
@@ -519,7 +520,7 @@ fn creature_text_substitution_rewrites_creature_words_and_preserves_land_operand
             types: TypeOperation::Keep,
             subtypes: SubtypeOperation::Add(StaticSubtypeOperand::Literal(BTreeSet::from([elf]))),
         })]),
-    });
+    }));
     let mut target = Program::creature(None, 2.into(), 3.into(), BTreeSet::from([goblin]));
     target.card_types.insert(CardType::Land);
     target.land_subtypes.insert(LandType::Forest);
@@ -546,11 +547,12 @@ fn creature_text_substitution_rewrites_creature_words_and_preserves_land_operand
     let result = evaluate(fixture.world()).unwrap();
     let Some(StaticContinuousAbility::Battlefield {
         selector, parts, ..
-    }) = &result
+    }) = result
         .get(fixture.object("source"))
         .unwrap()
         .printed_text
         .continuous
+        .as_deref()
     else {
         panic!()
     };

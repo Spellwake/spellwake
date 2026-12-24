@@ -15,11 +15,11 @@ fn subject(supertypes: &[Supertype]) -> Program {
 }
 fn source(selector: PermanentSelector, parts: Vec<StaticPart>) -> Program {
     let mut program = Program::artifact(None, vec![]);
-    program.continuous = Some(StaticContinuousAbility::Battlefield {
+    program.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(1),
         selector,
         parts: StaticParts(parts),
-    });
+    }));
     program
 }
 fn supertype_part(operation: TypeOperation<Supertype>) -> StaticPart {
@@ -174,7 +174,7 @@ fn creature_word_rewriting_preserves_populated_supertype_operations_and_filters(
     let vampire = v.resolve_label("Vampire").unwrap();
     let mut generator = subject(&[Snow]);
     generator.creature_subtypes.insert(elf);
-    generator.continuous = Some(StaticContinuousAbility::Battlefield {
+    generator.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(1),
         selector: PermanentSelector {
             required_supertypes: set(&[Snow]),
@@ -189,7 +189,7 @@ fn creature_word_rewriting_preserves_populated_supertype_operations_and_filters(
             types: TypeOperation::Keep,
             subtypes: SubtypeOperation::Add(StaticSubtypeOperand::Literal(BTreeSet::from([elf]))),
         })]),
-    });
+    }));
     let mut target = subject(&[Snow]);
     target.creature_subtypes.insert(elf);
     let rewriter = source(
@@ -215,7 +215,7 @@ fn creature_word_rewriting_preserves_populated_supertype_operations_and_filters(
     let current = result.get(fixture.object("generator")).unwrap();
     let Some(StaticContinuousAbility::Battlefield {
         selector, parts, ..
-    }) = &current.printed_text.continuous
+    }) = current.printed_text.continuous.as_deref()
     else {
         panic!("rewritten static")
     };
@@ -388,7 +388,7 @@ fn defining_counts_use_current_supertypes_and_never_infer_basic_or_snow_from_nam
         },
         toughness: PrintedStat::Number(3.into()),
     });
-    counted.continuous = Some(StaticContinuousAbility::CharacteristicDefining {
+    counted.continuous = Some(Box::new(StaticContinuousAbility::CharacteristicDefining {
         id: StaticAbilityId(1),
         parts: DefiningParts(vec![DefiningPart::PowerToughness {
             power: Some(Box::new(NumericExpression::count(PermanentSelector {
@@ -398,7 +398,7 @@ fn defining_counts_use_current_supertypes_and_never_infer_basic_or_snow_from_nam
             }))),
             toughness: None,
         }]),
-    });
+    }));
     let mut misleading = Program::land(std::collections::BTreeSet::new(), vec![]);
     misleading.names = spellwake_contracts::names::ObjectNames::single(
         spellwake_contracts::names::EnglishCardName::new("Snow-Covered Plains".into()).unwrap(),

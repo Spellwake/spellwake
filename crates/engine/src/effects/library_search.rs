@@ -525,7 +525,8 @@ impl EffectWindow {
         self.copiable_program(id).is_some_and(|program| {
                     program
                         .continuous
-                        .iter()
+                        .as_deref()
+                        .into_iter()
                         .chain(&program.additional_battlefield_abilities)
                         .any(|ab| {
                             matches!(
@@ -2233,7 +2234,7 @@ impl EffectWindow {
                         && (self.copiable_program(**id).is_some_and(|program| {
                             program.entry_copy.is_some()
                                 || matches!(
-                                    program.permanent().and_then(|p| p.attachment),
+                                    program.permanent().and_then(|p| p.attachment.as_ref()),
                                     Some(crate::attachment::AttachmentKind::Aura(_))
                                 )
                         }) || restrict_entry
@@ -2399,7 +2400,7 @@ impl EffectWindow {
                         .copied_definition(id)
                         .or_else(|| self.copiable_program(id))
                         .and_then(Program::permanent)
-                        .and_then(|p| p.attachment),
+                        .and_then(|p| p.attachment.as_ref()),
                     Some(crate::attachment::AttachmentKind::Aura(_))
                 )
             {

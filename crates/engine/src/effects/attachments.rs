@@ -224,9 +224,12 @@ impl EffectWindow {
     }
     pub(super) fn attachment_kind(&self, object: ObjectId) -> Option<AttachmentKind> {
         if self.is_bestowed(object) {
-            return Some(AttachmentKind::Aura(EnchantRestriction::Creature));
+            return Some(AttachmentKind::aura(EnchantRestriction::Creature));
         }
-        self.copiable_program(object)?.permanent()?.attachment
+        self.copiable_program(object)?
+            .permanent()?
+            .attachment
+            .clone()
     }
     pub(super) fn aura_on_stack(
         &self,
@@ -234,7 +237,7 @@ impl EffectWindow {
     ) -> Option<EnchantRestriction> {
         let object = self.window.spell_object(entry)?;
         match self.attachment_kind(object) {
-            Some(AttachmentKind::Aura(enchant)) => Some(enchant),
+            Some(AttachmentKind::Aura(enchant)) => Some(*enchant),
             _ => None,
         }
     }
@@ -316,7 +319,7 @@ impl EffectWindow {
         let reconfigure = current.get(source).is_some_and(Self::has_reconfigure)
             && current
                 .get(source)
-                .and_then(|v| v.attachment_kind)
+                .and_then(|v| v.attachment_kind.clone())
                 .or_else(|| self.attachment_kind(source))
                 == Some(AttachmentKind::Equipment);
         if !self.characteristics.bestowed_auras.contains_key(&source) {
@@ -855,9 +858,11 @@ impl EffectWindow {
         }
         match attachment
             .attachment_kind
+            .clone()
             .or_else(|| self.attachment_kind(attachment.object))
         {
             Some(AttachmentKind::Aura(enchant)) if attachment.has_type(CardType::Enchantment) => {
+                let enchant = *enchant;
                 if enchant == EnchantRestriction::CreaturePutOntoBattlefieldBySource {
                     let TargetRef::Object(host_id) = host else {
                         return false;
@@ -915,8 +920,7 @@ impl EffectWindow {
                                             )
                                     )
                                 })
-                                && matches!(
-                                    ab.body.target,
+                                && matches!(*ab.body.target,
                                     crate::program::BodyTarget::Object { filter, .. }
                                         if attachment.controller.is_some_and(|ctrl| {
                                             self.matches_object_filter(

@@ -185,13 +185,13 @@ pub(super) fn colored_reduction(
         return None;
     }
     permanent.entry_tap = Some(EntryTap::ChooseCreatureType);
-    base.continuous = Some(
+    base.continuous = Some(Box::new(
         spellwake_engine::characteristics::StaticContinuousAbility::CostModifier {
             id: StaticAbilityId(0),
             modifier:
                 spellwake_engine::characteristics::SpellCostModifier::ChosenTypeOneLessOfEachColor,
         },
-    );
+    ));
     super::army_grants::add_battlefield_ability(
         &mut base,
         PermanentSelector {

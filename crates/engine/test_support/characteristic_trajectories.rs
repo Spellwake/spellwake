@@ -2096,7 +2096,7 @@ fn checkpoint(label: &'static str, state: &GameState) {
 pub(crate) fn started_nonempty() {
     let v = vocabulary();
     let mut source = permanent(&v, &[CardType::Artifact], Some((6, 6)), &[]);
-    source.continuous = Some(StaticContinuousAbility::Battlefield {
+    source.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(1),
         selector: PermanentSelector {
             required_types: BTreeSet::from([CardType::Artifact]),
@@ -2116,7 +2116,7 @@ pub(crate) fn started_nonempty() {
                 toughness: NumericExpression::Literal(2.into()),
             }),
         ]),
-    });
+    }));
     let game = world(
         v.clone(),
         vec![
@@ -2441,11 +2441,11 @@ pub(crate) fn static_program(
         };
         definition.casting_cost = None;
     }
-    source.continuous = Some(StaticContinuousAbility::Battlefield {
+    source.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(1),
         selector,
         parts: StaticParts(parts),
-    });
+    }));
     source
 }
 

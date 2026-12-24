@@ -10,10 +10,10 @@ use serde_json::json;
 
 fn source() -> Program {
     let mut p = Program::artifact(None, vec![]);
-    p.continuous = Some(StaticContinuousAbility::CharacteristicDefining {
+    p.continuous = Some(Box::new(StaticContinuousAbility::CharacteristicDefining {
         id: StaticAbilityId(7),
         parts: DefiningParts(vec![DefiningPart::Colors(BTreeSet::new())]),
-    });
+    }));
     p
 }
 
@@ -22,10 +22,10 @@ fn color_definition_roundtrips_program_and_printed_text_including_colorless() {
     let v = selected_vocabulary().unwrap();
     for colors in [BTreeSet::new(), Color::ALL.into_iter().collect()] {
         let mut p = source();
-        p.continuous = Some(StaticContinuousAbility::CharacteristicDefining {
+        p.continuous = Some(Box::new(StaticContinuousAbility::CharacteristicDefining {
             id: StaticAbilityId(7),
             parts: DefiningParts(vec![DefiningPart::Colors(colors)]),
-        });
+        }));
         let encoded = codec::view(&p);
         assert_eq!(encoded["continuous"]["tag"], "CharacteristicDefining");
         assert_eq!(codec::decode(encoded.clone(), &v).unwrap(), p);
@@ -74,7 +74,7 @@ fn color_definition_roundtrips_program_and_printed_text_including_colorless() {
             codec::printed_text(&text)["continuous"],
             encoded["continuous"]
         );
-        assert_eq!(p.continuous.as_ref().unwrap().id(), StaticAbilityId(7));
+        assert_eq!(p.continuous.as_deref().unwrap().id(), StaticAbilityId(7));
     }
 }
 
@@ -103,7 +103,7 @@ fn tagged_static_codec_rejects_old_mixed_missing_and_unknown_forms() {
         parts: StaticParts(vec![StaticPart::SwitchPT]),
     };
     let mut p = Program::artifact(None, vec![]);
-    p.continuous = Some(ordinary);
+    p.continuous = Some(Box::new(ordinary));
     let mut old = codec::view(&p);
     old["continuous"].as_object_mut().unwrap().remove("tag");
     assert!(codec::decode(old, &v).is_err());

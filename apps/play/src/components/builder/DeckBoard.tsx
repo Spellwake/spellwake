@@ -22,6 +22,9 @@ import {
   X,
 } from "@spellwake/ui/icons";
 import { dividerBottom } from "@spellwake/ui/tokens";
+import { CardFace } from "../../routes/cards/CardFace";
+import { useContentWarningBlurred } from "../../routes/cards/card-preview-policy";
+import { faceImageBlurred } from "../../routes/cards/cards.css";
 import { BuilderListRowContent } from "./BuilderListRowContent";
 import { resolveCardDisplayName } from "../../data/card-display-name";
 import { CardCostPips } from "../CardSearchPane";
@@ -175,6 +178,28 @@ export function SelectionToolbar({
   );
 }
 
+function BoardCompactThumb({
+  url,
+  name,
+  contentWarning,
+}: {
+  url: string | null | undefined;
+  name: string;
+  contentWarning?: boolean | undefined;
+}): ReactElement {
+  const isBlurred = useContentWarningBlurred(name, contentWarning);
+  if (!url) return <span />;
+  return (
+    <img
+      className={isBlurred ? `${s.thumb} ${faceImageBlurred}` : s.thumb}
+      style={isBlurred ? { clipPath: "inset(0 round 5px)" } : undefined}
+      src={url}
+      alt=""
+      loading="lazy"
+    />
+  );
+}
+
 type BoardProps<T extends BuilderListItem> = Pick<
   BuilderListPaneProps<T>,
   | "groups"
@@ -182,6 +207,7 @@ type BoardProps<T extends BuilderListItem> = Pick<
   | "onToggleGroup"
   | "selectedEntryId"
   | "onSelectEntry"
+  | "onInspectEntry"
   | "onIncreaseEntry"
   | "onDecreaseEntry"
   | "sections"
@@ -198,6 +224,7 @@ export function DeckBoard<T extends BuilderListItem>({
   onToggleGroup,
   selectedEntryId,
   onSelectEntry,
+  onInspectEntry,
   onIncreaseEntry,
   onDecreaseEntry,
   sections,
@@ -301,6 +328,7 @@ export function DeckBoard<T extends BuilderListItem>({
       <div
         key={id}
         data-entry-id={id}
+        data-card-tile={!row ? "" : undefined}
         data-selected={selected || checked || undefined}
         data-marked={checked || undefined}
         data-editable={!role || undefined}
@@ -378,6 +406,14 @@ export function DeckBoard<T extends BuilderListItem>({
               toggle(id);
             else onSelectEntry(entry);
           }}
+          onDoubleClick={(event) => {
+            if (row || selecting || !onInspectEntry) return;
+            const faceEl =
+              event.currentTarget.parentElement?.querySelector<HTMLElement>(
+                "[data-card-face]",
+              ) ?? null;
+            onInspectEntry(entry, faceEl);
+          }}
         />
         {fullList ? (
           <BuilderListRowContent
@@ -396,16 +432,11 @@ export function DeckBoard<T extends BuilderListItem>({
         ) : row ? (
           <>
             <span className={b.number}>{check ?? entry.quantity}</span>
-            {entry.artUrl ? (
-              <img
-                className={s.thumb}
-                src={entry.artUrl}
-                alt=""
-                loading="lazy"
-              />
-            ) : (
-              <span />
-            )}
+            <BoardCompactThumb
+              url={entry.artUrl}
+              name={name}
+              contentWarning={entry.contentWarning}
+            />
             <span className={s.cardName} title={display.inlineText}>
               {display.primary}
               {display.oracleSubtitle ? (
@@ -422,18 +453,22 @@ export function DeckBoard<T extends BuilderListItem>({
           </>
         ) : (
           <>
-            <span aria-hidden="true" className={s.stackCardFallback}>
-              {display.inlineText}
-            </span>
-            {entry.faceUrl && (
-              <img
-                className={`${s.stackCardImg} ${b.art}`}
-                src={entry.faceUrl}
-                alt={name}
+            <span className={`${s.stackCardImg} ${b.art}`}>
+              <CardFace
+                url={entry.faceUrl ?? null}
+                name={display.inlineText}
+                finish={entry.finish}
+                setCode={entry.setCode}
+                collectorNumber={entry.collectorNumber}
+                layout={entry.layout}
+                promoTypes={entry.promoTypes}
+                serialNumber={entry.serialNumber}
+                borderColor={entry.borderColor}
+                squareCorners={entry.squareCorners}
+                contentWarning={entry.contentWarning}
                 loading="lazy"
-                decoding="async"
               />
-            )}
+            </span>
             {check}
             {Number(entry.quantity) > 1 && (
               <span className={s.stackQtyBadge}>{`×${entry.quantity}`}</span>

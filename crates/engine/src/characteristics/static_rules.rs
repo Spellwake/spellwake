@@ -4902,7 +4902,7 @@ impl StaticContinuousAbility {
                     StaticReplacementAction::ReplaceWithBody { optional, body } => {
                         let is_optional_skip = *optional
                             && body.instructions.is_empty()
-                            && body.target == crate::program::BodyTarget::None;
+                            && *body.target == crate::program::BodyTarget::None;
                         if !is_optional_skip {
                             let rep_spec = if matches!(event, ReplaceableEvent::CyclingDraw { .. })
                             {

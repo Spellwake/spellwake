@@ -291,7 +291,7 @@ fn previews_do_not_allocate_and_all_newcomers_discover_each_other_at_one_cut() {
 fn selected_order_changes_independent_color_statics_without_changing_receipt_order() {
     let make = |color| {
         let mut p = Program::artifact(None, vec![]);
-        p.continuous = Some(StaticContinuousAbility::Battlefield {
+        p.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
             id: StaticAbilityId(1),
             selector: PermanentSelector {
                 required_types: BTreeSet::from([CardType::Creature]),
@@ -300,7 +300,7 @@ fn selected_order_changes_independent_color_statics_without_changing_receipt_ord
             parts: StaticParts(vec![StaticPart::Color(ColorOperation::Set(
                 StaticColorOperand::Literal(BTreeSet::from([color])),
             ))]),
-        });
+        }));
         template(p)
     };
     let game = start(

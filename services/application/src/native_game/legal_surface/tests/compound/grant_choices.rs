@@ -36,7 +36,7 @@ fn granted_activation_permissions_distinguish_an_ally_from_an_opponent() {
         .iter()
         .map(|(id, controller, permission, _)| {
             let mut host = Program::artifact(None, vec![]);
-            host.continuous = Some(StaticContinuousAbility::Battlefield {
+            host.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
                 id: StaticAbilityId(11),
                 selector: PermanentSelector {
                     controller: ControllerSelector::SourceItself,
@@ -52,7 +52,7 @@ fn granted_activation_permissions_distinguish_an_ally_from_an_opponent() {
                     hybrid_symbols: vec![],
                     cost_reduction: None,
                 }]),
-            });
+            }));
             seed_card(
                 *id,
                 *controller,
@@ -190,7 +190,7 @@ fn granted_costs_use_the_effect_even_when_the_printed_id_matches() {
             random: false,
         }],
     );
-    host.continuous = Some(StaticContinuousAbility::Battlefield {
+    host.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(11),
         selector: PermanentSelector {
             controller: ControllerSelector::SourceItself,
@@ -213,7 +213,7 @@ fn granted_costs_use_the_effect_even_when_the_printed_id_matches() {
                 2.into(),
             ))),
         }]),
-    });
+    }));
     let elf = compile(vec![face(
         "Test Elf",
         "Creature — Elf",
@@ -334,7 +334,7 @@ fn inherited_x_requotes_discounts_and_tax_before_each_payment() {
         .cost_increases
         .insert(id, ValueExpr::Literal(1.into()));
     let mut host = Program::artifact(None, vec![]);
-    host.continuous = Some(StaticContinuousAbility::Battlefield {
+    host.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(11),
         selector: PermanentSelector {
             controller: ControllerSelector::SourceItself,
@@ -345,7 +345,7 @@ fn inherited_x_requotes_discounts_and_tax_before_each_payment() {
             filter: Box::new(ObjectFilter::creature()),
             scope: InheritAbilityScope::Activated,
         }]),
-    });
+    }));
     let (game, display) = fixture(
         vec![
             seed_card(
@@ -476,7 +476,7 @@ fn inherited_modal_choices_keep_each_donors_activation_history() {
         },
     );
     let mut host = Program::artifact(None, vec![]);
-    host.continuous = Some(StaticContinuousAbility::Battlefield {
+    host.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(11),
         selector: PermanentSelector {
             controller: ControllerSelector::SourceItself,
@@ -487,7 +487,7 @@ fn inherited_modal_choices_keep_each_donors_activation_history() {
             filter: Box::new(ObjectFilter::creature()),
             scope: InheritAbilityScope::Activated,
         }]),
-    });
+    }));
     let (mut game, display) = fixture(
         vec![
             seed_card(
@@ -594,7 +594,7 @@ fn synthetic_novel_granted_ability_flows_end_to_end_through_engine_projection_le
     };
 
     let mut relic = Program::artifact(None, vec![]);
-    relic.continuous = Some(StaticContinuousAbility::Battlefield {
+    relic.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(99),
         selector: PermanentSelector {
             controller: ControllerSelector::SourceItself,
@@ -615,7 +615,7 @@ fn synthetic_novel_granted_ability_flows_end_to_end_through_engine_projection_le
             hybrid_symbols: Vec::new(),
             cost_reduction: None,
         }]),
-    });
+    }));
 
     // Also include a synthetic instant spell that grants a temporary UntilEndOfTurn
     // activated ability so we prove engine-owned origin/expiration metadata too.
@@ -891,7 +891,7 @@ fn a2_2_synthetic_new_card_end_to_end_zero_service_code() {
         ),
     };
     let mut synthetic_relic = named(Program::enchantment(None), "A2.2 Synthetic Engine Relic");
-    synthetic_relic.continuous = Some(StaticContinuousAbility::Battlefield {
+    synthetic_relic.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(9902),
         selector: PermanentSelector {
             controller: ControllerSelector::SourceController,
@@ -910,13 +910,13 @@ fn a2_2_synthetic_new_card_end_to_end_zero_service_code() {
             hybrid_symbols: Vec::new(),
             cost_reduction: None,
         }]),
-    });
+    }));
 
     // Synthetic Card B ("A2.2 Synthetic Combat Ward"): imposes a {2} attack tax on all
     // creatures attacking its controller, proved end-to-end through `DecisionSession` ->
     // `/combat-probe` structured response with ZERO service rules logic.
     let mut synthetic_ward = named(Program::enchantment(None), "A2.2 Synthetic Combat Ward");
-    synthetic_ward.continuous = Some(StaticContinuousAbility::Battlefield {
+    synthetic_ward.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(9903),
         selector: PermanentSelector {
             required_types: BTreeSet::from([CardType::Creature]),
@@ -936,12 +936,12 @@ fn a2_2_synthetic_new_card_end_to_end_zero_service_code() {
                 tax_source: None,
             },
         ))]),
-    });
+    }));
 
     // Synthetic Card C ("A2.2 Synthetic Forced March"): forces all creatures to attack each
     // combat if able (CR 508.1d, without tax), proved through `/combat-probe`.
     let mut synthetic_march = named(Program::enchantment(None), "A2.2 Synthetic Forced March");
-    synthetic_march.continuous = Some(StaticContinuousAbility::Battlefield {
+    synthetic_march.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(9904),
         selector: PermanentSelector {
             required_types: BTreeSet::from([CardType::Creature]),
@@ -950,7 +950,7 @@ fn a2_2_synthetic_new_card_end_to_end_zero_service_code() {
         parts: StaticParts(vec![StaticPart::BlockingRestriction(
             BlockingRestriction::MustAttackEachCombatIfAble,
         )]),
-    });
+    }));
 
     let bear = |label: &str| {
         let mut prog = Program::creature(None, 2.into(), 2.into(), BTreeSet::new());

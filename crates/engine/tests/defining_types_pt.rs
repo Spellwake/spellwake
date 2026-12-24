@@ -49,10 +49,10 @@ fn definition(parts: Vec<DefiningPart>) -> Program {
         unreachable!()
     };
     d.printed_pt = Some(printed());
-    p.continuous = Some(StaticContinuousAbility::CharacteristicDefining {
+    p.continuous = Some(Box::new(StaticContinuousAbility::CharacteristicDefining {
         id: StaticAbilityId(1),
         parts: DefiningParts(parts),
-    });
+    }));
     p
 }
 fn land_count() -> DefiningPart {

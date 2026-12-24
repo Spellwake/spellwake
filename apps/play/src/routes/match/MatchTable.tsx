@@ -25,10 +25,17 @@ import {
   type GraphicsQuality,
   type LiveCameraTuning,
   type LiveCardRim,
+  type LiveCombatState,
   type LiveDraggedCard,
   type LiveMatchCosmeticsUpdate,
   type LiveMatchSceneHandle,
+  type LiveMovementFrame,
+  type LivePhysicalCastingCard,
+  type LivePhysicalDecisionTrayState,
   type LivePhysicalInspectionState,
+  type LivePhysicalOpeningHandState,
+  type LivePhysicalPileState,
+  type LivePhysicalStackState,
   type LiveSceneCard,
   type LiveSceneSeatSeal,
   type ProjectedCardRect,
@@ -53,6 +60,7 @@ import {
   type TableView,
 } from "../../match/table-model";
 import { castOriginAtRelease, type CastOrigin } from "../../match/stack-layout";
+import type { ReconciledMovementFrame } from "../../match/movement-reconciler";
 import { cardInsertion, moved } from "../../match/card-order";
 import type { AppearanceSelection } from "@spellwake/application-contracts";
 import { resolveDeckSleeve, resolveSleeve3DSpec } from "../../cosmetics/sleeve-catalog";
@@ -67,6 +75,7 @@ import { useAccountSummary } from "../../data/account";
 import { wearTierOf } from "../../cosmetics/wear-effects";
 import { playmatEffectIdOf, usePlaymatEffectSeeds } from "../../cosmetics/playmat-effects";
 import { hasAnchorListeners, notifyAnchorsChanged } from "./anchors";
+import { objectColorHex, permanentImpactTier } from "../../match/match-events";
 import { useMatchFeedback } from "./use-match-feedback";
 import { useTableGestures } from "./use-table-gestures";
 import { BoardSeatCrest } from "./BoardSeatCrest";
@@ -323,8 +332,14 @@ export function MatchTable({
   onChangeView,
   onLanding,
   onGroup,
-  inspectingHandle,
   physicalInspection = null,
+  physicalPile = null,
+  physicalCasting = null,
+  physicalStack = null,
+  physicalOpeningHand = null,
+  physicalDecisionTray = null,
+  combatState = null,
+  movementFrame,
   hiddenHandHandle = null,
   pendingLand = null,
   targetableSeats,
@@ -340,7 +355,6 @@ export function MatchTable({
   cameraTuning = null,
   fastMode = false,
   feedbackSnapshot,
-  stagedMana = 0,
   feedbackActive = true,
   audible = true,
   effectsVolume = 0,
@@ -397,11 +411,23 @@ export function MatchTable({
   onLanding?: ((seatId: string | null) => void) | undefined;
   onGroup?:
     ((title: string, objects: readonly PlayerObject[]) => void) | undefined;
-  /** Active tabletop card handle inspected via the live 3D actor (or legacy pile/stack overlay). */
-  inspectingHandle?: string | undefined;
   /** Physical 3D foreground inspection state for an existing tabletop card actor. */
   physicalInspection?: LivePhysicalInspectionState | null | undefined;
-  /** Hand card currently lifted into a cast draft; hidden from the 3D hand so it never snaps back. */
+  /** Physical 3D foreground pile fan state (graveyard, exile, library). */
+  physicalPile?: LivePhysicalPileState | null | undefined;
+  /** Physical 3D foreground Casting card state (same persistent actor claimed from hand/inspect/pile). */
+  physicalCasting?: LivePhysicalCastingCard | null | undefined;
+  /** Physical 3D foreground Stack state (spells, copies, and abilities). */
+  physicalStack?: LivePhysicalStackState | null | undefined;
+  /** Physical 3D foreground Opening Hand / Mulligan / Companion state. */
+  physicalOpeningHand?: LivePhysicalOpeningHandState | null | undefined;
+  /** Physical 3D foreground Decision Tray (Scry, Surveil, Ordering, Search, Partition). */
+  physicalDecisionTray?: LivePhysicalDecisionTrayState | null | undefined;
+  /** Unified combat attacker/blocker choreography state. */
+  combatState?: LiveCombatState | null | undefined;
+  /** Authoritative reconciled visual-identity & movement frame for the current snapshot. */
+  movementFrame?: ReconciledMovementFrame | undefined;
+  /** Hand card currently lifted into Casting; hidden from the hand fan while its 3D actor lives in Casting. */
   hiddenHandHandle?: string | null | undefined;
   pendingLand?: { handle: string; release: CastOrigin | null } | null;
   /** Seats currently legal to target directly on their 3D playmats during targeting or combat. */
@@ -429,8 +455,6 @@ export function MatchTable({
   fastMode?: boolean;
   /** Authoritative snapshot used for diffing animation/audio cues (defaults to `snapshot`). */
   feedbackSnapshot?: PlayerSnapshot | undefined;
-  /** Number of locally staged mana taps waiting to commit. */
-  stagedMana?: number | undefined;
   /** Whether live transition animations should fire. */
   feedbackActive?: boolean | undefined;
   /** Whether sound effects should be audible. */
@@ -474,7 +498,7 @@ export function MatchTable({
   onCardInspect?: ((object: PlayerObject, sourceRect: DOMRect) => void) | undefined;
   /** Optional cancel callback triggered by right-clicking empty table space while targeting. */
   onCancelTargeting?: (() => void) | undefined;
-  onPile: (pile: "library" | "graveyard" | "exile" | "planar" | "scheme", seatId: string, back?: string) => void;
+  onPile: (pile: "library" | "graveyard" | "exile" | "planar" | "scheme", seatId: string) => void;
 }): ReactElement {
   const root = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<LiveMatchSceneHandle | null>(null);
@@ -537,6 +561,9 @@ export function MatchTable({
     startX: number;
     startY: number;
     lastX: number;
+    lastY: number;
+    gripOffsetX: number;
+    gripOffsetY: number;
     active: boolean;
   } | null>(null);
   const reduced = !useAllowsControlMotion();
@@ -927,7 +954,7 @@ export function MatchTable({
                 (presentingHand &&
                   placement.zone === "hand" &&
                   placement.seatId === snapshot.viewerSeatId) ||
-                ((placement.inHandFan || placement.zone === "hand") &&
+                (placement.zone !== "pile" &&
                   placement.object?.handle === hiddenHandHandle)
               ),
           )
@@ -944,7 +971,7 @@ export function MatchTable({
     () => handHitSlots(visiblePlacements, handTucked, stage.height - handBottomInset),
     [visiblePlacements, handTucked, stage.height, handBottomInset],
   );
-  const activeInspectKey = physicalInspection?.key ?? inspectingHandle ?? null;
+  const activeInspectKey = physicalInspection?.key ?? null;
   // The server can replace every handle under a stationary mouse. Reacquire
   // the actual hit slot after commit, without retaining the retired card.
   useLayoutEffect(() => {
@@ -1011,39 +1038,27 @@ export function MatchTable({
     interactionRef.current = new CardInteractionController();
   }
   const interaction = interactionRef.current;
-  interaction.setMandatoryDecision(Boolean(cameraDisabled && !activeInspectKey));
+  interaction.setMandatoryDecision(Boolean(cameraDisabled && !activeInspectKey && !physicalPile));
   interaction.setTargetingActive(Boolean(targetingActive));
   interaction.setCombatSelectionActive(Boolean(eligibleAttackers?.size));
   interaction.setInspectedCard(activeInspectKey);
+  interaction.setExpandedPile(physicalPile?.pileKey ?? null);
 
   useEffect(() => {
-    if (activeInspectKey) setHoveredKey(null);
-  }, [activeInspectKey]);
+    if (activeInspectKey || physicalPile) setHoveredKey(null);
+  }, [activeInspectKey, physicalPile]);
 
-  const previewKey = draggedCard?.key ?? hoveredKey;
-  // WebGL's CORS texture and the DOM stack face are different image requests.
-  // Keep the most recently picked face decoded across the release frame.
-  const preparedFace = useRef<HTMLImageElement | null>(null);
-  const previewCard = previewKey && visiblePlacements.find(
-    (placement) => placement.key === previewKey && placement.zone === "hand",
-  );
-  const pickup = previewCard && visibleObject(previewCard);
-  const pickupUrl = pickup && pickup.identity.kind === "known" && faceOf(pickup);
-  useEffect(() => {
-    if (!pickupUrl || preparedFace.current?.getAttribute("src") === pickupUrl) return;
-    const image = new Image();
-    image.src = pickupUrl;
-    preparedFace.current = image;
-    void image.decode().catch(() => {});
-  }, [pickupUrl]);
-  const priorView = useRef(snapshot);
   const priorLand = useRef(pendingLand);
   useLayoutEffect(() => { priorLand.current = pendingLand; }, [pendingLand]);
-  const priorStack = useRef<DOMRect | undefined>(undefined);
-  useLayoutEffect(() => {
-    priorView.current = snapshot;
-    priorStack.current = document.querySelector("[data-match-stack] [data-front]")?.getBoundingClientRect();
-  }, [snapshot]);
+  const liveMovementFrame = useMemo((): LiveMovementFrame | null => {
+    if (!movementFrame) return null;
+    return {
+      continuityMode: movementFrame.continuityMode,
+      fromEventSequence: movementFrame.fromEventSequence,
+      toEventSequence: movementFrame.toEventSequence,
+      events: movementFrame.events,
+    };
+  }, [movementFrame]);
   const castOffersBySource = useMemo(() => {
     const map = new Map<string, CastOffer>();
     for (const offer of castOffers ?? []) {
@@ -1052,33 +1067,12 @@ export function MatchTable({
     return map;
   }, [castOffers]);
   const sceneCards = useMemo((): LiveSceneCard[] => {
-    const last = priorView.current;
-    const resolving = last.stack.length > snapshot.stack.length ? last.stack.at(-1) : undefined;
-    const resolvingCard = resolving && last.visibleObjects.find((obj) => obj.handle === resolving.sourceObject);
-    const entryRect = resolving
-      ? document.querySelector("[data-match-stack] [data-front]")?.getBoundingClientRect() ?? priorStack.current
-      : undefined;
-    const bounds = root.current?.getBoundingClientRect();
     const land = priorLand.current;
-    const played = land && last !== snapshot
-      ? last.visibleObjects.find(o => o.handle === land.handle) : undefined;
-    const held = played && projectedRef.current.get(played.handle);
-    const arrival = entryRect && bounds
-      ? { x: entryRect.left + entryRect.width / 2 - bounds.left,
-          y: entryRect.top + entryRect.height / 2 - bounds.top, width: entryRect.width }
-      : held ? { x: held.centerX, y: held.centerY, width: held.width } : land?.release;
-    // Only the new permanent flies in, even if older copies have fresh handles.
-    const entering = resolvingCard ?? played;
-    let arrivalKey: string | undefined;
-    if (arrival && entering?.identity.kind === "known") {
-      const matches = (o: PlayerObject) => o.ownerSeatId === entering.ownerSeatId &&
-        o.identity.kind === "known" && cardName(o) === cardName(entering);
-      const battlefield = last.zones.find(z => z.zoneType === "battlefield");
-      const before = last.visibleObjects.filter(o => o.zone === battlefield?.handle && matches(o));
-      const after = visiblePlacements.filter(p => p.zone === "battlefield" && p.object && matches(p.object));
-      if (after.length > before.length)
-        arrivalKey = after.filter(p => !before.some(o => o.handle === p.key)).at(-1)?.key;
-    }
+    const heldLandRect = land ? projectedRef.current.get(land.handle) : undefined;
+    const landArrival = heldLandRect
+      ? { x: heldLandRect.centerX, y: heldLandRect.centerY, width: heldLandRect.width }
+      : land?.release;
+    const landVisualId = land ? movementFrame?.objectVisualIds.get(land.handle) : undefined;
     return visiblePlacements.map((placement) => {
       const { kind, zone } = placement;
       const slot = handPreview?.positions.get(placement.key) ?? placement;
@@ -1087,7 +1081,7 @@ export function MatchTable({
         !placement.opponentFan && (zone === "hand" || placement.inHandFan);
       const y =
         slot.y + (handTucked && inFan ? placement.width * 0.24 : 0) +
-        (attackers?.has(placement.key) && zone === "battlefield"
+        (!combatState && attackers?.has(placement.key) && zone === "battlefield"
           ? Math.sign(stage.height / 2 - placement.y) * placement.width * .23 : 0);
       // Keep the original hand actor above the table while awaiting the
       // server. A rejected drop settles back into its reserved fan slot.
@@ -1143,11 +1137,39 @@ export function MatchTable({
       const foldedKeys = placement.landStack?.folded.length
         ? placement.landStack.folded.map((card) => card.handle)
         : undefined;
+      const resolvedVisualId =
+        object && zone !== "pile"
+          ? movementFrame?.objectVisualIds.get(object.handle)
+          : undefined;
+      const isPendingLandArrival = Boolean(
+        land &&
+          landArrival &&
+          zone === "battlefield" &&
+          (placement.key === land.handle ||
+            (landVisualId && resolvedVisualId === landVisualId)),
+      );
+      const cardTypes = object?.publicProperties?.cardTypes ?? [];
+      const isLandCard =
+        cardTypes.includes("land") && !cardTypes.includes("creature");
+      const isPermanentCard =
+        zone === "battlefield" ||
+        cardTypes.some(
+          (type) =>
+            type === "land" ||
+            type === "creature" ||
+            type === "artifact" ||
+            type === "enchantment" ||
+            type === "planeswalker" ||
+            type === "battle",
+        );
       return {
         key: placement.key,
-        visualIdentity: printed && object && zone !== "pile" && !isFaceDownPermanent
-          ? JSON.stringify([placement.seatId, zone, object.ownerSeatId, printed.name, faceUrl]) : undefined,
-        arrival: arrivalKey === placement.key ? arrival ?? undefined : undefined,
+        visualId: resolvedVisualId,
+        visualIdentity:
+          !movementFrame && printed && object && zone !== "pile" && !isFaceDownPermanent
+            ? JSON.stringify([placement.seatId, zone, object.ownerSeatId, printed.name, faceUrl])
+            : undefined,
+        arrival: isPendingLandArrival ? landArrival ?? undefined : undefined,
         deck: cosmeticsOverride
           ? undefined
           : seatDecks.get(object?.ownerSeatId ?? placement.seatId),
@@ -1192,6 +1214,13 @@ export function MatchTable({
         foldedKeys,
         sourceZone: zone === "command" || zone === "exile" ? zone : undefined,
         print: faceUrl || inspectFaceUrl ? print?.treatment : undefined,
+        colorHex: object ? objectColorHex(object) : undefined,
+        isLand: object ? isLandCard : undefined,
+        isPermanent: object ? isPermanentCard : undefined,
+        impactTier: object ? permanentImpactTier(object) : undefined,
+        isViewer:
+          (object?.controllerSeatId ?? object?.ownerSeatId ?? placement.seatId) ===
+          snapshot.viewerSeatId,
       };
     });
   }, [
@@ -1209,9 +1238,11 @@ export function MatchTable({
     marks,
     canActivate,
     castOffersBySource,
-    snapshot,
+    combatState,
+    movementFrame,
     isOffered,
     isPlayable,
+    snapshot.viewerSeatId,
   ]);
 
   const seatCount = snapshot.players.length;
@@ -1222,7 +1253,13 @@ export function MatchTable({
     slots: layout.slots,
     scene: mountedScene,
     interaction,
-    disabled: !tableReady || cameraDisabled || freeLook || !!draggedCard || Boolean(activeInspectKey),
+    disabled:
+      !tableReady ||
+      cameraDisabled ||
+      freeLook ||
+      !!draggedCard ||
+      Boolean(activeInspectKey) ||
+      Boolean(physicalPile),
     onChangeView,
     onLanding,
   });
@@ -1325,10 +1362,47 @@ export function MatchTable({
       cameraCue,
       cameraTuning,
       hoveredKey:
-        activeInspectKey || hoveredKey === pendingLand?.handle
+        activeInspectKey || physicalPile || hoveredKey === pendingLand?.handle
           ? null
           : hoveredKey,
       inspection: physicalInspection,
+      pile:
+        cosmeticsOverride && physicalPile
+          ? {
+              ...physicalPile,
+              cards: physicalPile.cards.map((c) => ({ ...c, deck: undefined })),
+            }
+          : physicalPile,
+      casting:
+        cosmeticsOverride && physicalCasting
+          ? { ...physicalCasting, deck: undefined }
+          : physicalCasting,
+      stack:
+        cosmeticsOverride && physicalStack
+          ? {
+              ...physicalStack,
+              items: physicalStack.items.map((item) => ({ ...item, deck: undefined })),
+            }
+          : physicalStack,
+      openingHand:
+        cosmeticsOverride && physicalOpeningHand
+          ? {
+              ...physicalOpeningHand,
+              cards: physicalOpeningHand.cards.map((c) => ({ ...c, deck: undefined })),
+            }
+          : physicalOpeningHand,
+      decisionTray:
+        cosmeticsOverride && physicalDecisionTray
+          ? {
+              ...physicalDecisionTray,
+              zones: physicalDecisionTray.zones.map((z) => ({
+                ...z,
+                cards: z.cards.map((c) => ({ ...c, deck: undefined })),
+              })),
+            }
+          : physicalDecisionTray,
+      combat: combatState,
+      movementFrame: liveMovementFrame,
       reducedMotion: reduced,
       fastMode,
       seatCount,
@@ -1362,6 +1436,14 @@ export function MatchTable({
     hoveredKey,
     activeInspectKey,
     physicalInspection,
+    physicalPile,
+    physicalCasting,
+    physicalStack,
+    physicalOpeningHand,
+    physicalDecisionTray,
+    cosmeticsOverride,
+    combatState,
+    liveMovementFrame,
     reduced,
     fastMode,
     seatCount,
@@ -1372,12 +1454,12 @@ export function MatchTable({
 
   useMatchFeedback({
     snapshot: feedbackSnapshot ?? snapshot,
+    movementFrame,
     sceneRef,
-    stagedMana,
+    scene: mountedScene,
     active: feedbackActive,
     audible,
     volume: effectsVolume,
-    fastMode,
     outcome,
   });
 
@@ -1568,6 +1650,16 @@ export function MatchTable({
               // Synthetic pointer events in tests may not have an active pointerId.
             }
             skipHandClick.current = false;
+            const bounds = root.current?.getBoundingClientRect();
+            const proj = projectedRef.current.get(placement.key);
+            const pointerStageX = bounds ? event.clientX - bounds.left : event.clientX;
+            const pointerStageY = bounds ? event.clientY - bounds.top : event.clientY;
+            const gripOffsetX = proj
+              ? Math.max(-proj.width * 0.42, Math.min(proj.width * 0.42, pointerStageX - proj.centerX))
+              : 0;
+            const gripOffsetY = proj
+              ? Math.max(-proj.height * 0.42, Math.min(proj.height * 0.42, pointerStageY - proj.centerY))
+              : 0;
             handDragRef.current = {
               pointerId: event.pointerId,
               key: placement.key,
@@ -1575,6 +1667,9 @@ export function MatchTable({
               startX: event.clientX,
               startY: event.clientY,
               lastX: event.clientX,
+              lastY: event.clientY,
+              gripOffsetX,
+              gripOffsetY,
               active: false,
             };
           }}
@@ -1595,13 +1690,18 @@ export function MatchTable({
             const x = bounds ? event.clientX - bounds.left : event.clientX;
             const y = bounds ? event.clientY - bounds.top : event.clientY;
             const velocityX = event.clientX - drag.lastX;
+            const velocityY = event.clientY - drag.lastY;
             drag.lastX = event.clientX;
+            drag.lastY = event.clientY;
             const overPlayZone = canDrop(drag, x, y, event.clientY);
             setDraggedCard({
               key: placement.key,
               x,
               y,
+              gripOffsetX: drag.gripOffsetX,
+              gripOffsetY: drag.gripOffsetY,
               velocityX,
+              velocityY,
               overPlayZone,
             });
           }}
@@ -1665,7 +1765,7 @@ export function MatchTable({
             }
             if (pile && !placement.planar && !placement.scheme) {
               event.preventDefault();
-              onPile(kind, placement.seatId, kind === "library" ? sceneRef.current?.libraryBack(placement.seatId) : undefined);
+              onPile(kind, placement.seatId);
               return;
             }
             if (placement.planar || placement.scheme || (object && !pile)) {
@@ -1693,9 +1793,7 @@ export function MatchTable({
               return;
             }
             if (pile) {
-              onPile(kind, placement.seatId, kind === "library"
-                ? sceneRef.current?.libraryBack(placement.seatId)
-                : undefined);
+              onPile(kind, placement.seatId);
               return;
             }
             // Inspect the badges without spending a mana ability. Target
@@ -1713,7 +1811,7 @@ export function MatchTable({
               if (onActivatePermanent?.(object, originRect)) return;
               // In a stable folded land stack containing mixed tapped/untapped
               // copies, tapping the leading card activates an untapped folded
-              // copy in place instead of opening the group modal.
+              // copy in place instead of expanding the physical 3D group fan.
               const untappedFolded = placement.landStack?.folded.find((card) => !card.tapped);
               if (untappedFolded && onActivatePermanent?.(untappedFolded, originRect)) return;
             }

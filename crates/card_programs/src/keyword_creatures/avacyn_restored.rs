@@ -712,11 +712,11 @@ fn aura(cost: ManaCost, rules: &str, vocabulary: &CreatureTypeVocabulary) -> Opt
         }
 
         "Enchant creature\nPrevent all damage that would be dealt by enchanted creature." => {
-            program.continuous = Some(spellwake_engine::characteristics::StaticContinuousAbility::DamageRule { id: StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticDamageRule::PreventEnchantedCreature { combat_only: false } });
+            program.continuous = Some(Box::new(spellwake_engine::characteristics::StaticContinuousAbility::DamageRule { id: StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticDamageRule::PreventEnchantedCreature { combat_only: false } }));
         }
         "Enchant creature\nEnchanted creature doesn't untap during its controller's untap step.\nWhen enchanted creature becomes the target of a spell, sacrifice this Aura." =>
         {
-            program.continuous = Some(spellwake_engine::characteristics::StaticContinuousAbility::UntapRule { id: StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticUntapRule::EnchantedCreatureSkipsUntap });
+            program.continuous = Some(Box::new(spellwake_engine::characteristics::StaticContinuousAbility::UntapRule { id: StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticUntapRule::EnchantedCreatureSkipsUntap }));
             add_trigger(
                 &mut program,
                 spellwake_engine::program::TriggerSpec::new(
@@ -809,7 +809,7 @@ fn enchantment(
     let mut program = Program::enchantment(Some(cost));
     match rules {
         "Instant and sorcery spells cost {2} less to cast." => {
-            program.continuous = Some(
+            program.continuous = Some(Box::new(
                 spellwake_engine::characteristics::StaticContinuousAbility::CostModifier {
                     id: StaticAbilityId(0),
                     modifier: spellwake_engine::characteristics::SpellCostModifier::Discount {
@@ -821,7 +821,7 @@ fn enchantment(
                         ),
                     },
                 },
-            );
+            ));
         }
 
         "At the beginning of your end step, if you control exactly one creature, create a 5/5 black Demon creature token with flying." =>
@@ -1332,7 +1332,7 @@ fn creature(
     let (keywords, clauses) = match rules {
         "If combat damage would be dealt to this creature, prevent that damage and exile that many cards from the top of your library." => {
             let mut program = base()?;
-            program.continuous = Some(spellwake_engine::characteristics::StaticContinuousAbility::DamageRule { id: StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticDamageRule::PreventIncomingCombatAndExile });
+            program.continuous = Some(Box::new(spellwake_engine::characteristics::StaticContinuousAbility::DamageRule { id: StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticDamageRule::PreventIncomingCombatAndExile }));
             return Some(program);
         }
 
@@ -1469,7 +1469,7 @@ fn creature(
             let mut program =
                 ordinary_creature(card, vocabulary, Profile::Current, Some("Flying, hexproof"))
                     .ok()?;
-            program.continuous = Some(spellwake_engine::characteristics::StaticContinuousAbility::Restriction { id: StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticRestriction::ProhibitOpponentsCausingSacrifice });
+            program.continuous = Some(Box::new(spellwake_engine::characteristics::StaticContinuousAbility::Restriction { id: StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticRestriction::ProhibitOpponentsCausingSacrifice }));
             return Some(program);
         }
 
@@ -1477,7 +1477,7 @@ fn creature(
         {
             let mut program =
                 ordinary_creature(card, vocabulary, Profile::Current, Some("Flying")).ok()?;
-            program.continuous = Some(spellwake_engine::characteristics::StaticContinuousAbility::Restriction { id: StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticRestriction::ProhibitLifeAndCreatureCosts(spellwake_engine::characteristics::ProhibitedCostScope::LifeAndCreatures) });
+            program.continuous = Some(Box::new(spellwake_engine::characteristics::StaticContinuousAbility::Restriction { id: StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticRestriction::ProhibitLifeAndCreatureCosts(spellwake_engine::characteristics::ProhibitedCostScope::LifeAndCreatures) }));
             super::army_grants::add_battlefield_ability(
                 &mut program,
                 PermanentSelector {
@@ -1701,7 +1701,7 @@ fn creature(
         {
             let mut program =
                 ordinary_creature(card, vocabulary, Profile::Current, Some("Flying")).ok()?;
-            program.continuous = Some(spellwake_engine::characteristics::StaticContinuousAbility::CostModifier { id: StaticAbilityId(0), modifier: spellwake_engine::characteristics::SpellCostModifier::Discount { any_player: false, opponents_only: false, matching: spellwake_engine::program::SpellFilter::either_subtype(vocabulary.resolve_label("Angel")?, vocabulary.resolve_label("Human")?), amount: SpellDiscount::SourcePlusOneCounters } });
+            program.continuous = Some(Box::new(spellwake_engine::characteristics::StaticContinuousAbility::CostModifier { id: StaticAbilityId(0), modifier: spellwake_engine::characteristics::SpellCostModifier::Discount { any_player: false, opponents_only: false, matching: spellwake_engine::program::SpellFilter::either_subtype(vocabulary.resolve_label("Angel")?, vocabulary.resolve_label("Human")?), amount: SpellDiscount::SourcePlusOneCounters } }));
             add_trigger(
                 &mut program,
                 spellwake_engine::program::TriggerSpec::self_attacks(),

@@ -356,7 +356,7 @@ impl BenchmarkSession {
                             || case_prose_low.contains(&format!("{first_name_word} is player"))
                             || case_prose_low.contains(&format!("{first_name_word} is a"))
                                 && case_prose_low.contains("designated commander"))));
-            let is_companion = program.continuous.iter().any(|ab| {
+            let is_companion = program.continuous.as_deref().into_iter().any(|ab| {
                 matches!(
                     ab,
                     spellwake_engine::characteristics::StaticContinuousAbility::Companion { .. }
@@ -1001,7 +1001,8 @@ impl BenchmarkSession {
                                     .is_some_and(|b| format!("{b:?}").contains("ChooseColor"))
                         }) || prog
                             .continuous
-                            .iter()
+                            .as_deref()
+                            .into_iter()
                             .chain(&prog.additional_battlefield_abilities)
                             .any(|ab| format!("{ab:?}").contains("SourceEntryColor"));
                         if chooses_color {
@@ -1030,7 +1031,8 @@ impl BenchmarkSession {
                             matches!(p.entry_tap, Some(EntryTap::ChooseCreatureType))
                         }) || prog
                             .continuous
-                            .iter()
+                            .as_deref()
+                            .into_iter()
                             .chain(&prog.additional_battlefield_abilities)
                             .any(|ab| format!("{ab:?}").contains("SourceEntryCreatureType"));
                         if chooses_ct {
@@ -1083,7 +1085,7 @@ impl BenchmarkSession {
                             .filter(|p| {
                                 p.triggered.iter().any(|ab| {
                                     matches!(
-                                        ab.condition.event,
+                                        *ab.condition.event,
                                         TriggerEvent::CountersChanged {
                                             kind: CounterTriggerKind::SagaChapter(_),
                                             ..
@@ -1098,7 +1100,7 @@ impl BenchmarkSession {
                                     .filter(|p| {
                                         p.triggered.iter().any(|ab| {
                                             matches!(
-                                                ab.condition.event,
+                                                *ab.condition.event,
                                                 TriggerEvent::CountersChanged {
                                                     kind: CounterTriggerKind::SagaChapter(_),
                                                     ..
@@ -1113,7 +1115,7 @@ impl BenchmarkSession {
                                 let TriggerEvent::CountersChanged {
                                     kind: CounterTriggerKind::SagaChapter(c),
                                     ..
-                                } = ab.condition.event
+                                } = *ab.condition.event
                                 else {
                                     continue;
                                 };
@@ -1612,7 +1614,7 @@ impl BenchmarkSession {
         let prefer_spell = match &prog.kind {
             ProgramKind::Spell(s) => {
                 matches!(
-                    s.body.target,
+                    *s.body.target,
                     BodyTarget::Spell {
                         include_abilities: false,
                         ..
@@ -1620,7 +1622,7 @@ impl BenchmarkSession {
                 ) && s.modes.as_ref().is_none_or(|m| {
                     m.additional.iter().all(|b| {
                         !matches!(
-                            b.target,
+                            *b.target,
                             BodyTarget::Spell {
                                 include_abilities: true,
                                 ..

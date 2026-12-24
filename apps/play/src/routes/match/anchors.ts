@@ -88,7 +88,7 @@ export function useAnchors(
           name.startsWith("frame:")
             ? `[data-frame="${CSS.escape(name.slice(6))}"]`
             : name.startsWith("stack:")
-              ? `[data-match-stack] [data-item="${CSS.escape(name.slice(6))}"]`
+              ? `[data-physical-stack] [data-item="${CSS.escape(name.slice(6))}"]`
               : `[data-anchor="${CSS.escape(name)}"]`,
         );
         const rect = node?.getBoundingClientRect();

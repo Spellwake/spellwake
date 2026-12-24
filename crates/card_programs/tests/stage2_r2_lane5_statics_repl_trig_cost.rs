@@ -400,7 +400,8 @@ fn gold_mine_checklist_nodes_and_mark_cost_compile_cleanly() {
     );
     let has_nodes = prog
         .continuous
-        .iter()
+        .as_deref()
+        .into_iter()
         .chain(&prog.additional_battlefield_abilities)
         .any(|ab| {
             matches!(
@@ -507,7 +508,7 @@ fn manual_tabletop_claim_trigger_emits_event_and_triggers_for_controller() {
         mime_prog
             .triggered
             .iter()
-            .any(|t| matches!(t.condition.event, TriggerEvent::ManualTabletopClaim { .. })),
+            .any(|t| matches!(*t.condition.event, TriggerEvent::ManualTabletopClaim { .. })),
         "Goblin Mime should lower to TriggerEvent::ManualTabletopClaim"
     );
 
@@ -548,7 +549,7 @@ fn deterministic_wave5_triggers_and_next_game_delayed_triggers_compile() {
         "Whenever you augment, enchant, or mutate a creature you control, draw a card.\n{T}: Add {W}, {U}, {B}, {R}, or {G}.",
     );
     assert!(surgeon.triggered.iter().any(|t| matches!(
-        t.condition.event,
+        *t.condition.event,
         TriggerEvent::PlayerAugmentsEnchantsOrMutates { .. }
     )));
 
@@ -564,7 +565,7 @@ fn deterministic_wave5_triggers_and_next_game_delayed_triggers_compile() {
         tax_taker
             .triggered
             .iter()
-            .any(|t| matches!(t.condition.event, TriggerEvent::PlayerPaysTax { .. }))
+            .any(|t| matches!(*t.condition.event, TriggerEvent::PlayerPaysTax { .. }))
     );
 
     let double_dip = compile_non_base(
@@ -612,7 +613,8 @@ fn narod_assigns_combat_damage_equal_to_mana_value() {
     );
     let has_mv_rule = narod_prog
         .continuous
-        .iter()
+        .as_deref()
+        .into_iter()
         .chain(&narod_prog.additional_battlefield_abilities)
         .any(|ab| {
             matches!(
@@ -708,7 +710,8 @@ fn wave5_replacements_and_supplemental_statics_compile_cleanly() {
     );
     assert!(
         lich.continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(&lich.additional_battlefield_abilities)
             .any(|ab| matches!(
                 ab,
@@ -742,7 +745,8 @@ fn wave5_replacements_and_supplemental_statics_compile_cleanly() {
     );
     assert!(
         rift.continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(&rift.additional_battlefield_abilities)
             .any(|ab| matches!(
                 ab,
@@ -765,6 +769,6 @@ fn wave5_replacements_and_supplemental_statics_compile_cleanly() {
         stop_that
             .triggered
             .iter()
-            .any(|t| matches!(t.condition.event, TriggerEvent::ManualTabletopClaim { .. }))
+            .any(|t| matches!(*t.condition.event, TriggerEvent::ManualTabletopClaim { .. }))
     );
 }

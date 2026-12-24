@@ -523,7 +523,7 @@ fn cast_attempts(
     };
     let ProgramKind::Spell(definition) = &program.kind else {
         if matches!(
-            program.permanent().and_then(|p| p.attachment),
+            program.permanent().and_then(|p| p.attachment.as_ref()),
             Some(AttachmentKind::Aura(_))
         ) {
             return targets
@@ -581,7 +581,7 @@ fn cast_attempts(
             .chain(&modes.additional)
             .enumerate()
             .flat_map(|(mode, body)| {
-                let candidates = if body.target == BodyTarget::None {
+                let candidates = if *body.target == BodyTarget::None {
                     vec![None]
                 } else {
                     targets.iter().copied().map(Some).collect()
@@ -643,7 +643,7 @@ fn cast_attempts(
             })
             .collect();
     }
-    if definition.body.target == BodyTarget::None {
+    if *definition.body.target == BodyTarget::None {
         vec![single(None, base)]
     } else {
         targets
@@ -1036,7 +1036,7 @@ fn probe(
             ProgramKind::Spell(definition)
                 if program.has_type(spellwake_engine::program::CardType::Instant) =>
             {
-                match definition.body.target {
+                match *definition.body.target {
                     BodyTarget::Spell {
                         filter,
                         include_abilities: false,

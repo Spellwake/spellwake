@@ -342,7 +342,7 @@ impl EffectWindow {
                     built.push(existing.clone());
                 } else {
                     let body = bodies[usize::from(mode_idx)];
-                    let auto_target = if body.target == BodyTarget::None {
+                    let auto_target = if *body.target == BodyTarget::None {
                         None
                     } else {
                         self.first_legal_mode_target(body, actor, &prot, current)
@@ -445,7 +445,7 @@ impl EffectWindow {
         // CR 115.9 / 601.2c: Enforce Flagbearer-style must-target rules for every chosen mode.
         for m in &modes {
             if let Some(mode_body) = bodies.get(usize::from(m.printed))
-                && !matches!(mode_body.target, crate::program::BodyTarget::None)
+                && !matches!(*mode_body.target, crate::program::BodyTarget::None)
             {
                 let chosen_refs: Vec<TargetRef> = targets.iter().map(|c| c.target).collect();
                 self.enforce_must_target_rules(
@@ -717,7 +717,7 @@ impl EffectWindow {
                 targets.extend(expanded_targets);
                 continue;
             }
-            if let BodyTarget::MultiTarget(multi_spec) = &body.target {
+            if let BodyTarget::MultiTarget(multi_spec) = &*body.target {
                 let ctx = multi_ctx.ok_or(EffectError::InconsistentProgram)?;
                 if choice.target.is_some() && !choice.targets.is_empty() {
                     return Err(EffectError::UnexpectedTarget);
@@ -808,7 +808,7 @@ impl EffectWindow {
                             .checked_add(ch.clause.0)
                             .ok_or(EffectError::InconsistentProgram)?,
                     );
-                    bound.push((ch.id, body.target.clone()));
+                    bound.push((ch.id, body.target.as_ref().clone()));
                     targets.push(ch);
                 }
 
@@ -893,7 +893,7 @@ impl EffectWindow {
             }
             let mut bound = Vec::new();
             let mut clause = None;
-            if body.target == BodyTarget::None {
+            if *body.target == BodyTarget::None {
                 if choice.target.is_some() || !choice.targets.is_empty() {
                     return Err(EffectError::UnexpectedTarget);
                 }
@@ -945,7 +945,7 @@ impl EffectWindow {
                         clause: clause_id,
                         target,
                     });
-                    bound.push((id, body.target.clone()));
+                    bound.push((id, body.target.as_ref().clone()));
                 }
                 // CR 601.2d: Record cast-time target division for modal modes that divide counters
                 // or damage across a single non-MultiTarget target clause (e.g. Abzan Charm).
@@ -1084,7 +1084,7 @@ impl EffectWindow {
             }
         }
         let first_types = body.instructions.iter().find_map(|op| match op {
-            Instruction::FixedTargetClause(c) => match &c.target {
+            Instruction::FixedTargetClause(c) => match &*c.target {
                 BodyTarget::Object {
                     filter: crate::program::ObjectFilter::Clause(f),
                     ..
@@ -1108,7 +1108,7 @@ impl EffectWindow {
                 if let BodyTarget::Object {
                     zone: crate::program::TargetZone::Battlefield,
                     filter,
-                } = &mut bound_clause.target
+                } = &mut *bound_clause.target
                     && filter.uses_first_target_controller()
                 {
                     let seat = first_target_controller.ok_or(EffectError::IllegalTarget)?;
@@ -1208,7 +1208,7 @@ impl EffectWindow {
                         clause: clause_id,
                         target,
                     });
-                    bound_ids.push((id, bound_clause.target.clone()));
+                    bound_ids.push((id, bound_clause.target.as_ref().clone()));
                 }
                 let mut bound_iter = bound_ids.into_iter();
                 let first_bound = bound_iter.next();
@@ -1303,7 +1303,7 @@ impl EffectWindow {
         let mut bound_body = body.clone();
         for op in &mut bound_body.instructions {
             if let Instruction::FixedTargetClause(clause) = op {
-                clause.target = clause.target.clone().with_ability_source(source.object);
+                *clause.target = clause.target.clone().with_ability_source(source.object);
             }
         }
         let (instructions, segments, targets) = self.expand_fixed_clauses_rebased(

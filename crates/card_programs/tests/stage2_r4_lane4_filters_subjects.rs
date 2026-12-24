@@ -902,7 +902,7 @@ fn structural_assertions_for_remaining_lane4_cards() {
     let ProgramKind::Spell(ref spell) = nightmare_prog.kind else {
         panic!("expected spell");
     };
-    let BodyTarget::MultiTarget(ref multi) = spell.body.target else {
+    let BodyTarget::MultiTarget(ref multi) = *spell.body.target else {
         panic!("expected MultiTarget on Ultimate Nightmare");
     };
     assert_eq!(multi.slots.len(), 2);

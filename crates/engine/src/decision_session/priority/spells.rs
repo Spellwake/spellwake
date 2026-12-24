@@ -254,7 +254,7 @@ fn division_for_price(program: &Program, x: Option<u32>) -> Option<(bool, CastDi
         return None;
     };
     let body = &def.body;
-    let (slots, amount, limit) = if let BodyTarget::MultiTarget(spec) = &body.target {
+    let (slots, amount, limit) = if let BodyTarget::MultiTarget(spec) = &*body.target {
         let [slot] = spec.slots.as_slice() else {
             return None;
         };
@@ -338,7 +338,8 @@ pub(crate) fn target_price(
     };
     for rule in program
         .continuous
-        .iter()
+        .as_deref()
+        .into_iter()
         .chain(&program.additional_battlefield_abilities)
         .chain(
             current
@@ -650,7 +651,7 @@ fn independent_spell_slots(
     let uses_x = body.has_x_target_count() || body.has_up_to_x_target_count();
     if (uses_x && price.x.is_none())
         || !matches!(
-            body.target,
+            *body.target,
             BodyTarget::Object {
                 zone: TargetZone::Battlefield | TargetZone::OwnGraveyard,
                 ..
@@ -757,7 +758,7 @@ pub(crate) fn announcement_plans(
     candidates: &[TargetRef],
 ) -> Option<(bool, NativePlanSearch)> {
     let x = cast.and_then(|(price, _)| price.x);
-    if let BodyTarget::MultiTarget(spec) = &body.target {
+    if let BodyTarget::MultiTarget(spec) = &*body.target {
         if spec.division_slot.is_some() {
             return None;
         }
@@ -856,7 +857,7 @@ pub(crate) fn variable_spell(
     };
     let bound = def.body.for_target_payment(|cost| price.pays(cost));
     let body = bound.as_ref();
-    if let BodyTarget::MultiTarget(spec) = &body.target
+    if let BodyTarget::MultiTarget(spec) = &*body.target
         && spec.division_slot.is_some()
         && spec.slots.len() > 1
     {
@@ -864,7 +865,7 @@ pub(crate) fn variable_spell(
             session, source, zone, program, text, plan, resources, targets, &price,
         );
     }
-    if let BodyTarget::MultiTarget(spec) = &body.target
+    if let BodyTarget::MultiTarget(spec) = &*body.target
         && spec.slots.len() >= 3
         && let Some(offer) = compound_groups(
             session, source, zone, program, text, plan, resources, targets, &price,
@@ -878,7 +879,7 @@ pub(crate) fn variable_spell(
     let variable = def.body.unpaid_target_bounds.is_some()
         || body.has_x_target_count()
         || body.has_up_to_x_target_count()
-        || match &body.target {
+        || match &*body.target {
             BodyTarget::MultiTarget(spec) => spec.slots.iter().any(|s| {
                 s.min != s.max
                     || !matches!(s.min, TargetBound::Fixed(1 | 2))
@@ -1393,7 +1394,7 @@ pub(crate) fn probe_announced_groups(
     }
     let mut groups = Vec::new();
     let (use_slot_targets, mut per_slot_candidates): (bool, Vec<Vec<TargetRef>>) =
-        match &def.body.target {
+        match &*def.body.target {
             BodyTarget::MultiTarget(multi_spec)
                 if !multi_spec.slots.is_empty()
                     && target_capacity(session, multi_spec.slots.len())
@@ -1512,7 +1513,7 @@ pub(crate) fn probe_announced_groups(
             }
             if complete
                 && domains.len() == 2
-                && let BodyTarget::MultiTarget(spec) = &def.body.target
+                && let BodyTarget::MultiTarget(spec) = &*def.body.target
                 && let Ok(current) = game.evaluated_characteristics_shared()
                 && {
                     let risk = target_price(prog, &current, price.target_filter.is_some());
@@ -1550,7 +1551,7 @@ pub(crate) fn probe_announced_groups(
 
     let distinct_pair = matches!(groups.as_slice(), [a, b] if a == b)
         || (groups.as_slice() == [0, 1]
-            && matches!(&def.body.target,
+            && matches!(&*def.body.target,
                 BodyTarget::MultiTarget(spec) if spec.slots[1].relations.contains(
                     &TargetSlotRelation::DistinctFromSlot(0))));
 
@@ -1565,7 +1566,7 @@ pub(crate) fn probe_announced_groups(
         saw_payment_error,
         use_slot_targets,
         per_slot_candidates,
-        match &def.body.target {
+        match &*def.body.target {
             BodyTarget::MultiTarget(spec) if use_slot_targets => Some(spec.as_ref()),
             _ => None,
         },
@@ -2168,7 +2169,7 @@ fn probe_target_prices(
     if changed == *base {
         return None;
     }
-    let grouped = matches!(&def.body.target, BodyTarget::MultiTarget(_));
+    let grouped = matches!(&*def.body.target, BodyTarget::MultiTarget(_));
     if grouped
         && (!fixed_ordered_slots(Some(program)) || def.body.target.multi_target()?.slots.len() != 2)
     {
@@ -4229,7 +4230,7 @@ fn probe_mode_prices(
             && (spec.minimum <= 1
                 || std::iter::once(&spell.body)
                     .chain(&spec.additional)
-                    .filter(|body| matches!(body.target, BodyTarget::None))
+                    .filter(|body| matches!(*body.target, BodyTarget::None))
                     .count()
                     >= usize::from(spec.minimum - 1)))
     {
@@ -4361,7 +4362,7 @@ fn probe_mode_prices(
             {
                 price = price.with_extra_cost(&ParsedManaCost::from_native(extra, &[], 0));
             }
-            let targeted = !matches!(body.target, BodyTarget::None);
+            let targeted = !matches!(*body.target, BodyTarget::None);
             if targeted {
                 slots.push(body_candidates(
                     session,
@@ -4573,7 +4574,7 @@ fn probe_modal_spell(
             .chain(&spec.additional)
             .enumerate()
         {
-            if matches!(body.target, BodyTarget::None) {
+            if matches!(*body.target, BodyTarget::None) {
                 partners.push(u8::try_from(index).ok()?);
             }
         }

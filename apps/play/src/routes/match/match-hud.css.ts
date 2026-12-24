@@ -900,28 +900,55 @@ export const skipBtn = style({
 });
 
 /* ==========================================================================
-   RIGHT-EDGE STACK AND ACTIVE CARD
+   RIGHT-EDGE PHYSICAL 3D STACK & CASTING CHROME (ZERO CARD FACES)
    ========================================================================== */
-
-export const stackPreview = style({
-  position: "absolute",
-  width: "178PX",
-  aspectRatio: "178 / 249",
-  transformOrigin: "top right",
-  pointerEvents: "none",
-  zIndex: 6,
-  borderRadius: t.radius.md,
-  boxShadow: t.shadow.modal,
-});
 
 export const stackPile = style({
   position: "relative",
   pointerEvents: "auto",
 });
 
-// The name strip is the part of a covered card that stays exposed. Attach X
-// to that strip without covering the printed name, mana cost or target anchor.
-globalStyle(`${stackPile} [data-stack-tag]::before, [data-cast-source][data-stack-tag]::before`, {
+export const physicalStackListbox = style({
+  position: "relative",
+  outline: "none",
+  selectors: {
+    "&:focus-visible": {
+      outline: `2PX solid ${t.color.focus}`,
+      outlineOffset: "3PX",
+      borderRadius: t.radius.md,
+    },
+  },
+});
+
+export const physicalStackHit = style({
+  position: "absolute",
+  left: 0,
+  right: 0,
+  background: "transparent",
+  border: 0,
+  padding: 0,
+  margin: 0,
+  borderRadius: "5% / 3.6%",
+  outline: "none",
+  selectors: {
+    '&[data-card-cursor="grab"]': { cursor: "grab" },
+    '&[data-card-cursor="grabbing"]': { cursor: "grabbing" },
+    '&[data-card-cursor="pointer"]': { cursor: "pointer" },
+    '&[data-card-cursor="crosshair"]': { cursor: "crosshair" },
+    '&[data-card-cursor="default"]': { cursor: "default" },
+    "&:focus-visible": {
+      outline: `2PX solid ${t.ink.goldBright}`,
+      outlineOffset: "2PX",
+    },
+    '&[data-reserved-slot="true"]': {
+      pointerEvents: "none",
+    },
+  },
+});
+
+// The name strip is the part of a covered card that stays exposed. Attach X /
+// Copy / Mode tags cleanly to that strip without rendering any card face.
+globalStyle(`${stackPile} [data-stack-tag]::before, [data-physical-cast][data-stack-tag]::before`, {
   content: "attr(data-stack-tag)",
   position: "absolute",
   top: "5PX",
@@ -942,17 +969,8 @@ globalStyle(`${stackPile} [data-stack-tag]::before, [data-cast-source][data-stac
   font: `600 14PX/22PX ${t.font.face}`,
   fontVariantNumeric: "tabular-nums",
   color: t.ink.ivory,
+  pointerEvents: "none",
 });
-
-// A scrolling list clips overflow on both axes. Extend its viewport to the
-// left while keeping each face at the original position and size.
-const scrollingX = `${stackPile} [data-scrollable]:has([data-stack-tag])`;
-globalStyle(scrollingX, {
-  boxSizing: "content-box",
-  paddingLeft: "var(--stack-value-space)",
-  marginLeft: "calc(-1 * var(--stack-value-space))",
-});
-globalStyle(`${scrollingX} [data-item]`, { left: "var(--stack-value-space)" });
 
 // Reserve a slot beside the scrollable player strip, never over a card.
 const compactStack = `:root[data-shell="compact"][data-orientation="portrait"]:has(${stackPile}[data-folded])`;
@@ -1027,10 +1045,6 @@ globalStyle(`${stackExpand} small`, {
   overflow: "hidden",
   textOverflow: "ellipsis",
 });
-
-// The shared stack fades in new cards. A local spell is already visible
-// when it leaves the hand, including while the server assigns its handle.
-globalStyle(`${stackPile} [data-travelling]`, { opacity: "1 !important" });
 
 // Taper away from the text and keep a dark edge over bright playmats.
 const captionRule = {

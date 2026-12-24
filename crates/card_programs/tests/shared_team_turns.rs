@@ -7526,7 +7526,7 @@ fn review_v10_departed_damage_source_owner_and_team_aware_opponent_filters() {
             };
             let mut opp_flash_artifact =
                 Program::artifact(Some(spellwake_engine::mana::ManaCost::free()), vec![]);
-            opp_flash_artifact.continuous = Some(
+            opp_flash_artifact.continuous = Some(Box::new(
                 spellwake_engine::characteristics::StaticContinuousAbility::CastPermission {
                     id: spellwake_engine::characteristics::StaticAbilityId(1),
                     permission: spellwake_engine::characteristics::CastPermissionRule::Flash {
@@ -7534,7 +7534,7 @@ fn review_v10_departed_damage_source_owner_and_team_aware_opponent_filters() {
                         any_player: true,
                     },
                 },
-            );
+            ));
             let mut cards = Vec::new();
             let mut cid = 1u64;
             for seat in [P0, P1, P2, P3] {
@@ -7623,7 +7623,7 @@ fn review_v10_departed_damage_source_owner_and_team_aware_opponent_filters() {
             };
             let mut you_flash_artifact =
                 Program::artifact(Some(spellwake_engine::mana::ManaCost::free()), vec![]);
-            you_flash_artifact.continuous = Some(
+            you_flash_artifact.continuous = Some(Box::new(
                 spellwake_engine::characteristics::StaticContinuousAbility::CastPermission {
                     id: spellwake_engine::characteristics::StaticAbilityId(1),
                     permission: spellwake_engine::characteristics::CastPermissionRule::Flash {
@@ -7631,7 +7631,7 @@ fn review_v10_departed_damage_source_owner_and_team_aware_opponent_filters() {
                         any_player: true,
                     },
                 },
-            );
+            ));
             let mut cards = Vec::new();
             let mut cid = 1u64;
             for seat in [P0, P1, P2, P3] {

@@ -296,7 +296,7 @@ fn dynamic_mana_bundle_uses_post_payment_power_and_reserved_lots() {
         // green, and drops back to 2 as the converter spends that exact lot.
         let mut creature = Program::creature(None, 2.into(), 2.into(), BTreeSet::new());
         let green = NumericExpression::PlayerStat(StaticPlayerStat::ManaInPool(ManaType::Green));
-        creature.continuous = Some(StaticContinuousAbility::Battlefield {
+        creature.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
             id: StaticAbilityId(0),
             selector: PermanentSelector {
                 controller: ControllerSelector::SourceItself,
@@ -306,7 +306,7 @@ fn dynamic_mana_bundle_uses_post_payment_power_and_reserved_lots() {
                 power: green.clone(),
                 toughness: green,
             })]),
-        });
+        }));
         let mut producer = Program::artifact(None, vec![]);
         let output = if flexible {
             ManaOutput::Fixed([(ManaType::Green, 1.into()), (ManaType::Red, 1.into())].into())
@@ -1713,7 +1713,7 @@ fn combined_cost_object_and_dynamic_mana_bundle_quotes_post_cost_power() {
     let field = ObjectDestination::Battlefield { controller: A };
     let mut creature = Program::creature(None, 2.into(), 2.into(), BTreeSet::new());
     let green = NumericExpression::PlayerStat(StaticPlayerStat::ManaInPool(ManaType::Green));
-    creature.continuous = Some(StaticContinuousAbility::Battlefield {
+    creature.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(0),
         selector: PermanentSelector {
             controller: ControllerSelector::SourceItself,
@@ -1723,7 +1723,7 @@ fn combined_cost_object_and_dynamic_mana_bundle_quotes_post_cost_power() {
             power: green.clone(),
             toughness: green,
         })]),
-    });
+    }));
     let mut producer = Program::artifact(None, vec![]);
     producer.mana.push(ManaAbility {
         id: ManaAbilityId(0),
@@ -1852,7 +1852,7 @@ fn dynamic_mana_output_transitions_between_zero_and_positive_without_phantom_cre
     // Base 0/2 creature gets +1/+1 for each green mana in pool -> 1 power with G, 0 after spending G.
     let mut creature = Program::creature(None, 0.into(), 2.into(), BTreeSet::new());
     let green = NumericExpression::PlayerStat(StaticPlayerStat::ManaInPool(ManaType::Green));
-    creature.continuous = Some(StaticContinuousAbility::Battlefield {
+    creature.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(0),
         selector: PermanentSelector {
             controller: ControllerSelector::SourceItself,
@@ -1862,7 +1862,7 @@ fn dynamic_mana_output_transitions_between_zero_and_positive_without_phantom_cre
             power: green.clone(),
             toughness: green,
         })]),
-    });
+    }));
     let mut producer = Program::artifact(None, vec![]);
     producer.mana.push(ManaAbility {
         id: ManaAbilityId(0),

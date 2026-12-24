@@ -126,17 +126,17 @@ impl TokenKeyword {
         ability: &TriggeredAbility,
         vocabulary: &CreatureTypeVocabulary,
     ) -> Option<Self> {
-        let keyword = match ability.condition.event {
+        let keyword = match &*ability.condition.event {
             TriggerEvent::Dies {
                 subject,
                 mode: DiesTriggerMode::Permanent,
-            } if subject == ObjectFilter::self_object() => Self::Afterlife,
+            } if *subject == ObjectFilter::self_object() => Self::Afterlife,
             TriggerEvent::Enters {
                 subject,
                 from_zone: TriggerFromZone::Any,
                 cast_origin: None,
                 attached_to_creature: false,
-            } if subject == ObjectFilter::self_object()
+            } if *subject == ObjectFilter::self_object()
                 && ability.condition.intervening_if.is_none()
                 && matches!(
                     ability.body.instructions.first(),

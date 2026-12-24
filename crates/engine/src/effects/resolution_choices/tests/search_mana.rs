@@ -39,14 +39,14 @@ fn searching(chooser: SeatId, library: SeatId, scry: bool) -> GameState {
         }
         if chooser != A {
             let mut control = Program::artifact(None, vec![]);
-            control.continuous = Some(StaticContinuousAbility::EventReplacement {
+            control.continuous = Some(Box::new(StaticContinuousAbility::EventReplacement {
                 id: StaticAbilityId(0),
                 event: ReplaceableEvent::SearchLibrary {
                     player: AffectedPlayers::EachOpponent,
                 },
                 condition: None,
                 action: StaticReplacementAction::ControlSearch,
-            });
+            }));
             seed.cards.push(SeedCard {
                 card: CardId(22),
                 owner: chooser,

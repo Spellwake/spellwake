@@ -4703,7 +4703,7 @@ fn cluster3_narset_draw_prohibition_vs_multi_draw_and_replacement() {
                     None,
                     "",
                 );
-                prog.continuous = Some(StaticContinuousAbility::EventReplacement {
+                prog.continuous = Some(Box::new(StaticContinuousAbility::EventReplacement {
                     id: StaticAbilityId(1),
                     event: ReplaceableEvent::Draw {
                         player: AffectedPlayers::One(ResolvingPlayer::Controller),
@@ -4729,7 +4729,7 @@ fn cluster3_narset_draw_prohibition_vs_multi_draw_and_replacement() {
                             ],
                         )),
                     },
-                });
+                }));
                 prog
             };
 
@@ -4872,7 +4872,7 @@ fn cluster3_narset_draw_prohibition_vs_multi_draw_and_replacement() {
                 None,
                 "",
             );
-            q_ench_prog.continuous = Some(StaticContinuousAbility::EventReplacement {
+            q_ench_prog.continuous = Some(Box::new(StaticContinuousAbility::EventReplacement {
                 id: StaticAbilityId(1),
                 event: ReplaceableEvent::Draw {
                     player: AffectedPlayers::One(ResolvingPlayer::Controller),
@@ -4900,7 +4900,7 @@ fn cluster3_narset_draw_prohibition_vs_multi_draw_and_replacement() {
                         ],
                     )),
                 },
-            });
+            }));
             let q_ench = CardId(184);
             let q_d1 = CardId(185);
             let mut q_cards = vec![
@@ -5113,7 +5113,7 @@ fn cluster3_narset_draw_prohibition_vs_multi_draw_and_replacement() {
                     } else {
                         ObjectQuery::LastMoved
                     };
-                    prog.continuous = Some(StaticContinuousAbility::EventReplacement {
+                    prog.continuous = Some(Box::new(StaticContinuousAbility::EventReplacement {
                         id: StaticAbilityId(1),
                         event: ReplaceableEvent::Draw {
                             player: AffectedPlayers::One(ResolvingPlayer::Controller),
@@ -5139,7 +5139,7 @@ fn cluster3_narset_draw_prohibition_vs_multi_draw_and_replacement() {
                                 ],
                             )),
                         },
-                    });
+                    }));
                     prog
                 };
 
@@ -7112,7 +7112,7 @@ fn draw_replacement_game(
     };
     let v = matrix_vocab();
     let mut enchantment = compile_face(&v, "Replace", "Enchantment", Some("{1}"), None, None, "");
-    enchantment.continuous = Some(StaticContinuousAbility::EventReplacement {
+    enchantment.continuous = Some(Box::new(StaticContinuousAbility::EventReplacement {
         id: StaticAbilityId(1),
         event: ReplaceableEvent::Draw { player: affected },
         condition: None,
@@ -7120,7 +7120,7 @@ fn draw_replacement_game(
             optional: false,
             body: Box::new(ExecutableBody::new(BodyTarget::None, body)),
         },
-    });
+    }));
     let draw = spell.unwrap_or_else(|| {
         compile_face(
             &v,

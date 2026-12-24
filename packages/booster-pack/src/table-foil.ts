@@ -1,5 +1,5 @@
 import type * as THREE from "three";
-import { acquireTablePrint, type TablePrint } from "./foil-card-stage";
+import { acquireTablePrint, type TablePrint } from "./table-foil-print";
 import { FOIL_PRINT_GLSL } from "./foil-material";
 
 export type { TablePrint };

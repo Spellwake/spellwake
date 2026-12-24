@@ -204,7 +204,7 @@ pub(super) fn compile(
             use spellwake_engine::characteristics::SpellDiscount;
             if program
                 .continuous
-                .replace(
+                .replace(Box::new(
                     spellwake_engine::characteristics::StaticContinuousAbility::CostModifier {
                         id: StaticAbilityId(1),
                         modifier: spellwake_engine::characteristics::SpellCostModifier::Discount {
@@ -214,7 +214,7 @@ pub(super) fn compile(
                             amount: SpellDiscount::Fixed(std::num::NonZeroU8::new(2)?),
                         },
                     },
-                )
+                ))
                 .is_some()
             {
                 return None;
@@ -224,12 +224,12 @@ pub(super) fn compile(
         if line == "Each opponent can't draw more than one card each turn." {
             if program
                 .continuous
-                .replace(
+                .replace(Box::new(
                     spellwake_engine::characteristics::StaticContinuousAbility::DrawRule {
                         id: StaticAbilityId(1),
                         rule: spellwake_engine::characteristics::StaticDrawRule::OpponentsAtMostOne,
                     },
-                )
+                ))
                 .is_some()
             {
                 return None;
@@ -241,12 +241,12 @@ pub(super) fn compile(
         {
             if program
                 .continuous
-                .replace(
+                .replace(Box::new(
                     spellwake_engine::characteristics::StaticContinuousAbility::DamageRule {
                         id: StaticAbilityId(1),
                         rule: spellwake_engine::characteristics::StaticDamageRule::PreventNoncombat,
                     },
-                )
+                ))
                 .is_some()
             {
                 return None;
@@ -677,7 +677,7 @@ pub(super) fn compile(
                 let mut token=Program::equipment(None,fixed_cost(price.strip_suffix('.')?)?);
                 token.artifact_subtypes.insert(spellwake_engine::program::ArtifactSubtype::Equipment);
                 token.printed_keywords.insert(KeywordAbility::Indestructible);
-                token.continuous=Some(super::attachments::host_effect(&format!("{host}."),vocabulary)?);
+                token.continuous=Some(Box::new(super::attachments::host_effect(&format!("{host}."),vocabulary)?));
                 let name=spellwake_contracts::names::EnglishCardName::new(name.to_owned()).ok()?;
                 let definition=spellwake_engine::token::TokenDefinition::new(token,spellwake_engine::token::TokenName::Specified(name),vocabulary).ok()?;
                 (BodyTarget::None,Instruction::CreateTokens {creations:vec![spellwake_engine::token::TokenCreation::one(definition)]})
@@ -1003,12 +1003,12 @@ pub(super) fn loyalty_support(
         let template = first
             .strip_prefix(&format!("When {} enters, create ", face.name))?
             .strip_suffix('.')?;
-        program.continuous = Some(
+        program.continuous = Some(Box::new(
             spellwake_engine::characteristics::StaticContinuousAbility::Modifier {
                 id: StaticAbilityId(1),
                 rule: spellwake_engine::characteristics::StaticModifierRule::ExtraEntryLoyalty,
             },
-        );
+        ));
         (
             spellwake_engine::program::TriggerSpec::enters(
                 spellwake_engine::program::ObjectFilter::self_object(),
@@ -1026,7 +1026,7 @@ pub(super) fn loyalty_support(
                 face.name
             )
     {
-        program.continuous = Some(
+        program.continuous = Some(Box::new(
             spellwake_engine::characteristics::StaticContinuousAbility::Modifier {
                 id: StaticAbilityId(1),
                 rule: spellwake_engine::characteristics::StaticModifierRule::TwiceLoyaltyPerTurn {
@@ -1034,7 +1034,7 @@ pub(super) fn loyalty_support(
                     boast_selector: None,
                 },
             },
-        );
+        ));
         (
             spellwake_engine::program::TriggerSpec::enters(
                 spellwake_engine::program::ObjectFilter::self_object(),

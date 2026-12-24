@@ -1998,7 +1998,7 @@ fn try_cast_or_play_from_hand(
     // 2. If spell targets a spell on stack, have Bob cast dummy instant first and pass to Alice
     let needs_stack_target = match &program.kind {
         ProgramKind::Spell(spell) => matches!(
-            spell.body.target,
+            *spell.body.target,
             BodyTarget::Spell { .. }
                 | BodyTarget::StackEntry(_)
                 | BodyTarget::SpellOrPermanent { .. }

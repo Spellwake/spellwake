@@ -565,7 +565,8 @@ fn planechase_strixhaven_and_glimmervoid_basin_compile_faithfully() {
     let strix = compile_v2_with_reason(&strixhaven_card, &vocab).expect("Strixhaven must compile");
     let has_any_player_demonstrate = strix
         .continuous
-        .iter()
+        .as_deref()
+        .into_iter()
         .chain(strix.additional_battlefield_abilities.iter())
         .any(|ab| {
             matches!(
@@ -662,7 +663,8 @@ fn token_supplemental_cards_compile_with_orthogonal_rules() {
     assert!(
         undercity
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(undercity.additional_battlefield_abilities.iter())
             .any(|ab| matches!(
                 ab,
@@ -690,7 +692,7 @@ fn token_supplemental_cards_compile_with_orthogonal_rules() {
         init_back
             .triggered
             .iter()
-            .any(|t| match &t.condition.event {
+            .any(|t| match &*t.condition.event {
                 TriggerEvent::AnyOf(events) => events.iter().any(is_took_initiative),
                 ev => is_took_initiative(ev),
             }),
@@ -767,7 +769,8 @@ fn token_supplemental_cards_compile_with_orthogonal_rules() {
     assert!(
         krang_prog
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(krang_prog.additional_battlefield_abilities.iter())
             .any(|ab| matches!(
                 ab,
@@ -867,7 +870,8 @@ fn bounty_wanted_cards_compile_and_collect_reward_executes_all_levels() {
         let back = prog.auxiliary_back.as_ref().expect("Wanted! back face");
         let has_reward_levels = back
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(back.additional_battlefield_abilities.iter())
             .any(|ab| {
                 matches!(

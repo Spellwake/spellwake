@@ -85,7 +85,7 @@ fn defiler_program(color: Color, mana_type: ManaType, life: u8) -> Program {
         6.into(),
         BTreeSet::new(),
     );
-    prog.continuous = Some(StaticContinuousAbility::CostModifier {
+    prog.continuous = Some(Box::new(StaticContinuousAbility::CostModifier {
         id: StaticAbilityId(1),
         modifier: SpellCostModifier::OptionalPayLifeColorDiscount {
             filter: Box::new(ObjectFilter::from_clause(clause)),
@@ -93,7 +93,7 @@ fn defiler_program(color: Color, mana_type: ManaType, life: u8) -> Program {
             color: mana_type,
             only_reduce_color: None,
         },
-    });
+    }));
     prog
 }
 

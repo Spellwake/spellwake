@@ -119,7 +119,7 @@ impl From<&Program> for ProtectionSource {
             mana_value: Some(source.mana_value()),
             is_creature: source.has_type(CardType::Creature),
             is_aura: matches!(
-                source.permanent().and_then(|p| p.attachment),
+                source.permanent().and_then(|p| p.attachment.as_ref()),
                 Some(crate::attachment::AttachmentKind::Aura(_))
             ),
             is_permanent: source.permanent().is_some(),
@@ -1340,12 +1340,13 @@ impl EffectWindow {
         }
         let Some(crate::attachment::AttachmentKind::Aura(enchant)) = aura
             .attachment_kind
+            .clone()
             .or_else(|| self.attachment_kind(aura.object))
         else {
             return false;
         };
         let host = TargetRef::Object(host_id);
-        if !self.enchant_permits(enchant, host, actor, evaluated) {
+        if !self.enchant_permits(*enchant, host, actor, evaluated) {
             return false;
         }
         if host_view

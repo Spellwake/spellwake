@@ -30,7 +30,7 @@ fn augment_body() -> ExecutableBody {
 }
 
 fn is_etb_trigger(ability: &TriggeredAbility) -> bool {
-    matches!(&ability.condition.event, TriggerEvent::Enters { .. })
+    matches!(&*ability.condition.event, TriggerEvent::Enters { .. })
 }
 
 /// Combine a Host creature's [`Program`] with an Augment card's [`Program`] and [`AugmentDef`].

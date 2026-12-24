@@ -374,7 +374,8 @@ fn collect_body_primitives(body: &ExecutableBody, out: &mut BTreeSet<String>) {
 fn collect_program_primitives(program: &Program, out: &mut BTreeSet<String>) {
     for ab in program
         .continuous
-        .iter()
+        .as_deref()
+        .into_iter()
         .chain(&program.additional_battlefield_abilities)
     {
         out.insert(format!("Static::{}", static_ability_tag(ab)));

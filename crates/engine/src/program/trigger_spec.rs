@@ -1559,7 +1559,7 @@ impl TriggerEvent {
 /// Complete composable trigger header: event, active zone, and optional intervening-if condition.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TriggerSpec {
-    pub event: TriggerEvent,
+    pub event: Box<TriggerEvent>,
     pub zone: TriggerZone,
     pub intervening_if: Option<crate::toolbox::ConditionExpr>,
     /// Whether `intervening_if` should also be automatically re-checked on resolution (CR 603.4).
@@ -1569,9 +1569,9 @@ pub struct TriggerSpec {
 impl TriggerSpec {
     /// Battlefield trigger with no intervening-if condition.
     #[must_use]
-    pub const fn new(event: TriggerEvent) -> Self {
+    pub fn new(event: TriggerEvent) -> Self {
         Self {
-            event,
+            event: Box::new(event),
             zone: TriggerZone::Battlefield,
             intervening_if: None,
             recheck_on_resolution: false,
@@ -1580,7 +1580,7 @@ impl TriggerSpec {
 
     /// Override the zone in which this trigger functions.
     #[must_use]
-    pub const fn in_zone(mut self, zone: TriggerZone) -> Self {
+    pub fn in_zone(mut self, zone: TriggerZone) -> Self {
         self.zone = zone;
         self
     }
@@ -1602,7 +1602,7 @@ impl TriggerSpec {
 
     /// Enters-the-battlefield trigger for permanents matching `subject`.
     #[must_use]
-    pub const fn enters(subject: ObjectFilter) -> Self {
+    pub fn enters(subject: ObjectFilter) -> Self {
         Self::new(TriggerEvent::Enters {
             subject,
             from_zone: TriggerFromZone::Any,
@@ -1613,19 +1613,19 @@ impl TriggerSpec {
 
     /// Trigger when this permanent enters the battlefield.
     #[must_use]
-    pub const fn self_enters() -> Self {
+    pub fn self_enters() -> Self {
         Self::enters(ObjectFilter::self_object())
     }
 
     /// Leaves-the-battlefield trigger for permanents matching `subject`.
     #[must_use]
-    pub const fn leaves_battlefield(subject: ObjectFilter) -> Self {
+    pub fn leaves_battlefield(subject: ObjectFilter) -> Self {
         Self::new(TriggerEvent::LeavesBattlefield { subject })
     }
 
     /// Creature death trigger ("dies") for objects matching `subject`.
     #[must_use]
-    pub const fn dies(subject: ObjectFilter) -> Self {
+    pub fn dies(subject: ObjectFilter) -> Self {
         let mode = match subject {
             ObjectFilter::Clause(clause)
                 if matches!(clause.source_relation, super::SourceRelation::SelfObject) =>
@@ -1639,7 +1639,7 @@ impl TriggerSpec {
 
     /// Trigger when this permanent dies (CR 700.4).
     #[must_use]
-    pub const fn self_dies() -> Self {
+    pub fn self_dies() -> Self {
         Self::new(TriggerEvent::Dies {
             subject: ObjectFilter::self_object(),
             mode: DiesTriggerMode::Permanent,
@@ -1648,7 +1648,7 @@ impl TriggerSpec {
 
     /// Trigger when a permanent matching `subject` becomes tapped.
     #[must_use]
-    pub const fn becomes_tapped(subject: ObjectFilter) -> Self {
+    pub fn becomes_tapped(subject: ObjectFilter) -> Self {
         Self::new(TriggerEvent::StatusChanged {
             subject,
             kind: StatusTriggerKind::BecomesTapped,
@@ -1657,7 +1657,7 @@ impl TriggerSpec {
 
     /// Trigger at the beginning of `step` for `player`.
     #[must_use]
-    pub const fn step_began(step: Step, player: PlayerRelation) -> Self {
+    pub fn step_began(step: Step, player: PlayerRelation) -> Self {
         Self::new(TriggerEvent::StepBegan {
             step,
             player: TriggerPlayerScope::Relation(player),
@@ -1666,7 +1666,7 @@ impl TriggerSpec {
 
     /// Trigger when `player` casts a spell matching `filter`.
     #[must_use]
-    pub const fn spell_cast(player: PlayerRelation, filter: SpellFilter) -> Self {
+    pub fn spell_cast(player: PlayerRelation, filter: SpellFilter) -> Self {
         Self::new(TriggerEvent::SpellCast {
             caster: TriggerPlayerScope::Relation(player),
             filter,
@@ -1678,7 +1678,7 @@ impl TriggerSpec {
 
     /// Trigger on the stack when this spell is cast.
     #[must_use]
-    pub const fn self_cast() -> Self {
+    pub fn self_cast() -> Self {
         Self::new(TriggerEvent::SpellCast {
             caster: TriggerPlayerScope::Relation(PlayerRelation::Controller),
             filter: SpellFilter::any(),
@@ -1691,7 +1691,7 @@ impl TriggerSpec {
 
     /// Trigger when this permanent attacks.
     #[must_use]
-    pub const fn self_attacks() -> Self {
+    pub fn self_attacks() -> Self {
         Self::new(TriggerEvent::Attacks {
             subject: ObjectFilter::self_object(),
             mode: AttackTriggerMode::Individual {
@@ -1702,7 +1702,7 @@ impl TriggerSpec {
 
     /// Trigger when this permanent deals combat damage to a player.
     #[must_use]
-    pub const fn self_deals_combat_damage_to_player() -> Self {
+    pub fn self_deals_combat_damage_to_player() -> Self {
         Self::new(TriggerEvent::DealsDamage {
             source: ObjectFilter::self_object(),
             recipient: DamageTriggerRecipient::AnyPlayer,
@@ -1712,7 +1712,7 @@ impl TriggerSpec {
 
     /// Trigger when `player` gains or loses life.
     #[must_use]
-    pub const fn life_changed(kind: LifeChangeKind, player: PlayerRelation) -> Self {
+    pub fn life_changed(kind: LifeChangeKind, player: PlayerRelation) -> Self {
         Self::new(TriggerEvent::LifeChanged {
             kind,
             player,
@@ -1722,7 +1722,7 @@ impl TriggerSpec {
 
     /// Trigger on a player action (draw, discard, sacrifice, cycle, scry, surveil, token created).
     #[must_use]
-    pub const fn player_action(player: PlayerRelation, action: PlayerTriggerAction) -> Self {
+    pub fn player_action(player: PlayerRelation, action: PlayerTriggerAction) -> Self {
         Self::new(TriggerEvent::PlayerAction { player, action })
     }
 
@@ -1734,19 +1734,19 @@ impl TriggerSpec {
 
     /// Keyword-owned trigger event.
     #[must_use]
-    pub const fn keyword(event: TriggerKeywordEvent) -> Self {
+    pub fn keyword(event: TriggerKeywordEvent) -> Self {
         Self::new(TriggerEvent::Keyword(event))
     }
 
     /// Counter-keyword trigger (fading, vanishing, suspend, persist, undying).
     #[must_use]
-    pub const fn counter_keyword(keyword: CounterKeyword) -> Self {
+    pub fn counter_keyword(keyword: CounterKeyword) -> Self {
         Self::keyword(TriggerKeywordEvent::Counter(keyword))
     }
 
     /// Upkeep-keyword trigger (echo, cumulative upkeep, other-creatures upkeep).
     #[must_use]
-    pub const fn upkeep_keyword(keyword: UpkeepKeyword) -> Self {
+    pub fn upkeep_keyword(keyword: UpkeepKeyword) -> Self {
         Self::keyword(TriggerKeywordEvent::Upkeep(keyword))
     }
 
@@ -1758,25 +1758,25 @@ impl TriggerSpec {
 
     /// Status or physical-transition trigger on a permanent.
     #[must_use]
-    pub const fn status_changed(subject: ObjectFilter, kind: StatusTriggerKind) -> Self {
+    pub fn status_changed(subject: ObjectFilter, kind: StatusTriggerKind) -> Self {
         Self::new(TriggerEvent::StatusChanged { subject, kind })
     }
 
     /// Attack-declaration trigger.
     #[must_use]
-    pub const fn attacks(subject: ObjectFilter, mode: AttackTriggerMode) -> Self {
+    pub fn attacks(subject: ObjectFilter, mode: AttackTriggerMode) -> Self {
         Self::new(TriggerEvent::Attacks { subject, mode })
     }
 
     /// Block-declaration trigger.
     #[must_use]
-    pub const fn blocks_or_blocked(subject: ObjectFilter, kind: BlockTriggerKind) -> Self {
+    pub fn blocks_or_blocked(subject: ObjectFilter, kind: BlockTriggerKind) -> Self {
         Self::new(TriggerEvent::BlocksOrBlocked { subject, kind })
     }
 
     /// Damage-dealt trigger.
     #[must_use]
-    pub const fn deals_damage(
+    pub fn deals_damage(
         source: ObjectFilter,
         recipient: DamageTriggerRecipient,
         combat_only: bool,
@@ -1790,7 +1790,7 @@ impl TriggerSpec {
 
     /// Counter-change trigger.
     #[must_use]
-    pub const fn counters_changed(subject: ObjectFilter, kind: CounterTriggerKind) -> Self {
+    pub fn counters_changed(subject: ObjectFilter, kind: CounterTriggerKind) -> Self {
         Self::new(TriggerEvent::CountersChanged { subject, kind })
     }
 

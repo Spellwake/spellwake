@@ -37,6 +37,14 @@ import {
 } from "../../components/builder";
 import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
 import { usePageTitle } from "../../atoms/page-title";
+import { CardFace } from "../cards/CardFace";
+import {
+  eventCardPoolKey,
+  findBuilderEntryOriginElement,
+  toEventCardZoomCard,
+  toEventInspectorPreview,
+} from "./event-card-inspection";
+import { EventMediaZoomOverlay, useOriginZoom } from "./EventMediaZoom";
 import type { EventCard, LimitedColor } from "./event-types";
 import { parseParticipant, parseTableSummary } from "./tables-types";
 import * as s from "../builder/builder.css";
@@ -103,6 +111,7 @@ const COLOR_LABEL: Record<LimitedColor, string> = {
 
 type PoolEntry = {
   id: string;
+  poolKey: string;
   section: PoolSection;
   name: string;
   quantity: number;
@@ -112,6 +121,7 @@ type PoolEntry = {
   cost: readonly string[];
   faceUrl: string | null;
   artUrl: string | null;
+  card: EventCard;
 };
 
 type PoolListRow = BuilderListItem & { raw: PoolEntry };
@@ -124,17 +134,22 @@ function groupPoolToEntries(
   cards: readonly EventCard[],
   section: PoolSection,
 ): PoolEntry[] {
-  const byName = new Map<string, { sample: EventCard; count: number }>();
+  const byKey = new Map<
+    string,
+    { key: string; sample: EventCard; count: number }
+  >();
   for (const card of cards) {
-    const existing = byName.get(card.name);
+    const key = eventCardPoolKey(card);
+    const existing = byKey.get(key);
     if (existing) {
       existing.count += 1;
     } else {
-      byName.set(card.name, { sample: card, count: 1 });
+      byKey.set(key, { key, sample: card, count: 1 });
     }
   }
-  return Array.from(byName.values(), ({ sample, count }) => ({
-    id: `${section}:${sample.name}`,
+  return Array.from(byKey.values(), ({ key, sample, count }) => ({
+    id: `${section}:${key}`,
+    poolKey: key,
     section,
     name: sample.name,
     quantity: count,
@@ -144,6 +159,7 @@ function groupPoolToEntries(
     cost: sample.cost,
     faceUrl: sample.faceUrl ?? null,
     artUrl: sample.artUrl ?? null,
+    card: sample,
   }));
 }
 
@@ -279,7 +295,11 @@ export function EventDraftPage(): ReactElement {
   }, [eventId, phantom, poolSide]);
 
   const poolScrollRef = useRef<HTMLDivElement>(null);
+  const packGridRef = useRef<HTMLDivElement>(null);
   const passingLeft = packNumber !== null ? packNumber % 2 === 1 : true;
+  const zoom = useOriginZoom({
+    resetKey: `${packNumber ?? ""}|${pickNumber ?? ""}|${packVersion}`,
+  });
 
   useScrollTopOnChange(poolScrollRef, `${poolSection}|${groupBy}|${sortBy}`);
 
@@ -336,10 +356,10 @@ export function EventDraftPage(): ReactElement {
       return a.localeCompare(b);
     });
 
-    const mainCountByName = new Map<string, number>();
-    for (const entry of mainEntries) mainCountByName.set(entry.name, entry.quantity);
-    const sideCountByName = new Map<string, number>();
-    for (const entry of sideEntries) sideCountByName.set(entry.name, entry.quantity);
+    const mainCountByKey = new Map<string, number>();
+    for (const entry of mainEntries) mainCountByKey.set(entry.poolKey, entry.quantity);
+    const sideCountByKey = new Map<string, number>();
+    for (const entry of sideEntries) sideCountByKey.set(entry.poolKey, entry.quantity);
 
     return sortedLabels.map((label) => {
       const list = [...(buckets.get(label) ?? [])].sort((a, b) => {
@@ -355,11 +375,12 @@ export function EventDraftPage(): ReactElement {
         entries: list.map((entry): PoolListRow => {
           const oppositeCount =
             entry.section === "main"
-              ? (sideCountByName.get(entry.name) ?? 0)
-              : (mainCountByName.get(entry.name) ?? 0);
+              ? (sideCountByKey.get(entry.poolKey) ?? 0)
+              : (mainCountByKey.get(entry.poolKey) ?? 0);
           return {
             id: entry.id,
             name: entry.name,
+            ...(entry.card.flavorName ? { flavorName: entry.card.flavorName } : {}),
             quantity: String(entry.quantity),
             removeOnDecrease: entry.quantity <= 1,
             canIncrease: oppositeCount > 0,
@@ -550,13 +571,13 @@ export function EventDraftPage(): ReactElement {
   }, [secondsLeft]);
 
   const movePoolCopies = (
-    name: string,
+    key: string,
     from: PoolSection,
     count: number | "all",
     focusRow = false,
   ): void => {
     const sourceList = from === "main" ? poolMain : poolSide;
-    const matches = sourceList.filter((card) => card.name === name);
+    const matches = sourceList.filter((card) => eventCardPoolKey(card) === key);
     if (matches.length === 0) return;
 
     const takeCount =
@@ -574,7 +595,7 @@ export function EventDraftPage(): ReactElement {
     }
 
     if (takeCount === matches.length) {
-      const removedId = `${from}:${name}`;
+      const removedId = `${from}:${key}`;
       if (inspected?.origin === "pool" && inspected.entryId === removedId) {
         const next = findNextVisualSelection(groupedPoolEntries, removedId);
         if (next) {
@@ -598,28 +619,96 @@ export function EventDraftPage(): ReactElement {
     const moveCount: number | "all" =
       modifiers.shift || modifiers.ctrlOrMeta ? "all" : 1;
     if (direction === "left") {
-      movePoolCopies(entry.name, entry.section, moveCount);
+      movePoolCopies(entry.poolKey, entry.section, moveCount);
     } else {
       const opposite: PoolSection =
         entry.section === "main" ? "sideboard" : "main";
-      movePoolCopies(entry.name, opposite, moveCount);
+      movePoolCopies(entry.poolKey, opposite, moveCount);
     }
   };
 
-  const inspectorPreview = inspectedPackCard
-    ? {
-        url: inspectedPackCard.faceUrl ?? null,
-        name: inspectedPackCard.name,
-        typeLine: inspectedPackCard.typeLine,
-        hideFinishTag: true,
+  const poolEntryById = useMemo(
+    () => new Map(allPoolEntries.map((entry) => [entry.id, entry])),
+    [allPoolEntries],
+  );
+
+  const { openCard: openZoomCard, isOpen: isZoomOpen } = zoom;
+
+  // Right-click any pool entry to inspect directly from its rendered card/row origin.
+  useEffect(() => {
+    const container = poolScrollRef.current;
+    if (!container) return;
+    const onContextMenu = (event: MouseEvent): void => {
+      const target = event.target as HTMLElement | null;
+      const entryEl = target?.closest<HTMLElement>("[data-entry-id]");
+      const entryId = entryEl?.dataset.entryId;
+      if (!entryEl || !entryId) return;
+      const entry = poolEntryById.get(entryId);
+      if (!entry) return;
+      event.preventDefault();
+      setInspected({ origin: "pool", entryId: entry.id });
+      openZoomCard(toEventCardZoomCard(entry.card), entryEl, {
+        sourceKey: `pool:${entry.id}`,
+      });
+    };
+    container.addEventListener("contextmenu", onContextMenu);
+    return () => container.removeEventListener("contextmenu", onContextMenu);
+  }, [openZoomCard, poolEntryById]);
+
+  // Keyboard `I` inspects the currently selected pack or pool card from its real DOM rect.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
+      if (event.key.toLowerCase() !== "i") return;
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
       }
+      if (
+        confirmDrop ||
+        isZoomOpen ||
+        document.querySelector('[role="dialog"], [role="alertdialog"], dialog[open]')
+      ) {
+        return;
+      }
+      if (inspectedPackCard) {
+        const escaped =
+          typeof CSS !== "undefined" && typeof CSS.escape === "function"
+            ? CSS.escape(inspectedPackCard.id)
+            : inspectedPackCard.id.replace(/["\\]/g, "\\$&");
+        const sourceEl =
+          packGridRef.current?.querySelector<HTMLElement>(
+            `[data-pack-card-id="${escaped}"]`,
+          ) ?? null;
+        event.preventDefault();
+        openZoomCard(toEventCardZoomCard(inspectedPackCard), sourceEl, {
+          sourceKey: `pack:${inspectedPackCard.id}`,
+        });
+      } else if (inspectedPoolEntry) {
+        const sourceEl = findBuilderEntryOriginElement(
+          poolScrollRef.current,
+          inspectedPoolEntry.id,
+        );
+        event.preventDefault();
+        openZoomCard(toEventCardZoomCard(inspectedPoolEntry.card), sourceEl, {
+          sourceKey: `pool:${inspectedPoolEntry.id}`,
+        });
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [confirmDrop, inspectedPackCard, inspectedPoolEntry, isZoomOpen, openZoomCard]);
+
+  const inspectorPreview = inspectedPackCard
+    ? toEventInspectorPreview(inspectedPackCard)
     : inspectedPoolEntry
-      ? {
-          url: inspectedPoolEntry.faceUrl,
-          name: inspectedPoolEntry.name,
-          typeLine: inspectedPoolEntry.typeLine,
-          hideFinishTag: true,
-        }
+      ? toEventInspectorPreview(inspectedPoolEntry.card)
       : null;
 
   const inspectorBackdropUrl = inspectedPackCard
@@ -808,7 +897,7 @@ export function EventDraftPage(): ReactElement {
               inspectedPoolEntry.section === "main" ? "sideboard" : "main";
             const oppositeCount = (
               oppositeSection === "main" ? poolMain : poolSide
-            ).filter((c) => c.name === inspectedPoolEntry.name).length;
+            ).filter((c) => eventCardPoolKey(c) === inspectedPoolEntry.poolKey).length;
             return (
               <>
                 <QuantityControl
@@ -820,13 +909,13 @@ export function EventDraftPage(): ReactElement {
                   removeOnDecrease={inspectedPoolEntry.quantity <= 1}
                   onDecrease={() =>
                     movePoolCopies(
-                      inspectedPoolEntry.name,
+                      inspectedPoolEntry.poolKey,
                       inspectedPoolEntry.section,
                       1,
                     )
                   }
                   onIncrease={() =>
-                    movePoolCopies(inspectedPoolEntry.name, oppositeSection, 1)
+                    movePoolCopies(inspectedPoolEntry.poolKey, oppositeSection, 1)
                   }
                 />
                 <div className={s.moves}>
@@ -835,7 +924,7 @@ export function EventDraftPage(): ReactElement {
                     aria-label={`Move every copy to ${inspectedPoolEntry.section === "main" ? "Sideboard" : "Main"}`}
                     onClick={() =>
                       movePoolCopies(
-                        inspectedPoolEntry.name,
+                        inspectedPoolEntry.poolKey,
                         inspectedPoolEntry.section,
                         "all",
                       )
@@ -883,6 +972,7 @@ export function EventDraftPage(): ReactElement {
         <div className={s.draftPackScroll} role="region" aria-label="Pack cards">
           <AnimatePresence mode="wait" initial={false}>
             <motion.div
+              ref={packGridRef}
               key={`${packNumber}-${pickNumber}-${packVersion}`}
               className={s.draftPackGrid}
               initial={{ opacity: 0, x: passingLeft ? 24 : -24 }}
@@ -906,11 +996,19 @@ export function EventDraftPage(): ReactElement {
                     key={card.id}
                     type="button"
                     className={s.draftCardBtn}
+                    data-pack-card-id={card.id}
                     data-selected={isPicked || undefined}
                     data-burn={isBurned || undefined}
                     aria-label={`${card.name}${badgeText ? `, marked ${badgeText}` : ""}`}
                     aria-pressed={isPicked || isBurned}
                     onClick={() => handlePackCardClick(card)}
+                    onContextMenu={(event) => {
+                      event.preventDefault();
+                      setInspected({ origin: "pack", cardId: card.id });
+                      zoom.openCard(toEventCardZoomCard(card), event.currentTarget, {
+                        sourceKey: `pack:${card.id}`,
+                      });
+                    }}
                     onDoubleClick={() => {
                       if (pickMode === "one_pick") {
                         void commitSelection([card.id], null);
@@ -923,15 +1021,22 @@ export function EventDraftPage(): ReactElement {
                       }
                     }}
                   >
-                    {card.faceUrl && (
-                      <img
-                        className={s.draftCardImg}
-                        src={card.faceUrl}
-                        alt={card.name}
-                        loading="eager"
-                        decoding="async"
-                      />
-                    )}
+                    <CardFace
+                      url={card.faceUrl ?? null}
+                      name={card.name}
+                      finish={card.finish}
+                      setCode={card.setCode}
+                      layout={card.layout}
+                      collectorNumber={card.collectorNumber}
+                      promoTypes={card.promoTypes}
+                      neonColor={card.neonColor}
+                      patternKind={card.patternKind}
+                      serialNumber={card.serialNumber}
+                      borderColor={card.borderColor}
+                      squareCorners={card.squareCorners}
+                      hideFinishTag
+                      loading="eager"
+                    />
                     {badgeText && (
                       <span
                         className={s.draftCardBadge}
@@ -1009,6 +1114,7 @@ export function EventDraftPage(): ReactElement {
             : "No cards in Sideboard"
         }
       />
+      <EventMediaZoomOverlay zoom={zoom} />
     </BuilderShell>
   );
 }

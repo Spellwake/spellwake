@@ -293,7 +293,7 @@ fn lab_rats_uses_printed_buyback_and_only_successful_resolution_creates_a_rat() 
         panic!("sorcery")
     };
     assert_eq!(spell.cost, ManaCost::one(ManaType::Black));
-    assert_eq!(spell.body.target, BodyTarget::None);
+    assert_eq!(*spell.body.target, BodyTarget::None);
     assert_eq!(
         &rats.program.additional_cast_costs,
         &[AdditionalCastCost::Buyback(ManaCost::generic(4.into())),]
@@ -473,7 +473,7 @@ fn merciless_executioner_collects_apnap_choices_before_one_sacrifice_batch() {
             matches!(trigger.kind(), StackKind::TriggeredAbility { source } if source.id() == physical(&entered, 1).id())
         );
         assert_eq!(
-            entered.execution().stack_body(trigger.id()).unwrap().target,
+            *entered.execution().stack_body(trigger.id()).unwrap().target,
             BodyTarget::None
         );
         let selecting = round(entered).into_state();

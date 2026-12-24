@@ -58,6 +58,12 @@ import {
 } from "../../cosmetics/connected-cosmetics";
 import type { DefaultSelection } from "../../cosmetics/cosmetic-sources";
 import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
+import {
+  findBuilderEntryOriginElement,
+  toEventCardZoomCard,
+  toEventInspectorPreview,
+} from "./event-card-inspection";
+import { EventMediaZoomOverlay, useOriginZoom } from "./EventMediaZoom";
 import type {
   BasicLandSpec,
   EventCard,
@@ -175,6 +181,8 @@ type LimitedEntry = {
   faceUrl: string | null;
   backUrl?: string | null;
   artUrl: string | null;
+  card?: EventCard;
+  printing?: PrintingChoice | null;
 };
 
 type LimitedListRow = BuilderListItem & { raw: LimitedEntry };
@@ -182,6 +190,8 @@ type LimitedListRow = BuilderListItem & { raw: LimitedEntry };
 type BasicSearchRow = CardSearchItem & {
   spec: BasicLandSpec;
   artUrl: string | null;
+  printing: PrintingChoice | null;
+  registeredCard: EventCard | null;
 };
 
 type Selection =
@@ -190,10 +200,17 @@ type Selection =
 
 function buildBasicSearchRows(
   printings: Partial<Record<BasicSymbol, PrintingChoice>>,
-  registeredFaces: ReadonlyMap<string, string>,
+  defaultFaces: ReadonlyMap<string, string> | undefined,
+  registeredBasics: ReadonlyMap<string, EventCard>,
 ): BasicSearchRow[] {
   return BASIC_LANDS.map((spec) => {
-    const faceUrl = printings[spec.symbol]?.faceUrl ?? registeredFaces.get(spec.name) ?? null;
+    const printing = printings[spec.symbol] ?? null;
+    const registeredCard = registeredBasics.get(spec.name) ?? null;
+    const faceUrl =
+      printing?.faceUrl ??
+      registeredCard?.faceUrl ??
+      defaultFaces?.get(spec.name) ??
+      null;
     const artUrl = faceUrl
       ? faceUrl.replace(
           /\/(small|normal|large|png|border_crop)\/(front|back)\//,
@@ -208,6 +225,8 @@ function buildBasicSearchRows(
       faceUrl,
       cost: [],
       spec,
+      printing,
+      registeredCard,
     };
   });
 }
@@ -237,8 +256,11 @@ function groupCardsToEntries(
     color: sample.color,
     typeLine: sample.typeLine,
     cost: sample.cost,
+    layout: sample.layout ?? null,
     faceUrl: sample.faceUrl ?? null,
+    backUrl: sample.backUrl ?? null,
     artUrl: sample.artUrl ?? null,
+    card: sample,
   }));
 }
 
@@ -352,7 +374,9 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
   const [basicPrintings, setBasicPrintings] = useState<
     Partial<Record<BasicSymbol, PrintingChoice>>
   >({});
-  const [registeredFaces, setRegisteredFaces] = useState<ReadonlyMap<string, string>>(new Map());
+  const [registeredBasics, setRegisteredBasics] = useState<
+    ReadonlyMap<string, EventCard>
+  >(new Map());
   const [initialBetweenRoundsKey, setInitialBetweenRoundsKey] = useState<string | null>(null);
 
   const deckSnapshotKey = (
@@ -384,11 +408,11 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
     const cards = parseHubDeckCards(eventDetailQuery.data.myDeck);
     const main = registeredSection(cards.main);
     const side = registeredSection(cards.sideboard);
-    const faces = new Map<string, string>();
+    const basicMeta = new Map<string, EventCard>();
     for (const card of [...cards.sideboard, ...cards.main]) {
-      if (card.faceUrl && BASIC_LAND_BY_NAME.has(card.name)) faces.set(card.name, card.faceUrl);
+      if (BASIC_LAND_BY_NAME.has(card.name)) basicMeta.set(card.name, card);
     }
-    setRegisteredFaces(faces);
+    setRegisteredBasics(basicMeta);
     setMainboard(main.pool);
     setSideboard(side.pool);
     setBasics(main.basics);
@@ -505,15 +529,9 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
     return () => window.clearInterval(timer);
   }, [secondsLeft === null]);
 
-  const effectiveBasicFaces = useMemo(() => {
-    const merged = new Map<string, string>(defaultBasicFaces);
-    for (const [name, url] of registeredFaces) merged.set(name, url);
-    return merged;
-  }, [defaultBasicFaces, registeredFaces]);
-
   const allBasicSearchRows = useMemo(
-    () => buildBasicSearchRows(basicPrintings, effectiveBasicFaces),
-    [basicPrintings, effectiveBasicFaces],
+    () => buildBasicSearchRows(basicPrintings, defaultBasicFaces, registeredBasics),
+    [basicPrintings, defaultBasicFaces, registeredBasics],
   );
   const filteredBasicRows = useMemo(() => {
     const q = basicQuery.trim().toLowerCase();
@@ -529,7 +547,7 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
     const drafted = groupCardsToEntries(mainboard, "main");
     const basicEntries: LimitedEntry[] = allBasicSearchRows.filter(
       ({ spec }) => basics[spec.symbol] > 0,
-    ).map(({ spec: land, faceUrl, artUrl }) => {
+    ).map(({ spec: land, faceUrl, artUrl, printing, registeredCard }) => {
       return {
         id: `main:basic:${land.symbol}`,
         section: "main",
@@ -543,8 +561,12 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
         color: "L",
         typeLine: `Basic Land — ${land.name}`,
         cost: [],
+        layout: printing?.layout ?? registeredCard?.layout ?? null,
         faceUrl,
+        backUrl: printing?.backUrl ?? registeredCard?.backUrl ?? null,
         artUrl,
+        ...(registeredCard && !printing ? { card: registeredCard } : {}),
+        printing,
       };
     });
     return [...drafted, ...basicEntries];
@@ -554,7 +576,7 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
     const drafted = groupCardsToEntries(sideboard, "sideboard");
     const basicEntries: LimitedEntry[] = allBasicSearchRows.filter(
       ({ spec }) => sideBasics[spec.symbol] > 0,
-    ).map(({ spec: land, faceUrl, artUrl }) => {
+    ).map(({ spec: land, faceUrl, artUrl, printing, registeredCard }) => {
       return {
         id: `sideboard:basic:${land.symbol}`,
         section: "sideboard",
@@ -568,8 +590,12 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
         color: "L",
         typeLine: `Basic Land — ${land.name}`,
         cost: [],
+        layout: printing?.layout ?? registeredCard?.layout ?? null,
         faceUrl,
+        backUrl: printing?.backUrl ?? registeredCard?.backUrl ?? null,
         artUrl,
+        ...(registeredCard && !printing ? { card: registeredCard } : {}),
+        printing,
       };
     });
     return [...drafted, ...basicEntries];
@@ -647,6 +673,11 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
           return {
             id: entry.id,
             name: entry.name,
+            ...(entry.card?.flavorName
+              ? { flavorName: entry.card.flavorName }
+              : entry.printing?.flavorName
+                ? { flavorName: entry.printing.flavorName }
+                : {}),
             quantity: String(entry.quantity),
             removeOnDecrease: entry.quantity <= 1,
             canIncrease: entry.isBasic
@@ -933,8 +964,188 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
     }
   };
 
+  const zoom = useOriginZoom({
+    resetKey: `${section}|${match ? "match" : eventId ?? "local"}`,
+  });
+  const { openCard: openZoomCard, isOpen: isZoomOpen } = zoom;
+
+  const entryById = useMemo(
+    () => new Map(allEntries.map((entry) => [entry.id, entry])),
+    [allEntries],
+  );
+
+  const zoomCardForEntry = (entry: LimitedEntry) =>
+    entry.card
+      ? toEventCardZoomCard(entry.card)
+      : toEventCardZoomCard({
+          name: entry.name,
+          faceUrl: entry.faceUrl,
+          backUrl: entry.printing?.backUrl ?? entry.backUrl ?? null,
+          finish: entry.printing?.finish ?? null,
+          setCode: entry.printing?.setCode ?? null,
+          collectorNumber: entry.printing?.collectorNumber ?? null,
+          layout: entry.printing?.layout ?? entry.layout ?? null,
+          typeLine: entry.typeLine,
+          promoTypes: entry.printing?.promoTypes ?? null,
+        });
+
+  const zoomCardForBasicRow = (row: BasicSearchRow) =>
+    row.registeredCard && !row.printing
+      ? toEventCardZoomCard(row.registeredCard)
+      : toEventCardZoomCard({
+          name: row.name,
+          faceUrl: row.faceUrl,
+          backUrl: row.printing?.backUrl ?? null,
+          finish: row.printing?.finish ?? null,
+          setCode: row.printing?.setCode ?? null,
+          collectorNumber: row.printing?.collectorNumber ?? null,
+          layout: row.printing?.layout ?? null,
+          typeLine: row.type,
+          promoTypes: row.printing?.promoTypes ?? null,
+        });
+
+  // Right-click any deck/sideboard entry to inspect directly from its rendered card/row origin.
+  useEffect(() => {
+    const container = deckScrollRef.current;
+    if (!container) return;
+    const onContextMenu = (event: MouseEvent): void => {
+      const target = event.target as HTMLElement | null;
+      const entryEl = target?.closest<HTMLElement>("[data-entry-id]");
+      const entryId = entryEl?.dataset.entryId;
+      if (!entryEl || !entryId) return;
+      const entry = entryById.get(entryId);
+      if (!entry) return;
+      event.preventDefault();
+      setQuantityDraft(null);
+      setQuantityError(null);
+      setSelection({ origin: "deck", entryId: entry.id });
+      openZoomCard(zoomCardForEntry(entry), entryEl, {
+        sourceKey: `deck:${entry.id}`,
+      });
+    };
+    container.addEventListener("contextmenu", onContextMenu);
+    return () => container.removeEventListener("contextmenu", onContextMenu);
+  }, [entryById, openZoomCard]);
+
+  const oppositeSearchEntries = useMemo(
+    () =>
+      (section === "main" ? sideEntries : mainEntries).filter((entry) =>
+        entry.name.toLowerCase().includes(basicQuery.trim().toLowerCase()),
+      ),
+    [basicQuery, mainEntries, section, sideEntries],
+  );
+
+  // Right-click any sideboard/opposite-section or basic-land search row to inspect from its actual DOM origin.
+  useEffect(() => {
+    const container = searchListRef.current;
+    if (!container) return;
+    const onContextMenu = (event: MouseEvent): void => {
+      const target = event.target as HTMLElement | null;
+      const rowEl = target?.closest<HTMLElement>("[data-search-idx]");
+      const rawIdx = rowEl?.dataset.searchIdx;
+      if (!rowEl || rawIdx === undefined) return;
+      const idx = Number.parseInt(rawIdx, 10);
+      if (!Number.isInteger(idx) || idx < 0) return;
+      if (match) {
+        const entry = oppositeSearchEntries[idx];
+        if (!entry) return;
+        event.preventDefault();
+        setQuantityDraft(null);
+        setQuantityError(null);
+        setSelection({ origin: "deck", entryId: entry.id });
+        openZoomCard(zoomCardForEntry(entry), rowEl, {
+          sourceKey: `sideboard-search:${entry.id}`,
+        });
+      } else {
+        const row = filteredBasicRows[idx];
+        if (!row) return;
+        event.preventDefault();
+        setQuantityDraft(null);
+        setQuantityError(null);
+        setSelection({ origin: "basic", symbol: row.spec.symbol });
+        openZoomCard(zoomCardForBasicRow(row), rowEl, {
+          sourceKey: `basic:${row.id}`,
+        });
+      }
+    };
+    container.addEventListener("contextmenu", onContextMenu);
+    return () => container.removeEventListener("contextmenu", onContextMenu);
+  }, [filteredBasicRows, match, openZoomCard, oppositeSearchEntries]);
+
+  // Keyboard `I` inspects the selected deck/sideboard card directly from its real DOM origin.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
+      if (event.key.toLowerCase() !== "i") return;
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (
+        isShellModalOpen ||
+        confirmDrop ||
+        isZoomOpen ||
+        document.querySelector('[role="dialog"], [role="alertdialog"], dialog[open]')
+      ) {
+        return;
+      }
+      if (selectedEntry) {
+        const deckEl = findBuilderEntryOriginElement(
+          deckScrollRef.current,
+          selectedEntry.id,
+        );
+        const oppIdx = match
+          ? oppositeSearchEntries.findIndex((e) => e.id === selectedEntry.id)
+          : -1;
+        const sourceEl =
+          deckEl ??
+          (oppIdx >= 0
+            ? (searchListRef.current?.querySelector<HTMLElement>(
+                `[data-search-idx="${oppIdx}"]`,
+              ) ?? null)
+            : null);
+        event.preventDefault();
+        openZoomCard(zoomCardForEntry(selectedEntry), sourceEl, {
+          sourceKey: `deck:${selectedEntry.id}`,
+        });
+      } else if (selectedBasicRow) {
+        const basicIdx = filteredBasicRows.findIndex(
+          (row) => row.spec.symbol === selectedBasicRow.spec.symbol,
+        );
+        const sourceEl =
+          basicIdx >= 0
+            ? (searchListRef.current?.querySelector<HTMLElement>(
+                `[data-search-idx="${basicIdx}"]`,
+              ) ?? null)
+            : null;
+        event.preventDefault();
+        openZoomCard(zoomCardForBasicRow(selectedBasicRow), sourceEl, {
+          sourceKey: `basic:${selectedBasicRow.id}`,
+        });
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    confirmDrop,
+    filteredBasicRows,
+    isShellModalOpen,
+    isZoomOpen,
+    match,
+    openZoomCard,
+    oppositeSearchEntries,
+    selectedBasicRow,
+    selectedEntry,
+  ]);
+
   useBuilderArrowNavigation<LimitedListRow>({
-    disabled: isShellModalOpen,
+    disabled: isShellModalOpen || isZoomOpen,
     view,
     groups: groupedEntries,
     selectedEntryId: selection?.origin === "deck" ? selection.entryId : null,
@@ -958,21 +1169,33 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
   });
 
   const inspectorPreview = selectedEntry
-    ? {
-        url: selectedEntry.faceUrl,
-        backUrl: selectedEntry.backUrl ?? null,
-        name: selectedEntry.name,
-        layout: selectedEntry.layout ?? null,
-        typeLine: selectedEntry.typeLine,
-        hideFinishTag: true,
-      }
+    ? selectedEntry.card
+      ? toEventInspectorPreview(selectedEntry.card)
+      : toEventInspectorPreview({
+          name: selectedEntry.name,
+          faceUrl: selectedEntry.faceUrl,
+          backUrl: selectedEntry.printing?.backUrl ?? selectedEntry.backUrl ?? null,
+          finish: selectedEntry.printing?.finish ?? null,
+          setCode: selectedEntry.printing?.setCode ?? null,
+          collectorNumber: selectedEntry.printing?.collectorNumber ?? null,
+          layout: selectedEntry.printing?.layout ?? selectedEntry.layout ?? null,
+          typeLine: selectedEntry.typeLine,
+          promoTypes: selectedEntry.printing?.promoTypes ?? null,
+        })
     : selectedBasicRow
-      ? {
-          url: selectedBasicRow.faceUrl,
-          name: selectedBasicRow.name,
-          typeLine: selectedBasicRow.type,
-          hideFinishTag: true,
-        }
+      ? selectedBasicRow.registeredCard && !selectedBasicRow.printing
+        ? toEventInspectorPreview(selectedBasicRow.registeredCard)
+        : toEventInspectorPreview({
+            name: selectedBasicRow.name,
+            faceUrl: selectedBasicRow.faceUrl,
+            backUrl: selectedBasicRow.printing?.backUrl ?? null,
+            finish: selectedBasicRow.printing?.finish ?? null,
+            setCode: selectedBasicRow.printing?.setCode ?? null,
+            collectorNumber: selectedBasicRow.printing?.collectorNumber ?? null,
+            layout: selectedBasicRow.printing?.layout ?? null,
+            typeLine: selectedBasicRow.type,
+            promoTypes: selectedBasicRow.printing?.promoTypes ?? null,
+          })
       : null;
 
   const inspectorBackdropUrl =
@@ -1506,9 +1729,10 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
           onQueryChange={setBasicQuery}
           filters={null}
           state="ready"
-          results={(section === "main" ? sideEntries : mainEntries)
-            .filter((entry) => entry.name.toLowerCase().includes(basicQuery.trim().toLowerCase()))
-            .map((entry) => ({ ...entry, type: `${entry.quantity} × ${entry.typeLine || entry.name}` }))}
+          results={oppositeSearchEntries.map((entry) => ({
+            ...entry,
+            type: `${entry.quantity} × ${entry.typeLine || entry.name}`,
+          }))}
           selectedId={selection?.origin === "deck" ? selection.entryId : null}
           searchWrapRef={searchWrapRef}
           searchListRef={searchListRef}
@@ -1587,6 +1811,7 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
         }}
       />
       )}
+      <EventMediaZoomOverlay zoom={zoom} />
     </BuilderShell>
   );
 }

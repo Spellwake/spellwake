@@ -1,4 +1,5 @@
 import {
+  memo,
   useCallback,
   useDeferredValue,
   useEffect,
@@ -34,7 +35,6 @@ import {
   InspectorStage,
   SplitStageSkeleton,
   stageStyles,
-  tiltHoverHandlers,
   useImageFoldReady,
 } from "../../components/stage";
 import {
@@ -50,9 +50,11 @@ import {
   SORTS,
   type CardQuery,
   type CardsSource,
+  type OwnedCard,
   type OwnedPrinting,
   type SortKey,
 } from "../../collection/card-sources";
+import { isFoilFinish } from "../../cosmetics/card-foils";
 import { useNewCollectionItems } from "../../collection/use-new-collection-items";
 import { useArrival } from "../../lib/arrival";
 import { useShellLayout } from "../../lib/display-scale";
@@ -64,6 +66,12 @@ import { CardFace, type ArtState } from "./CardFace";
 import { CardFilters } from "./CardFilters";
 import { FilterPanel } from "./FilterPanel";
 import { CardInspector } from "./CardInspector";
+import { cardTileTiltHandlers } from "./card-tilt";
+import {
+  resolveCardFlipPreview,
+  useContentWarningBlurred,
+} from "./card-preview-policy";
+import { CardZoomOverlay, type CardZoomCard } from "./CardZoomOverlay";
 import * as s from "./cards.css";
 
 const ART_FAILED = "Couldn’t load card artwork.";
@@ -93,6 +101,158 @@ const queryParsers = {
   printing: parseAsString,
 };
 
+function buildCollectionZoomCard(
+  card: OwnedCard,
+  printing: OwnedPrinting,
+): CardZoomCard {
+  const display = resolveCardDisplayName(card.name, printing.flavorName);
+  const flip = resolveCardFlipPreview({
+    url: printing.faceUrl,
+    backUrl: printing.backUrl,
+    layout: printing.layout,
+    rulesText: card.rules,
+    name: card.name,
+  });
+  return {
+    url: printing.faceUrl,
+    backUrl: flip.backUrl,
+    name: display.inlineText,
+    rulesText: card.rules,
+    finish: printing.finish,
+    setCode: printing.setCode,
+    collectorNumber: printing.number,
+    layout: flip.layout,
+    typeLine: card.type,
+    promoTypes: printing.promoTypes,
+    serialNumber: printing.serialNumber,
+    borderColor: printing.borderColor,
+    squareCorners: printing.squareCorners,
+  };
+}
+
+interface CollectionTileProps {
+  card: OwnedCard;
+  shown: OwnedPrinting;
+  index: number;
+  isCompact: boolean;
+  isChosen: boolean;
+  isNew: boolean;
+  arrivalDelay: number | null;
+  onDismissNew: (id: string) => void;
+  onActivateTile: (
+    card: OwnedCard,
+    shown: OwnedPrinting,
+    tileFaceEl: HTMLElement | null,
+    forceZoom: boolean,
+  ) => void;
+}
+
+const CollectionCardTile = memo(function CollectionCardTile({
+  card,
+  shown,
+  index,
+  isCompact,
+  isChosen,
+  isNew,
+  arrivalDelay,
+  onDismissNew,
+  onActivateTile,
+}: CollectionTileProps): ReactElement {
+  const display = resolveCardDisplayName(card.name, shown.flavorName);
+  // Foil cards own their 3D pointer tilt inside `FoilCardCanvas` via the same
+  // `@spellwake/game-scene/physical-card` math, so disable CSS tile tilt on
+  // foils to guarantee zero double-tilt.
+  const isFoil = isFoilFinish(
+    shown.finish,
+    shown.promoTypes,
+    shown.serialNumber,
+  );
+  const tiltHandlers = useMemo(
+    () => cardTileTiltHandlers({ scale: 1.035, disabled: isFoil }),
+    [isFoil],
+  );
+
+  const findFaceElement = (target: HTMLButtonElement): HTMLElement | null =>
+    target.querySelector<HTMLElement>("[data-card-face]");
+
+  return (
+    <motion.li
+      initial={
+        arrivalDelay === null ? false : { opacity: 0, y: m.travel / 2 }
+      }
+      animate={{ opacity: 1, y: 0 }}
+      transition={{
+        duration: m.duration.scene,
+        ease: m.ease.arrive,
+        delay: arrivalDelay ?? 0,
+      }}
+    >
+      <button
+        type="button"
+        className={s.tile}
+        data-card={card.id}
+        data-card-tile=""
+        // Without a side inspector a tile opens its card instead of staying chosen.
+        {...(isCompact ? {} : { "aria-pressed": isChosen })}
+        aria-label={`${display.inlineText}, ${card.isUnlimitedBasic ? "Unlimited copies" : copiesLabel(card.copies)}${card.printings.length > 1 ? `, ${card.printings.length} printings` : ""}`}
+        onPointerEnter={() => onDismissNew(card.id)}
+        onClick={(event) => {
+          onDismissNew(card.id);
+          onActivateTile(
+            card,
+            shown,
+            findFaceElement(event.currentTarget),
+            false,
+          );
+        }}
+        onDoubleClick={(event) => {
+          if (isCompact) return;
+          onDismissNew(card.id);
+          onActivateTile(
+            card,
+            shown,
+            findFaceElement(event.currentTarget),
+            true,
+          );
+        }}
+        {...tiltHandlers}
+      >
+        <span className={s.tileFace}>
+          {isNew && (
+            <NotificationDot
+              placement="corner"
+              size="lg"
+              className={s.newCardDot}
+            />
+          )}
+          <CardFace
+            url={shown.faceUrl}
+            name={display.inlineText}
+            finish={shown.finish}
+            setCode={shown.setCode}
+            collectorNumber={shown.number}
+            layout={shown.layout}
+            promoTypes={shown.promoTypes}
+            serialNumber={shown.serialNumber}
+            borderColor={shown.borderColor}
+            squareCorners={shown.squareCorners}
+            loading={index < 12 ? "eager" : "lazy"}
+          />
+          <span className={s.count} aria-hidden="true">
+            {card.isUnlimitedBasic ? "×∞" : `×${card.copies}`}
+          </span>
+        </span>
+        <span className={s.caption} aria-hidden="true">
+          <span className={s.name}>{display.primary}</span>
+          {display.oracleSubtitle && (
+            <span className={s.oracleSubtitle}>{display.oracleSubtitle}</span>
+          )}
+        </span>
+      </button>
+    </motion.li>
+  );
+});
+
 /**
  * Collection Cards: every owned card once, with its total copies, narrowed by
  * search and filters and ordered by the chosen sort. The inspector shows the
@@ -104,11 +264,16 @@ export function CardsPage({ source }: { source: CardsSource }): ReactElement {
   const [filterKey, resetDrafts] = useReducer((key: number) => key + 1, 0);
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [isInspecting, setIsInspecting] = useState(false);
+  const [promotedZoom, setPromotedZoom] = useState<{
+    card: CardZoomCard;
+    sourceElement: HTMLElement | null;
+  } | null>(null);
   const [dismissed, setDismissed] = useState<string | null>(null);
   const [artFailed, setArtFailed] = useState(false);
   const searchRegion = useRef<HTMLDivElement>(null);
   const filtersButton = useRef<HTMLButtonElement>(null);
   const scrollRegion = useRef<HTMLDivElement>(null);
+  const inspectorContainerRef = useRef<HTMLDivElement>(null);
 
   const ready = source.status === "ready" ? source : null;
   const facets = ready?.facets;
@@ -146,7 +311,8 @@ export function CardsPage({ source }: { source: CardsSource }): ReactElement {
   );
   const sets = useMemo(() => ownedSets(ready?.cards ?? []), [ready]);
   const cardInventoryEntries = useMemo(
-    () => (ready?.cards ?? []).map((card) => ({ id: card.id, count: card.copies })),
+    () =>
+      (ready?.cards ?? []).map((card) => ({ id: card.id, count: card.copies })),
     [ready?.cards],
   );
   const { newIds: newCardIds, dismissItem: dismissNewCard } =
@@ -165,6 +331,9 @@ export function CardsPage({ source }: { source: CardsSource }): ReactElement {
     chosen?.card.printings.find((p) => p.id === params.printing) ??
     chosen?.printing ??
     null;
+  const isChosenContentWarningBlurred = useContentWarningBlurred(
+    chosen?.card.name ?? "",
+  );
 
   const update = useCallback(
     (next: Partial<CardQuery>) => {
@@ -233,6 +402,92 @@ export function CardsPage({ source }: { source: CardsSource }): ReactElement {
     (state: ArtState) => state === "failed" && setArtFailed(true),
     [],
   );
+
+  const chosenIdRef = useRef(chosenId);
+  chosenIdRef.current = chosenId;
+
+  const handleActivateTile = useCallback(
+    (
+      card: OwnedCard,
+      shown: OwnedPrinting,
+      tileFaceEl: HTMLElement | null,
+      forceZoom: boolean,
+    ) => {
+      void setParams({ card: card.id, printing: null });
+      if (isCompact) {
+        setIsInspecting(true);
+        return;
+      }
+      if ((forceZoom || card.id === chosenIdRef.current) && shown.faceUrl) {
+        setPromotedZoom({
+          card: buildCollectionZoomCard(card, shown),
+          sourceElement: tileFaceEl,
+        });
+      }
+    },
+    [isCompact, setParams],
+  );
+
+  // Keyboard inspection (`I`) lifts the selected card directly from its actual
+  // originating tile element (or inspector stage when viewing an alternate printing).
+  useEffect(() => {
+    if (isCompact || !chosen || !printing || isFilterOpen || promotedZoom) {
+      return;
+    }
+    const handleKeyDown = (event: KeyboardEvent): void => {
+      if (
+        event.defaultPrevented ||
+        event.repeat ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.altKey
+      ) {
+        return;
+      }
+      if (event.key.toLowerCase() !== "i") return;
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (
+        document.querySelector(
+          '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]',
+        )
+      ) {
+        return;
+      }
+      if (!printing.faceUrl) return;
+      event.preventDefault();
+      const usingTilePrinting = printing.id === chosen.printing.id;
+      const tileFaceEl = usingTilePrinting
+        ? (scrollRegion.current?.querySelector<HTMLElement>(
+            `[data-card="${CSS.escape(chosen.card.id)}"] [data-card-face]`,
+          ) ?? null)
+        : null;
+      if (tileFaceEl) {
+        setPromotedZoom({
+          card: buildCollectionZoomCard(chosen.card, printing),
+          sourceElement: tileFaceEl,
+        });
+        return;
+      }
+      // Delegate to the active inspector CardPreviewStage so it preserves
+      // rotation/flip sync and unmounts its live foil stage cleanly.
+      const inspectorFrameEl =
+        inspectorContainerRef.current?.querySelector<HTMLElement>(
+          '[data-card-preview-frame="active"]',
+        ) ?? null;
+      inspectorFrameEl?.click();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isCompact, chosen, printing, isFilterOpen, promotedZoom]);
 
   const count = activeFilterCount(query);
   const chips = buildCardFilterChips(query, sets, update);
@@ -354,120 +609,79 @@ export function CardsPage({ source }: { source: CardsSource }): ReactElement {
               : stageStyles.splitGridSolo
           }
         >
-        {matches.length > 0 ? (
-          <div
-            ref={scrollRegion}
-            className={stageStyles.scroll}
-            role="region"
-            aria-label="Card gallery"
-            tabIndex={-1}
-          >
-            <ul className={s.grid}>
-              {matches.map(({ card, printing: shown }, index) => {
-                const display = resolveCardDisplayName(
-                  card.name,
-                  shown.flavorName,
-                );
-                return (
-                <motion.li key={card.id} {...arrival.item(index)}>
-                  <button
-                    type="button"
-                    className={s.tile}
-                    data-card={card.id}
-                    // Without a side inspector a tile opens its card instead of staying chosen.
-                    {...(isCompact
-                      ? {}
-                      : { "aria-pressed": card.id === chosen?.card.id })}
-                    aria-label={`${display.inlineText}, ${card.isUnlimitedBasic ? "Unlimited copies" : copiesLabel(card.copies)}${card.printings.length > 1 ? `, ${card.printings.length} printings` : ""}`}
-                    onPointerEnter={() => dismissNewCard(card.id)}
-                    onClick={() => {
-                      dismissNewCard(card.id);
-                      void setParams({ card: card.id, printing: null });
-                      if (isCompact) setIsInspecting(true);
-                    }}
-                    {...tiltHoverHandlers({ maxX: 10, maxY: 12, scale: 1.035 })}
-                  >
-                    <span className={s.tileFace}>
-                      {newCardIds.has(card.id) && (
-                        <NotificationDot
-                          placement="corner"
-                          size="lg"
-                          className={s.newCardDot}
-                        />
-                      )}
-                      <CardFace
-                        url={shown.faceUrl}
-                        name={display.inlineText}
-                        finish={shown.finish}
-                        setCode={shown.setCode}
-                        collectorNumber={shown.number}
-                        layout={shown.layout}
-                        promoTypes={shown.promoTypes}
-                        serialNumber={shown.serialNumber}
-                        borderColor={shown.borderColor}
-                        squareCorners={shown.squareCorners}
-                        loading={index < 12 ? "eager" : "lazy"}
-                      />
-                      <span className={s.count} aria-hidden="true">
-                        {card.isUnlimitedBasic ? "×∞" : `×${card.copies}`}
-                      </span>
-                    </span>
-                    <span className={s.caption} aria-hidden="true">
-                      <span className={s.name}>{display.primary}</span>
-                      {display.oracleSubtitle && (
-                        <span className={s.oracleSubtitle}>
-                          {display.oracleSubtitle}
-                        </span>
-                      )}
-                    </span>
-                  </button>
-                </motion.li>
-                );
-              })}
-            </ul>
-            {ready?.isAppending && (
-              <EmblemLoader label="Loading more cards" size="sm" />
-            )}
-          </div>
-        ) : (
-          <StageEmpty>
-            {source.status === "signed-out" ||
+          {matches.length > 0 ? (
+            <div
+              ref={scrollRegion}
+              className={stageStyles.scroll}
+              role="region"
+              aria-label="Card gallery"
+              tabIndex={-1}
+            >
+              <ul className={s.grid}>
+                {matches.map(({ card, printing: shown }, index) => (
+                  <CollectionCardTile
+                    key={card.id}
+                    card={card}
+                    shown={shown}
+                    index={index}
+                    isCompact={isCompact}
+                    isChosen={card.id === chosen?.card.id}
+                    isNew={newCardIds.has(card.id)}
+                    arrivalDelay={arrival.delayOf(index)}
+                    onDismissNew={dismissNewCard}
+                    onActivateTile={handleActivateTile}
+                  />
+                ))}
+              </ul>
+              {ready?.isAppending && (
+                <EmblemLoader label="Loading more cards" size="sm" />
+              )}
+            </div>
+          ) : (
+            <StageEmpty>
+              {source.status === "signed-out" ||
               source.status === "unregistered" ? (
-              <EmptyState {...GAP_COPY[source.status]} />
-            ) : source.status === "unavailable" ||
-              ready?.isUnread ? null : ready && ready.cards.length > 0 ? (
-              <EmptyState
-                title="No matching cards"
-                action={
-                  <ActionButton treatment="compact-form" onClick={clearAll}>
-                    Clear search and filters
-                  </ActionButton>
-                }
-              />
-            ) : (
-              <EmptyState title="No cards yet" />
-            )}
-          </StageEmpty>
-        )}
+                <EmptyState {...GAP_COPY[source.status]} />
+              ) : source.status === "unavailable" || ready?.isUnread ? null : ready &&
+                ready.cards.length > 0 ? (
+                <EmptyState
+                  title="No matching cards"
+                  action={
+                    <ActionButton treatment="compact-form" onClick={clearAll}>
+                      Clear search and filters
+                    </ActionButton>
+                  }
+                />
+              ) : (
+                <EmptyState title="No cards yet" />
+              )}
+            </StageEmpty>
+          )}
 
-        {showDesktopInspector && chosen && printing && (
-          <InspectorStage
-            label="Card details"
-            backdropArtUrl={toArtCropUrl(printing.faceUrl)}
-            selectionKey={chosen.card.id}
-            covered={isFilterOpen}
-          >
-            <CardInspector
-              card={chosen.card}
-              printing={printing}
-              onChoosePrinting={(next) =>
-                void setParams({ card: chosen.card.id, printing: next.id })
-              }
-              onArtState={onArtState}
-            />
-          </InspectorStage>
-        )}
-      </div>
+          {showDesktopInspector && chosen && printing && (
+            <div ref={inspectorContainerRef} style={{ display: "contents" }}>
+              <InspectorStage
+                label="Card details"
+                backdropArtUrl={
+                  isChosenContentWarningBlurred
+                    ? null
+                    : toArtCropUrl(printing.faceUrl)
+                }
+                selectionKey={chosen.card.id}
+                covered={isFilterOpen}
+              >
+                <CardInspector
+                  card={chosen.card}
+                  printing={printing}
+                  onChoosePrinting={(next) =>
+                    void setParams({ card: chosen.card.id, printing: next.id })
+                  }
+                  onArtState={onArtState}
+                />
+              </InspectorStage>
+            </div>
+          )}
+        </div>
       )}
 
       {isFilterOpen && filters && !isCompact && (
@@ -495,37 +709,46 @@ export function CardsPage({ source }: { source: CardsSource }): ReactElement {
           {filters}
         </Dialog>
       )}
-      {isCompact && chosen && printing && (() => {
-        const chosenDisplay = resolveCardDisplayName(
-          chosen.card.name,
-          printing.flavorName,
-        );
-        const countText = chosen.card.isUnlimitedBasic
-          ? "Unlimited copies"
-          : copiesLabel(chosen.card.copies);
-        return (
-        <Dialog
-          open={isInspecting}
-          title={chosenDisplay.primary}
-          subtitle={
-            chosenDisplay.oracleSubtitle
-              ? `${chosenDisplay.oracleSubtitle} · ${countText}`
-              : countText
-          }
-          onClose={() => setIsInspecting(false)}
-        >
-          <CardInspector
-            card={chosen.card}
-            printing={printing}
-            inDialog
-            onChoosePrinting={(next) =>
-              void setParams({ card: chosen.card.id, printing: next.id })
-            }
-            onArtState={onArtState}
-          />
-        </Dialog>
-        );
-      })()}
+      {isCompact &&
+        chosen &&
+        printing &&
+        (() => {
+          const chosenDisplay = resolveCardDisplayName(
+            chosen.card.name,
+            printing.flavorName,
+          );
+          const countText = chosen.card.isUnlimitedBasic
+            ? "Unlimited copies"
+            : copiesLabel(chosen.card.copies);
+          return (
+            <Dialog
+              open={isInspecting}
+              title={chosenDisplay.primary}
+              subtitle={
+                chosenDisplay.oracleSubtitle
+                  ? `${chosenDisplay.oracleSubtitle} · ${countText}`
+                  : countText
+              }
+              onClose={() => setIsInspecting(false)}
+            >
+              <CardInspector
+                card={chosen.card}
+                printing={printing}
+                inDialog
+                onChoosePrinting={(next) =>
+                  void setParams({ card: chosen.card.id, printing: next.id })
+                }
+                onArtState={onArtState}
+              />
+            </Dialog>
+          );
+        })()}
+      <CardZoomOverlay
+        card={promotedZoom?.card ?? null}
+        origin={null}
+        sourceElement={promotedZoom?.sourceElement ?? null}
+        onClose={() => setPromotedZoom(null)}
+      />
     </section>
   );
 }

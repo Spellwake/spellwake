@@ -1,10 +1,8 @@
-import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { DecisionConnection } from "./decision-connection";
-import { ActionButton, OriginalCardFace } from "@spellwake/ui";
-import {
-  CompositedTriggerCard,
-  type CompositedTriggerCardSpec,
-} from "./CompositedTriggerCard";
+import { usePhysicalDecisionHost } from "./PhysicalDecisionHost";
+import { ActionButton } from "@spellwake/ui";
+import type { CompositedTriggerCardSpec } from "./trigger-card-spec";
 import { Check, Minus, Plus, SkipForward, Undo2 } from "@spellwake/ui/icons";
 import * as hud from "./match-hud.css";
 import { manaSymbolUrl } from "@spellwake/card-renderer/mana-symbols";
@@ -85,9 +83,14 @@ export function DecisionWorkspace({
 }: WorkspaceProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const connection = useContext(DecisionConnection);
+  const physicalHost = usePhysicalDecisionHost();
   const lastControl = useRef<HTMLButtonElement | HTMLInputElement | null>(null);
   const initialFocus = useRef(focusId);
   const [peeking, setPeeking] = useState(false);
+  useEffect(() => {
+    physicalHost?.setPeeking(peeking);
+    return () => physicalHost?.setPeeking(false);
+  }, [physicalHost, peeking]);
   useLayoutEffect(() => {
     const node = dialog.current;
     if (!node) return;
@@ -129,11 +132,42 @@ export function DecisionWorkspace({
   };
 
   const hasCard = !wide && (!!face?.trigger || !!face?.src);
+  const subjectKey = useId();
+  const usePhysicalSubject = Boolean(hasCard && physicalHost?.active);
+  useEffect(() => {
+    if (!usePhysicalSubject || !physicalHost || !face) return;
+    return physicalHost.registerCard({
+      zoneId: "subject",
+      zoneLabel: title,
+      index: 0,
+      card: {
+        key: `subject:${subjectKey}`,
+        faceUrl: face.src ?? undefined,
+        fallback: {
+          name: face.name,
+          rulesText: face.rulesText ?? face.trigger?.oracleText,
+        },
+        deck: physicalHost.defaultDeck,
+      },
+      triggerSpec: face.trigger,
+    });
+  }, [
+    usePhysicalSubject,
+    physicalHost,
+    title,
+    subjectKey,
+    face?.src,
+    face?.name,
+    face?.rulesText,
+    face?.trigger,
+  ]);
   return (
     <dialog
       ref={dialog}
       aria-label={peeking ? "View battlefield" : (label ?? title)}
       data-decision-stage="true"
+      data-physical-cards={physicalHost?.hasPhysicalCards ? "true" : undefined}
+      data-dragging={physicalHost?.activeDragKey ? "true" : undefined}
       className={s.stage}
       data-peeking={peeking}
       onCancel={(event) => {
@@ -174,20 +208,11 @@ export function DecisionWorkspace({
           data-many={many}
           data-wide={wide}
         >
-          {hasCard && face?.trigger ? (
+          {hasCard && usePhysicalSubject ? (
+            <div className={s.card} data-physical-decision-card={`subject:${subjectKey}`} aria-label={face?.name} />
+          ) : hasCard && (face?.src || face?.trigger) ? (
             <div className={s.card}>
-              <CompositedTriggerCard spec={face.trigger} />
-            </div>
-          ) : hasCard && face?.src ? (
-            <div className={s.card}>
-              <OriginalCardFace
-                image={{
-                  src: face.src,
-                  name: face.name,
-                  width: 488,
-                  height: 680,
-                }}
-              />
+              <p className={s.sourceName}>{face.name}</p>
             </div>
           ) : null}
           {wide ? (

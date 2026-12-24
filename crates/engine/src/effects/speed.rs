@@ -37,7 +37,8 @@ impl EffectWindow {
             if let Some(prog) = obj.base_program(&self.programs) {
                 for ab in prog
                     .continuous
-                    .iter()
+                    .as_deref()
+                    .into_iter()
                     .chain(prog.additional_battlefield_abilities.iter())
                 {
                     if let crate::characteristics::StaticContinuousAbility::SupplementalRule {

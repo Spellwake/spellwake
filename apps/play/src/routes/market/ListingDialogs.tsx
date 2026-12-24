@@ -2,7 +2,6 @@ import {
   useEffect,
   useRef,
   useState,
-  type PointerEvent,
   type ReactElement,
   type ReactNode,
   type RefObject,
@@ -114,6 +113,7 @@ export function ListingArt({
       name={item.name}
       finish={item.finish}
       setCode={item.setCode}
+      layout={item.layout}
       collectorNumber={item.number}
       promoTypes={item.promoTypes ?? null}
       interactiveFoil={interactiveFoil}
@@ -143,34 +143,13 @@ export function SplitShowcase({
   item: ListingItem | null;
   caption?: string;
 }): ReactElement {
-  const artRef = useRef<HTMLDivElement>(null);
   const backdropUrl = showcaseBackdropUrl(item);
 
-  const handlePackMove = (event: PointerEvent<HTMLDivElement>) => {
-    if (!item || item.kind !== "pack" || !artRef.current) return;
-    const target = artRef.current.querySelector<HTMLElement>("[data-pack-wrapper]");
-    if (!target) return;
-    const rect = event.currentTarget.getBoundingClientRect();
-    const nx = ((event.clientX - rect.left) / Math.max(1, rect.width) - 0.5) * 2;
-    const ny = ((event.clientY - rect.top) / Math.max(1, rect.height) - 0.5) * 2;
-    target.style.transform = `perspective(760px) rotateY(${(nx * 12).toFixed(2)}deg) rotateX(${(-ny * 9).toFixed(2)}deg) scale(1.03)`;
-  };
-
-  const handlePackLeave = () => {
-    if (!artRef.current) return;
-    const target = artRef.current.querySelector<HTMLElement>("[data-pack-wrapper]");
-    if (target) target.style.transform = "";
-  };
-
   return (
-    <div
-      className={s.splitShowcase}
-      onPointerMove={handlePackMove}
-      onPointerLeave={handlePackLeave}
-    >
+    <div className={s.splitShowcase}>
       <SplitStageBackdrop artUrl={backdropUrl} />
       <span className={s.splitShowcaseGlow} aria-hidden="true" />
-      <div className={s.splitShowcaseArt} ref={artRef}>
+      <div className={s.splitShowcaseArt}>
         {item ? <ListingArt item={item} interactiveFoil hideFinishTag /> : null}
       </div>
       {caption && <p className={s.splitShowcaseCaption}>{caption}</p>}

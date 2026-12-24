@@ -281,7 +281,7 @@ fn pass_until_idle(mut g: GameState) -> GameState {
 }
 
 fn has_battlefield_global_flash(program: &Program) -> bool {
-    program.continuous.iter().any(|ab| {
+    program.continuous.as_deref().into_iter().any(|ab| {
         matches!(
             ab,
             StaticContinuousAbility::CastPermission {
@@ -589,7 +589,7 @@ fn sublime_epiphany_counter_ability_mode_rejects_spell_and_counters_ability() {
     };
     assert!(
         matches!(
-            mode2_target,
+            &**mode2_target,
             BodyTarget::StackEntry(StackTargetKind::FilteredAbility {
                 activated_only: false,
                 triggered_only: false,
@@ -751,7 +751,7 @@ fn brokers_confluence_counter_ability_mode_rejects_spell() {
     };
     assert!(
         matches!(
-            mode3_target,
+            &**mode3_target,
             BodyTarget::StackEntry(StackTargetKind::FilteredAbility {
                 activated_only: false,
                 triggered_only: false,

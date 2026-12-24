@@ -378,6 +378,8 @@ impl EffectWindow {
                     let matches_target = if let Some(filter) = spell
                         .printed_text
                         .sacrifice_cast_cost_filter
+                        .as_deref()
+                        .copied()
                         .or(reduction_filter)
                     {
                         let filter = if self
@@ -665,12 +667,16 @@ impl EffectWindow {
                     let legal = match resource {
                         CastResource::DiscardForSpell(_) => {
                             spell.printed_text.discard_cast_cost
-                                && spell.printed_text.discard_cast_cost_filter.is_none_or(|f| {
-                                    let excluded = BTreeSet::new();
-                                    f.matches_static_characteristics(subject, &excluded, || {
-                                        self.copiable_program(id).map(Program::mana_value)
+                                && spell
+                                    .printed_text
+                                    .discard_cast_cost_filter
+                                    .as_deref()
+                                    .is_none_or(|f| {
+                                        let excluded = BTreeSet::new();
+                                        f.matches_static_characteristics(subject, &excluded, || {
+                                            self.copiable_program(id).map(Program::mana_value)
+                                        })
                                     })
-                                })
                         }
                         CastResource::Retrace(_) => {
                             (spell.has_keyword(KeywordAbility::Retrace)
