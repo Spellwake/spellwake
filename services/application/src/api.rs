@@ -840,9 +840,14 @@ struct ApiState {
     match_presence: match_presence::MatchPresenceTracker,
     sealed_stills: SealedStillCache,
     read_cache: shared_read_cache::SharedReadCache,
+    shutdown: tokio::sync::watch::Receiver<bool>,
 }
 impl ApiState {
     fn new(config: ApiConfig) -> Self {
+        let (_tx, rx) = tokio::sync::watch::channel(false);
+        Self::new_with_shutdown(config, rx)
+    }
+    fn new_with_shutdown(config: ApiConfig, shutdown: tokio::sync::watch::Receiver<bool>) -> Self {
         let read_cache_enabled = config.read_cache_enabled;
         let verified_actors = config.verified_actors.clone();
         let max_requests = configured_limit(
@@ -870,6 +875,7 @@ impl ApiState {
                 read_cache_enabled,
                 verified_actors,
             ),
+            shutdown,
         }
     }
     fn overload_watchdog(&self) -> crate::overload_monitor::OverloadWatchdog {
@@ -938,6 +944,18 @@ pub fn router_with_watchdog(
     config: ApiConfig,
 ) -> (Router, crate::overload_monitor::OverloadWatchdog) {
     let state = ApiState::new(config);
+    let watchdog = state.overload_watchdog();
+    (router_with_state(state), watchdog)
+}
+
+/// Build the API router alongside its bound production overload watchdog and a
+/// graceful-shutdown signal so long-lived SSE streams close immediately on `SIGTERM`
+/// before RAM-authoritative live games flush to durable storage.
+pub fn router_with_watchdog_and_shutdown(
+    config: ApiConfig,
+    shutdown: tokio::sync::watch::Receiver<bool>,
+) -> (Router, crate::overload_monitor::OverloadWatchdog) {
+    let state = ApiState::new_with_shutdown(config, shutdown);
     let watchdog = state.overload_watchdog();
     (router_with_state(state), watchdog)
 }

@@ -1089,7 +1089,9 @@ impl NativeGameRuntime {
             return 0;
         }
         let flushed = std::sync::atomic::AtomicUsize::new(0);
-        let chunk_size = sessions.len().div_ceil(16).max(1);
+        // Cap shutdown flush workers at 8 so draining many dirty RAM games does not
+        // exhaust PostgREST's connection pool on small Postgres instances.
+        let chunk_size = sessions.len().div_ceil(8).max(1);
         std::thread::scope(|scope| {
             for chunk in sessions.chunks(chunk_size) {
                 let flushed_ref = &flushed;

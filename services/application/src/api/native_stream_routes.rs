@@ -50,6 +50,7 @@ struct StreamState {
     last_actor: RequestActor,
     last_reconciled: std::time::Instant,
     updates: Option<tokio::sync::broadcast::Receiver<u64>>,
+    shutdown: tokio::sync::watch::Receiver<bool>,
     started_at: std::time::Instant,
     // These belong to the body state, never to an uncancellable blocking closure.
     _lifetime: OwnedSemaphorePermit,
@@ -64,6 +65,9 @@ pub(super) async fn read(
     path: IdentifierPath,
     request: Request,
 ) -> Response {
+    if *state.shutdown.borrow() {
+        return unavailable();
+    }
     let (token, query) = match delivery::parse::<PlayerStreamRequest>(path, request, |q, game| {
         q.game_id == game && scope(q).validate().is_ok()
     })
@@ -117,6 +121,7 @@ pub(super) async fn read(
         .map(|runtime| runtime.subscribe_game(selected.game_id));
     let now = std::time::Instant::now();
     let initial_actor = first.actor.clone();
+    let shutdown = state.shutdown.clone();
     let body = StreamState {
         api: state,
         token,
@@ -126,6 +131,7 @@ pub(super) async fn read(
         last_actor: initial_actor,
         last_reconciled: now,
         updates,
+        shutdown,
         started_at: now,
         _lifetime: lifetime,
         _account_guard: account_guard,
@@ -592,10 +598,25 @@ fn check_revision_changed(
     }
 }
 
+async fn wait_for_shutdown(rx: &mut tokio::sync::watch::Receiver<bool>) {
+    if *rx.borrow() {
+        return;
+    }
+    while rx.changed().await.is_ok() {
+        if *rx.borrow() {
+            return;
+        }
+    }
+    std::future::pending::<()>().await;
+}
+
 async fn next(
     state: Option<StreamState>,
 ) -> Option<(Result<Bytes, Infallible>, Option<StreamState>)> {
     let mut state = state?;
+    if *state.shutdown.borrow() {
+        return None;
+    }
     let token = state.token.clone();
     if let Some(first) = state.first.take() {
         let delivered = if state.api.read_cache.is_enabled() {
@@ -628,17 +649,22 @@ async fn next(
         return Some((Ok(delivered.bytes), Some(state)));
     }
 
-    if state.started_at.elapsed() >= MAX_STREAM_LIFETIME {
+    if state.started_at.elapsed() >= MAX_STREAM_LIFETIME || *state.shutdown.borrow() {
         return None;
     }
 
     // Event-driven wait: wake immediately when a local command advances this game,
+    // close cleanly on SIGTERM so `flush_all()` can commit all RAM games before exit,
     // emit a zero-DB SSE keepalive every 25s, and reconcile against Postgres every 120s
     // for external worker updates (cutting idle SSE DB load ~5x at high concurrency).
     const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(25);
     const IDLE_RECONCILE_INTERVAL: Duration = Duration::from_secs(120);
     let pushed = match state.updates.as_mut() {
         Some(rx) => tokio::select! {
+            biased;
+            _ = wait_for_shutdown(&mut state.shutdown) => {
+                return None;
+            }
             res = rx.recv() => {
                 match res {
                     Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => true,
@@ -650,10 +676,13 @@ async fn next(
             }
             _ = tokio::time::sleep(KEEPALIVE_INTERVAL) => false,
         },
-        None => {
-            tokio::time::sleep(KEEPALIVE_INTERVAL).await;
-            false
-        }
+        None => tokio::select! {
+            biased;
+            _ = wait_for_shutdown(&mut state.shutdown) => {
+                return None;
+            }
+            _ = tokio::time::sleep(KEEPALIVE_INTERVAL) => false,
+        },
     };
 
     let prior = state.previous.take()?;
@@ -783,5 +812,29 @@ mod tests {
         let record = terminal(fail(StatusCode::CONFLICT, "basis", "stale")).await;
         let value: Value = serde_json::from_slice(&record[6..record.len() - 2]).unwrap();
         assert_eq!(value, json!({"status":"fail","data":{"basis":"stale"}}));
+    }
+
+    #[tokio::test]
+    async fn wait_for_shutdown_resolves_immediately_when_signaled() {
+        let (tx, mut rx) = tokio::sync::watch::channel(false);
+        let waiter = tokio::spawn(async move {
+            wait_for_shutdown(&mut rx).await;
+        });
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        assert!(!waiter.is_finished());
+        tx.send(true).expect("send shutdown");
+        tokio::time::timeout(Duration::from_secs(1), waiter)
+            .await
+            .expect("shutdown waiter resolves promptly")
+            .expect("waiter task ok");
+    }
+
+    #[tokio::test]
+    async fn wait_for_shutdown_stays_pending_when_sender_dropped_without_true() {
+        let (tx, mut rx) = tokio::sync::watch::channel(false);
+        drop(tx);
+        let timed_out =
+            tokio::time::timeout(Duration::from_millis(30), wait_for_shutdown(&mut rx)).await;
+        assert!(timed_out.is_err());
     }
 }
