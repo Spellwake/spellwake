@@ -79,7 +79,12 @@ import type {
 import { canReopenStream, streamWatchdog, waitToReconnect, HEARTBEAT_STALE_MS } from "./connection-heartbeat";
 import { coversBasis, sameView, staleSnapshot, waitingOnTable } from "./snapshot-progress";
 import { catchUpFinalView } from "./terminal-snapshot";
-import { checkConnectedView, recoverConnectedMatch } from "./connected-match-recovery";
+import {
+  checkConnectedView,
+  recoverConnectedMatch,
+  syncAcceptedCommandView,
+  type AwaitingViewHandle,
+} from "./connected-match-recovery";
 import {
   MovementReconciler,
   type MovementDeliveryKind,
@@ -324,11 +329,13 @@ export function useConnectedMatch(
   }
   const [movementFrame, setMovementFrame] = useState<ReconciledMovementFrame | null>(null);
   const submitting = useRef(false);
-  const awaitingView = useRef<{
-    basis: PlayerSnapshot["basis"];
-    controller: AbortController;
-    onCovered?: () => void;
-  } | null>(null);
+  const awaitingView = useRef<AwaitingViewHandle | null>(null);
+  useEffect(() => {
+    return () => {
+      awaitingView.current?.controller.abort();
+      awaitingView.current = null;
+    };
+  }, []);
   // A direct read, reconnect and stream can complete in any order.
   // Route every incoming snapshot through the single unified MovementReconciler.
   const receiveSnapshot = useCallback(
@@ -1370,60 +1377,32 @@ export function useConnectedMatch(
       try {
         const bearer = await ownerBearer(services, owner);
         let current = snapshot;
-        // An ACK is not a new hand. Use a matching authoritative stream
-        // frame as soon as it arrives, even if a fallback read is still running.
+        // An ACK is not a new hand. Use an inline command-view snapshot immediately
+        // (zero grace wait, zero POST /view), or a matching authoritative stream
+        // frame as soon as it arrives before falling back to POST /view.
         const refreshTable = async (
           accepted?: PlayerSnapshot["basis"],
           inlineSnapshot?: PlayerSnapshot,
         ) => {
-          if (inlineSnapshot && sameView(inlineSnapshot, current)) {
-            current = receiveSnapshot(inlineSnapshot, "command");
-            if (!accepted || coversBasis(current, accepted)) return true;
-          }
-          const observed = () => {
-            const next = latestSnapshot.current;
-            if (!accepted || !next || !sameView(next, current) || !coversBasis(next, accepted)) {
-              return false;
-            }
-            current = next;
-            return true;
-          };
-          if (observed()) return true;
-          if (accepted) setAcceptedView({ basis: accepted, viewerSeatId: current.viewerSeatId });
-          const controller = new AbortController();
-          try {
-            // When the live SSE stream is already connected, give its server-pushed
-            // revision a brief grace window before firing a redundant POST /view read.
-            if (accepted && connectionStateRef.current === "live") {
-              await new Promise<void>((resolve) => {
-                const timer = window.setTimeout(resolve, 220);
-                awaitingView.current = {
-                  basis: accepted,
-                  controller,
-                  onCovered: () => {
-                    window.clearTimeout(timer);
-                    resolve();
-                  },
-                };
-              });
-              if (observed()) return true;
-            }
-            if (accepted) awaitingView.current = { basis: accepted, controller };
-            const view = await services.api.gameView(
-              bearer,
-              target.gameId,
-              target.contextId,
-              controller.signal,
-            );
-            if (observed()) return true;
-            const last = latestSnapshot.current;
-            if (view.status !== "success" || !last || !sameView(last, current) ||
-              !sameView(view.data, current)) return false;
-            current = receiveSnapshot(view.data);
-            return !accepted || coversBasis(current, accepted);
-          } finally {
-            if (awaitingView.current?.controller === controller) awaitingView.current = null;
-          }
+          const result = await syncAcceptedCommandView({
+            api: services.api,
+            bearer,
+            target,
+            current,
+            accepted,
+            inlineSnapshot,
+            isLive: () => connectionStateRef.current === "live",
+            latestSnapshot: () => latestSnapshot.current,
+            receiveSnapshot,
+            onAcceptedBasis: (basis, viewerSeatId) =>
+              setAcceptedView({ basis, viewerSeatId }),
+            setAwaitingView: (handle) => {
+              awaitingView.current = handle;
+            },
+            getAwaitingView: () => awaitingView.current,
+          });
+          current = result.snapshot;
+          return result.synced;
         };
         let finalAction: MatchActionCommand = action;
 

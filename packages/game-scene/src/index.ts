@@ -210,6 +210,7 @@ export {
   setCardDiagnosticsEnabled,
   type CardActorDiagnosticSnapshot,
   type CardDiagnosticsSnapshot,
+  type CardTravelDiagnosticEvent,
   type FoilStageDiagnostics,
   type LibraryBackDiagnostics,
   type LiveSceneDiagnosticsProvider,

@@ -39,6 +39,7 @@ import {
   isCardDiagnosticsEnabled,
   registerLiveSceneDiagnostics,
   type CardActorDiagnosticSnapshot,
+  type CardTravelDiagnosticEvent,
   type LiveSceneDiagnosticsSnapshot,
 } from "./card-diagnostics";
 import { CardActorPool } from "./physical-card/actor-pool";
@@ -1131,6 +1132,14 @@ export function mountLiveMatchScene(
   let nextMaterialInstanceId = 0;
   let diagFullSceneRebuilds = 0;
   let diagHoverFastPathUpdates = 0;
+  let diagLastMovementContinuityMode: "forward" | "snapshot-reset" | "replay-seek" | null = null;
+  let diagLastMovementSequence: string | null = null;
+  let diagLastMovementEventCount = 0;
+  let diagForwardMovementFrames = 0;
+  let diagResetMovementFrames = 0;
+  let diagTransientTravelLaunched = 0;
+  let diagLifecycleEventsEmitted = 0;
+  const diagRecentTravelEvents: CardTravelDiagnosticEvent[] = [];
 
   const ownGeo = <T extends THREE.BufferGeometry>(g: T): T => {
     ownedGeometries.add(g);
@@ -1282,6 +1291,11 @@ export function mountLiveMatchScene(
   // Phase 6: Authoritative movement lifecycle bus, transient zone-travel actors,
   // library shuffle pulses, physical 3D opening hand, and physical 3D decision tray.
   const lifecycleBus = new MovementLifecycleBus();
+  if (isCardDiagnosticsEnabled()) {
+    lifecycleBus.onLifecycle(() => {
+      diagLifecycleEventsEmitted += 1;
+    });
+  }
   let lastMovementFrame: LiveMovementFrame | null = null;
   let forceImmediateReconcile = false;
   let hasHydratedInitialScene = false;
@@ -5802,6 +5816,21 @@ export function mountLiveMatchScene(
       if (actor.backingLayer) actor.backingLayer.visible = true;
     }
     actor.group.visible = true;
+    if (isCardDiagnosticsEnabled()) {
+      diagTransientTravelLaunched += 1;
+      diagRecentTravelEvents.push({
+        actorInstanceId: actor.actorInstanceId,
+        materialInstanceId: actor.materialInstanceId,
+        visualId: options.visualId ?? actor.visualId ?? null,
+        reason: options.reason,
+        batchId: options.batchId ?? null,
+        fromSpace: options.fromSpace,
+        toSpace: options.toSpace,
+      });
+      if (diagRecentTravelEvents.length > 32) {
+        diagRecentTravelEvents.shift();
+      }
+    }
     const id = `travel:${++transientTravelSeq}`;
     if (reducedMotion || options.durationSec <= 0) {
       lifecycleBus.emitQuick({
@@ -5949,6 +5978,21 @@ export function mountLiveMatchScene(
     lastMovementFrame = frame;
 
     const planned = planAuthoritativeJourneys(frame);
+    const isDeduplicatedNoOp =
+      !planned.resetImmediate &&
+      frame.continuityMode === "forward" &&
+      frame.fromEventSequence === frame.toEventSequence &&
+      frame.events.length === 0;
+    if (isCardDiagnosticsEnabled() && !isDeduplicatedNoOp) {
+      diagLastMovementContinuityMode = frame.continuityMode;
+      diagLastMovementSequence = frame.toEventSequence;
+      diagLastMovementEventCount = frame.events.length;
+      if (planned.resetImmediate) {
+        diagResetMovementFrames += 1;
+      } else {
+        diagForwardMovementFrames += 1;
+      }
+    }
     if (planned.resetImmediate) {
       // Hard Replay-Seek & Reconnect Safety: cancel every in-flight forward
       // transition and snap directly to the authoritative state with ZERO
@@ -11443,6 +11487,21 @@ export function mountLiveMatchScene(
       const start = Math.max(base.start, combatWait(actor, now));
       const shift = start - base.start;
       const planned = plannedBattlefieldDepartures.get(item.key);
+      if (isCardDiagnosticsEnabled()) {
+        diagTransientTravelLaunched += 1;
+        diagRecentTravelEvents.push({
+          actorInstanceId: actor.actorInstanceId,
+          materialInstanceId: actor.materialInstanceId,
+          visualId: actor.visualId ?? null,
+          reason: planned?.reason ?? item.kind,
+          batchId: planned?.batchId ?? fallbackBatchId,
+          fromSpace: actor.currentSpace,
+          toSpace: "world",
+        });
+        if (diagRecentTravelEvents.length > 32) {
+          diagRecentTravelEvents.shift();
+        }
+      }
       heldDepartures.push({
         actor,
         card,
@@ -11545,6 +11604,7 @@ export function mountLiveMatchScene(
           visible: actor.group.visible,
           raised: actor.raised,
           faceDown: actor.faceDown,
+          visualId: actor.visualId ?? null,
           visualIdentity,
           faceSourceKey: actor.faceSourceKey,
           surfaceId: actor.surfaceId,
@@ -11555,6 +11615,21 @@ export function mountLiveMatchScene(
             y: Number(actor.group.position.y.toFixed(4)),
             z: Number(actor.group.position.z.toFixed(4)),
           },
+          rotation: {
+            x: Number(actor.group.rotation.x.toFixed(4)),
+            y: Number(actor.group.rotation.y.toFixed(4)),
+            z: Number(actor.group.rotation.z.toFixed(4)),
+          },
+          velocity: {
+            x: Number(actor.posVel.x.toFixed(4)),
+            y: Number(actor.posVel.y.toFixed(4)),
+            z: Number(actor.posVel.z.toFixed(4)),
+          },
+          rotateDeg: actor.lastRotateDeg,
+          inspected: actor.inspected,
+          inspectReturning: actor.inspectReturning,
+          currentSpace: actor.currentSpace,
+          motionMode: actor.motionMode ?? "normal",
           scale: Number(actor.currentScale.toFixed(4)),
         };
         actorSnapshots.push(snap);
@@ -11606,6 +11681,15 @@ export function mountLiveMatchScene(
         leavingActorCount: leaving.size,
         fullSceneRebuilds: diagFullSceneRebuilds,
         hoverFastPathUpdates: diagHoverFastPathUpdates,
+        lastMovementContinuityMode: diagLastMovementContinuityMode,
+        lastMovementSequence: diagLastMovementSequence,
+        lastMovementEventCount: diagLastMovementEventCount,
+        forwardMovementFramesProcessed: diagForwardMovementFrames,
+        resetMovementFramesProcessed: diagResetMovementFrames,
+        transientTravelLaunched: diagTransientTravelLaunched,
+        activeTransientTravelCount: transientTravelActors.size,
+        lifecycleEventsEmitted: diagLifecycleEventsEmitted,
+        recentTravelEvents: diagRecentTravelEvents.slice(),
         memory: {
           geometries: renderer.info.memory.geometries,
           textures: renderer.info.memory.textures,
@@ -11625,6 +11709,11 @@ export function mountLiveMatchScene(
       actorPool.resetCounters();
       diagFullSceneRebuilds = 0;
       diagHoverFastPathUpdates = 0;
+      diagForwardMovementFrames = 0;
+      diagResetMovementFrames = 0;
+      diagTransientTravelLaunched = 0;
+      diagLifecycleEventsEmitted = 0;
+      diagRecentTravelEvents.length = 0;
     },
   });
 

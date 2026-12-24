@@ -32,6 +32,8 @@ mod replay;
 pub(crate) use history::NativeHistoryRead;
 pub(crate) use replay::NativeReplayRead;
 #[cfg(test)]
+pub(in crate::native_game) use replay::select_replay_movement_batch;
+#[cfg(test)]
 type DeliveryHook = dyn Fn(
         &NativeSourceRepository,
         Option<&RecoveredNativeGame>,
