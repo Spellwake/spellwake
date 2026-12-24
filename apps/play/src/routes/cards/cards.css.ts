@@ -252,8 +252,11 @@ export const tile = style({
   background: "none",
   color: shellTokens.ink,
   textAlign: "left",
-  cursor: "pointer",
-  selectors: { "&:focus-visible": { outline: "none" } },
+  cursor: "grab",
+  selectors: {
+    "&:active": { cursor: "grabbing" },
+    "&:focus-visible": { outline: "none" },
+  },
 });
 export const tileFace = style({
   position: "relative",

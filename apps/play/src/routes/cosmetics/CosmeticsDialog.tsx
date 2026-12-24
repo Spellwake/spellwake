@@ -1,6 +1,7 @@
 import {
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -20,7 +21,10 @@ import {
 import { ArrowRight, Check, ChevronDown } from "@spellwake/ui/icons";
 import { resolveDice3DSpec } from "@spellwake/game-scene";
 import { resolvePlaymat } from "spellwake-renderer-benchmark/playmats";
-import { tiltHoverHandlers } from "../../components/stage";
+import {
+  clearElementTilt,
+  unifiedTileTilt,
+} from "../market/browse-tile-tilt";
 import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
 import { useToastFeedback } from "../../lib/use-toast-feedback";
 import { openExternalUrl } from "../../lib/external-url";
@@ -412,17 +416,18 @@ export function CosmeticsDialog({
         "playmat" in selected.look ||
         "playmatEffect" in selected.look),
   );
+  const stageTiltRef = useRef<HTMLDivElement>(null);
   const stageTiltHandlers = useMemo(
     () =>
-      isInteractiveWebGL
-        ? null
-        : tiltHoverHandlers<HTMLDivElement>({
-            maxX: 10,
-            maxY: 12,
-            scale: 1.03,
-          }),
+      unifiedTileTilt(stageTiltRef, {
+        scale: 1.03,
+        disabled: isInteractiveWebGL,
+      }),
     [isInteractiveWebGL],
   );
+  useLayoutEffect(() => {
+    if (isInteractiveWebGL) clearElementTilt(stageTiltRef.current);
+  }, [isInteractiveWebGL]);
 
   const effectCommands: MenuCommand[] = effectCategories.map((effectKind) => {
     const Icon = COSMETIC_KIND_ICON[effectKind];
@@ -524,9 +529,9 @@ export function CosmeticsDialog({
             {!isAppearance && <WearSeedControls item={selected} />}
             <div
               className={previewFrame}
-              {...(stageTiltHandlers ?? {})}
+              {...stageTiltHandlers}
             >
-              <div className={s.stageTiltInner}>
+              <div ref={stageTiltRef} className={s.stageTiltInner}>
                 <ItemPreview item={selected} kind={kind} showBackdrop={false} />
               </div>
             </div>

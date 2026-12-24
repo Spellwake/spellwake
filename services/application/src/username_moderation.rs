@@ -270,12 +270,21 @@ fn moderate_public_text(
         }
         Err(err) => {
             let safe_error = err.to_string();
-            tracing::warn!(
-                subject = subject.label(),
-                error = %safe_error,
-                "Pass 2 Jev moderation failed; falling back to Pass 1 local filter"
-            );
-            if !matches!(err, JevModerationError::Unconfigured) {
+            if matches!(err, JevModerationError::Unconfigured) {
+                static LOGGED_UNCONFIGURED: std::sync::Once = std::sync::Once::new();
+                LOGGED_UNCONFIGURED.call_once(|| {
+                    tracing::warn!(
+                        subject = subject.label(),
+                        error = %safe_error,
+                        "Pass 2 Jev moderation unconfigured; falling back to Pass 1 local filter"
+                    );
+                });
+            } else {
+                tracing::warn!(
+                    subject = subject.label(),
+                    error = %safe_error,
+                    "Pass 2 Jev moderation failed; falling back to Pass 1 local filter"
+                );
                 report_moderation_signal_async(backend_config, false, Some(safe_error));
             }
             UsernameModerationVerdict::Allowed

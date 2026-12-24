@@ -12,7 +12,6 @@ import {
   type OwnedPrinting,
 } from "../../collection/card-sources";
 import {
-  inspectionLayout,
   zoomRotationStep,
   parseTreatmentTags,
 } from "../../cosmetics/card-foils";
@@ -20,6 +19,10 @@ import { toArtCropUrl } from "../../data/scryfall-images";
 import { resolveCardDisplayName } from "../../data/card-display-name";
 import type { ArtState } from "./CardFace";
 import { CardPreviewStage } from "./CardPreviewStage";
+import {
+  resolveCardFlipPreview,
+  useContentWarningBlurred,
+} from "./card-preview-policy";
 import * as s from "./cards.css";
 
 export interface CardPrintingRowItem {
@@ -29,9 +32,16 @@ export interface CardPrintingRowItem {
   readonly thumbUrl: string | null;
   readonly copies?: number | undefined;
   readonly isUnlimitedBasic?: boolean | undefined;
+  readonly blurThumb?: boolean | undefined;
 }
 
-function PrintingThumb({ url }: { url: string | null }): ReactElement {
+function PrintingThumb({
+  url,
+  blurred = false,
+}: {
+  url: string | null;
+  blurred?: boolean;
+}): ReactElement {
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     setFailed(false);
@@ -39,7 +49,8 @@ function PrintingThumb({ url }: { url: string | null }): ReactElement {
   if (!url || failed) return <span className={s.thumbBlank} />;
   return (
     <img
-      className={s.thumb}
+      className={blurred ? `${s.thumb} ${s.faceImageBlurred}` : s.thumb}
+      style={blurred ? { clipPath: "inset(0 round 4px)" } : undefined}
       src={url}
       alt=""
       decoding="async"
@@ -110,7 +121,10 @@ export function CardPrintingsList({
               ) : (
                 <span />
               )}
-              <PrintingThumb url={item.thumbUrl} />
+              <PrintingThumb
+                url={item.thumbUrl}
+                blurred={Boolean(item.blurThumb)}
+              />
               <span className={s.rowText}>
                 <span>{item.primaryLabel}</span>
                 {item.secondaryLabel && <span>{item.secondaryLabel}</span>}
@@ -165,11 +179,24 @@ export function CardInspector({
   const isBack = viewState.printingId === printing.id ? viewState.isBack : false;
   const rotated =
     viewState.printingId === printing.id ? viewState.rotated : false;
-  const layout = inspectionLayout(printing.layout, card.rules);
-  const rotationStep = zoomRotationStep(layout, card.type, isBack);
-  const activeRotation = rotated && rotationStep ? rotationStep : 0;
-  const { RotateIcon, rotationLabel } = rotationControl(rotationStep, activeRotation);
   const display = resolveCardDisplayName(card.name, printing.flavorName);
+  const flipResolution = resolveCardFlipPreview({
+    url: printing.faceUrl,
+    backUrl: printing.backUrl,
+    layout: printing.layout,
+    rulesText: card.rules,
+    name: card.name,
+  });
+  const layout = flipResolution.layout;
+  const canFlip = flipResolution.canFlip;
+  const effectiveBack = canFlip && isBack;
+  const rotationStep = zoomRotationStep(layout, card.type, effectiveBack);
+  const activeRotation = rotated && rotationStep ? rotationStep : 0;
+  const { RotateIcon, rotationLabel } = rotationControl(
+    rotationStep,
+    activeRotation,
+  );
+  const isContentWarningBlurred = useContentWarningBlurred(card.name);
   const handleToggleFlip = (nextBack: boolean): void => {
     const keepRotated =
       rotated && Boolean(zoomRotationStep(layout, card.type, nextBack));
@@ -182,7 +209,7 @@ export function CardInspector({
   const handleSetRotated = (nextRotated: boolean): void => {
     setViewState({
       printingId: printing.id,
-      isBack,
+      isBack: effectiveBack,
       rotated: nextRotated,
     });
   };
@@ -195,35 +222,36 @@ export function CardInspector({
       <InspectorArtStage>
         <CardPreviewStage
           url={printing.faceUrl}
-          backUrl={printing.backUrl}
+          backUrl={flipResolution.backUrl}
           name={display.inlineText}
           finish={printing.finish}
           setCode={printing.setCode}
           collectorNumber={printing.number}
           layout={layout}
           typeLine={card.type}
+          rulesText={card.rules}
           promoTypes={printing.promoTypes}
           serialNumber={printing.serialNumber}
           borderColor={printing.borderColor}
           squareCorners={printing.squareCorners}
           rotation={activeRotation}
-          flipped={isBack}
-          onFlippedChange={printing.backUrl ? handleToggleFlip : undefined}
+          flipped={effectiveBack}
+          onFlippedChange={canFlip ? handleToggleFlip : undefined}
           onRotationChange={(next) => handleSetRotated(next !== 0)}
           size={inDialog ? "dialog" : "default"}
           reportStatus
           {...(onArtState ? { onStateChange: onArtState } : {})}
         />
       </InspectorArtStage>
-      {(printing.backUrl || rotationStep) && (
+      {(canFlip || rotationStep) && (
         <span className={s.flip}>
-          {printing.backUrl && (
+          {canFlip && (
             <ActionButton
               treatment="compact-form"
               icon={<RefreshCw />}
-              onClick={() => handleToggleFlip(!isBack)}
+              onClick={() => handleToggleFlip(!effectiveBack)}
             >
-              {isBack ? "Show front" : "Flip card"}
+              {effectiveBack ? "Show front" : "Flip card"}
             </ActionButton>
           )}
           {rotationStep && (
@@ -313,6 +341,7 @@ export function CardInspector({
             thumbUrl: owned.faceUrl
               ? (toArtCropUrl(owned.faceUrl) ?? owned.faceUrl)
               : null,
+            blurThumb: isContentWarningBlurred,
             copies: owned.copies,
             ...(owned.isUnlimitedBasic ? { isUnlimitedBasic: true } : {}),
           };

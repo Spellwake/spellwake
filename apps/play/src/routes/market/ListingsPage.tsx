@@ -2,6 +2,7 @@ import {
   useCallback,
   useDeferredValue,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useReducer,
@@ -33,7 +34,6 @@ import { useToastFeedback } from "../../lib/use-toast-feedback";
 import {
   InspectorStage,
   SplitStageSkeleton,
-  tiltHoverHandlers,
   useImageFoldReady,
 } from "../../components/stage";
 import {
@@ -80,7 +80,92 @@ import {
   SellToBuyOrderDialog,
 } from "./ListingDialogs";
 import { ListingFilters } from "./ListingFilters";
+import {
+  cardHasHoverFoilStage,
+  clearElementTilt,
+  unifiedTileTilt,
+} from "./browse-tile-tilt";
 import * as s from "./market.css";
+
+function ListingGridTile({
+  listing,
+  index,
+  isSelected,
+  unitPrice,
+  topBid,
+  otherCopies,
+  onSelect,
+}: {
+  listing: Listing;
+  index: number;
+  isSelected: boolean;
+  unitPrice: number | null;
+  topBid: BuyOrder | null;
+  otherCopies: number;
+  onSelect: () => void;
+}): ReactElement {
+  const artRef = useRef<HTMLSpanElement>(null);
+  const isFoilCard =
+    listing.item.kind === "card" && cardHasHoverFoilStage(listing.item);
+
+  useLayoutEffect(() => {
+    if (isFoilCard) clearElementTilt(artRef.current);
+  }, [isFoilCard]);
+
+  const name = listingName(listing.item);
+  const showPerEach = unitPrice !== null;
+  const moreSuffix =
+    otherCopies > 0 ? ` + ${otherCopies.toLocaleString()} more` : "";
+
+  return (
+    <div data-listing={listing.id}>
+      <button
+        type="button"
+        className={s.productCard}
+        aria-pressed={isSelected}
+        onClick={onSelect}
+        {...unifiedTileTilt(artRef, { scale: 1.035, isFoilCard })}
+      >
+        <span className={s.productArtBox}>
+          <span ref={artRef} className={s.productArtInner}>
+            <ListingArt
+              item={listing.item}
+              hideFinishTag
+              eager={index < 12}
+            />
+          </span>
+        </span>
+
+        <span className={s.productBody}>
+          <span className={s.productPriceRow}>
+            <span className={s.productPrice}>
+              <CoinAmount
+                amount={showPerEach ? unitPrice : listing.total}
+                iconSrc={COIN}
+                unit={showPerEach ? "/ ea" : undefined}
+              />
+            </span>
+            {topBid && (
+              <span className={s.productBidHint}>
+                {`Bid ${topBid.unitPriceCoins.toLocaleString("en-US")}`}
+                <img className={s.inlineCoin} src={COIN} alt="" />
+              </span>
+            )}
+          </span>
+          <span className={s.productTitle}>{name}</span>
+          <span className={s.productMeta}>
+            <SetBadge
+              setCode={listing.item.setCode}
+              setName={listing.item.setName}
+              size="sm"
+            />
+            {`· ${listing.quantity.toLocaleString()} listed${moreSuffix}`}
+          </span>
+        </span>
+      </button>
+    </div>
+  );
+}
 
 const KINDS = Object.keys(KIND_LABELS) as ListingKind[];
 const FINISHES = Object.keys(FINISH_LABELS) as Finish[];
@@ -1012,76 +1097,27 @@ export function ListingsPage({
                 aria-label="Marketplace listings"
               >
                 {pagedShown.map((listing, index) => {
-                const isSelected = !isCompact && listing.id === selected?.id;
-                const name = listingName(listing.item);
-                const unitPrice = listingUnitPrice(listing);
-                const showPerEach = unitPrice !== null;
-                const topBid = listing.assetId
-                  ? (buyOrdersByAsset.get(listing.assetId)?.[0] ?? null)
-                  : null;
-                return (
-                  <div key={listing.id} data-listing={listing.id}>
-                    <button
-                      type="button"
-                      className={s.productCard}
-                      aria-pressed={isSelected}
-                      onClick={() => {
+                  const isSelected = !isCompact && listing.id === selected?.id;
+                  const unitPrice = listingUnitPrice(listing);
+                  const topBid = listing.assetId
+                    ? (buyOrdersByAsset.get(listing.assetId)?.[0] ?? null)
+                    : null;
+                  return (
+                    <ListingGridTile
+                      key={listing.id}
+                      listing={listing}
+                      index={index}
+                      isSelected={isSelected}
+                      unitPrice={unitPrice}
+                      topBid={topBid}
+                      otherCopies={otherCopiesOf(listing)}
+                      onSelect={() => {
                         select(listing.id);
                         if (isCompact) setIsInspecting(true);
                       }}
-                      {...tiltHoverHandlers({ scale: 1.035 })}
-                    >
-                      <span className={s.productArtBox}>
-                        <span className={s.productArtInner}>
-                          <ListingArt
-                            item={listing.item}
-                            hideFinishTag
-                            eager={index < 12}
-                          />
-                        </span>
-                      </span>
-
-                      <span className={s.productBody}>
-                        <span className={s.productPriceRow}>
-                          <span className={s.productPrice}>
-                            <CoinAmount
-                              amount={showPerEach ? unitPrice : listing.total}
-                              iconSrc={COIN}
-                              unit={showPerEach ? "/ ea" : undefined}
-                            />
-                          </span>
-                          {topBid && (
-                            <span className={s.productBidHint}>
-                              {`Bid ${topBid.unitPriceCoins.toLocaleString("en-US")}`}
-                              <img
-                                className={s.inlineCoin}
-                                src={COIN}
-                                alt=""
-                              />
-                            </span>
-                          )}
-                        </span>
-                        <span className={s.productTitle}>{name}</span>
-                        <span className={s.productMeta}>
-                          <SetBadge
-                            setCode={listing.item.setCode}
-                            setName={listing.item.setName}
-                            size="sm"
-                          />
-                          {(() => {
-                            const others = otherCopiesOf(listing);
-                            const moreSuffix =
-                              others > 0
-                                ? ` + ${others.toLocaleString()} more`
-                                : "";
-                            return `· ${listing.quantity.toLocaleString()} listed${moreSuffix}`;
-                          })()}
-                        </span>
-                      </span>
-                    </button>
-                  </div>
-                );
-              })}
+                    />
+                  );
+                })}
               {ready?.isAppending && (
                 <EmblemLoader label="Loading more listings" size="sm" />
               )}

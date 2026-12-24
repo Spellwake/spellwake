@@ -3,6 +3,7 @@ import {
   useCallback,
   useDeferredValue,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useReducer,
@@ -24,7 +25,6 @@ import {
   MoreVertical,
   Play,
   Plus,
-  RefreshCw,
   SlidersHorizontal,
   Trash2,
   Upload,
@@ -49,7 +49,6 @@ import {
   InspectorArtStage,
   InspectorStage,
   stageStyles,
-  tiltHoverHandlers,
 } from "../../components/stage";
 import { EmblemLoader } from "../../components/shell/EmblemLoader";
 import { SetBadge } from "../../components/SetBadge";
@@ -66,7 +65,10 @@ import {
   type CardQuery,
   type Rarity,
 } from "../../collection/card-sources";
-import { visibleFinishLabel } from "../../cosmetics/card-foils";
+import {
+  parseBorderColor,
+  visibleFinishLabel,
+} from "../../cosmetics/card-foils";
 import { normalizeCustomSetCode } from "../../custom-cards/card-printing";
 import { embedMetadataInPng } from "../../custom-cards/codec";
 import {
@@ -88,6 +90,11 @@ import { CardPrintingsList } from "../cards/CardInspector";
 import { CardPreviewStage } from "../cards/CardPreviewStage";
 import { FilterPanel } from "../cards/FilterPanel";
 import * as cardsCss from "../cards/cards.css";
+import {
+  cardHasHoverFoilStage,
+  clearElementTilt,
+  unifiedTileTilt,
+} from "../market/browse-tile-tilt";
 import {
   ImportCardModal,
   type ImportedStudioCardPayload,
@@ -115,7 +122,6 @@ import {
   vaultCardToDraftFaces,
   type CustomCardsStudioSource,
 } from "./custom-cards-types";
-import { getPreviewRotation } from "./layout-guides";
 import * as s from "./custom-cards.css";
 
 const CUSTOM_SORTS = SORTS.filter(
@@ -168,9 +174,15 @@ const CustomGalleryTile = memo(function CustomGalleryTile({
   onOpenCard: (cardId: string) => void;
 }): ReactElement {
   const tileRef = useRef<HTMLLIElement | null>(null);
+  const tileFaceRef = useRef<HTMLSpanElement | null>(null);
   const [nearViewport, setNearViewport] = useState(
     () => eager || typeof IntersectionObserver === "undefined",
   );
+  const isFoilCard = cardHasHoverFoilStage({ finish: printing.finish });
+
+  useLayoutEffect(() => {
+    if (isFoilCard) clearElementTilt(tileFaceRef.current);
+  }, [isFoilCard]);
 
   useEffect(() => {
     if (nearViewport) return;
@@ -212,13 +224,17 @@ const CustomGalleryTile = memo(function CustomGalleryTile({
         aria-label={card.currentRevision.name}
         onClick={() => onSelectCard(card.id)}
         onDoubleClick={() => onOpenCard(card.id)}
-        {...tiltHoverHandlers({ maxX: 10, maxY: 12, scale: 1.035 })}
+        {...unifiedTileTilt(tileFaceRef, { scale: 1.035, isFoilCard })}
       >
-        <span className={cardsCss.tileFace}>
+        <span ref={tileFaceRef} className={cardsCss.tileFace}>
           <CardFace
             url={baked.url}
             name={card.currentRevision.name}
             finish={printing.finish}
+            setCode={customSet?.code ?? null}
+            layout={card.currentRevision.layout}
+            collectorNumber={printing.collectorNumber}
+            borderColor={parseBorderColor(printing.borderColor)}
             pending={baked.isPending}
           />
           {!card.currentRevision.stage2Playable && (
@@ -285,11 +301,6 @@ function CustomCardInspector({
     customSets.find((entry) => entry.id === activePrinting.setId) ?? null;
 
   const activeFaceIndex: 0 | 1 = isBack && canFlip ? 1 : 0;
-  const previewRotation = getPreviewRotation(
-    card.currentRevision.layout,
-    activeFaceIndex,
-    card.currentRevision.faces[activeFaceIndex]?.typeLine ?? "",
-  );
   const bakedFront = useBakedCustomCardState({
     card,
     printing: activePrinting,
@@ -338,36 +349,28 @@ function CustomCardInspector({
           url={bakedFront.url}
           backUrl={canFlip ? bakedBack.url : null}
           name={card.currentRevision.name}
+          backName={
+            canFlip ? (card.currentRevision.faces[1]?.name ?? null) : null
+          }
           finish={activePrinting.finish}
+          setCode={activeSet?.code ?? null}
           layout={card.currentRevision.layout}
           typeLine={combinedTypeLine}
-          pending={activeFaceIndex === 1 ? bakedBack.isPending : bakedFront.isPending}
-          rotation={previewRotation}
+          collectorNumber={activePrinting.collectorNumber}
+          borderColor={parseBorderColor(activePrinting.borderColor)}
+          pending={
+            activeFaceIndex === 1 ? bakedBack.isPending : bakedFront.isPending
+          }
           flipped={canFlip && isBack}
           onFlippedChange={
             canFlip
               ? (next) => setFlippedKey(next ? currentFlipKey : null)
               : undefined
           }
+          showControls
           size={inDialog ? "dialog" : "default"}
         />
       </InspectorArtStage>
-
-      {canFlip && (
-        <span className={cardsCss.flip}>
-          <ActionButton
-            treatment="compact-form"
-            icon={<RefreshCw />}
-            onClick={() =>
-              setFlippedKey((cur) =>
-                cur === currentFlipKey ? null : currentFlipKey,
-              )
-            }
-          >
-            Flip card
-          </ActionButton>
-        </span>
-      )}
 
       {!inDialog && (
         <div className={cardsCss.inspectorHeader}>

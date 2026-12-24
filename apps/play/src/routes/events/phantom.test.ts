@@ -68,6 +68,66 @@ describe("Limited seat view", () => {
     });
     expect(partitionLimitedPool([], history)).toEqual({ mainboard: [], sideboard: [] });
   });
+
+  test("preserves foil, etched, DFC, promo, border, and frame metadata across pack and pool cards", () => {
+    const dfcFront =
+      "https://cards.scryfall.io/normal/front/1/a/1a2b3c4d-1234-1234-1234-1234567890ab.jpg";
+    const view = phantomSeatView({
+      label: "Foundations Draft",
+      packId: crypto.randomUUID(),
+      packNumber: 1,
+      pickNumber: 1,
+      pack: [
+        {
+          ...card,
+          name: "Delver of Secrets // Insectile Aberration",
+          faceUrl: dfcFront,
+          finish: "foil",
+          layout: "transform",
+          setCode: "isd",
+          collectorNumber: "51",
+          promoTypes: ["boosterfun"],
+          borderColor: "borderless",
+          squareCorners: true,
+          serialNumber: "012 / 500",
+        },
+      ],
+      pool: [
+        {
+          ...card,
+          id: crypto.randomUUID(),
+          name: "Atraxa, Grand Unifier",
+          faceUrl: "https://cards.scryfall.io/normal/front/2/b/2b3c4d5e.jpg",
+          finish: "etched",
+          set_code: "one",
+          collector_number: "316",
+          promo_types: ["stepandcompleat"],
+          frame_effects: ["showcase"],
+          border_color: "black",
+          full_art: true,
+        },
+      ],
+    });
+
+    const packCard = view?.pack[0];
+    expect(packCard?.finish).toContain("Foil");
+    expect(packCard?.layout).toBe("transform");
+    expect(packCard?.backUrl).toBe(dfcFront.replace("/front/", "/back/"));
+    expect(packCard?.setCode).toBe("ISD");
+    expect(packCard?.collectorNumber).toBe("51");
+    expect(packCard?.promoTypes).toEqual(["boosterfun"]);
+    expect(packCard?.borderColor).toBe("borderless");
+    expect(packCard?.squareCorners).toBe(true);
+    expect(packCard?.serialNumber).toBe("012 / 500");
+
+    const poolCard = view?.pool[0];
+    expect(poolCard?.finish).toContain("Foil");
+    expect(poolCard?.setCode).toBe("ONE");
+    expect(poolCard?.collectorNumber).toBe("316");
+    expect(poolCard?.promoTypes).toEqual(["stepandcompleat"]);
+    expect(poolCard?.frameEffects).toEqual(["showcase"]);
+    expect(poolCard?.fullArt).toBe(true);
+  });
 });
 
 const rows = [1, 2, 3, 4].map((n) => ({

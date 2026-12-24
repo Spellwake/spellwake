@@ -7,9 +7,7 @@ import {
 } from "react";
 import { RefreshCw } from "@spellwake/ui/icons";
 import {
-  inspectionLayout,
   zoomRotationStep,
-  resolveBackFaceUrl,
   splitFaceNames,
   type CardBorderColor,
   type NeonInkColor,
@@ -18,6 +16,7 @@ import {
 import type { ArtState } from "./CardFace";
 import { CardPreviewFace } from "./CardPreviewFace";
 import { grip } from "./card-interaction.css";
+import { resolveCardFlipPreview } from "./card-preview-policy";
 import {
   CardZoomOverlay,
   computeCardZoomOrigin,
@@ -47,6 +46,7 @@ export function CardPreviewStage({
   setCode,
   layout: rawLayout,
   typeLine,
+  rulesText,
   collectorNumber,
   promoTypes,
   neonColor,
@@ -54,6 +54,7 @@ export function CardPreviewStage({
   serialNumber,
   borderColor,
   squareCorners = false,
+  contentWarning = false,
   hideFinishTag = false,
   reportStatus = false,
   pending = false,
@@ -76,6 +77,7 @@ export function CardPreviewStage({
   setCode?: string | null | undefined;
   layout?: string | null | undefined;
   typeLine?: string | null | undefined;
+  rulesText?: string | null | undefined;
   collectorNumber?: string | null | undefined;
   promoTypes?: readonly string[] | null | undefined;
   neonColor?: NeonInkColor | undefined;
@@ -83,6 +85,7 @@ export function CardPreviewStage({
   serialNumber?: string | null | undefined;
   borderColor?: CardBorderColor | null | undefined;
   squareCorners?: boolean | undefined;
+  contentWarning?: boolean | undefined;
   hideFinishTag?: boolean;
   reportStatus?: boolean;
   /** True while the host is still resolving/baking `url`. */
@@ -103,15 +106,17 @@ export function CardPreviewStage({
   zoomable?: boolean;
   onStateChange?: (state: ArtState) => void;
 }): ReactElement {
-  const layout = inspectionLayout(rawLayout, undefined, name);
+  const flipResolution = resolveCardFlipPreview({
+    url,
+    backUrl,
+    layout: rawLayout,
+    rulesText,
+    name,
+  });
+  const layout = flipResolution.layout;
+  const resolvedBackUrl = flipResolution.backUrl;
+  const hasBackFace = flipResolution.canFlip;
   const frameRef = useRef<HTMLDivElement>(null);
-  const resolvedBackUrl =
-    backUrl ??
-    resolveBackFaceUrl({
-      layout,
-      imageUrl: url,
-    });
-  const hasBackFace = Boolean(resolvedBackUrl && resolvedBackUrl !== url);
   const cardKey = `${url ?? ""}|${resolvedBackUrl ?? ""}`;
   const isControlledFlip = flipped !== undefined;
   const isControlledRotation = rotation !== undefined;
@@ -128,18 +133,21 @@ export function CardPreviewStage({
     ? Boolean(flipped)
     : hasBackFace && localFlipped;
   const rotationStep = zoomRotationStep(layout, typeLine, effectiveFlipped);
-  const effectiveRotation: 0 | 90 | 180 | 270 = rotationStep === null
-    ? resolveZoomCardRotation({ layout, typeLine, flipped: effectiveFlipped })
-    : isControlledRotation
-    ? (rotation ?? 0)
-    : localRotation;
+  const effectiveRotation: 0 | 90 | 180 | 270 =
+    rotationStep === null
+      ? resolveZoomCardRotation({ layout, typeLine, flipped: effectiveFlipped })
+      : isControlledRotation
+        ? (rotation ?? 0)
+        : localRotation;
 
-  const { RotateIcon, rotationLabel } = rotationControl(rotationStep, effectiveRotation);
+  const { RotateIcon, rotationLabel } = rotationControl(
+    rotationStep,
+    effectiveRotation,
+  );
   const faceNames = splitFaceNames(name);
   // If the caller manages flip and already swapped `url` (no distinct backUrl),
   // keep `url` as-is; otherwise switch between front (`url`) and `resolvedBackUrl`.
-  const activeUrl =
-    effectiveFlipped && hasBackFace ? resolvedBackUrl : url;
+  const activeUrl = effectiveFlipped && hasBackFace ? resolvedBackUrl : url;
   const activeName =
     effectiveFlipped && hasBackFace
       ? (backName ?? faceNames.back ?? name)
@@ -148,9 +156,9 @@ export function CardPreviewStage({
   const [isZoomed, setIsZoomed] = useState(false);
   const [isLifted, setIsLifted] = useState(false);
   const [zoomOrigin, setZoomOrigin] = useState<CardZoomOrigin | null>(null);
+  const [zoomSourceRect, setZoomSourceRect] = useState<DOMRect | null>(null);
   const canZoom =
-    (zoomable ?? (interactiveFoil && size !== "dialog")) &&
-    Boolean(activeUrl);
+    (zoomable ?? (interactiveFoil && size !== "dialog")) && Boolean(activeUrl);
 
   const setFlippedState = (next: boolean): void => {
     const nextStep = zoomRotationStep(layout, typeLine, next);
@@ -184,6 +192,7 @@ export function CardPreviewStage({
   useEffect(() => {
     setIsZoomed(false);
     setIsLifted(false);
+    setZoomSourceRect(null);
   }, [canZoom, cardKey]);
 
   const zoomRotation = resolveZoomCardRotation({
@@ -195,11 +204,13 @@ export function CardPreviewStage({
 
   const openZoom = (): void => {
     if (!canZoom || !frameRef.current) return;
+    const rect = frameRef.current.getBoundingClientRect();
     const isSideways = zoomRotation === 90 || zoomRotation === 270;
     const sourceRotated = effectiveRotation === 90 || effectiveRotation === 270;
     const hasZoomControls = hasBackFace || rotationStep !== null;
+    setZoomSourceRect(rect);
     setZoomOrigin(
-      computeCardZoomOrigin(frameRef.current.getBoundingClientRect(), {
+      computeCardZoomOrigin(rect, {
         rotated: isSideways,
         sourceRotated,
         verticalClearance: hasZoomControls ? 156 : 100,
@@ -230,6 +241,7 @@ export function CardPreviewStage({
       <div
         ref={frameRef}
         className={canZoom || interactiveFoil ? `${s.frame} ${grip}` : s.frame}
+        data-card-preview-frame={canZoom ? "active" : undefined}
         data-size={size !== "default" ? size : undefined}
         data-rotation={effectiveRotation || undefined}
         data-zoomable={canZoom ? "true" : undefined}
@@ -255,7 +267,8 @@ export function CardPreviewStage({
           serialNumber={serialNumber}
           borderColor={borderColor}
           squareCorners={squareCorners}
-          interactiveFoil={interactiveFoil}
+          contentWarning={contentWarning}
+          interactiveFoil={interactiveFoil && !isLifted}
           hideFinishTag={hideFinishTag}
           reportStatus={reportStatus}
           pending={pending}
@@ -300,6 +313,7 @@ export function CardPreviewStage({
                 url: hasBackFace ? url : activeUrl,
                 backUrl: resolvedBackUrl,
                 name,
+                rulesText,
                 backName,
                 finish,
                 setCode,
@@ -313,16 +327,21 @@ export function CardPreviewStage({
                 serialNumber,
                 borderColor,
                 squareCorners,
+                contentWarning,
                 rotation: effectiveRotation || undefined,
               }
             : null
         }
         origin={zoomOrigin}
+        sourceRect={zoomSourceRect}
         sourceRotation={effectiveRotation}
         onFlippedChange={hasBackFace ? setFlippedState : undefined}
         onRotationChange={setRotationState}
         onClose={() => setIsZoomed(false)}
-        onExitComplete={() => setIsLifted(false)}
+        onExitComplete={() => {
+          setIsLifted(false);
+          setZoomSourceRect(null);
+        }}
       />
     </div>
   );

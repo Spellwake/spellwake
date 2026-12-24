@@ -6,6 +6,12 @@ import {
   type TablePrint,
 } from "@spellwake/booster-pack/table-foil";
 import {
+  computePhysicalCardTilt,
+  createCardDragGripState,
+  updateCardDragGrip,
+  type CardDragGripState,
+} from "@spellwake/game-scene/physical-card";
+import {
   CARD_HEIGHT,
   CARD_WIDTH,
   CARD_THICKNESS_SCALE,
@@ -36,6 +42,9 @@ declare const HAND_PRINTS: readonly (TablePrint & { condition: HandCondition })[
 declare const HAND_MAPS: { foil: Record<string, string>; film: string; paper: string };
 const acquire = createFoilCache((key) => loadFoilField(key, HAND_MAPS.foil[key]));
 const rad = Math.PI / 180;
+const TANH_1 = Math.tanh(1);
+const INSPECT_MAX_PITCH_DEG = 13 / TANH_1;
+const INSPECT_MAX_YAW_DEG = 12 / TANH_1;
 const sleeveStep = 0.023;
 const hover = matchMedia("(hover: hover)");
 export const handExtent = 3.95 * SLEEVE_WIDTH;
@@ -72,30 +81,9 @@ interface Carry {
   drag: CardDrag;
   grip: THREE.Vector3;
   position: THREE.Vector3;
-  trail: THREE.Vector2;
-  lean: THREE.Vector2;
-  velocity: THREE.Vector2;
+  gripState: CardDragGripState;
   start: number;
   time: number;
-}
-
-// A short pointer trail drives the tilt spring. The grip itself never lags.
-function sway({ drag, trail, lean, velocity }: Carry, dt: number, halfWidth: number) {
-  const dx = drag.x - trail.x;
-  const dy = drag.y - trail.y;
-  const follow = 1 - Math.exp(-18 * dt);
-  trail.x += dx * follow;
-  trail.y += dy * follow;
-  const x = Math.tanh(dx / (0.36 * halfWidth));
-  const y = Math.tanh(dy / (0.36 * halfWidth));
-  // Substep so a slow frame can't send the spring past its target uncontrollably.
-  const steps = Math.ceil(dt * 120);
-  const step = dt / steps;
-  for (let i = 0; i < steps; i++) {
-    velocity.x += ((x - lean.x) * 480 - velocity.x * 21) * step;
-    velocity.y += ((y - lean.y) * 480 - velocity.y * 21) * step;
-    lean.addScaledVector(velocity, step);
-  }
 }
 
 export function prepareHand(
@@ -310,12 +298,24 @@ export function prepareHand(
     const zoomScale = portrait
       ? Math.min(1.85, (pose.h * 0.34 * handExtent) / (size * SLEEVE_HEIGHT))
       : 1.43;
-    // Tilt the live print around the enlarged card's center, up to the inspector's 16°.
+    // Tilt the live print around the enlarged card's center using the shared
+    // physical card inspector tilt while preserving exact full-viewport tanh range.
     const halfWidth = (size * zoomScale * SLEEVE_WIDTH) / (2 * handExtent);
     const dx = ((px + 0.5) * pose.w - cx) / halfWidth;
     const dy = ((py + 0.5) * pose.h - cy) / ((halfWidth * SLEEVE_HEIGHT) / SLEEVE_WIDTH);
-    const pitch = motion * rad * (13 * Math.tanh(dy) + 3 * Math.sin(time * 1.21));
-    const turn = motion * rad * (12 * Math.tanh(dx) + 4 * Math.sin(time * 0.92));
+    const inspectTilt = computePhysicalCardTilt(
+      Math.atanh(Math.tanh(dx) * TANH_1),
+      Math.atanh(Math.tanh(dy) * TANH_1),
+      {
+        mode: "inspect",
+        timeSec: time,
+        reducedMotion: reduced,
+        maxPitchDeg: INSPECT_MAX_PITCH_DEG,
+        maxYawDeg: INSPECT_MAX_YAW_DEG,
+      },
+    );
+    const pitch = -inspectTilt.pitchRad;
+    const turn = inspectTilt.yawRad;
     stack.forEach((entry, i) => {
       const { root, button, etching } = entry;
       const n = i - (stack.length - 1) / 2;
@@ -324,13 +324,19 @@ export function prepareHand(
       if (held && entry.carry?.drag !== drag) {
         const grip = new THREE.Vector3();
         projectGrip(drag.startX, drag.startY, root.matrixWorld, 0, grip);
+        const gripState = createCardDragGripState({
+          visualId: `site-hand-${i}`,
+          pointerId: 0,
+          clientX: drag.startX,
+          clientY: drag.startY,
+          gripLocal: grip,
+        });
+        gripState.held = true;
         entry.carry = {
           drag,
           grip,
           position: new THREE.Vector3(),
-          trail: new THREE.Vector2(drag.startX, drag.startY),
-          lean: new THREE.Vector2(),
-          velocity: new THREE.Vector2(),
+          gripState,
           start: time,
           time,
         };
@@ -369,12 +375,27 @@ export function prepareHand(
       let pitchX = pitch;
       let turnY = turn;
       let roll = 0;
-      if (carry && !reduced && dt) {
-        sway(carry, dt, halfWidth);
+      if (carry && !reduced) {
+        const dragTilt = updateCardDragGrip(
+          carry.gripState,
+          carry.drag.x,
+          carry.drag.y,
+          dt,
+          halfWidth,
+          { reducedMotion: reduced },
+        );
         const blend = 1 - Math.exp(-18 * (time - carry.start));
-        pitchX = THREE.MathUtils.lerp(pitch, rad * (12 * carry.lean.y + 2 * Math.sin(time * 1.21)), blend);
-        turnY = THREE.MathUtils.lerp(turn, rad * (14 * carry.lean.x + 2 * Math.sin(time * 0.92)), blend);
-        roll = -rad * 7 * carry.lean.x;
+        pitchX = THREE.MathUtils.lerp(
+          pitch,
+          dragTilt.pitchRad + rad * 2 * Math.sin(time * 1.21),
+          blend,
+        );
+        turnY = THREE.MathUtils.lerp(
+          turn,
+          dragTilt.yawRad + rad * 2 * Math.sin(time * 0.92),
+          blend,
+        );
+        roll = dragTilt.rollRad;
       }
       root.rotation.set(
         (pitchX - group.rotation.x) * zoom,

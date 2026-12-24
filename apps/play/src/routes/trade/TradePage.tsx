@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -36,7 +37,7 @@ import { usePublicPlayerIdentity } from "../../account/player-portrait";
 import { useAccountSummary } from "../../data/account";
 import { CONNECTED_IDENTITY } from "../../account/connected-account";
 import { SetBadge } from "../../components/SetBadge";
-import { SealedPreviewStage, tiltHoverHandlers } from "../../components/stage";
+import { SealedPreviewStage } from "../../components/stage";
 import { useToastFeedback } from "../../lib/use-toast-feedback";
 import { COIN_ICON_SRC as COIN } from "../../lib/coin-asset";
 import type { ListingItem } from "../../market/listing-sources";
@@ -44,11 +45,14 @@ import {
   CardZoomOverlay,
   computeCardZoomOrigin,
   computeZoomOrigin,
-  resolveZoomCardRotation,
   StageZoomOverlay,
   type CardZoomOrigin,
 } from "../cards/CardZoomOverlay";
 import { formatDisplayTreatment, ListingArt } from "../market/ListingDialogs";
+import {
+  clearElementTilt,
+  unifiedTileTilt,
+} from "../market/browse-tile-tilt";
 import * as marketCss from "../market/market.css";
 import { SealedProductStill } from "../packs/SealedProductStill";
 import {
@@ -73,6 +77,13 @@ import {
   type TradeAsset,
   type TradeSource,
 } from "../../trade/trade-sources";
+import {
+  hasTradeOfferSlot,
+  isSidewaysTradeCard,
+  isTradeSlotLifted,
+  makeTradeOfferSlotKey,
+  shouldApplyTradeOfferTilt,
+} from "./trade-inspect-helpers";
 import * as s from "./trade.css";
 
 const CLOSED_HEADING = "trade-closed-heading";
@@ -170,21 +181,37 @@ function OfferCard({
   line,
   editable,
   maxOwned,
+  isLifted,
   onSetQuantity,
   onInspect,
 }: {
   line: OfferLine;
   editable: boolean;
   maxOwned: number;
+  isLifted: boolean;
   onSetQuantity?: (qty: number) => void;
-  onInspect?: (item: ListingItem, origin: CardZoomOrigin) => void;
+  onInspect?: (
+    item: ListingItem,
+    origin: CardZoomOrigin,
+    sourceRect: DOMRect,
+  ) => void;
 }): ReactElement {
   const [draft, setDraft] = useState<string | null>(null);
+  const artSlotRef = useRef<HTMLSpanElement>(null);
+  const artTiltRef = useRef<HTMLSpanElement>(null);
   const listingItem = toListingItem(line);
   const treatment =
     line.kind === "card" && line.finish
       ? formatDisplayTreatment(line.finish)
       : null;
+  const allowCssTilt = shouldApplyTradeOfferTilt({
+    item: listingItem,
+    isLifted,
+  });
+
+  useLayoutEffect(() => {
+    if (!allowCssTilt) clearElementTilt(artTiltRef.current);
+  }, [allowCssTilt]);
 
   const commitDraft = () => {
     if (draft === null || !onSetQuantity) return;
@@ -198,8 +225,13 @@ function OfferCard({
   };
 
   const artBox = (
-    <span className={marketCss.productArtBox}>
-      <span className={marketCss.productArtInner}>
+    <span ref={artSlotRef} className={marketCss.productArtBox}>
+      <span
+        ref={artTiltRef}
+        className={`${marketCss.productArtInner} ${s.offerArtLiftedTarget}`}
+        data-lifted={isLifted ? "true" : undefined}
+        aria-hidden={isLifted || undefined}
+      >
         {listingItem ? (
           <ListingArt item={listingItem} hideFinishTag eager />
         ) : (
@@ -216,26 +248,30 @@ function OfferCard({
     <div className={s.offerCardWrap}>
       <article
         className={`${marketCss.productCard} ${s.offerCardSurface}`}
-        {...tiltHoverHandlers({ scale: 1.025 })}
+        data-card-tile=""
+        {...unifiedTileTilt(artTiltRef, {
+          scale: 1.025,
+          disabled: !allowCssTilt,
+        })}
       >
         {listingItem && onInspect ? (
           <button
             type="button"
             className={s.offerArtButton}
             aria-label={`Inspect ${line.name}`}
+            data-lifted={isLifted ? "true" : undefined}
             onClick={(event) => {
-              const rect = event.currentTarget.getBoundingClientRect();
-              const isSidewaysCard =
-                listingItem.kind === "card" &&
-                resolveZoomCardRotation({
-                  layout: listingItem.layout,
-                  typeLine: listingItem.type,
-                }) === 90;
+              const rect =
+                artSlotRef.current?.getBoundingClientRect() ??
+                event.currentTarget.getBoundingClientRect();
               onInspect(
                 listingItem,
                 listingItem.kind === "pack"
                   ? computeZoomOrigin(rect, { aspectRatio: 1, maxWidth: 540 })
-                  : computeCardZoomOrigin(rect, { rotated: isSidewaysCard }),
+                  : computeCardZoomOrigin(rect, {
+                      rotated: isSidewaysTradeCard(listingItem),
+                    }),
+                rect,
               );
             }}
           >
@@ -385,9 +421,12 @@ function Room({
   const [coinDraft, setCoinDraft] = useState<string | null>(null);
   const [isConfirmingCancel, setIsConfirmingCancel] = useState(false);
   const [zoomed, setZoomed] = useState<{
+    slotKey: string;
     item: ListingItem;
-    origin: CardZoomOrigin;
   } | null>(null);
+  const [zoomOrigin, setZoomOrigin] = useState<CardZoomOrigin | null>(null);
+  const [zoomSourceRect, setZoomSourceRect] = useState<DOMRect | null>(null);
+  const [liftedSlotKey, setLiftedSlotKey] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const cancelButton = useRef<HTMLButtonElement>(null);
   const chatScroll = useRef<HTMLDivElement>(null);
@@ -465,6 +504,29 @@ function Room({
       chatScroll.current?.scrollTo({ top: chatScroll.current.scrollHeight });
     }
   }, [lastMsgId, sideTab, isCountingDown]);
+
+  const isCompleteStage = stage.kind === "complete";
+  const activeReceivedLines = isCompleteStage ? stage.received : other.lines;
+  const activeGivenLines = isCompleteStage ? stage.gave : own.lines;
+
+  useEffect(() => {
+    if (stage.kind === "closed") {
+      setZoomed(null);
+      setLiftedSlotKey(null);
+      setZoomOrigin(null);
+      setZoomSourceRect(null);
+      return;
+    }
+    if (
+      zoomed &&
+      !hasTradeOfferSlot(zoomed.slotKey, activeReceivedLines, activeGivenLines)
+    ) {
+      setZoomed(null);
+      setLiftedSlotKey(null);
+      setZoomOrigin(null);
+      setZoomSourceRect(null);
+    }
+  }, [stage.kind, zoomed, activeReceivedLines, activeGivenLines]);
 
   if (stage.kind === "closed") {
     return (
@@ -993,7 +1055,14 @@ function Room({
                     line={line}
                     editable={false}
                     maxOwned={line.quantity}
-                    onInspect={(item, origin) => setZoomed({ item, origin })}
+                    isLifted={isTradeSlotLifted(liftedSlotKey, "receive", line.id)}
+                    onInspect={(item, origin, sourceRect) => {
+                      const slotKey = makeTradeOfferSlotKey("receive", line.id);
+                      setLiftedSlotKey(slotKey);
+                      setZoomOrigin(origin);
+                      setZoomSourceRect(sourceRect);
+                      setZoomed({ slotKey, item });
+                    }}
                   />
                 ))}
               </div>
@@ -1107,8 +1176,15 @@ function Room({
                     line={line}
                     editable={isEditing && !isUnconfirmed}
                     maxOwned={Math.max(ownedOf(line.id), line.quantity)}
+                    isLifted={isTradeSlotLifted(liftedSlotKey, "give", line.id)}
                     onSetQuantity={(qty) => source.setQuantity(line.id, qty)}
-                    onInspect={(item, origin) => setZoomed({ item, origin })}
+                    onInspect={(item, origin, sourceRect) => {
+                      const slotKey = makeTradeOfferSlotKey("give", line.id);
+                      setLiftedSlotKey(slotKey);
+                      setZoomOrigin(origin);
+                      setZoomSourceRect(sourceRect);
+                      setZoomed({ slotKey, item });
+                    }}
                   />
                 ))}
                 {isEditing && !isUnconfirmed && (
@@ -1169,11 +1245,19 @@ function Room({
                 setCode: zoomed.item.setCode,
                 layout: zoomed.item.layout,
                 typeLine: zoomed.item.type,
+                collectorNumber: zoomed.item.number,
+                promoTypes: zoomed.item.promoTypes ?? null,
               }
             : null
         }
-        origin={zoomed && zoomed.item.kind === "card" ? zoomed.origin : null}
+        sourceRect={zoomSourceRect}
+        origin={zoomOrigin}
         onClose={() => setZoomed(null)}
+        onExitComplete={() => {
+          setLiftedSlotKey(null);
+          setZoomOrigin(null);
+          setZoomSourceRect(null);
+        }}
       />
 
       <StageZoomOverlay
@@ -1183,8 +1267,13 @@ function Room({
             ? zoomed.item.product
             : "Inspect item"
         }
-        origin={zoomed && zoomed.item.kind === "pack" ? zoomed.origin : null}
+        origin={zoomOrigin}
         onClose={() => setZoomed(null)}
+        onExitComplete={() => {
+          setLiftedSlotKey(null);
+          setZoomOrigin(null);
+          setZoomSourceRect(null);
+        }}
       >
         {zoomed && zoomed.item.kind === "pack"
           ? (() => {
@@ -1202,7 +1291,7 @@ function Room({
                     productLine={packLine}
                     modelKind={resolveSealedModelKind(packLine, zoomed.item.product)}
                     artUrl={zoomed.item.keyArtUrl ?? null}
-                    size={zoomed.origin.width}
+                    size={zoomOrigin?.width ?? 480}
                     interactive
                     zoomable={false}
                     framed={false}
