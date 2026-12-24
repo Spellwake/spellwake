@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import { Minus, Plus, Trash2 } from "@spellwake/ui/icons";
 import { resolveCardDisplayName } from "../../data/card-display-name";
+import { useContentWarningBlurred } from "../../routes/cards/card-preview-policy";
+import { faceImageBlurred } from "../../routes/cards/cards.css";
 import { CardCostPips } from "../CardSearchPane";
 import type { BuilderListItem, BuilderListPaneProps } from "./BuilderListPane";
 import * as s from "../../routes/builder/builder.css";
@@ -15,6 +17,7 @@ export function BuilderListRowContent<T extends BuilderListItem>({
   selectionControl?: ReactNode;
 }) {
   const display = resolveCardDisplayName(entry.name, entry.flavorName);
+  const isBlurred = useContentWarningBlurred(entry.name, entry.contentWarning);
   return (
     <>
       {selectionControl ??
@@ -64,7 +67,8 @@ export function BuilderListRowContent<T extends BuilderListItem>({
         ))}
       {entry.artUrl ? (
         <img
-          className={s.thumb}
+          className={isBlurred ? `${s.thumb} ${faceImageBlurred}` : s.thumb}
+          style={isBlurred ? { clipPath: "inset(0 round 5px)" } : undefined}
           src={entry.artUrl}
           alt=""
           loading="lazy"

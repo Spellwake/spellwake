@@ -26,6 +26,9 @@ import {
 import { EmptyState, RadioGroup, SelectMenu, TabBar } from "@spellwake/ui";
 import { dividerBottom } from "@spellwake/ui/tokens";
 import { builderCurveExpandedAtom } from "../../atoms/builder-curve";
+import type { CardBorderColor } from "../../cosmetics/card-foils";
+import { resolveCardDisplayName } from "../../data/card-display-name";
+import { CardFace } from "../../routes/cards/CardFace";
 import { BuilderListRowContent } from "./BuilderListRowContent";
 import { BuilderManaCurveDock } from "./BuilderManaCurveDock";
 import {
@@ -61,6 +64,16 @@ export type BuilderListItem = {
   hideStepper?: boolean;
   artUrl?: string | null;
   faceUrl?: string | null;
+  backUrl?: string | null;
+  finish?: string | null;
+  setCode?: string | null;
+  collectorNumber?: string | null;
+  layout?: string | null;
+  promoTypes?: readonly string[] | null;
+  serialNumber?: string | null;
+  borderColor?: CardBorderColor | null;
+  squareCorners?: boolean;
+  contentWarning?: boolean;
   subLabel?: string;
   cost?: readonly string[];
   /** Explicit numeric mana value when known (falls back to deriving from `cost`). */
@@ -110,6 +123,7 @@ export type BuilderListPaneProps<T extends BuilderListItem> = {
   onExpandGroup: (label: string) => void;
   selectedEntryId: string | null;
   onSelectEntry: (entry: T) => void;
+  onInspectEntry?: (entry: T, sourceElement: HTMLElement | null) => void;
   onDecreaseEntry: (entry: T, modifiers?: BuilderStepperModifiers) => void;
   onIncreaseEntry: (entry: T, modifiers?: BuilderStepperModifiers) => void;
   emptyTitle: string;
@@ -128,6 +142,10 @@ export type BuilderListPaneProps<T extends BuilderListItem> = {
  */
 interface RowHandlers {
   onSelectEntry: (entry: BuilderListItem) => void;
+  onInspectEntry?: (
+    entry: BuilderListItem,
+    sourceElement: HTMLElement | null,
+  ) => void;
   onIncreaseEntry: (
     entry: BuilderListItem,
     modifiers?: BuilderStepperModifiers,
@@ -151,10 +169,12 @@ const MemoStackCard = memo(function MemoStackCard({
   isCurveDim: boolean;
   handlersRef: MutableRefObject<RowHandlers>;
 }): ReactElement {
+  const display = resolveCardDisplayName(entry.name, entry.flavorName);
   return (
     <div
       className={`${s.stackCard} ${curveStyles.curveStackCard}`}
       data-entry-id={entry.id}
+      data-card-tile=""
       data-selected={isSelected || undefined}
       data-curve-match={isCurveMatch ? "true" : undefined}
       data-curve-dim={isCurveDim ? "true" : undefined}
@@ -165,18 +185,30 @@ const MemoStackCard = memo(function MemoStackCard({
         aria-label={entry.ariaLabel}
         aria-pressed={isSelected}
         onClick={() => handlersRef.current.onSelectEntry(entry)}
+        onDoubleClick={(event) => {
+          const faceEl =
+            event.currentTarget.parentElement?.querySelector<HTMLElement>(
+              "[data-card-face]",
+            ) ?? null;
+          handlersRef.current.onInspectEntry?.(entry, faceEl);
+        }}
       />
-      {entry.faceUrl ? (
-        <img
-          className={s.stackCardImg}
-          src={entry.faceUrl}
-          alt={entry.name}
+      <span className={s.stackCardImg}>
+        <CardFace
+          url={entry.faceUrl ?? null}
+          name={display.inlineText}
+          finish={entry.finish}
+          setCode={entry.setCode}
+          collectorNumber={entry.collectorNumber}
+          layout={entry.layout}
+          promoTypes={entry.promoTypes}
+          serialNumber={entry.serialNumber}
+          borderColor={entry.borderColor}
+          squareCorners={entry.squareCorners}
+          contentWarning={entry.contentWarning}
           loading="lazy"
-          decoding="async"
         />
-      ) : (
-        <span className={s.stackCardFallback}>{entry.name}</span>
-      )}
+      </span>
       {(Number(entry.quantity) > 1 || !entry.hideStepper) && (
         <span className={s.stackQtyBadge} aria-hidden="true">
           ×{entry.quantity}
@@ -443,6 +475,7 @@ export function BuilderListPane<T extends BuilderListItem>({
   onExpandGroup,
   selectedEntryId,
   onSelectEntry,
+  onInspectEntry,
   onDecreaseEntry,
   onIncreaseEntry,
   emptyTitle,
@@ -455,6 +488,12 @@ export function BuilderListPane<T extends BuilderListItem>({
   );
   const handlersRef = useRef<RowHandlers>({
     onSelectEntry: (entry) => onSelectEntry(entry as T),
+    ...(onInspectEntry
+      ? {
+          onInspectEntry: (entry, sourceElement) =>
+            onInspectEntry(entry as T, sourceElement),
+        }
+      : {}),
     onIncreaseEntry: (entry, modifiers) =>
       onIncreaseEntry(entry as T, modifiers),
     onDecreaseEntry: (entry, modifiers) =>
@@ -462,6 +501,12 @@ export function BuilderListPane<T extends BuilderListItem>({
   });
   handlersRef.current = {
     onSelectEntry: (entry) => onSelectEntry(entry as T),
+    ...(onInspectEntry
+      ? {
+          onInspectEntry: (entry, sourceElement) =>
+            onInspectEntry(entry as T, sourceElement),
+        }
+      : {}),
     onIncreaseEntry: (entry, modifiers) =>
       onIncreaseEntry(entry as T, modifiers),
     onDecreaseEntry: (entry, modifiers) =>
@@ -715,6 +760,7 @@ export function BuilderListPane<T extends BuilderListItem>({
                   onToggleGroup,
                   selectedEntryId,
                   onSelectEntry,
+                  ...(onInspectEntry ? { onInspectEntry } : {}),
                   onIncreaseEntry,
                   onDecreaseEntry,
                   sections,

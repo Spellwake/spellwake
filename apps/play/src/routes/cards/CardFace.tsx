@@ -4,10 +4,10 @@ import {
   Component,
   lazy,
   Suspense,
+  useCallback,
   useEffect,
   useRef,
   useState,
-  useSyncExternalStore,
   type KeyboardEvent,
   type MouseEvent,
   type PointerEvent,
@@ -29,6 +29,10 @@ import {
   rememberImageUrlDecoded,
 } from "../../components/stage";
 import { loadWithRetry } from "../route-preload";
+import {
+  revealContentWarningCard,
+  useContentWarningBlurred,
+} from "./card-preview-policy";
 import * as s from "./cards.css";
 
 const FoilCardCanvas = lazy(
@@ -37,54 +41,30 @@ const FoilCardCanvas = lazy(
   ),
 );
 
-/** Isolates WebGL foil chunk/render failures so cards cleanly fall back to 2D art. */
+/** Isolates WebGL foil chunk/render failures and resets automatically on card/finish changes. */
 class FoilCanvasErrorBoundary extends Component<
-  { children: ReactNode },
-  { failed: boolean }
+  { children: ReactNode; resetKey: string; onError?: () => void },
+  { failed: boolean; prevResetKey: string }
 > {
-  override state = { failed: false };
+  override state = { failed: false, prevResetKey: this.props.resetKey };
+  static getDerivedStateFromProps(
+    nextProps: { resetKey: string },
+    prevState: { failed: boolean; prevResetKey: string },
+  ) {
+    if (nextProps.resetKey !== prevState.prevResetKey) {
+      return { failed: false, prevResetKey: nextProps.resetKey };
+    }
+    return null;
+  }
   static getDerivedStateFromError(): { failed: boolean } {
     return { failed: true };
+  }
+  override componentDidCatch(): void {
+    this.props.onError?.();
   }
   override render(): ReactNode {
     return this.state.failed ? null : this.props.children;
   }
-}
-
-/** Cards flagged with `content_warning: true` by Scryfall, blurred until the viewer explicitly clicks Show. */
-const CONTENT_WARNING_CARDS = new Set<string>([
-  "invoke prejudice",
-  "cleanse",
-  "stone-throwing devils",
-  "pradesh gypsies",
-  "jihad",
-  "imprison",
-  "crusade",
-]);
-const revealedContentWarningCards = new Set<string>();
-const contentWarningListeners = new Set<() => void>();
-let contentWarningVersion = 0;
-
-function normalizeCardName(name: string): string {
-  return name.trim().toLowerCase();
-}
-
-function subscribeContentWarning(listener: () => void): () => void {
-  contentWarningListeners.add(listener);
-  return () => {
-    contentWarningListeners.delete(listener);
-  };
-}
-
-function getContentWarningSnapshot(): number {
-  return contentWarningVersion;
-}
-
-function revealContentWarningCard(normalizedName: string): void {
-  if (revealedContentWarningCards.has(normalizedName)) return;
-  revealedContentWarningCards.add(normalizedName);
-  contentWarningVersion += 1;
-  for (const listener of contentWarningListeners) listener();
 }
 
 /** Total tries at loading one face, the first included. */
@@ -104,6 +84,11 @@ function rememberFoilStill(key: string, dataUrl: string): void {
 }
 
 export type ArtState = "none" | "loading" | "loaded" | "failed";
+
+function initialArtState(url: string | null): ArtState {
+  if (!url) return "none";
+  return isImageUrlDecoded(url) ? "loaded" : "loading";
+}
 
 /**
  * A card face at printed proportions. A face that fails to load is tried
@@ -165,11 +150,32 @@ export function CardFace({
   onStateChange?: (state: ArtState) => void;
   loading?: "lazy" | "eager";
 }): ReactElement {
-  const [attempt, setAttempt] = useState(0);
-  const [state, setState] = useState<ArtState>(() =>
-    !url ? "none" : isImageUrlDecoded(url) ? "loaded" : "loading",
-  );
-  const [stageReady, setStageReady] = useState(false);
+  // Key load state by `url` synchronously during render so URL changes never
+  // commit a stale `state` or `stageReady` from the previous card face.
+  const [loadState, setLoadState] = useState<{
+    url: string | null;
+    attempt: number;
+    state: ArtState;
+    stageReady: boolean;
+  }>(() => ({
+    url,
+    attempt: 0,
+    state: initialArtState(url),
+    stageReady: false,
+  }));
+  const urlMatches = loadState.url === url;
+  const attempt = urlMatches ? loadState.attempt : 0;
+  const state: ArtState = urlMatches ? loadState.state : initialArtState(url);
+  const stageReady = urlMatches ? loadState.stageReady : false;
+  if (!urlMatches) {
+    setLoadState({
+      url,
+      attempt: 0,
+      state: initialArtState(url),
+      stageReady: false,
+    });
+  }
+
   const [isHovered, setIsHovered] = useState(false);
   const [hoverContainer, setHoverContainer] = useState<HTMLElement | null>(null);
   const [stillUrl, setStillUrl] = useState<string | null>(null);
@@ -178,25 +184,22 @@ export function CardFace({
   const retryTimerRef = useRef<number | null>(null);
   const treatment = parseCardTreatment(finish, promoTypes, serialNumber);
   const foilId = treatment.finish;
-  const originalFrame = treatment.originalFrame ?? originalFoilFrame(foilId, setCode, layout, collectorNumber);
+  const originalFrame =
+    treatment.originalFrame ??
+    originalFoilFrame(foilId, setCode, layout, collectorNumber);
   const resolvedNeon = neonColor ?? treatment.neonColor;
   const resolvedPattern = patternKind ?? treatment.patternKind;
   const isFoil = foilId !== "nonfoil";
-  useSyncExternalStore(
-    subscribeContentWarning,
-    getContentWarningSnapshot,
-    getContentWarningSnapshot,
+  const isContentWarningBlurred = useContentWarningBlurred(
+    name,
+    contentWarning,
   );
-  const normalizedName = normalizeCardName(name);
-  const isContentWarningBlurred =
-    (contentWarning || CONTENT_WARNING_CARDS.has(normalizedName)) &&
-    !revealedContentWarningCards.has(normalizedName);
   const handleRevealContentWarning = (
     event: MouseEvent<HTMLSpanElement> | KeyboardEvent<HTMLSpanElement>,
   ) => {
     event.stopPropagation();
     event.preventDefault();
-    revealContentWarningCard(normalizedName);
+    revealContentWarningCard(name);
   };
   const handleContentWarningKeyDown = (event: KeyboardEvent<HTMLSpanElement>) => {
     if (event.key === "Enter" || event.key === " ") {
@@ -223,15 +226,24 @@ export function CardFace({
   const wantsHoverFoilStage =
     !interactiveFoil && isFoil && isHovered && !isContentWarningBlurred;
   const mountLiveStage = wantsInteractiveStage || wantsHoverFoilStage;
+  const effectiveStageReady = mountLiveStage && stageReady;
 
-  const stageReadyRef = useRef(false);
-  stageReadyRef.current = stageReady;
+  const setStageReadyForUrl = useCallback(
+    (ready: boolean) => {
+      setLoadState((current) =>
+        current.url === url && current.stageReady !== ready
+          ? { ...current, stageReady: ready }
+          : current,
+      );
+    },
+    [url],
+  );
 
   useEffect(() => {
-    if (!wantsInteractiveStage) {
-      setStageReady(false);
+    if (!mountLiveStage) {
+      setStageReadyForUrl(false);
     }
-  }, [wantsInteractiveStage]);
+  }, [mountLiveStage, setStageReadyForUrl]);
 
   useEffect(() => {
     const el = faceRef.current;
@@ -242,8 +254,6 @@ export function CardFace({
     }
   }, [wantsCssTilt, url]);
 
-  const prevUrlRef = useRef(url);
-
   useEffect(() => {
     return () => {
       if (retryTimerRef.current !== null) {
@@ -253,29 +263,6 @@ export function CardFace({
     };
   }, [url]);
 
-  useEffect(() => {
-    const urlChanged = prevUrlRef.current !== url;
-    prevUrlRef.current = url;
-    if (!urlChanged) {
-      if (!wantsInteractiveStage) setStageReady(false);
-      return;
-    }
-    setAttempt(0);
-    if (!url) {
-      setState("none");
-      setStageReady(false);
-    } else if (wantsInteractiveStage && stageReadyRef.current) {
-      // Keep the live WebGL2 FoilCardCanvas mounted so texture updates swap
-      // in-place with zero flash or remount flicker.
-      setState("loaded");
-    } else if (isImageUrlDecoded(url)) {
-      setState("loaded");
-      if (!wantsInteractiveStage) setStageReady(false);
-    } else {
-      setState("loading");
-      setStageReady(false);
-    }
-  }, [url, wantsInteractiveStage]);
   useEffect(() => {
     if (!onStateChange) return;
     const img = imgRef.current;
@@ -294,18 +281,17 @@ export function CardFace({
       active = false;
     };
   }, [state, url, attempt, onStateChange]);
+
   useEffect(() => {
     const img = imgRef.current;
-    if (
-      state === "loading" &&
-      img &&
-      img.complete &&
-      img.naturalWidth > 0
-    ) {
+    if (state === "loading" && img && img.complete && img.naturalWidth > 0) {
       rememberImageUrlDecoded(url);
-      setState("loaded");
+      setLoadState((current) =>
+        current.url === url ? { ...current, state: "loaded" } : current,
+      );
     }
   }, [state, url, attempt]);
+
   const isLocalBlobOrData =
     url !== null && (url.startsWith("blob:") || url.startsWith("data:"));
   const source =
@@ -375,6 +361,7 @@ export function CardFace({
     borderColor,
     squareCorners,
   ]);
+
   useEffect(() => {
     if (wantsInteractiveStage || !isFoil) {
       setHoverContainer(wantsInteractiveStage ? faceRef.current : null);
@@ -389,7 +376,7 @@ export function CardFace({
     const onEnter = () => setIsHovered(true);
     const onLeave = () => {
       setIsHovered(false);
-      setStageReady(false);
+      setStageReadyForUrl(false);
     };
     container.addEventListener("pointerenter", onEnter);
     container.addEventListener("pointerleave", onLeave);
@@ -397,7 +384,16 @@ export function CardFace({
       container.removeEventListener("pointerenter", onEnter);
       container.removeEventListener("pointerleave", onLeave);
     };
-  }, [wantsInteractiveStage, isFoil]);
+  }, [wantsInteractiveStage, isFoil, setStageReadyForUrl]);
+
+  const handleStageReady = useCallback(
+    () => setStageReadyForUrl(true),
+    [setStageReadyForUrl],
+  );
+  const handleStageError = useCallback(
+    () => setStageReadyForUrl(false),
+    [setStageReadyForUrl],
+  );
 
   const face = (
     <span
@@ -408,8 +404,9 @@ export function CardFace({
       data-border={borderColor ?? undefined}
       data-square-corners={squareCorners ? "true" : undefined}
       data-interactive-stage={
-        stageReady && wantsInteractiveStage ? "true" : undefined
+        effectiveStageReady && wantsInteractiveStage ? "true" : undefined
       }
+      data-foil-stage-active={effectiveStageReady ? "true" : undefined}
       style={wantsCssTilt ? { pointerEvents: "none" } : undefined}
     >
       {source && state !== "failed" && (
@@ -420,7 +417,7 @@ export function CardFace({
               ? `${s.faceImage} ${s.faceImageBlurred}`
               : s.faceImage
           }
-          style={stageReady && mountLiveStage ? { opacity: 0 } : undefined}
+          style={effectiveStageReady ? { opacity: 0 } : undefined}
           src={source}
           alt={name}
           crossOrigin={isLocalBlobOrData ? undefined : "anonymous"}
@@ -429,24 +426,35 @@ export function CardFace({
           draggable={false}
           onLoad={() => {
             rememberImageUrlDecoded(url);
-            setState("loaded");
+            setLoadState((current) =>
+              current.url === url ? { ...current, state: "loaded" } : current,
+            );
           }}
           onError={() => {
-            if (attempt + 1 < ART_ATTEMPTS) {
+            setStageReadyForUrl(false);
+            if (!isLocalBlobOrData && attempt + 1 < ART_ATTEMPTS) {
               if (retryTimerRef.current !== null) {
                 window.clearTimeout(retryTimerRef.current);
               }
               retryTimerRef.current = window.setTimeout(() => {
                 retryTimerRef.current = null;
-                setAttempt((n) => n + 1);
+                setLoadState((current) =>
+                  current.url === url
+                    ? { ...current, attempt: current.attempt + 1 }
+                    : current,
+                );
               }, 400);
             } else {
-              setState("failed");
+              setLoadState((current) =>
+                current.url === url
+                  ? { ...current, state: "failed", stageReady: false }
+                  : current,
+              );
             }
           }}
         />
       )}
-      {activeStill && !(mountLiveStage && stageReady) && (
+      {activeStill && state !== "failed" && !effectiveStageReady && (
         <img
           className={
             isContentWarningBlurred
@@ -460,7 +468,10 @@ export function CardFace({
         />
       )}
       {source && state === "loaded" && mountLiveStage && (
-        <FoilCanvasErrorBoundary>
+        <FoilCanvasErrorBoundary
+          resetKey={`${source}|${foilId}|${resolvedNeon ?? ""}|${resolvedPattern ?? ""}`}
+          onError={handleStageError}
+        >
           <Suspense fallback={null}>
             <FoilCardCanvas
               url={source}
@@ -472,8 +483,10 @@ export function CardFace({
               {...(borderColor ? { borderColor } : {})}
               {...(squareCorners ? { squareCorners } : {})}
               {...(foilIdleMotion ? { idleMotion: foilIdleMotion } : {})}
+              tiltMode={wantsInteractiveStage ? "inspect" : "browse"}
               pointerTarget={hoverContainer}
-              onReady={() => setStageReady(true)}
+              onReady={handleStageReady}
+              onError={handleStageError}
             />
           </Suspense>
         </FoilCanvasErrorBoundary>
@@ -482,7 +495,7 @@ export function CardFace({
         resolvedSerial &&
         state === "loaded" &&
         !wantsInteractiveStage &&
-        !stillUrl && (
+        !activeStill && (
           <span className={s.serialBadge} aria-hidden="true">
             {resolvedSerial}
           </span>
@@ -523,11 +536,7 @@ export function CardFace({
       {isContentWarningBlurred && source && state !== "failed" && (
         <span
           className={s.contentWarningOverlay}
-          onPointerDown={stopContentWarningPointer}
-          onClick={(event) => {
-            event.stopPropagation();
-            event.preventDefault();
-          }}
+          style={{ pointerEvents: "none" }}
         >
           <span className={s.contentWarningText}>
             Removed by Wizards for culturally offensive art.
@@ -536,7 +545,9 @@ export function CardFace({
             role="button"
             tabIndex={0}
             className={s.contentWarningButton}
+            style={{ pointerEvents: "auto" }}
             aria-label={`Show artwork for ${name}`}
+            onPointerDown={stopContentWarningPointer}
             onClick={handleRevealContentWarning}
             onKeyDown={handleContentWarningKeyDown}
           >
@@ -548,7 +559,11 @@ export function CardFace({
   );
   if (!wantsCssTilt) return face;
   return (
-    <span className={`${tiltSurface} ${grip}`} data-card-tilt="" {...cardTilt(faceRef)}>
+    <span
+      className={`${tiltSurface} ${grip}`}
+      data-card-tilt=""
+      {...cardTilt(faceRef, 1.02, { mode: "inspect" })}
+    >
       {face}
     </span>
   );
