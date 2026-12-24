@@ -14,7 +14,8 @@
                     "./table-dimensions":  "./src/table-dimensions.ts",
                     "./vfx":  "./src/vfx.ts",
                     "./dice":  "./src/cosmetic-dice-3d.ts",
-                    "./harness":  "./src/harness.ts"
+                    "./harness":  "./src/harness.ts",
+                    "./physical-card":  "./src/physical-card/index.ts"
                 },
     "dependencies":  {
                          "@spellwake/application-contracts":  "workspace:*",
