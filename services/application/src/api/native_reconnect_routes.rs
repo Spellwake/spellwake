@@ -20,15 +20,31 @@ pub(super) async fn read(
             Ok(parsed) => parsed,
             Err(response) => return *response,
         };
+    let cache = state.read_cache.clone();
     let result = state
         .blocking_value(move |config| {
-            let auth = match config.actor() {
-                Ok(auth) => auth,
-                Err(e) => return Err(Box::new(actor_error(e))),
-            };
-            let actor = match auth.resolve(&token) {
-                Ok(actor) => actor,
-                Err(e) => return Err(Box::new(actor_error(e))),
+            let ram_fast_eligible = config
+                .native_views
+                .as_ref()
+                .is_some_and(|runtime| runtime.is_ram_live_enabled())
+                && query.receipts.outstanding.is_empty()
+                && query
+                    .cursor
+                    .as_ref()
+                    .is_none_or(|cursor| cursor.token.as_str().starts_with("n1."));
+            let actor = if ram_fast_eligible {
+                cache
+                    .resolve_actor_result(config, &token)
+                    .map_err(|e| Box::new(actor_error(e)))?
+            } else {
+                let auth = match config.actor() {
+                    Ok(auth) => auth,
+                    Err(e) => return Err(Box::new(actor_error(e))),
+                };
+                match auth.resolve(&token) {
+                    Ok(actor) => actor,
+                    Err(e) => return Err(Box::new(actor_error(e))),
+                }
             };
             if actor.account().is_none() {
                 return Err(Box::new(fail(
@@ -43,6 +59,74 @@ pub(super) async fn read(
             let repository = match delivery::repository(config, "spellwake-native-reconnect") {
                 Ok(repo) => repo,
                 Err(response) => return Err(response),
+            };
+            if ram_fast_eligible
+                && let Ok(Some(ram)) = runtime.ram_human_view(
+                    &repository,
+                    config.native_host_owner.as_ref(),
+                    &actor,
+                    query.receipts.game_id,
+                    query.receipts.context_id,
+                    false,
+                )
+            {
+                let public = crate::native_game::IssuedNativeCursor::from_ram(
+                    ram.snapshot.basis.clone(),
+                    ram.viewer_seat_id,
+                    ram.through_event_sequence.clone(),
+                )
+                .cursor();
+                let previous_public = match &query.cursor {
+                    None => None,
+                    Some(requested) => {
+                        let expected = crate::native_game::IssuedNativeCursor::from_ram(
+                            requested.basis.clone(),
+                            ram.viewer_seat_id,
+                            requested.through_event_sequence.clone(),
+                        )
+                        .cursor();
+                        if expected.token == requested.token
+                            && requested.basis.game_id == public.basis.game_id
+                            && requested.basis.context_id == public.basis.context_id
+                            && requested.basis.epoch == public.basis.epoch
+                        {
+                            Some(expected)
+                        } else {
+                            let fresh = actor.ensure_unexpired().map(|()| actor.clone());
+                            return delivery::guard(
+                                &actor,
+                                fresh,
+                                fail(StatusCode::CONFLICT, "cursor", "unavailable"),
+                            );
+                        }
+                    }
+                };
+                let response = if query
+                    .validate(ram.viewer_seat_id, previous_public.as_ref())
+                    .is_err()
+                    || public.basis != ram.snapshot.basis
+                    || public.through_event_sequence != ram.snapshot.through_event_sequence
+                {
+                    unavailable()
+                } else if previous_public
+                    .as_ref()
+                    .is_some_and(|previous| public.validate_progress_from(previous).is_err())
+                {
+                    fail(StatusCode::CONFLICT, "cursor", "unavailable")
+                } else {
+                    let snapshot = native_view_routes::participant_snapshot(ram.snapshot);
+                    success(PlayerReconnect {
+                        snapshot,
+                        cursor: public,
+                        receipts: Vec::new(),
+                    })
+                };
+                let fresh = actor.ensure_unexpired().map(|()| actor.clone());
+                return delivery::guard(&actor, fresh, response);
+            }
+            let auth = match config.actor() {
+                Ok(auth) => auth,
+                Err(e) => return Err(Box::new(actor_error(e))),
             };
             let _ = runtime.flush_live_game(&repository, query.receipts.game_id);
             let scope = PlayerViewRequest {
