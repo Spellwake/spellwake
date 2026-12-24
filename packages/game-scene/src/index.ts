@@ -90,6 +90,7 @@ export {
   type LiveMatchSceneHandle,
   type LiveMatchSceneOptions,
   type LiveMatchSceneState,
+  type LivePhysicalInspectionState,
   type LiveSceneCard,
   type LiveScenePlaymat,
   type ProjectedCardRect,

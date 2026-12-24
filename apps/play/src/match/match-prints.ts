@@ -288,3 +288,22 @@ export function visiblePrint(
   }
   return copiedFace(prints, object);
 }
+
+/**
+ * Authoritative face image URL for a visible card on the tabletop, respecting
+ * transformed back-face-up state consistently across live play, spectator, and replay.
+ */
+export function visibleFaceUrl(
+  prints: MatchPrints,
+  object:
+    | (PrintSource & Partial<Pick<PlayerObject, "transformFace">>)
+    | undefined
+    | null,
+): string | undefined {
+  if (!object) return undefined;
+  const print = visiblePrint(prints, object);
+  if (object.transformFace?.backFaceUp && print?.backUrl) {
+    return print.backUrl;
+  }
+  return print?.url ?? undefined;
+}

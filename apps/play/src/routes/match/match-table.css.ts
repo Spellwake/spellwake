@@ -59,7 +59,12 @@ export const hitButton = style({
   color: "inherit",
   font: "inherit",
   selectors: {
-    [`&:not(${grip})`]: { cursor: "pointer" },
+    [`&:not(${grip}):not([data-card-cursor])`]: { cursor: "pointer" },
+    '&[data-card-cursor="grab"]': { cursor: "grab" },
+    '&[data-card-cursor="grabbing"]': { cursor: "grabbing" },
+    '&[data-card-cursor="pointer"]': { cursor: "pointer" },
+    '&[data-card-cursor="crosshair"]': { cursor: "crosshair" },
+    '&[data-card-cursor="default"]': { cursor: "default" },
     "&:focus-visible": {
       outline: `3PX solid ${t.color.focus}`,
       outlineOffset: "3PX",
@@ -311,12 +316,6 @@ export const seatLabel = style({
  * Portrait Seal in the WebGL scene: zero 2D image duplication, compact
  * life badge cleanly below the seal rim, crisp name, and icon-only counter badges.
  */
-export const hoverFace = style({
-  position: "absolute", zIndex: 620, pointerEvents: "none",
-  borderRadius: "5% / 3.6%", boxShadow: t.shadow.modal,
-  "@media": { "(hover: none)": { selectors: { "&:not([data-table-preview])": { display: "none" } } } },
-});
-
 export const seatCrest = style({
   appearance: "none",
   position: "absolute",

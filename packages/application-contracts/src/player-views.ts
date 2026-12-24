@@ -46,6 +46,10 @@ import {
   playerDecisionReferences,
   type PlayerDecision,
 } from "./player-decisions.ts";
+import {
+  playerMovementBatchSchema,
+  validPlayerMovementBatch,
+} from "./player-movements.ts";
 /** Current participant view request; viewer, artifacts and disclosure are server-owned. */
 export const playerViewRequestSchema = z.strictObject({
   gameId: identifierSchema,
@@ -976,6 +980,7 @@ export const playerSnapshotSchema = z.strictObject({
     canRoll: z.boolean(),
     deckSize: z.number().int().nonnegative(),
   }).optional(),
+  movements: playerMovementBatchSchema.optional(),
   throughEventSequence: amountSchema,
 });
 export type PlayerSnapshot = z.infer<typeof playerSnapshotSchema>;
@@ -1427,6 +1432,17 @@ export function validPlayerSnapshot(
         return false;
     }
   }
+  if (
+    v.movements !== undefined &&
+    !validPlayerMovementBatch(
+      v.movements,
+      v.throughEventSequence,
+      objects,
+      stack,
+      f.roster,
+    )
+  )
+    return false;
   if (!uniquePlayerValues(v.decisions, (x) => x.decision)) return false;
   return v.decisions.every(
     (d: PlayerDecision) =>

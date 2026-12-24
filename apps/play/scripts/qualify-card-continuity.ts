@@ -656,6 +656,20 @@ await withPlayE2eRuntime(
           body: LOCAL_SET_SVG,
         }),
       );
+      await context.route("https://api.scryfall.com/**", (route) =>
+        route.fulfill({
+          status: 200,
+          headers: {
+            ...CORS_HEADERS,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({
+            image_uris: {
+              art_crop: "https://cards.scryfall.io/art_crop/front/0/0/offline-portrait.jpg",
+            },
+          }),
+        }),
+      );
       await context.addInitScript(() => {
         const original = window.fetch.bind(window);
         const fetchStream = async (
@@ -936,7 +950,9 @@ await withPlayE2eRuntime(
           const targetLocator = page
             .locator(`[data-anchor="card:${CAST_SOURCE_HANDLE}"] > button`)
             .first();
-          const zoomLocator = page.locator("[data-zoom-card]").first();
+          const inspectLocator = page
+            .locator("[data-zoom-card], [data-physical-inspect]")
+            .first();
 
           // 3A. Click inspection
           await page.mouse.move(40, 120);
@@ -950,28 +966,39 @@ await withPlayE2eRuntime(
 
           const clickStart = performance.now();
           await targetLocator.click({ timeout: 15_000 });
-          await zoomLocator.waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
+          await inspectLocator.waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
           const clickToInspectLatencyMs = Number(
             (performance.now() - clickStart).toFixed(2),
           );
 
-          // Wait briefly for FoilCardCanvas's 16ms + rAF deferred stage mount if present.
-          await page
-            .waitForFunction(
-              (prevCreated: number) => {
-                const diag = (
-                  window as unknown as {
-                    __SPELLWAKE_CARD_DIAGNOSTICS__?: {
-                      getSnapshot: () => CardDiagnosticsSnapshot;
-                    };
-                  }
-                ).__SPELLWAKE_CARD_DIAGNOSTICS__?.getSnapshot();
-                return (diag?.foilStages.foilStageCreated ?? 0) > prevCreated;
-              },
-              beforeClick.foilStages.foilStageCreated,
-              { timeout: 1_500 },
-            )
-            .catch(() => {});
+          // Wait briefly for FoilCardCanvas's 16ms + rAF deferred stage mount if legacy overlay mounted;
+          // for physical 3D inspection, settle two animation frames to verify zero foil stages spawn.
+          const clickHasLegacyZoom = (await page.locator("[data-zoom-card]").count()) > 0;
+          if (clickHasLegacyZoom) {
+            await page
+              .waitForFunction(
+                (prevCreated: number) => {
+                  const diag = (
+                    window as unknown as {
+                      __SPELLWAKE_CARD_DIAGNOSTICS__?: {
+                        getSnapshot: () => CardDiagnosticsSnapshot;
+                      };
+                    }
+                  ).__SPELLWAKE_CARD_DIAGNOSTICS__?.getSnapshot();
+                  return (diag?.foilStages.foilStageCreated ?? 0) > prevCreated;
+                },
+                beforeClick.foilStages.foilStageCreated,
+                { timeout: 1_500 },
+              )
+              .catch(() => {});
+          } else {
+            await page.evaluate(
+              () =>
+                new Promise<void>((resolve) =>
+                  requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+                ),
+            );
+          }
 
           const duringClick = await readDiagnostics(page);
           const actorDuringClick =
@@ -984,7 +1011,7 @@ await withPlayE2eRuntime(
 
           const closeStart = performance.now();
           await page.keyboard.press("Escape");
-          await zoomLocator.waitFor({ state: "hidden", timeout: 10_000 }).catch(() => {});
+          await inspectLocator.waitFor({ state: "hidden", timeout: 10_000 }).catch(() => {});
           await page.waitForFunction(
             (handle: string) => {
               const diag = (
@@ -1030,26 +1057,36 @@ await withPlayE2eRuntime(
           await targetLocator.focus();
           const keyStart = performance.now();
           await page.keyboard.press("Enter");
-          await zoomLocator.waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
+          await inspectLocator.waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
           const keyToInspectLatencyMs = Number(
             (performance.now() - keyStart).toFixed(2),
           );
-          await page
-            .waitForFunction(
-              (prevCreated: number) => {
-                const diag = (
-                  window as unknown as {
-                    __SPELLWAKE_CARD_DIAGNOSTICS__?: {
-                      getSnapshot: () => CardDiagnosticsSnapshot;
-                    };
-                  }
-                ).__SPELLWAKE_CARD_DIAGNOSTICS__?.getSnapshot();
-                return (diag?.foilStages.foilStageCreated ?? 0) > prevCreated;
-              },
-              beforeKey.foilStages.foilStageCreated,
-              { timeout: 1_500 },
-            )
-            .catch(() => {});
+          const keyHasLegacyZoom = (await page.locator("[data-zoom-card]").count()) > 0;
+          if (keyHasLegacyZoom) {
+            await page
+              .waitForFunction(
+                (prevCreated: number) => {
+                  const diag = (
+                    window as unknown as {
+                      __SPELLWAKE_CARD_DIAGNOSTICS__?: {
+                        getSnapshot: () => CardDiagnosticsSnapshot;
+                      };
+                    }
+                  ).__SPELLWAKE_CARD_DIAGNOSTICS__?.getSnapshot();
+                  return (diag?.foilStages.foilStageCreated ?? 0) > prevCreated;
+                },
+                beforeKey.foilStages.foilStageCreated,
+                { timeout: 1_500 },
+              )
+              .catch(() => {});
+          } else {
+            await page.evaluate(
+              () =>
+                new Promise<void>((resolve) =>
+                  requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+                ),
+            );
+          }
 
           const duringKey = await readDiagnostics(page);
           const actorDuringKey =
@@ -1060,7 +1097,7 @@ await withPlayE2eRuntime(
             zoomCardMounted: document.querySelector("[data-zoom-card]") !== null,
           }));
           await page.keyboard.press("Escape");
-          await zoomLocator.waitFor({ state: "hidden", timeout: 10_000 }).catch(() => {});
+          await inspectLocator.waitFor({ state: "hidden", timeout: 10_000 }).catch(() => {});
           await page.waitForFunction(
             (handle: string) => {
               const diag = (
@@ -1092,8 +1129,8 @@ await withPlayE2eRuntime(
           const totalCycles = cliOptions.soakCycles;
           const warmupCycle = Math.min(5, totalCycles);
           // Use reduced-motion for the 50-cycle soak so close/open cycles don't
-          // spend 25s waiting on CSS exit animations, while still mounting and
-          // disposing every overlay, FoilCardCanvas, and Three.js resource.
+          // spend 25s waiting on exit animations, while still exercising every
+          // inspection transition and Three.js resource check.
           await page.emulateMedia({ reducedMotion: "reduce" });
           const soakStartSnap = await readDiagnostics(page);
           let warmupSnap: CardDiagnosticsSnapshot = soakStartSnap;
@@ -1105,30 +1142,39 @@ await withPlayE2eRuntime(
             const preCycle = await readDiagnostics(page);
             const tOpen = performance.now();
             await targetLocator.click({ timeout: 15_000 });
-            await zoomLocator.waitFor({ state: "visible", timeout: 10_000 }).catch(() => {});
+            await inspectLocator.waitFor({ state: "visible", timeout: 10_000 }).catch(() => {});
             openLatencies.push(performance.now() - tOpen);
 
-            // Allow FoilCardCanvas's 16ms + rAF mount timer to fire when present.
-            await page
-              .waitForFunction(
-                (prevCreated: number) => {
-                  const diag = (
-                    window as unknown as {
-                      __SPELLWAKE_CARD_DIAGNOSTICS__?: {
-                        getSnapshot: () => CardDiagnosticsSnapshot;
-                      };
-                    }
-                  ).__SPELLWAKE_CARD_DIAGNOSTICS__?.getSnapshot();
-                  return (diag?.foilStages.foilStageCreated ?? 0) > prevCreated;
-                },
-                preCycle.foilStages.foilStageCreated,
-                { timeout: 300 },
-              )
-              .catch(() => {});
+            if (clickHasLegacyZoom) {
+              // Allow FoilCardCanvas's 16ms + rAF mount timer to fire when present.
+              await page
+                .waitForFunction(
+                  (prevCreated: number) => {
+                    const diag = (
+                      window as unknown as {
+                        __SPELLWAKE_CARD_DIAGNOSTICS__?: {
+                          getSnapshot: () => CardDiagnosticsSnapshot;
+                        };
+                      }
+                    ).__SPELLWAKE_CARD_DIAGNOSTICS__?.getSnapshot();
+                    return (diag?.foilStages.foilStageCreated ?? 0) > prevCreated;
+                  },
+                  preCycle.foilStages.foilStageCreated,
+                  { timeout: 300 },
+                )
+                .catch(() => {});
+            } else {
+              await page.evaluate(
+                () =>
+                  new Promise<void>((resolve) =>
+                    requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+                  ),
+              );
+            }
 
             const tClose = performance.now();
             await page.keyboard.press("Escape");
-            await zoomLocator.waitFor({ state: "hidden", timeout: 10_000 }).catch(() => {});
+            await inspectLocator.waitFor({ state: "hidden", timeout: 10_000 }).catch(() => {});
             await page.waitForFunction(
               (handle: string) => {
                 const diag = (

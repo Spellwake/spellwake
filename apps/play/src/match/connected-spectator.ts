@@ -16,7 +16,7 @@ import { ownerBearer } from "../data/account";
 import { useDeckFormats } from "../data/deck-commands";
 import { seatRows } from "../league/history-read";
 import { gameRows } from "./match-series";
-import { visiblePrint } from "./match-prints";
+import { visibleFaceUrl } from "./match-prints";
 import { useMatchPrints } from "./use-match-prints";
 import type { ReplaySource } from "./replay-sources";
 import type { SpectatorWindowPolicy } from "./spectator-overlay";
@@ -202,7 +202,7 @@ export function useConnectedSpectator(
     ...presentation,
     formatName,
     prints,
-    faceOf: (object) => visiblePrint(prints, object)?.url ?? undefined,
+    faceOf: (object) => visibleFaceUrl(prints, object),
     snapshot,
     step: 0,
     steps: 1,

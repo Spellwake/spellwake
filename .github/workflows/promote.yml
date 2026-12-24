@@ -72,10 +72,15 @@ jobs:
         if: steps.creds.outputs.has_app == 'true' || steps.creds.outputs.has_pat == 'true'
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token || secrets.PROMOTE_TOKEN }}
+          FORCE_UPDATE: ${{ github.event_name == 'workflow_dispatch' && 'true' || 'false' }}
         run: |
           git config user.name "spellwake-release-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          python3 scripts/ci_promote.py dev-to-staging
+          if [ "$FORCE_UPDATE" = "true" ]; then
+            python3 scripts/ci_promote.py dev-to-staging --force-update
+          else
+            python3 scripts/ci_promote.py dev-to-staging
+          fi
 
   promote-staging-to-main:
     name: Open or update staging -> main promotion PR (auto-merge on green)

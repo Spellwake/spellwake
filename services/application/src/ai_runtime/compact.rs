@@ -3941,6 +3941,7 @@ mod tests {
         };
         PlayerSnapshot {
             basis: sample_basis(),
+            movements: None,
             through_event_sequence: 1_u64.into(),
             viewer_seat_id: viewer,
             turn: None,

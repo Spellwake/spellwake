@@ -32,6 +32,45 @@ export const inspectBackdrop = style({
   },
 });
 
+export const physicalInspectLayer = style({
+  position: "fixed",
+  inset: 0,
+  zIndex: 1200,
+  background: "transparent",
+  color: t.ink.ivory,
+  outline: "none",
+  userSelect: "none",
+});
+
+export const physicalInspectCardHit = style({
+  position: "absolute",
+  transform: "translate(-50%, -50%)",
+  borderRadius: "5% / 3.6%",
+  cursor: "grab",
+  touchAction: "none",
+});
+
+export const physicalInspectSrSummary = style({
+  position: "absolute",
+  width: "1PX",
+  height: "1PX",
+  overflow: "hidden",
+  clip: "rect(0 0 0 0)",
+  whiteSpace: "nowrap",
+});
+
+export const physicalInspectStackedDetails = style({
+  position: "absolute",
+  left: "50%",
+  bottom: "max(12PX, env(safe-area-inset-bottom))",
+  transform: "translateX(-50%)",
+  width: "min(92vw, 420PX)",
+  maxHeight: "40dvh",
+  overflowY: "auto",
+  overscrollBehavior: "contain",
+  zIndex: 1201,
+});
+
 // Keep the face centered even when its controls share the scroll surface.
 export const inspectBelow = style({
   display: "grid",
@@ -71,9 +110,12 @@ export const inspectConfirm = style({
 // controls behind the picker so they don't show through its glass buttons.
 const stackedPicker = `${inspectBelow}:has(${inspectConfirm})`;
 globalStyle(stackedPicker, { paddingBottom: 0 });
-globalStyle(`body:has(${inspectBackdrop}[open] ${inspectBelow} ${inspectConfirm}) ${bottomHudDock}`, {
-  visibility: "hidden",
-});
+globalStyle(
+  `body:has(${inspectBackdrop}[open] ${inspectBelow} ${inspectConfirm}) ${bottomHudDock}, body:has(${physicalInspectLayer} ${inspectBelow} ${inspectConfirm}) ${bottomHudDock}`,
+  {
+    visibility: "hidden",
+  },
+);
 export const inspectAbilities = style({
   display: "grid",
   gridTemplateRows: "minmax(0, 1fr) auto",

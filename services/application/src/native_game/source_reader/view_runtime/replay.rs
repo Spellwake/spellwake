@@ -484,9 +484,28 @@ fn compose_frame<C: HistoryCut>(
         .validate(previous_public.as_ref())
         .map_err(|_| invalid())?;
     let cut = source.cuts.get(at_index).ok_or_else(invalid)?;
-    let reserved = serde_json::to_vec(cut.snapshot())
+    let mut snapshot = cut.snapshot().clone();
+    snapshot.movements = Some(crate::native_game::movements::reset_movement_batch(
+        snapshot.through_event_sequence.clone(),
+        crate::player_wire::PlayerMovementContinuityMode::ReplaySeek,
+    ));
+    let snapshot_limit = match source.disclosure {
+        NativeDisclosure::LiveParticipant => {
+            crate::player_wire::MAX_PLAYER_WIRE_BYTES.saturating_sub(8_192)
+        }
+        NativeDisclosure::CompletedParticipant => crate::player_wire::MAX_COMPLETED_REPLAY_BYTES,
+    };
+    let mut reserved = serde_json::to_vec(&snapshot)
         .map_err(|error| NativeSourceError(Failure::Backend(BackendError::caused("json", error))))?
         .len();
+    if reserved > snapshot_limit {
+        snapshot.movements = None;
+        reserved = serde_json::to_vec(&snapshot)
+            .map_err(|error| {
+                NativeSourceError(Failure::Backend(BackendError::caused("json", error)))
+            })?
+            .len();
+    }
     let (history, indexes) = repository.compose_cut_page(
         source,
         PageScope {
@@ -503,7 +522,7 @@ fn compose_frame<C: HistoryCut>(
         request: request.clone(),
         release_id: scope.release,
         schema_revision: schema.clone(),
-        snapshot: Box::new(cut.snapshot().clone()),
+        snapshot: Box::new(snapshot),
         history,
     };
     let events = indexes

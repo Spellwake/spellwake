@@ -144,6 +144,7 @@ pub struct NativeGameRuntime {
     checkpoints: lifecycle::CheckpointCache,
     views: view::VerifiedViewCache,
     histories: VerifiedHistoryCache,
+    movements: crate::native_game::movements::MovementContinuityTracker,
     ram_mode: bool,
     live_games: LiveGameSessions,
     replay_publications: publication::ReplayPublications,
@@ -218,6 +219,7 @@ impl NativeGameRuntime {
             checkpoints: lifecycle::CheckpointCache::new(),
             views: view::VerifiedViewCache::new(),
             histories: VerifiedHistoryCache::new(),
+            movements: crate::native_game::movements::MovementContinuityTracker::new(),
             ram_mode: false,
             live_games: std::sync::Arc::new(
                 std::sync::Mutex::new(std::collections::HashMap::new()),
@@ -348,6 +350,77 @@ impl NativeGameRuntime {
             NativeReadOutcome::Refused(refusal) => Ok(refusal.into()),
         }
     }
+    /// Record an authoritative committed step for live viewer-safe movement continuity.
+    pub(super) fn record_movement_step(
+        &self,
+        game_id: Uuid,
+        context_id: Uuid,
+        from_event_sequence: Amount,
+        event_sequence: Amount,
+        prior: &NativeCheckpoint,
+        next: &NativeCheckpoint,
+    ) {
+        self.movements.record_step(
+            game_id,
+            context_id,
+            crate::native_game::movements::RetainedMovementStep {
+                from_event_sequence,
+                event_sequence,
+                before: Arc::new(prior.state().clone()),
+                journal: Arc::new(next.candidate().rules_journal().clone()),
+                after: Arc::new(next.state().clone()),
+            },
+        );
+    }
+
+    /// Attach a viewer-safe `PlayerMovementBatch` to an outgoing `PlayerSnapshot`
+    /// using the authoritative `NativeScope` handle registry AND commit the viewer's
+    /// handle baseline (use only when authorization is already finalized, e.g. RAM path).
+    pub(crate) fn attach_movements_for_scope(
+        &self,
+        scope: &NativeScope<'_>,
+        snapshot: &mut PlayerSnapshot,
+        disclosure: NativeDisclosure,
+        spectator: Option<bool>,
+        allow_forward: bool,
+        fallback_mode: crate::player_wire::PlayerMovementContinuityMode,
+    ) {
+        let after = crate::native_game::movements::ViewerHandleSnapshot::from_scope(
+            scope, snapshot, disclosure, spectator,
+        );
+        let batch = self.movements.attach_for_delivery(
+            &scope.binding.seats,
+            after,
+            allow_forward,
+            fallback_mode,
+        );
+        snapshot.movements = Some(batch);
+    }
+
+    /// Project a viewer-safe `PlayerMovementBatch` WITHOUT mutating the tracker's
+    /// viewer handle cache (used inside `with_human_view_options`, which commits the
+    /// baseline strictly after post-refresh authorization succeeds).
+    pub(crate) fn attach_movements_for_scope_deferred(
+        &self,
+        scope: &NativeScope<'_>,
+        snapshot: &mut PlayerSnapshot,
+        disclosure: NativeDisclosure,
+        spectator: Option<bool>,
+        allow_forward: bool,
+        fallback_mode: crate::player_wire::PlayerMovementContinuityMode,
+    ) {
+        let after = crate::native_game::movements::ViewerHandleSnapshot::from_scope(
+            scope, snapshot, disclosure, spectator,
+        );
+        let batch = self.movements.project_for_delivery(
+            &scope.binding.seats,
+            &after,
+            allow_forward,
+            fallback_mode,
+        );
+        snapshot.movements = Some(batch);
+    }
+
     /// Only the permitted checkpoint can supply spectator-visible state.
     pub(crate) fn with_spectator_view<T>(
         &self,
@@ -372,10 +445,23 @@ impl NativeGameRuntime {
             let binding = checkpoint
                 .binding(access.seat())
                 .map_err(|error| NativeSourceError(Failure::Checkpoint(error)))?;
-            NativeScope::new(checkpoint.state(), binding)
+            let (mut snapshot, handles) = NativeScope::new(checkpoint.state(), binding)
                 .map_err(|error| NativeSourceError(Failure::Bridge(error)))?
-                .project_spectator(access.through.clone(), &display, access.hands(every_hand))
-                .map_err(cuts::projection_error)
+                .project_spectator_with_handles(
+                    access.through.clone(),
+                    &display,
+                    access.hands(every_hand),
+                )
+                .map_err(cuts::projection_error)?;
+            let handles = handles.with_principal(access.account_id());
+            let batch = self.movements.project_for_delivery(
+                &checkpoint.roster,
+                &handles,
+                access.at_tip(),
+                crate::player_wire::PlayerMovementContinuityMode::SnapshotReset,
+            );
+            snapshot.movements = Some(batch);
+            Ok((snapshot, handles))
         };
         let mut delayed = None;
         let recovered = if access.at_tip() {
@@ -416,7 +502,7 @@ impl NativeGameRuntime {
         if !access.matches(&recovered) {
             return Ok(NativeReadOutcome::Refused(NativeReadRefusal::Stale));
         }
-        let snapshot = if access.at_tip() {
+        let (snapshot, pending_handles) = if access.at_tip() {
             project(recovered.checkpoint())?
         } else {
             delayed.ok_or_else(invalid)?
@@ -424,6 +510,7 @@ impl NativeGameRuntime {
         let value = compose(snapshot)?;
         match repository.spectator_access(actor, request.game_id, request.context_id)? {
             NativeReadOutcome::Ready(fresh) if fresh.still_permits(&access) => {
+                self.movements.commit_viewer_handles(pending_handles);
                 Ok(NativeReadOutcome::Ready(value))
             }
             NativeReadOutcome::Ready(_) => Ok(NativeReadOutcome::Refused(NativeReadRefusal::Stale)),
@@ -520,6 +607,13 @@ impl NativeGameRuntime {
             }
         };
         let revealed_custom_ids = collect_revealed_custom_card_ids(issued.view().snapshot());
+        let pending_viewer_handles =
+            crate::native_game::movements::ViewerHandleSnapshot::from_scope(
+                issued.view().scope(),
+                issued.view().snapshot(),
+                NativeDisclosure::LiveParticipant,
+                None,
+            );
         let viewer_seat_index = recovered.source().seat_index(access.viewer_seat_id());
         let composed = compose(&access, &recovered, issued);
         #[cfg(test)]
@@ -532,6 +626,9 @@ impl NativeGameRuntime {
                 Self::refresh(repository, actor, request, &access, Some(&recovered))?
         {
             return Ok(NativeReadOutcome::Refused(outcome));
+        }
+        if composed.is_ok() {
+            self.movements.commit_viewer_handles(pending_viewer_handles);
         }
         // Commit revealed custom-card proofs strictly after fresh access confirmation
         // and strictly before returning any snapshot referencing `customCardRevisionId`.

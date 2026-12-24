@@ -6,7 +6,11 @@ on:
   workflow_dispatch:
     inputs:
       deploy_fly:
-        description: "Build (or reuse) the verified prebuilt image and deploy to Fly.io (production requires main)"
+        description: "Build (or reuse) the verified prebuilt image and deploy to Fly.io (production requires main unless allow_non_main_deploy is enabled)"
+        type: boolean
+        default: false
+      allow_non_main_deploy:
+        description: "Allow workflow_dispatch deploy_fly to spellwake-api from dev or staging for rapid backend iteration (still runs full API, Postgres, boundary, and smoke checks)"
         type: boolean
         default: false
       fly_app:
@@ -416,6 +420,7 @@ jobs:
           AFTER_SHA: ${{ github.sha }}
           GH_TOKEN: ${{ github.token }}
           FLY_APP_INPUT: ${{ inputs.fly_app || 'spellwake-api' }}
+          ALLOW_NON_MAIN_DEPLOY: ${{ inputs.allow_non_main_deploy && 'true' || 'false' }}
           DEPLOY_IMAGE_INPUT: ${{ inputs.deploy_image || '' }}
           RECONCILE_DOMAINS_INPUT: ${{ inputs.reconcile_domains || '' }}
           HAS_FLY_TOKEN: ${{ secrets.FLY_API_TOKEN != '' }}
@@ -427,8 +432,12 @@ jobs:
             exit 1
           fi
           if [[ "$FLY_APP_INPUT" == "spellwake-api" && "$GITHUB_REF_VALUE" != "refs/heads/main" ]]; then
-            echo "Production deploys to spellwake-api require refs/heads/main." >&2
-            exit 1
+            if [[ "$EVENT_NAME" == "workflow_dispatch" && "$ALLOW_NON_MAIN_DEPLOY" == "true" && ( "$GITHUB_REF_VALUE" == "refs/heads/dev" || "$GITHUB_REF_VALUE" == "refs/heads/staging" ) ]]; then
+              echo "Fast backend-only deploy authorized for $FLY_APP_INPUT from $GITHUB_REF_VALUE."
+            else
+              echo "Production deploys to spellwake-api require refs/heads/main (or workflow_dispatch with allow_non_main_deploy=true from dev/staging)." >&2
+              exit 1
+            fi
           fi
           if [[ -n "$DEPLOY_IMAGE_INPUT" && ! "$DEPLOY_IMAGE_INPUT" =~ ^registry\.fly\.io/[a-z0-9][a-z0-9-]*(@sha256:[0-9a-f]{64}|:[A-Za-z0-9._-]+)$ ]]; then
             echo "deploy_image must be a registry.fly.io image reference." >&2
@@ -462,6 +471,10 @@ jobs:
         if: steps.gate.outputs.should_deploy == 'true'
         with:
           persist-credentials: false
+
+      - name: Verify public boundary and RLS guard on manual dispatch
+        if: steps.gate.outputs.should_deploy == 'true' && github.event_name == 'workflow_dispatch'
+        run: python3 scripts/check_public_boundary.py
 
       - name: Download verified Linux API release bundle
         if: steps.gate.outputs.should_deploy == 'true' && steps.gate.outputs.deploy_image == ''
