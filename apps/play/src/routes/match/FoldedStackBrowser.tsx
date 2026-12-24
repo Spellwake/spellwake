@@ -11,7 +11,7 @@ import {
   type KeyboardEvent,
   type ReactElement,
 } from "react";
-import { RangeSlider, TabBar } from "@spellwake/ui";
+import { RangeSlider } from "@spellwake/ui";
 import { X } from "@spellwake/ui/icons";
 import type {
   AppearanceSelection,
@@ -20,7 +20,7 @@ import type {
 import { foldedFan } from "@spellwake/game-scene";
 import { resolveDeckSleeve } from "../../cosmetics/sleeve-catalog";
 import { usePaintedSleeveDataUrl } from "../../cosmetics/use-painted-sleeve";
-import type { SharedPile, StackBrowserCard } from "../../match/browsed-pile";
+import type { StackBrowserCard } from "../../match/browsed-pile";
 import { exposedPileCard, pileSlot } from "../../match/pile-layout";
 import * as hud from "./match-hud.css";
 import * as s from "./card-overlays.css";
@@ -31,8 +31,6 @@ type BrowserProps = {
   open: boolean;
   title: string;
   cards: readonly StackBrowserCard[];
-  shared?: SharedPile | undefined;
-  onChangeZone?: (zone: SharedPile["zone"]) => void;
   faceOf: (object: PlayerObject) => string | undefined;
   onSelectCard: (object: PlayerObject, rect?: DOMRect) => void;
   onInspectCard?: (object: PlayerObject, rect?: DOMRect) => void;
@@ -42,7 +40,6 @@ type BrowserProps = {
   prints: MatchPrints;
   appearance?: AppearanceSelection | undefined;
   appearances?: ReadonlyMap<string, AppearanceSelection> | undefined;
-  libraryBack?: string | undefined;
   reducedMotion?: boolean;
 };
 
@@ -71,9 +68,10 @@ function publicPrint(card: StackBrowserCard, prints: MatchPrints) {
   return undefined;
 }
 
-/** Each new pile opens at its top. Inspection preserves the existing view. */
+/** Secondary non-pile browser for token/attachment groups, reveals, and planar/scheme piles.
+ * Graveyard, exile, and library render as physical 3D fans directly in the match scene. */
 export function FoldedStackBrowser(props: BrowserProps): ReactElement | null {
-  return props.open ? <OpenPile key={props.shared?.seatId ?? props.title} {...props} /> : null;
+  return props.open ? <OpenPile key={props.title} {...props} /> : null;
 }
 
 function ObjectBack({ appearance }: { appearance: AppearanceSelection | undefined }) {
@@ -83,8 +81,6 @@ function ObjectBack({ appearance }: { appearance: AppearanceSelection | undefine
 
 function OpenPile({
   title,
-  shared,
-  onChangeZone,
   cards,
   faceOf,
   onSelectCard,
@@ -94,18 +90,16 @@ function OpenPile({
   prints,
   appearance,
   appearances,
-  libraryBack,
   reducedMotion,
 }: BrowserProps): ReactElement {
   const account = useAccountSummary().data?.defaults;
   const selected = appearances ? appearance : account;
   const sleeve = selected ? resolveDeckSleeve(selected) : null;
-  const paintedBack = usePaintedSleeveDataUrl(
+  const sleeveUrl = usePaintedSleeveDataUrl(
     sleeve,
-    (!appearances || !!appearance) && !libraryBack && cards.some((card) => !card.faceUp),
+    (!appearances || !!appearance) && cards.some((card) => !card.faceUp),
     512,
   );
-  const sleeveUrl = libraryBack ?? paintedBack;
   const dialog = useRef<HTMLDialogElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const grab = useRef<Grab | null>(null);
@@ -168,7 +162,7 @@ function OpenPile({
   }, [inspecting]);
 
   useLayoutEffect(() => {
-    if (!inspecting && !abilityTitle && !dialog.current?.querySelector('[role="tab"]:focus'))
+    if (!inspecting && !abilityTitle)
       stage.current?.focus({ preventScroll: true });
   }, [inspecting, abilityTitle, count === 0]);
 
@@ -307,29 +301,7 @@ function OpenPile({
         }
       }}
     >
-      {shared && onChangeZone ? (
-        <div className={s.pileHeader}>
-          <h2 id={id} className={s.pileOwner} aria-label={title}>{shared.owner}</h2>
-          <TabBar<SharedPile["zone"]>
-            label="Card zone"
-            layout="inline"
-            tabs={[
-              { value: "graveyard", label: "Graveyard", count: shared.graveyard },
-              { value: "exile", label: "Exile", count: shared.exile },
-            ]}
-            value={shared.zone}
-            onValueChange={(zone) => {
-              if (zone === shared.zone) return;
-              grab.current = null;
-              wheel.current = { delta: 0, when: 0 };
-              setPosition({ cursor: 0, first: 0, raised: false, jump: false });
-              onChangeZone(zone);
-            }}
-          />
-        </div>
-      ) : (
-        <h2 id={id} className={s.fanTitle}>{title}</h2>
-      )}
+      <h2 id={id} className={s.fanTitle}>{title}</h2>
       <div className={s.fanClose}>
         <button
           type="button"
@@ -479,7 +451,6 @@ function OpenPile({
                   data-current={index === cursor || undefined}
                   data-playable={Boolean(label && card.playable) || undefined}
                   data-hidden-face={!label || undefined}
-                  data-table-back={!label && libraryBack ? true : undefined}
                   aria-selected={active}
                   aria-label={label ?? "Face-down card"}
                   aria-posinset={index + 1}

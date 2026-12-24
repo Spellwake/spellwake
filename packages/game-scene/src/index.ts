@@ -108,6 +108,24 @@ export {
 } from "./folded-fan";
 
 export {
+  PHYSICAL_PILE_VISIBLE_SLOTS,
+  PHYSICAL_PILE_WINDOW_HALF,
+  clampPhysicalPileScroll,
+  computePhysicalPileLayout,
+  computePhysicalPileWindow,
+  computePileEmergeStaggerSec,
+  exposedPhysicalPileIndex,
+  maxPhysicalPileScroll,
+  physicalPileCenter,
+  sanitizePhysicalPileCard,
+  type LivePhysicalPileCard,
+  type LivePhysicalPileKind,
+  type LivePhysicalPileState,
+  type PhysicalPileLayout,
+  type PhysicalPileSlotPose,
+} from "./physical-pile-fan";
+
+export {
   parseHarnessScreenshotRequest,
   registerWindowSceneHarness,
   type HarnessScreenshotRequest,

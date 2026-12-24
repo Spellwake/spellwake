@@ -42,6 +42,138 @@ export const physicalInspectLayer = style({
   userSelect: "none",
 });
 
+export const physicalPileLayer = style({
+  position: "fixed",
+  inset: 0,
+  zIndex: 1100,
+  background: "transparent",
+  color: t.ink.ivory,
+  outline: "none",
+  userSelect: "none",
+  touchAction: "none",
+  overscrollBehavior: "contain",
+});
+
+export const physicalPileCardHit = style({
+  position: "absolute",
+  transformOrigin: "center center",
+  borderRadius: "5% / 3.6%",
+  background: "transparent",
+  border: 0,
+  padding: 0,
+  margin: 0,
+  outline: "none",
+  touchAction: "none",
+  selectors: {
+    "&:focus-visible": {
+      outline: `2px solid ${t.ink.goldBright}`,
+      outlineOffset: "3px",
+    },
+    '&[data-reserved-slot="true"]': {
+      pointerEvents: "none",
+    },
+  },
+});
+
+export const physicalLibraryScrubDock = style({
+  position: "absolute",
+  left: "50%",
+  bottom: "max(26PX, calc(env(safe-area-inset-bottom) + 18PX))",
+  transform: "translateX(-50%)",
+  width: "clamp(320PX, 58vw, 860PX)",
+  zIndex: 1120,
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  "@media": {
+    "(max-width: 640px)": {
+      width: "min(88vw, 440PX)",
+      bottom: "max(18PX, calc(env(safe-area-inset-bottom) + 12PX))",
+    },
+  },
+});
+
+export const physicalLibraryScrubHit = style({
+  position: "relative",
+  width: "100%",
+  height: "48PX",
+  display: "flex",
+  alignItems: "center",
+  cursor: "grab",
+  touchAction: "none",
+  selectors: {
+    "&:active": {
+      cursor: "grabbing",
+    },
+  },
+});
+
+export const physicalLibraryScrubTrack = style({
+  position: "relative",
+  width: "100%",
+  height: "6PX",
+  borderRadius: "999PX",
+  background: "rgba(11, 13, 18, 0.72)",
+  border: `1px solid ${glassEdge}`,
+  boxShadow: "inset 0 1px 3px rgba(0, 0, 0, 0.7), 0 1px 0 rgba(255, 241, 212, 0.08)",
+  pointerEvents: "none",
+  overflow: "hidden",
+});
+
+export const physicalLibraryScrubFill = style({
+  position: "absolute",
+  left: 0,
+  top: 0,
+  bottom: 0,
+  borderRadius: "999PX",
+  background: `linear-gradient(90deg, rgba(190, 152, 86, 0.34), rgba(236, 206, 146, 0.68))`,
+  pointerEvents: "none",
+});
+
+export const physicalLibraryScrubThumb = style({
+  position: "absolute",
+  top: "50%",
+  width: "26PX",
+  height: "16PX",
+  borderRadius: "999PX",
+  transform: "translate(-50%, -50%)",
+  background: `linear-gradient(180deg, #f1dcb0 0%, #c6a15b 56%, #947238 100%)`,
+  border: "1px solid rgba(255, 244, 218, 0.72)",
+  boxShadow:
+    "0 3px 10px rgba(0, 0, 0, 0.58), inset 0 1px 0 rgba(255, 250, 236, 0.75)",
+  pointerEvents: "none",
+  "@media": {
+    [standardMotion]: {
+      transition: `transform ${feedbackTransition}, box-shadow ${feedbackTransition}`,
+    },
+  },
+  selectors: {
+    [`${physicalLibraryScrubHit}:hover &`]: {
+      transform: "translate(-50%, -50%) scale(1.09)",
+      boxShadow:
+        "0 4px 14px rgba(0, 0, 0, 0.65), 0 0 12px rgba(235, 204, 140, 0.35), inset 0 1px 0 rgba(255, 250, 236, 0.9)",
+    },
+    [`${physicalLibraryScrubHit}:active &`]: {
+      transform: "translate(-50%, -50%) scale(1.04)",
+    },
+  },
+});
+
+export const physicalLibraryScrubInput = style({
+  position: "absolute",
+  inset: 0,
+  width: "100%",
+  height: "100%",
+  margin: 0,
+  opacity: 0,
+  cursor: "inherit",
+  touchAction: "none",
+});
+globalStyle(`${physicalLibraryScrubHit}:has(${physicalLibraryScrubInput}:focus-visible) ${physicalLibraryScrubTrack}`, {
+  outline: `2px solid ${t.ink.goldBright}`,
+  outlineOffset: "4px",
+});
+
 export const physicalInspectCardHit = style({
   position: "absolute",
   transform: "translate(-50%, -50%)",
@@ -351,38 +483,6 @@ export const fanTitle = style({
   "@media": { "(max-aspect-ratio:3/4)": { top: "22%", maxWidth: "90vw" } },
 });
 
-export const pileHeader = style({
-  position: "absolute",
-  zIndex: 1,
-  left: "50%",
-  top: "11%",
-  transform: "translate(-50%, -50%)",
-  display: "grid",
-  justifyItems: "center",
-  gap: t.space.xs,
-  maxWidth: "94vw",
-  "@media": {
-    "(max-aspect-ratio:3/4)": { top: "18%" },
-    "(max-height: 520px)": {
-      display: "flex",
-      gap: t.space.md,
-      alignItems: "center",
-      maxWidth: "calc(100vw - 120PX)",
-    },
-  },
-});
-
-export const pileOwner = style({
-  maxWidth: "min(65vw, 360PX)",
-  minWidth: 0,
-  margin: 0,
-  whiteSpace: "nowrap",
-  overflow: "hidden",
-  textOverflow: "ellipsis",
-  color: t.ink.ivory,
-  font: `500 clamp(${t.type.lg}, 3.5dvh, ${t.type.hero})/1.2 ${t.font.display}`,
-});
-
 export const fanClose = style({
   position: "absolute",
   top: t.space.md,
@@ -417,11 +517,6 @@ export const fanCard = style({
   },
   selectors: {
     [`${fanBackdrop}[data-still] &`]: { transition: "none" },
-    '&[data-table-back]': {
-      filter: "none",
-      borderRadius: "4.2% / 3%",
-      background: "transparent",
-    },
     '&[aria-selected="true"]': {
       filter: "none",
       boxShadow: `0 0 0 1px ${t.color.goldEdge}, ${t.shadow.panel}`,

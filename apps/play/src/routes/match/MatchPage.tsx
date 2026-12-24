@@ -167,6 +167,8 @@ import {
   type SpecialActionItem,
 } from "../../match/action-wiring";
 import { ActionSheet, type ActionSheetRequest } from "./ActionSheet";
+import { resolveDeckSleeve } from "../../cosmetics/sleeve-catalog";
+import { usePaintedSleeveDataUrl } from "../../cosmetics/use-painted-sleeve";
 import { browsePile } from "../../match/browsed-pile";
 import * as overlay from "./card-overlays.css";
 import * as hud from "./match-hud.css";
@@ -975,20 +977,54 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
     (tableReady || (dealing && !!deal && presentingHand));
   const feedbackOutcome: "victory" | "defeat" | null =
     result?.outcome === "won" ? "victory" : result?.outcome === "lost" ? "defeat" : null;
-  // Capture the equipped back once while the dice are still on the table.
-  // Start the deal during the final stretch of the pullback.
+  const viewerOpeningAppearance = source.seatAppearances?.get(snapshot.viewerSeatId);
+  const viewerOpeningSleeve = viewerOpeningAppearance
+    ? resolveDeckSleeve(viewerOpeningAppearance)
+    : null;
+  const needOpeningBack = Boolean(
+    prepared &&
+      !arrived &&
+      loaded &&
+      motion &&
+      !preferences.spikeFastMode &&
+      hasOpeningHand &&
+      !choosingCompanion &&
+      !deal,
+  );
+  const paintedOpeningBack = usePaintedSleeveDataUrl(
+    viewerOpeningSleeve,
+    needOpeningBack,
+    384,
+  );
+  // Prepare the 2D painted sleeve back with zero GPU readbacks before starting
+  // the opening hand deal pullback.
   useEffect(() => {
     if (!prepared || arrived || !loaded) return;
     if (motion && !preferences.spikeFastMode && hasOpeningHand && !choosingCompanion && !deal) {
-      let cancelled = false;
-      void prepared.scene.openingBack(snapshot.viewerSeatId).then((back) => {
-        if (!cancelled) setDeal({ back });
-      });
-      return () => { cancelled = true; };
+      if (!viewerOpeningSleeve || paintedOpeningBack) {
+        setDeal({ back: paintedOpeningBack });
+        return undefined;
+      }
+      const fallbackTimer = window.setTimeout(() => {
+        setDeal((current) => current ?? { back: undefined });
+      }, 160);
+      return () => window.clearTimeout(fallbackTimer);
     }
     onBoardReady?.(true);
     return undefined;
-  }, [prepared, arrived, loaded, onBoardReady, motion, preferences.spikeFastMode, hasOpeningHand, choosingCompanion, deal, snapshot.viewerSeatId]);
+  }, [
+    prepared,
+    arrived,
+    loaded,
+    onBoardReady,
+    motion,
+    preferences.spikeFastMode,
+    hasOpeningHand,
+    choosingCompanion,
+    deal,
+    viewerOpeningSleeve,
+    paintedOpeningBack,
+  ]);
   const combat = useCombat(activeDecision ?? null, source);
   const attacks = useMemo(() => new Set((combat.ui?.lines ?? combat.confirmed)
     .filter((line) => line.tone === "copper")

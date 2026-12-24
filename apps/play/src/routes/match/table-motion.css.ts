@@ -44,7 +44,7 @@ globalStyle(`${scope} dialog[data-decision-stage]::before, ${scope} ${decision.c
   },
 });
 const visible = `${decision.content}[aria-hidden="false"]`;
-enter([`${visible} ${decision.heading}`, fan.pileHeader, fan.fanTitle, fan.fanClose], rise, 240);
+enter([`${visible} ${decision.heading}`, fan.fanTitle, fan.fanClose], rise, 240);
 enter([`dialog[data-decision-stage][open] ${decision.peek}`], nudge, 180, 45);
 enter([`${visible} ${decision.comparison}`, fan.fanStage, fan.fanEmpty, fan.fanAbility], rise, 270, 35);
 enter([`${visible} ${decision.actions}`, fan.fanScrubWrap], rise, 240, 70);

@@ -7,7 +7,13 @@ import {
   type ComponentProps,
   type ReactNode,
 } from "react";
-import type { LiveMatchSceneHandle } from "@spellwake/game-scene";
+import type {
+  LiveMatchSceneHandle,
+  LivePhysicalPileCard,
+  LivePhysicalPileKind,
+  LivePhysicalPileState,
+  LiveSceneCard,
+} from "@spellwake/game-scene";
 import type {
   PlayerObject,
   PlayerSnapshot,
@@ -37,11 +43,13 @@ import {
   buildPhysicalInspectionState,
   computePhysicalInspectLayout,
 } from "./PhysicalInspectChrome";
+import { PhysicalPileChrome } from "./PhysicalPileChrome";
 import { cardDetails } from "./CardCounters";
 import { inspectionFacts } from "../../match/battlefield-stats";
-import { resolveDeckSleeve } from "../../cosmetics/sleeve-catalog";
+import { resolveDeckSleeve, resolveSleeve3DSpec } from "../../cosmetics/sleeve-catalog";
 import { usePaintedSleeveDataUrl } from "../../cosmetics/use-painted-sleeve";
-import { MAGIC_CARD_BACK_URL } from "../../cosmetics/card-backs";
+import { MAGIC_CARD_BACK_URL, resolveSleeveFinish } from "../../cosmetics/card-backs";
+import { wearTierOf } from "../../cosmetics/wear-effects";
 import { faceDownScryfallUrl } from "../../match/face-down-art";
 import { MatchSeatBar, type MatchSeatBarProps } from "./MatchSeatBar";
 import { MatchStack, useStackReading } from "./stack";
@@ -311,6 +319,8 @@ export function GameExperience({
     return () => window.removeEventListener("resize", onResize);
   }, []);
   const [inspectFlipped, setInspectFlipped] = useState(false);
+  const [pileScroll, setPileScroll] = useState(0);
+  const [pileHoverIndex, setPileHoverIndex] = useState<number | null>(null);
   const [progress, setProgress] = useState(0.14);
   useEffect(() => setProgress(0.14), [request.manifestUrl]);
   const onProgress = useCallback((fraction: number) => {
@@ -382,15 +392,104 @@ export function GameExperience({
   ].join(":");
   const visit = (seatId: string) => camera.visit({ kind: "seat", seatId });
 
-  const candidatePhysicalKey =
-    !stackEntry && !pileView && inspection?.source !== "pile" && !play?.table.presentingHand
+  const physicalPileKind: LivePhysicalPileKind | null =
+    pile &&
+    "zone" in pile &&
+    (pile.zone === "graveyard" || pile.zone === "exile" || pile.zone === "library")
+      ? pile.zone
+      : null;
+  const physicalPileSeatId =
+    physicalPileKind && pile && "zone" in pile ? pile.seatId : null;
+  const physicalPileKey =
+    physicalPileKind && physicalPileSeatId
+      ? `${physicalPileSeatId}:${physicalPileKind}`
+      : null;
+  const isPhysicalPileZone = Boolean(physicalPileKey && pileView !== null);
+  const isPhysicalPile = Boolean(
+    isPhysicalPileZone && (pileView?.cards.length ?? 0) > 0,
+  );
+
+  // Auto-close empty physical piles (e.g. clicking an empty graveyard/library
+  // or losing the last card mid-browse) so an invisible overlay never traps input.
+  useEffect(() => {
+    if (isPhysicalPileZone && (pileView?.cards.length ?? 0) === 0) {
+      view.setInspection(null);
+      view.setPile(null);
+    }
+  }, [isPhysicalPileZone, pileView?.cards.length, view.setInspection, view.setPile]);
+
+  useEffect(() => {
+    setPileScroll(0);
+    setPileHoverIndex(null);
+  }, [physicalPileKey]);
+
+  const seatPileDecks = useMemo(() => {
+    const decks = new Map<string, NonNullable<LiveSceneCard["deck"]>>();
+    for (const [seatId, seatAppearance] of seatAppearances ?? []) {
+      const sleeve = resolveSleeve3DSpec(seatAppearance.sleeveId);
+      const cardTier = seatAppearance.cardEffectId
+        ? wearTierOf(seatAppearance.cardEffectId, "card")
+        : null;
+      const sleeveTier = seatAppearance.sleeveEffectId
+        ? wearTierOf(seatAppearance.sleeveEffectId, "sleeve")
+        : null;
+      let hash = 2166136261;
+      const hashFor = (salt: string) => {
+        hash = 2166136261;
+        const input = `${seatId}:${salt}`;
+        for (let i = 0; i < input.length; i += 1) {
+          hash ^= input.charCodeAt(i);
+          hash = Math.imul(hash, 16777619);
+        }
+        return ((hash >>> 0) % 9999) + 1;
+      };
+      decks.set(seatId, {
+        sleeve,
+        back: resolveDeckSleeve(seatAppearance),
+        printedBack: resolveDeckSleeve({ sleeveId: null, backId: seatAppearance.backId }),
+        finish: resolveSleeveFinish(sleeve?.id ?? seatAppearance.sleeveId),
+        viewer: seatId === snapshot.viewerSeatId,
+        ...(cardTier
+          ? { cardEffect: { tier: cardTier, seed: hashFor("card") } }
+          : {}),
+        ...(sleeveTier
+          ? { sleeveEffect: { tier: sleeveTier, seed: hashFor("sleeve") } }
+          : {}),
+      });
+    }
+    return decks;
+  }, [seatAppearances, snapshot.viewerSeatId]);
+
+  const isPhysicalPileInspect = Boolean(
+    isPhysicalPile &&
+      !stackEntry &&
+      inspection?.source === "pile" &&
+      inspected &&
+      pileView?.cards.some(
+        (card) => card.faceUp && card.id === inspected.handle,
+      ),
+  );
+  // If an inspected pile card leaves or becomes concealed mid-inspection,
+  // dismiss inspection cleanly instead of falling back to the legacy 2D overlay.
+  useEffect(() => {
+    if (isPhysicalPile && inspection?.source === "pile" && !isPhysicalPileInspect) {
+      view.setInspection(null);
+    }
+  }, [isPhysicalPile, inspection?.source, isPhysicalPileInspect, view.setInspection]);
+  const candidatePhysicalKey = isPhysicalPileInspect
+    ? inspected!.handle
+    : !stackEntry &&
+        !pileView &&
+        inspection?.source !== "pile" &&
+        !play?.table.presentingHand
       ? inspection?.role && view.kingdomFace
         ? `${snapshot.viewerSeatId}:role`
         : inspected?.handle ?? null
       : null;
   const isPhysicalTabletopInspect = Boolean(
     candidatePhysicalKey &&
-      tableSceneRef.current?.hasCardActor(candidatePhysicalKey),
+      (isPhysicalPileInspect ||
+        tableSceneRef.current?.hasCardActor(candidatePhysicalKey)),
   );
   const physicalInspectKey = isPhysicalTabletopInspect
     ? candidatePhysicalKey
@@ -398,6 +497,99 @@ export function GameExperience({
   useEffect(() => {
     setInspectFlipped(false);
   }, [physicalInspectKey]);
+
+  const physicalPileCards = useMemo((): readonly LivePhysicalPileCard[] => {
+    if (!isPhysicalPile || !pileView || !physicalPileSeatId) return [];
+    const pileDefaultDeck = seatPileDecks.get(physicalPileSeatId);
+    return pileView.cards.map((card, index): LivePhysicalPileCard => {
+      const obj =
+        card.faceUp && card.object?.identity.kind === "known"
+          ? card.object
+          : null;
+      const ownerDeck = obj
+        ? (seatPileDecks.get(obj.ownerSeatId) ?? pileDefaultDeck)
+        : pileDefaultDeck;
+      if (!obj) {
+        // Strict viewer privacy: concealed cards carry zero face/print/playable data.
+        return {
+          key: card.id,
+          index,
+          faceDown: true,
+          deck: ownerDeck,
+        };
+      }
+      const print = visiblePrint(prints, obj);
+      const faceUrl = effectiveFaceOf(obj);
+      const isTransformed = Boolean(obj.transformFace?.backFaceUp);
+      const backFaceUrl = print?.backUrl
+        ? ((isTransformed ? print.url : print.backUrl) ?? undefined)
+        : undefined;
+      const chars = obj.identity.kind === "known" ? obj.identity.characteristics : null;
+      return {
+        key: card.id,
+        index,
+        faceDown: false,
+        faceUrl,
+        backFaceUrl,
+        fallback: chars
+          ? {
+              name: chars.name,
+              typeLine: chars.typeLine,
+              rulesText: chars.rulesText,
+              stats:
+                chars.printedPower != null && chars.printedToughness != null
+                  ? `${chars.printedPower}/${chars.printedToughness}`
+                  : undefined,
+            }
+          : undefined,
+        print: faceUrl ? print?.treatment : undefined,
+        playable: Boolean(card.playable),
+        deck: ownerDeck,
+      };
+    });
+  }, [
+    isPhysicalPile,
+    pileView,
+    physicalPileSeatId,
+    seatPileDecks,
+    prints,
+    effectiveFaceOf,
+  ]);
+
+  const physicalPile = useMemo((): LivePhysicalPileState | null => {
+    if (!isPhysicalPile || !physicalPileKind || !physicalPileSeatId || !physicalPileKey) {
+      return null;
+    }
+    return {
+      pileKey: physicalPileKey,
+      kind: physicalPileKind,
+      seatId: physicalPileSeatId,
+      originKey: physicalPileKey,
+      cards: physicalPileCards,
+      scrollPosition: pileScroll,
+      hoveredIndex: isPhysicalPileInspect ? null : pileHoverIndex,
+      inspectedKey: isPhysicalPileInspect ? physicalInspectKey : null,
+    };
+  }, [
+    isPhysicalPile,
+    physicalPileKind,
+    physicalPileSeatId,
+    physicalPileKey,
+    physicalPileCards,
+    pileScroll,
+    pileHoverIndex,
+    isPhysicalPileInspect,
+    physicalInspectKey,
+  ]);
+
+  const handlePhysicalPileScroll = useCallback((nextScroll: number) => {
+    setPileScroll(nextScroll);
+    tableSceneRef.current?.setPileScroll(nextScroll);
+  }, []);
+  const handlePhysicalPileHover = useCallback((nextIndex: number | null) => {
+    setPileHoverIndex(nextIndex);
+    tableSceneRef.current?.setPileHover(nextIndex);
+  }, []);
 
   const inspectedOnBattlefield =
     Boolean(inspected) &&
@@ -410,7 +602,8 @@ export function GameExperience({
     isPhysicalTabletopInspect &&
       inspected &&
       inspected.identity.kind === "known" &&
-      (Boolean(physicalPrint?.backUrl) || Boolean(inspected.faceDown)),
+      (Boolean(physicalPrint?.backUrl) ||
+        (!isPhysicalPileInspect && Boolean(inspected.faceDown))),
   );
   const physicalLandscape = Boolean(
     isPhysicalTabletopInspect && physicalPrint?.layout === "planar",
@@ -570,9 +763,10 @@ export function GameExperience({
           onLoadProgress={onProgress}
           inspectingHandle={isPhysicalTabletopInspect ? undefined : inspection?.handle}
           physicalInspection={physicalInspection}
+          physicalPile={physicalPile}
           onCardInspect={handleCardInspect}
           onInspectRole={rect => view.setInspection({ role: true, rect, source: "table" })}
-          onPile={(zone, seatId, back) => openPile({ zone, seatId, back })}
+          onPile={(zone, seatId) => openPile({ zone, seatId })}
           {...(play?.table ?? {
             onCard: (obj: PlayerObject, _zone: string, rect: DOMRect) =>
               handleCardInspect(obj, rect, "table"),
@@ -624,7 +818,7 @@ export function GameExperience({
           })}
           onClose={closeInspection}
         />
-      ) : (
+      ) : !(isPhysicalPile && inspection?.source === "pile") ? (
         <CardInspectOverlay
           object={inspectObject}
           seatNames={seatNames}
@@ -647,16 +841,34 @@ export function GameExperience({
           })}
           onClose={closeInspection}
         />
+      ) : null}
+      {isPhysicalPile && physicalPileKind && physicalPileSeatId && pileView && (
+        <PhysicalPileChrome
+          kind={physicalPileKind}
+          seatId={physicalPileSeatId}
+          accessibleLabel={pileView.title}
+          cards={pileView.cards}
+          viewport={viewport}
+          scrollPosition={pileScroll}
+          onScrollChange={handlePhysicalPileScroll}
+          hoveredIndex={pileHoverIndex}
+          onHoverIndexChange={handlePhysicalPileHover}
+          inspectedKey={isPhysicalPileInspect ? physicalInspectKey : null}
+          onInspectCard={handlePileCardInspect}
+          onSelectCard={(object, rect) => {
+            if (play?.onPileTarget?.(object, rect)) view.setPile(null);
+            else handlePileCardInspect(object, rect);
+          }}
+          onClose={() => {
+            view.setInspection(null);
+            view.setPile(null);
+          }}
+        />
       )}
       <FoldedStackBrowser
-        open={pileView !== null}
+        open={pileView !== null && !isPhysicalPileZone}
         title={pileView?.title ?? "Zone"}
         cards={pileView?.cards ?? []}
-        shared={pileView?.shared}
-        onChangeZone={(zone) => {
-          if (pileView?.shared)
-            openPile({ zone, seatId: pileView.shared.seatId });
-        }}
         faceOf={effectiveFaceOf}
         inspecting={Boolean(inspection)}
         prints={prints}
@@ -664,7 +876,6 @@ export function GameExperience({
         appearance={
           pile && "zone" in pile ? seatAppearances?.get(pile.seatId) : undefined
         }
-        libraryBack={pile && "zone" in pile ? pile.back : undefined}
         reducedMotion={preferences.spikeFastMode}
         onInspectCard={handlePileCardInspect}
         onSelectCard={(object, rect) => {
