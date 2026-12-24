@@ -50,13 +50,23 @@ import {
 import { toArtCropUrl } from "../../data/scryfall-images";
 import type { CompositedTriggerCardSpec } from "./CompositedTriggerCard";
 import { useToastFeedback } from "../../lib/use-toast-feedback";
-import type { MatchSource, ReadyMatch } from "../../match/match-sources";
+import type { MatchActionCommand, MatchSource, ReadyMatch } from "../../match/match-sources";
 import {
   DOCK_MARGIN,
   handShownHeight,
 } from "../../match/table-model";
 import { castOriginAtRelease, type CastOrigin } from "../../match/stack-layout";
-import { combatObjectSelection, objectCost, objectPaymentOffers } from "../../match/object-cost";
+import {
+  applyManaInputValues,
+  completeObjectCostAction,
+  groupActionOffers,
+  manaOutputStep,
+  manaPaymentStep,
+  objectCostSummary,
+  objectCostView,
+  offerObjectCostSteps,
+} from "../../match/mana-allocation";
+import { followDecisionRead } from "../../match/decision-read";
 import { useCombat, type CombatUi } from "./combat";
 import {
   CastSource,
@@ -94,7 +104,7 @@ import {
 import { RequiredRoom, type TableRoom } from "./RequiredRoom";
 import { CastAmount, CastPrice, ManaAllocation } from "./CastSteps";
 import { useManaQuote } from "./useManaQuote";
-import { manaBundleStep, manaInputStep, paidManaOffer } from "../../match/mana-bundle";
+
 import { decisionOwners, usesWorkspace, type DedicatedDomain } from "../../match/decision-routing";
 import { DecisionAnswer } from "./DecisionAnswers";
 import { DecisionOptions } from "./DecisionOptions";
@@ -108,7 +118,16 @@ import { PermanentActions, colorChoices } from "./PermanentActions";
 import { useAbilityTarget } from "./use-ability-target";
 import { reachableTarget, useTableChoice } from "./use-table-choice";
 import { TurnPhaseRail } from "./TurnPhaseRail";
-import { withoutTap, basicTap, flushManaPlan, mayActWithPriority, previewMana, requiresCommittedManaBeforeDraft, validManaPlan, type PlannedMana } from "../../match/mana-plan";
+import {
+  MAX_STAGED_TAPS,
+  flushStagedTap,
+  previewStagedTaps,
+  requiresCommittedManaBeforeDraft,
+  stageableManaTap,
+  validStagedTaps,
+  withoutStagedTap,
+  type StagedManaTap,
+} from "../../match/staged-mana";
 import { railActions } from "../../match/combat-actions";
 import { GameEndBand, GameEndPanel } from "./GameEnd";
 import {
@@ -127,9 +146,11 @@ import {
   decisionPayer,
   castPlayLabel,
   classifyAbility,
-  detectSpecialActions,
+
   emblemLabel,
-  inspectionAbilities,
+  projectedActivatableAbilities,
+  isOfferedPlayable,
+  mayActWithPriority,
   isOfferedAbility,
   offeredSpecialActionLabel,
   formatFaceUpCost,
@@ -139,7 +160,7 @@ import {
   faceUpSteps,
   isActivatableEmblem,
   isLandObject,
-  canPlayNow,
+
   priorityWaitLabel,
   resolveObjectZoneType,
   type DecisionManaSource,
@@ -615,12 +636,12 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
 }): ReactElement {
   const dock = useLowerDock();
   const { snapshot: incomingSnapshot, seatNames, prints } = live;
-  const [manaDraft, setManaDraft] = useState<{ key: string; taps: PlannedMana[] } | null>(null);
+  const [manaDraft, setManaDraft] = useState<{ key: string; taps: StagedManaTap[] } | null>(null);
   const manaKey = JSON.stringify([incomingSnapshot.basis, incomingSnapshot.viewerSeatId]);
   const plan = manaDraft?.key === manaKey && live.connectionState === "live" &&
     !live.result && !incomingSnapshot.decisions.length &&
     mayActWithPriority(incomingSnapshot) &&
-    validManaPlan(incomingSnapshot, manaDraft.taps) ? manaDraft.taps : null;
+    validStagedTaps(incomingSnapshot, manaDraft.taps) ? manaDraft.taps : null;
   useEffect(() => {
     if (manaDraft && !plan) setManaDraft(null);
   }, [manaDraft, plan]);
@@ -633,7 +654,7 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
   }, [live, plan]);
   const undoTap = (handle?: string) => setManaDraft(current => {
     if (!current || current.key !== manaKey) return current;
-    const taps = withoutTap(current.taps, handle);
+    const taps = withoutStagedTap(current.taps, handle);
     return taps.length ? { ...current, taps } : null;
   });
   // The playing circle can differ from the immutable reservation order.
@@ -673,7 +694,7 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
   }, [snapshot]);
 
   const tableSnapshot = useMemo(() => {
-    if (pendingTappedHandles.size === 0) return plan ? previewMana(snapshot, plan) : snapshot;
+    if (pendingTappedHandles.size === 0) return plan ? previewStagedTaps(snapshot, plan) : snapshot;
     return {
       ...snapshot,
       visibleObjects: snapshot.visibleObjects.map((obj) =>
@@ -1081,17 +1102,44 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
   const price = flip && steps[flip.step];
   const chosenAction = price?.action ?? sacrifice;
   const selecting = draft?.kind === "cost" ? draft : null;
-  const actionOffers = useMemo(() => objectPaymentOffers(snapshot.actionOffers), [snapshot.actionOffers]);
+  const actionOffers = useMemo(() => groupActionOffers(snapshot.actionOffers), [snapshot.actionOffers]);
   const offeredMana = useMemo(() => offeredManaSources(actionOffers, objectByHandle, seatNames),
     [actionOffers, objectByHandle, seatNames]);
   const allocation = draft?.kind === "bundle" ? draft : null;
   const entering = draft?.kind === "input" ? draft : null;
-  const input = entering && manaInputStep(actionOffers[entering.index], entering.prior, entering.edit);
+  const input = entering && manaPaymentStep(actionOffers[entering.index], entering.prior, entering.edit);
   const afterInput = allocation ?? selecting;
-  const paid = allocation?.quote ?? (afterInput && paidManaOffer(actionOffers[afterInput.index], afterInput.input));
+  const paid = allocation?.quote ?? (afterInput && applyManaInputValues(actionOffers[afterInput.index], afterInput.input));
   const selectionOffer = selecting ? paid : null;
-  const cost = objectCost(selectionOffer ?? undefined, selecting?.picks);
-  const paymentAction = selecting && cost ? cost.complete(selecting.picks) : null;
+  const selectionSteps = useMemo(
+    () => offerObjectCostSteps(selectionOffer ?? undefined),
+    [selectionOffer],
+  );
+  const [offerCostProbe, setOfferCostProbe] = useState<{
+    key: string;
+    result: Extract<import("@spellwake/application-contracts").PlayerDecisionProbe, { kind: "object-cost" }> | null;
+  } | null>(null);
+  const offerCostProbeKey = selecting && selectionSteps.length && source.probeDecision
+    ? JSON.stringify([snapshot.basis, snapshot.viewerSeatId, selecting.index, selecting.picks])
+    : null;
+  useEffect(() => {
+    if (!selecting || !selectionSteps.length || !source.probeDecision || !offerCostProbeKey) return;
+    const req: import("@spellwake/application-contracts").PlayerDecisionProbeRequest = {
+      kind: "object-cost",
+      viewerSeatId: snapshot.viewerSeatId,
+      basis: snapshot.basis,
+      requestId: crypto.randomUUID(),
+      offerIndex: selecting.index,
+      selected: selecting.picks,
+    };
+    return followDecisionRead(
+      (signal) => source.probeDecision!(req, signal),
+      (res) => setOfferCostProbe({ key: offerCostProbeKey, result: res?.kind === "object-cost" ? res : null }),
+    );
+  }, [selecting, selectionSteps.length, source.probeDecision, offerCostProbeKey, snapshot.basis, snapshot.viewerSeatId]);
+  const liveOfferCostProbe = offerCostProbe && offerCostProbe.key === offerCostProbeKey ? offerCostProbe.result : null;
+  const cost = objectCostView(selectionSteps, selecting?.picks ?? [], liveOfferCostProbe);
+  const paymentAction = selecting && cost ? completeObjectCostAction(selectionOffer ?? undefined, selecting.picks, cost.ready) : null;
   const needsInputQuote = !plan?.length && !!(
     entering &&
     actionOffers[entering.index]?.quoteManaOutput &&
@@ -1106,14 +1154,14 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
   const quote = useManaQuote(
     source,
     needsInputQuote
-      ? input?.command
+      ? (input?.command as Extract<MatchActionCommand, { kind: "activate-mana-with-payment" | "activate-mana-with-cost-objects" }>)
       : needsCostQuote && paymentAction?.kind === "activate-mana-with-cost-objects"
         ? paymentAction
         : null,
   );
   const inputOffer = needsInputQuote ? quote.offer : entering && actionOffers[entering.index];
   const costOffer = needsCostQuote ? quote.offer : selectionOffer;
-  const bundle = allocation && manaBundleStep(paid ?? undefined, allocation.prior, allocation.edit);
+  const bundle = allocation && manaOutputStep(paid ?? undefined, allocation.prior, allocation.edit);
   const undoInput = afterInput?.input && (() => setSpecialDraft({
     kind: "input", revision: manaKey, index: afterInput.index,
     prior: afterInput.input!.slice(0, -1), edit: afterInput.input!.at(-1)!,
@@ -1138,7 +1186,39 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
     !Number(tax.life ?? 0) && !tax.activations?.length ? attackCostPayment(tax, [], 0) : null;
   const taxPayment = draftTax?.payment ?? directTax;
   const taxPicks = draftTax?.picks ?? [];
-  const taxCost = tax && taxPayment ? combatObjectSelection(tax.extraCosts ?? [], taxPicks) : null;
+  const taxSteps = useMemo(
+    () =>
+      (tax?.extraCosts ?? []).map((c) => ({
+        kind: c.kind === "return-to-hand" ? "return" : c.kind,
+        count: c.count,
+        candidates: c.candidates ?? [],
+      })),
+    [tax],
+  );
+  const [taxCostProbe, setTaxCostProbe] = useState<{
+    key: string;
+    result: Extract<import("@spellwake/application-contracts").PlayerDecisionProbe, { kind: "object-cost" }> | null;
+  } | null>(null);
+  const taxProbeKey = tax && taxPayment && activeDecision && source.probeDecision
+    ? JSON.stringify([snapshot.basis, snapshot.viewerSeatId, activeDecision.decision, taxPicks])
+    : null;
+  useEffect(() => {
+    if (!tax || !taxPayment || !activeDecision || !source.probeDecision || !taxProbeKey) return;
+    const req: import("@spellwake/application-contracts").PlayerDecisionProbeRequest = {
+      kind: "object-cost",
+      viewerSeatId: snapshot.viewerSeatId,
+      basis: snapshot.basis,
+      requestId: crypto.randomUUID(),
+      decision: activeDecision.decision,
+      selected: taxPicks,
+    };
+    return followDecisionRead(
+      (signal) => source.probeDecision!(req, signal),
+      (res) => setTaxCostProbe({ key: taxProbeKey, result: res?.kind === "object-cost" ? res : null }),
+    );
+  }, [tax, taxPayment, activeDecision, source.probeDecision, taxProbeKey, snapshot.basis, snapshot.viewerSeatId, taxPicks]);
+  const liveTaxProbe = taxCostProbe && taxCostProbe.key === taxProbeKey ? taxCostProbe.result : null;
+  const taxCost = tax && taxPayment ? objectCostView(taxSteps, taxPicks, liveTaxProbe) : null;
   const taxUi: CombatUi | null = tax && taxPayment && activeDecision ? (() => {
     const decision = activeDecision.decision;
     const change = (picks: string[]) => setTaxDraft({ decision, revision, payment: taxPayment, picks });
@@ -1155,7 +1235,7 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
       </div>,
       onCard: object => {
         if (pending || !taxCost?.allowed.has(object.handle)) return false;
-        change(taxCost.toggle(object.handle));
+        change(taxCost.toggle(taxPicks, object.handle));
         return true;
       },
       onSeat: () => false,
@@ -1352,21 +1432,17 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
   const playableNow = (object: PlayerObject) =>
     canStartAction &&
     !source.commandPending &&
-    canPlayNow(object, snapshot, casting.playable);
+    isOfferedPlayable(object, snapshot, casting.playable);
   // Both mouse buttons and keyboard inspection use this same action set.
   const availableActions = (inspected: PlayerObject) => {
-    const zone = resolveObjectZoneType(snapshot, inspected);
     const staged = plan?.some(t => t.source === inspected.handle);
     const abilities = !canActivateMana || staged ? [] : manaOnlyActivation
       ? manaAbilitiesOnPermanent(inspected, snapshot)
-      : inspectionAbilities(inspected, zone, snapshot.viewerSeatId).filter(ability =>
+      : projectedActivatableAbilities(inspected).filter(ability =>
           !snapshot.actionOffers?.some(({ action }) =>
             action.kind === "activate-modal-ability" && action.source === inspected.handle &&
             action.ability === ability.handle));
-    const special = canStartAction
-      ? detectSpecialActions(inspected, zone, snapshot.viewerSeatId, snapshot)
-          .filter(item => item.kind !== "play-land-with-entry-color" && item.kind !== "play-land-with-entry-reveal")
-      : [];
+    const special: SpecialActionItem[] = [];
     if (canActivateMana && !staged) {
       for (const mana of offeredMana) {
         if (mana.source === inspected.handle && mana.offer) special.push(mana.offer);
@@ -1417,12 +1493,12 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
           }
           default: label = offeredSpecialActionLabel(action, inspected, objectByHandle); break;
         }
-        const objectPayment = objectCost(actionOffers[index]);
-        if (objectPayment && action.kind === "turn-face-up") {
+        const offerSteps = offerObjectCostSteps(actionOffers[index]);
+        if (offerSteps.length && action.kind === "turn-face-up") {
             const option = inspected.faceUpOptions?.find(o => o.ability === action.ability);
             const mana = option && formatFaceUpCost(option);
             label = "Turn face up" + (mana && mana !== "{0}" ? " " + mana : "") +
-              " · " + objectPayment.summary;
+              " · " + objectCostSummary(offerSteps);
         }
         special.push({ id: `offered-${index}`, kind: "offered", label, action });
       }
@@ -1471,15 +1547,15 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
         const tapSource = isMana && !obj.tapped && requiresSourceTap(ab);
         if (tapSource && live.canPlanMana && mayAct && !activeDecision &&
             obj.controllerSeatId === snapshot.viewerSeatId && mode.action.kind === "activate-mana") {
-          const tap = basicTap(obj, ab.handle);
+          const tap = stageableManaTap(obj, ab.handle);
           if (tap) {
-            if (plan && plan.length >= 32) {
-              toast("Up to 32 lands can pay together.");
+            if (plan && plan.length >= MAX_STAGED_TAPS) {
+              toast(`Up to ${MAX_STAGED_TAPS} lands can pay together.`);
               return;
             }
             setManaDraft(current => {
               const taps = current?.key === manaKey ? current.taps : [];
-              if (taps.length >= 32 || taps.some(t => t.source === tap.source)) return current;
+              if (taps.length >= MAX_STAGED_TAPS || taps.some(t => t.source === tap.source)) return current;
               return { key: manaKey, taps: [...taps, tap] };
             });
             return;
@@ -1559,7 +1635,7 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
     switch (item.kind) {
       case "offered": {
         if (plan?.length && requiresCommittedManaBeforeDraft(item.action)) {
-          const flush = flushManaPlan(plan);
+          const flush = flushStagedTap(plan);
           if (flush) void source.sendAction(flush);
           return;
         }
@@ -1568,7 +1644,7 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
           setSpecialDraft({ kind: "input", revision: manaKey, index, prior: [] });
           return;
         }
-        if (objectCost(actionOffers[index])) {
+        if (offerObjectCostSteps(actionOffers[index]).length) {
           setSpecialDraft({ kind: "cost", revision: manaKey, index, picks: [] });
           return;
         }
@@ -1630,23 +1706,7 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
       casting.begin(obj.handle);
       return;
     }
-    const zoneType = resolveObjectZoneType(snapshot, obj);
     if (isLandObject(obj) || snapshot.landPlayOffers?.includes(obj.handle)) {
-      const special = detectSpecialActions(obj, zoneType, snapshot.viewerSeatId, snapshot);
-      const entryColor = special.find(
-        (item) => item.kind === "play-land-with-entry-color",
-      );
-      if (entryColor) {
-        setActionSheet({ kind: "land-entry-color", object: obj });
-        return;
-      }
-      const entryReveal = special.find(
-        (item) => item.kind === "play-land-with-entry-reveal",
-      );
-      if (entryReveal) {
-        setActionSheet({ kind: "land-entry-reveal", object: obj });
-        return;
-      }
       if (source.commandPending) return;
       setPendingLand({ handle: obj.handle, release: releasePos });
       void source.sendAction(buildPlayLandAction(obj.handle)).finally(() => setPendingLand(null));

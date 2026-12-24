@@ -1988,7 +1988,7 @@ impl NativeScope<'_> {
             .collect()
     }
 
-    pub(super) fn target(&self, target: &PlayerTarget) -> Result<TargetRef, NativeBridgeError> {
+    pub(crate) fn target(&self, target: &PlayerTarget) -> Result<TargetRef, NativeBridgeError> {
         match target {
             PlayerTarget::Object { handle } => Ok(TargetRef::Object(self.object(handle)?)),
             PlayerTarget::Stack { handle } => Ok(TargetRef::Stack(self.stack(handle)?)),
@@ -3696,7 +3696,7 @@ pub(super) fn translate_restricted_for_test(
     translate_restricted_payment(value, vocabulary, |_| Ok(SeatId(1)))
 }
 
-pub(super) fn translate_restricted_mana(
+pub(crate) fn translate_restricted_mana(
     scope: &NativeScope<'_>,
     value: &PlayerPayment,
 ) -> Result<Vec<spellwake_engine::mana::RestrictedManaSpend>, NativeBridgeError> {
@@ -3786,7 +3786,7 @@ pub(super) fn project_plain_payment(p: &ManaPayment) -> PlayerPayment {
     out
 }
 
-pub(super) fn project_restricted_list(
+pub(crate) fn project_restricted_list(
     scope: &NativeScope<'_>,
     list: &[spellwake_engine::mana::RestrictedManaSpend],
 ) -> Option<Vec<crate::player_wire::PlayerRestrictedManaSpend>> {
@@ -3967,7 +3967,7 @@ fn project_casting_face(
 
 /// Bind a native engine `GameCommand` to its viewer-scoped `PlayerAction` wire representation.
 /// Returns `None` if any referenced object, stack entry, ability, or seat is hidden from the viewer.
-pub(super) fn command_to_action(
+pub(crate) fn command_to_action(
     scope: &NativeScope<'_>,
     cmd: &GameCommand,
 ) -> Option<PlayerAction> {

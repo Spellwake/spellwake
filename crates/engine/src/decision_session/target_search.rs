@@ -380,3 +380,348 @@ pub(crate) fn quote_targets(
         }
     }
 }
+
+fn require_each_of_feasible(
+    rows: &[Vec<TargetRef>],
+    picked: &[TargetRef],
+    remaining_domains: &[(&[TargetRef], usize)],
+) -> bool {
+    if rows.is_empty() {
+        return true;
+    }
+    let row_count = rows.len();
+    let full: u128 = if row_count >= 128 {
+        return true;
+    } else {
+        (1u128 << row_count) - 1
+    };
+    let mut masks = std::collections::BTreeMap::<TargetRef, u128>::new();
+    for (i, row) in rows.iter().enumerate() {
+        let bit = 1u128 << i;
+        for &t in row {
+            *masks.entry(t).or_insert(0) |= bit;
+        }
+    }
+    let mut selected = 0u128;
+    for &t in picked {
+        if let Some(&m) = masks.get(&t) {
+            selected |= m;
+        }
+    }
+    if selected == full {
+        return true;
+    }
+    let mut groups: Vec<(Vec<u128>, usize)> = Vec::new();
+    for &(targets, count) in remaining_domains {
+        if count == 0 {
+            continue;
+        }
+        let mut choices: Vec<u128> = targets
+            .iter()
+            .filter_map(|t| masks.get(t).copied())
+            .map(|m| m & !selected)
+            .filter(|&m| m != 0)
+            .collect();
+        choices.sort_unstable();
+        choices.dedup();
+        if choices.is_empty() {
+            continue;
+        }
+        if let Some(existing) = groups.iter_mut().find(|(c, _)| *c == choices) {
+            existing.1 += count;
+        } else {
+            groups.push((choices, count));
+        }
+    }
+    let mut open_bits: Vec<(usize, u128)> = rows
+        .iter()
+        .enumerate()
+        .filter_map(|(i, row)| {
+            let bit = 1u128 << i;
+            ((selected & bit) == 0).then_some((row.len(), bit))
+        })
+        .collect();
+    open_bits.sort_by_key(|&(len, _)| len);
+    let capacity: usize = groups.iter().map(|(_, c)| *c).sum();
+    let widest: u32 = groups
+        .iter()
+        .flat_map(|(cs, _)| cs.iter())
+        .map(|m| m.count_ones())
+        .max()
+        .unwrap_or(0);
+    let mut left: Vec<usize> = groups.iter().map(|(_, c)| *c).collect();
+    struct CoverCtx<'a> {
+        full: u128,
+        capacity: usize,
+        widest: u32,
+        open_bits: &'a [(usize, u128)],
+        groups: &'a [(Vec<u128>, usize)],
+    }
+    impl CoverCtx<'_> {
+        fn dfs(&self, covered: u128, depth: usize, left: &mut [usize]) -> bool {
+            if covered == self.full {
+                return true;
+            }
+            let remaining_bits = (self.full ^ covered).count_ones();
+            if remaining_bits > ((self.capacity - depth) as u32).saturating_mul(self.widest) {
+                return false;
+            }
+            let Some(&(_, bit)) = self.open_bits.iter().find(|&&(_, b)| (covered & b) == 0) else {
+                return true;
+            };
+            for (idx, (choices, _)) in self.groups.iter().enumerate() {
+                if left[idx] == 0 {
+                    continue;
+                }
+                for &choice in choices {
+                    if (choice & bit) == 0 {
+                        continue;
+                    }
+                    left[idx] -= 1;
+                    if self.dfs(covered | choice, depth + 1, left) {
+                        left[idx] += 1;
+                        return true;
+                    }
+                    left[idx] += 1;
+                }
+            }
+            false
+        }
+    }
+    let ctx = CoverCtx {
+        full,
+        capacity,
+        widest,
+        open_bits: &open_bits,
+        groups: &groups,
+    };
+    ctx.dfs(selected, 0, &mut left)
+}
+
+impl DecisionSession<'_> {
+    /// Engine-owned interactive target-slot step legality & continuation query
+    /// (replaces client-side set-cover DFS, bipartite distinct-slot matching, and
+    /// bitmask continuation decoding).
+    #[must_use]
+    pub fn query_target_slot_step(
+        &self,
+        slots: &[CastSlotOffer],
+        picked: &[TargetRef],
+    ) -> TargetSlotStepQuery {
+        let Some(first) = slots.first() else {
+            return TargetSlotStepQuery {
+                complete: true,
+                can_submit: true,
+                legal_next_targets: Vec::new(),
+                remaining_min: 0,
+                remaining_max: 0,
+            };
+        };
+
+        // Single repeated independent group (e.g. "choose up to N targets").
+        let is_independent_group = first.group.is_some()
+            && slots.iter().all(|s| {
+                s.group == first.group
+                    && s.tuples.is_empty()
+                    && s.division.is_none()
+                    && s.second_target_masks.is_empty()
+                    && s.targets == first.targets
+            });
+        if is_independent_group {
+            let maximum = usize::from(first.maximum.unwrap_or(slots.len() as u16));
+            let minimum = usize::from(first.minimum.unwrap_or(maximum as u16));
+            let mut seen = std::collections::BTreeSet::new();
+            let valid_prefix = picked.len() <= maximum
+                && picked
+                    .iter()
+                    .all(|t| first.targets.contains(t) && seen.insert(*t));
+            if !valid_prefix {
+                return TargetSlotStepQuery {
+                    complete: false,
+                    can_submit: false,
+                    legal_next_targets: Vec::new(),
+                    remaining_min: minimum.saturating_sub(picked.len()),
+                    remaining_max: maximum.saturating_sub(picked.len()),
+                };
+            }
+            let remaining: Vec<TargetRef> = first
+                .targets
+                .iter()
+                .copied()
+                .filter(|t| !seen.contains(t))
+                .collect();
+            let rows = &first.require_each_of;
+            let fulfilled = picked.is_empty() || require_each_of_feasible(rows, picked, &[]);
+            let can_submit = picked.len() >= minimum && fulfilled;
+            let complete = can_submit && picked.len() == maximum;
+            let legal_next_targets = if picked.len() < maximum {
+                let slots_after = maximum - picked.len() - 1;
+                remaining
+                    .iter()
+                    .copied()
+                    .filter(|&cand| {
+                        let mut next_picked = picked.to_vec();
+                        next_picked.push(cand);
+                        let rest: Vec<TargetRef> =
+                            remaining.iter().copied().filter(|&t| t != cand).collect();
+                        require_each_of_feasible(rows, &next_picked, &[(&rest, slots_after)])
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            return TargetSlotStepQuery {
+                complete,
+                can_submit,
+                legal_next_targets,
+                remaining_min: minimum.saturating_sub(picked.len()),
+                remaining_max: maximum.saturating_sub(picked.len()),
+            };
+        }
+
+        // Positional multi-slot targeting (linked bitmasks, tuples, distinct_slots, require_each_of).
+        let active_slots: Vec<&CastSlotOffer> =
+            slots.iter().filter(|s| s.division.is_none()).collect();
+        let index = picked.len();
+        if index >= active_slots.len() {
+            let rows = &first.require_each_of;
+            let ok = index == active_slots.len() && require_each_of_feasible(rows, picked, &[]);
+            return TargetSlotStepQuery {
+                complete: ok,
+                can_submit: ok,
+                legal_next_targets: Vec::new(),
+                remaining_min: 0,
+                remaining_max: 0,
+            };
+        }
+
+        let slot = active_slots[index];
+        let mut candidates: Vec<TargetRef> = if index > 0 && !first.second_target_masks.is_empty() {
+            if index == 2 && !first.third_target_masks.is_empty() {
+                let i = active_slots[0].targets.iter().position(|t| *t == picked[0]);
+                let j = active_slots[1].targets.iter().position(|t| *t == picked[1]);
+                match (i, j) {
+                    (Some(i), Some(j)) => {
+                        let width = slot.targets.len().div_ceil(32);
+                        let offset = (i * active_slots[1].targets.len() + j) * width;
+                        slot.targets
+                            .iter()
+                            .enumerate()
+                            .filter(|(k, _)| {
+                                first
+                                    .third_target_masks
+                                    .get(offset + (k / 32))
+                                    .is_some_and(|w| (w & (1u32 << (k % 32))) != 0)
+                            })
+                            .map(|(_, &t)| t)
+                            .collect()
+                    }
+                    _ => Vec::new(),
+                }
+            } else {
+                let prev = active_slots[index - 1]
+                    .targets
+                    .iter()
+                    .position(|t| *t == picked[index - 1]);
+                match prev.and_then(|p| active_slots[index - 1].second_target_masks.get(p)) {
+                    Some(row) => slot
+                        .targets
+                        .iter()
+                        .enumerate()
+                        .filter(|(j, _)| {
+                            row.get(j / 32)
+                                .is_some_and(|w| (w & (1u32 << (j % 32))) != 0)
+                        })
+                        .map(|(_, &t)| t)
+                        .collect(),
+                    None => Vec::new(),
+                }
+            }
+        } else if !first.tuples.is_empty() {
+            slot.targets
+                .iter()
+                .copied()
+                .filter(|&cand| {
+                    first.tuples.iter().any(|row| {
+                        row.len() == active_slots.len()
+                            && row.iter().enumerate().all(|(j, &t)| {
+                                if j < index {
+                                    picked[j] == t
+                                } else if j == index {
+                                    cand == t
+                                } else {
+                                    true
+                                }
+                            })
+                    })
+                })
+                .collect()
+        } else {
+            slot.targets.clone()
+        };
+
+        // Apply distinct-slot bipartite continuation & require_each_of feasibility in engine.
+        let later = &active_slots[index + 1..];
+        let rows = &first.require_each_of;
+        candidates.retain(|&cand| {
+            if first.distinct_slots {
+                if picked.contains(&cand) {
+                    return false;
+                }
+                let used: std::collections::BTreeSet<TargetRef> = picked
+                    .iter()
+                    .copied()
+                    .chain(std::iter::once(cand))
+                    .collect();
+                let pools: Vec<Vec<TargetRef>> = later
+                    .iter()
+                    .map(|s| {
+                        s.targets
+                            .iter()
+                            .copied()
+                            .filter(|t| !used.contains(t))
+                            .collect()
+                    })
+                    .collect();
+                let demands: Vec<crate::activated::ObjectDemand<'_, TargetRef>> = pools
+                    .iter()
+                    .map(|pool| crate::activated::ObjectDemand {
+                        candidates: pool.as_slice(),
+                        count: 1,
+                        reveal: false,
+                    })
+                    .collect();
+                if !demands.is_empty() && crate::activated::object_payment(&demands).is_none() {
+                    return false;
+                }
+            } else if let Some(group) = slot.group
+                && active_slots[..index]
+                    .iter()
+                    .zip(picked.iter())
+                    .any(|(s, p)| s.group == Some(group) && *p == cand)
+            {
+                return false;
+            }
+            if !rows.is_empty() {
+                let mut next_picked = picked.to_vec();
+                next_picked.push(cand);
+                let rem: Vec<(&[TargetRef], usize)> = later
+                    .iter()
+                    .map(|s| (s.targets.as_slice(), 1usize))
+                    .collect();
+                if !require_each_of_feasible(rows, &next_picked, &rem) {
+                    return false;
+                }
+            }
+            true
+        });
+
+        TargetSlotStepQuery {
+            complete: false,
+            can_submit: false,
+            legal_next_targets: candidates,
+            remaining_min: active_slots.len() - index,
+            remaining_max: active_slots.len() - index,
+        }
+    }
+}

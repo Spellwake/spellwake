@@ -1,22 +1,26 @@
-import { useLayoutEffect, useRef, useState, type ReactElement } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { useDecisionHistory } from "./use-decision-history";
 import { QuantityControl } from "@spellwake/ui";
 import * as fields from "./decision-fields.css";
-import type { PlayerDecision } from "@spellwake/application-contracts";
+import type { PlayerDecision, PlayerDecisionProbeRequest } from "@spellwake/application-contracts";
 import { targetKey } from "../../match/combat-draft";
+import { followDecisionRead } from "../../match/decision-read";
 import {
   adjustDamage,
   amountsOf,
+  applySuggestedDamage,
   assignedOf,
   canConfirmDamage,
   canMinus,
   canPlus,
   damageAssignments,
+  damageProbeStatus,
   reconcileDamage,
   selectSource,
   setDamageAmount,
   startDamage,
   type DamageDraft,
+  type DamageProbe,
 } from "../../match/damage-draft";
 import type { ReadyMatch } from "../../match/match-sources";
 import { useAnchors } from "./anchors";
@@ -72,6 +76,43 @@ export function useDamage(
   const previous = useRef({ key, domain, revision });
   const [changed, setChanged] = useState(false);
   const [sentKey, setSentKey] = useState<string | null>(null);
+  const [seededKey, setSeededKey] = useState<string | null>(null);
+  const [probeState, setProbeState] = useState<{
+    probeKey: string;
+    result: DamageProbe | null;
+  } | null>(null);
+
+  const currentAssignments = useMemo(
+    () => (domain ? damageAssignments(draft, domain) : []),
+    [draft, domain],
+  );
+  const { probeDecision, snapshot: { viewerSeatId, basis } } = source;
+  const probeKey = domain && key
+    ? JSON.stringify([key, basis, viewerSeatId, currentAssignments])
+    : null;
+  useEffect(() => {
+    if (!domain || !key || !probeDecision || !probeKey) return;
+    const request: PlayerDecisionProbeRequest = {
+      kind: "combat-damage",
+      viewerSeatId,
+      basis,
+      requestId: crypto.randomUUID(),
+      decision: key,
+      assignments: currentAssignments,
+    };
+    return followDecisionRead(
+      (signal) => probeDecision(request, signal),
+      (res) => {
+        const parsed = res?.kind === "combat-damage" ? res : null;
+        setProbeState({ probeKey, result: parsed });
+        if (parsed && seededKey !== key && parsed.suggestedAssignments.length > 0 && !parsed.canSubmit) {
+          setSeededKey(key);
+          reset(applySuggestedDamage(domain, parsed.suggestedAssignments, draft.active));
+        }
+      },
+    );
+  }, [probeKey, domain, key, viewerSeatId, basis, probeDecision, currentAssignments, seededKey, reset, draft.active]);
+  const liveProbe = probeState && probeState.probeKey === probeKey ? probeState.result : null;
 
   // Switching sources is navigation. Only a point transfer adds an undo step.
   useLayoutEffect(() => {
@@ -82,14 +123,15 @@ export function useDamage(
         reset(domain ? startDamage(domain) : { active: null, amounts: new Map() });
         setChanged(false);
         setSentKey(null);
+        setSeededKey(null);
       }
       return;
     }
     if (before.domain === domain && before.revision === revision) return;
-    const next = reconcileDamage(draft, before.domain, domain);
+    const next = reconcileDamage(draft, before.domain, domain, liveProbe?.suggestedAssignments);
     if (next.changed || before.revision !== revision) reset(next.draft);
     if (next.changed) setChanged(true);
-  }, [domain, key, revision, draft, reset]);
+  }, [domain, key, revision, draft, reset, liveProbe?.suggestedAssignments]);
 
   if (!domain || !key) return null;
 
@@ -157,10 +199,10 @@ export function useDamage(
     onSeat: () => false,
     primary: {
       label: "Confirm",
-      disabled: !canConfirmDamage(draft, domain),
-      pending: sending,
+      disabled: !canConfirmDamage(draft, domain, liveProbe) || (Boolean(probeDecision) && !liveProbe),
+      pending: sending || (Boolean(probeDecision) && !liveProbe),
       onActivate: () => {
-        if (commandPending || !canConfirmDamage(draft, domain)) return;
+        if (commandPending || !canConfirmDamage(draft, domain, liveProbe)) return;
         setSentKey(key);
         setChanged(false);
         void sendAction({
@@ -178,7 +220,7 @@ export function useDamage(
       ? "Couldn’t assign damage."
       : changed
         ? "Damage assignment changed."
-        : null,
+        : damageProbeStatus(liveProbe),
   };
 }
 

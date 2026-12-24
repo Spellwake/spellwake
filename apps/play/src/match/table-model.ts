@@ -1,5 +1,5 @@
 import { MAT_CENTER, MAT_DEPTH, THREE_SEAT_GAP } from "@spellwake/game-scene/table-dimensions";
-import { isPlayableFromZone } from "./action-wiring";
+import { hasExilePlayMarker } from "./action-wiring";
 import { sameView } from "./snapshot-progress";
 import type {
   PlayerObject,
@@ -713,7 +713,7 @@ function placeHand(
     board,
     (object) =>
       Boolean(isPlayable?.(object)) ||
-      isPlayableFromZone(object, "exile", board.seatId, noOffers, true),
+      hasExilePlayMarker(object, board.seatId),
     privateOffers,
   );
   if (stage.showRoleCard) {

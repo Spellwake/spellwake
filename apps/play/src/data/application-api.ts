@@ -202,7 +202,9 @@ import {
   playerManaQuoteSchema,
   type PlayerManaQuoteRequest,
   playerCombatProbeSchema,
+  playerDecisionProbeSchema,
   type PlayerCombatProbeRequest,
+  type PlayerDecisionProbeRequest,
   deckBracketBadgeSchema,
   matchEntropyRevealSchema,
   collectionEventCalendarResponseSchema,
@@ -1917,6 +1919,20 @@ export class ApplicationApi {
       `/v1/games/${encodeURIComponent(request.command.basis.gameId)}/combat-probe`,
       bearer,
       playerCombatProbeSchema,
+      request,
+      signal,
+    );
+  }
+
+  gameDecisionProbe(
+    bearer: string,
+    request: PlayerDecisionProbeRequest,
+    signal: AbortSignal,
+  ) {
+    return this.request(
+      `/v1/games/${encodeURIComponent(request.basis.gameId)}/decision-probe`,
+      bearer,
+      playerDecisionProbeSchema,
       request,
       signal,
     );

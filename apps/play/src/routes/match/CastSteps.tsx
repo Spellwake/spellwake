@@ -1,6 +1,6 @@
 import { QuantityControl, RadioGroup, type RadioGroupProps } from "@spellwake/ui";
 import * as hud from "./match-hud.css";
-import type { manaBundleStep, manaInputStep } from "../../match/mana-bundle";
+import type { ManaStepUi } from "../../match/mana-allocation";
 import { formatFaceUpCost } from "../../match/action-wiring";
 import type { PlayerTarget } from "@spellwake/application-contracts";
 import type { CardMark, SeatMark } from "./combat";
@@ -78,7 +78,7 @@ export function CastAmount({ label, value, cost, less, more, onStep }: {
 
 export function ManaAllocation({ step, onChange, paying = false }: {
   paying?: boolean;
-  step: NonNullable<ReturnType<typeof manaBundleStep | typeof manaInputStep>>;
+  step: ManaStepUi;
   onChange: (edit: string) => void;
 }) {
   const { color, edit, amount, min, max, command } = step;
