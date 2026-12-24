@@ -1377,6 +1377,8 @@ enum EventRoom {
     Ready {
         room_id: Uuid,
         revision: crate::amount::Amount,
+        #[serde(default)]
+        room_source: Option<Value>,
     },
     Reserved {
         match_id: Uuid,
@@ -1386,6 +1388,28 @@ enum EventRoom {
         match_id: Uuid,
         game_id: Uuid,
     },
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StartAndFinalizeOutcome {
+    resource_id: Uuid,
+    game_id: Uuid,
+    #[serde(default)]
+    pending_starter: bool,
+}
+
+fn is_missing_rpc(err: &crate::backend::RpcDiagnosticError) -> bool {
+    matches!(
+        err,
+        crate::backend::RpcDiagnosticError::Http { status: 404, .. }
+    ) || matches!(
+        err,
+        crate::backend::RpcDiagnosticError::Http {
+            pg_code: Some(code),
+            ..
+        } if code == "PGRST202"
+    )
 }
 
 enum SingleAdmission<'a> {
@@ -1471,14 +1495,27 @@ fn provision_event_room_with_ai_wake(
     event_id: Uuid,
     payload: &Value,
 ) -> Result<EventRoom, LaunchError> {
+    // Allow up to 4 MiB so embedded Commander `roomSource` payloads never truncate.
+    const MAX_PROVISION_BYTES: u64 = 4 * 1024 * 1024;
     let mut woke = false;
     for attempt in 0..10 {
-        let provision: ApiResponse<EventRoom> = backend
-            .rpc("provision_event_backing_room", payload)
-            .map_err(|err| {
-                tracing::warn!(%event_id, ?err, "provision_event_backing_room failed");
-                LaunchError::Unavailable
-            })?;
+        let provision: ApiResponse<EventRoom> = match backend.rpc_bounded_diagnostic(
+            "provision_and_read_event_room",
+            payload,
+            MAX_PROVISION_BYTES,
+        ) {
+            Ok(resp) => resp,
+            Err(err) if is_missing_rpc(&err) => backend
+                .rpc("provision_event_backing_room", payload)
+                .map_err(|legacy_err| {
+                    tracing::warn!(%event_id, ?legacy_err, "provision_event_backing_room failed");
+                    LaunchError::Unavailable
+                })?,
+            Err(err) => {
+                tracing::warn!(%event_id, tag = %err.safe_tag(), "provision_and_read_event_room failed");
+                return Err(LaunchError::Unavailable);
+            }
+        };
         let room = match provision {
             ApiResponse::Success { data } => data,
             ApiResponse::Fail { data } if data.contains_key("botDeck") => {
@@ -1500,6 +1537,13 @@ fn provision_event_room_with_ai_wake(
     Ok(EventRoom::Preparing)
 }
 
+struct ReservedSingleMatch {
+    match_id: Uuid,
+    game_id: Uuid,
+    already_finalized: bool,
+    pending_starter: bool,
+}
+
 fn admit_and_open_single_match(
     backend: &BackendClient,
     config: &ApiConfig,
@@ -1516,7 +1560,7 @@ fn admit_and_open_single_match(
     let room = provision_event_room_with_ai_wake(backend, config, event_id, &payload)?;
     let provision_ms = t_provision.elapsed().as_millis() as u64;
     let t_reserve = std::time::Instant::now();
-    let (match_id, game_id) = match room {
+    let reserved = match room {
         EventRoom::Preparing => return Ok(Launch::Preparing),
         EventRoom::Active { match_id, game_id } => {
             let repo = crate::native_game::NativeSourceRepository::new(backend.clone());
@@ -1531,18 +1575,49 @@ fn admit_and_open_single_match(
                 context_id,
             });
         }
-        EventRoom::Reserved { match_id, game_id } => (match_id, game_id),
-        EventRoom::Ready { room_id, revision } => {
-            match reserve_event_match(backend, runtime, manifest, room_id, &revision) {
-                Ok(pair) => pair,
+        EventRoom::Reserved { match_id, game_id } => ReservedSingleMatch {
+            match_id,
+            game_id,
+            already_finalized: false,
+            pending_starter: false,
+        },
+        EventRoom::Ready {
+            room_id,
+            revision,
+            room_source,
+        } => {
+            match reserve_event_match(
+                backend,
+                runtime,
+                manifest,
+                event_id,
+                room_id,
+                &revision,
+                room_source,
+            ) {
+                Ok(res) => res,
                 Err(LaunchError::Unavailable) => {
                     // One fresh re-read recovers cleanly from transient room revision drift.
                     match provision_event_room_with_ai_wake(backend, config, event_id, &payload)? {
-                        EventRoom::Reserved { match_id, game_id } => (match_id, game_id),
+                        EventRoom::Reserved { match_id, game_id } => ReservedSingleMatch {
+                            match_id,
+                            game_id,
+                            already_finalized: false,
+                            pending_starter: false,
+                        },
                         EventRoom::Ready {
                             room_id: next_room,
                             revision: next_rev,
-                        } => reserve_event_match(backend, runtime, manifest, next_room, &next_rev)?,
+                            room_source: next_source,
+                        } => reserve_event_match(
+                            backend,
+                            runtime,
+                            manifest,
+                            event_id,
+                            next_room,
+                            &next_rev,
+                            next_source,
+                        )?,
                         EventRoom::Active { match_id, game_id } => {
                             let repo =
                                 crate::native_game::NativeSourceRepository::new(backend.clone());
@@ -1564,18 +1639,35 @@ fn admit_and_open_single_match(
             }
         }
     };
+    let match_id = reserved.match_id;
+    let game_id = reserved.game_id;
     let reserve_ms = t_reserve.elapsed().as_millis() as u64;
     let t_finalize = std::time::Instant::now();
-    let finalized: ApiResponse<Value> = backend
-        .rpc(
-            "finalize_event_single_match",
-            &json!({"p_event_id": event_id, "p_match_id": match_id, "p_game_id": game_id}),
-        )
-        .map_err(|_| LaunchError::Unavailable)?;
-    if !matches!(finalized, ApiResponse::Success { .. }) {
-        return Err(LaunchError::Unavailable);
+    if !reserved.already_finalized {
+        let finalized: ApiResponse<Value> = backend
+            .rpc(
+                "finalize_event_single_match",
+                &json!({"p_event_id": event_id, "p_match_id": match_id, "p_game_id": game_id}),
+            )
+            .map_err(|_| LaunchError::Unavailable)?;
+        if !matches!(finalized, ApiResponse::Success { .. }) {
+            return Err(LaunchError::Unavailable);
+        }
     }
     let finalize_ms = t_finalize.elapsed().as_millis() as u64;
+    if reserved.pending_starter {
+        tracing::info!(
+            %event_id,
+            %match_id,
+            %game_id,
+            provision_ms,
+            reserve_ms,
+            finalize_ms,
+            open_ms = 0u64,
+            "single match awaiting starter choice (2-RPC fast path)"
+        );
+        return Ok(Launch::Preparing);
+    }
     let t_open = std::time::Instant::now();
     let opened = match manifest {
         SingleAdmission::Commander {
@@ -1641,19 +1733,39 @@ fn reserve_event_match(
     backend: &BackendClient,
     runtime: &crate::native_game::NativeGameRuntime,
     manifest: &SingleAdmission<'_>,
+    event_id: Uuid,
     room_id: Uuid,
     revision: &crate::amount::Amount,
-) -> Result<(Uuid, Uuid), LaunchError> {
+    embedded_room_source: Option<Value>,
+) -> Result<ReservedSingleMatch, LaunchError> {
     let repo =
         crate::native_game::preparation_source::NativePreparationRepository::new(backend.clone());
     let (_, legality, release) = manifest.pins();
-    let observation = repo
-        .room(room_id, revision, release, legality)
-        .map_err(|err| {
-            tracing::warn!(%room_id, ?err, "read_native_room_source failed");
-            LaunchError::Unavailable
-        })?
-        .ok_or(LaunchError::Unavailable)?;
+    let observation = match embedded_room_source {
+        Some(raw) => {
+            match crate::native_game::preparation_source::NativePreparationRepository::parse_room_source(
+                raw, room_id, revision, release, legality,
+            ) {
+                Ok(obs) => obs,
+                Err(err) => {
+                    tracing::warn!(%room_id, ?err, "embedded roomSource invariant failed; falling back to read_native_room_source");
+                    repo.room(room_id, revision, release, legality)
+                        .map_err(|err| {
+                            tracing::warn!(%room_id, ?err, "read_native_room_source failed");
+                            LaunchError::Unavailable
+                        })?
+                        .ok_or(LaunchError::Unavailable)?
+                }
+            }
+        }
+        None => repo
+            .room(room_id, revision, release, legality)
+            .map_err(|err| {
+                tracing::warn!(%room_id, ?err, "read_native_room_source failed");
+                LaunchError::Unavailable
+            })?
+            .ok_or(LaunchError::Unavailable)?,
+    };
     let (qualification, inputs) = match manifest {
         SingleAdmission::Commander {
             release: commander, ..
@@ -1666,27 +1778,45 @@ fn reserve_event_match(
             })?,
     }
     .ok_or(LaunchError::Deck)?;
-    #[derive(Debug, Deserialize)]
-    #[serde(rename_all = "camelCase")]
-    struct Reservation {
-        resource_id: Uuid,
-        game_id: Uuid,
-    }
-    let started: ApiResponse<Reservation> = backend
-        .rpc(
-            "start_room_match",
-            &json!({
-                "p_room": room_id, "p_expected": revision.to_string(),
-                "p_release": release, "p_legality": legality,
-                "p_qualification": qualification, "p_inputs": inputs, "p_request": Uuid::new_v4(),
-            }),
-        )
-        .map_err(|err| {
-            tracing::warn!(%room_id, ?err, "start_room_match failed");
-            LaunchError::Unavailable
-        })?;
+    let request_id = Uuid::new_v4();
+    let combined_payload = json!({
+        "p_event_id": event_id,
+        "p_room": room_id, "p_expected": revision.to_string(),
+        "p_release": release, "p_legality": legality,
+        "p_qualification": qualification, "p_inputs": inputs, "p_request": request_id,
+    });
+    let (started, already_finalized): (ApiResponse<StartAndFinalizeOutcome>, bool) = match backend
+        .rpc_diagnostic("start_and_finalize_event_match", &combined_payload)
+    {
+        Ok(resp) => (resp, true),
+        Err(err) if is_missing_rpc(&err) => {
+            let legacy = backend
+                .rpc(
+                    "start_room_match",
+                    &json!({
+                        "p_room": room_id, "p_expected": revision.to_string(),
+                        "p_release": release, "p_legality": legality,
+                        "p_qualification": qualification, "p_inputs": inputs, "p_request": request_id,
+                    }),
+                )
+                .map_err(|legacy_err| {
+                    tracing::warn!(%room_id, ?legacy_err, "start_room_match failed");
+                    LaunchError::Unavailable
+                })?;
+            (legacy, false)
+        }
+        Err(err) => {
+            tracing::warn!(%room_id, tag = %err.safe_tag(), "start_and_finalize_event_match failed");
+            return Err(LaunchError::Unavailable);
+        }
+    };
     match started {
-        ApiResponse::Success { data } => Ok((data.resource_id, data.game_id)),
+        ApiResponse::Success { data } => Ok(ReservedSingleMatch {
+            match_id: data.resource_id,
+            game_id: data.game_id,
+            already_finalized,
+            pending_starter: already_finalized && data.pending_starter,
+        }),
         ApiResponse::Fail { data } if data.contains_key("aiQuota") => Err(LaunchError::Quota),
         ApiResponse::Fail { data } if data.contains_key("basicAiQuota") => {
             Err(LaunchError::BasicQuota)
@@ -2346,5 +2476,59 @@ mod phantom_action_tests {
             json!({ "itemIds": [a], "basics": {}, "burnItemId": c })
         ));
         assert!(!valid(json!({ "itemIds": vec![a; 257], "basics": {} })));
+    }
+
+    #[test]
+    fn combined_event_launch_envelopes_and_missing_rpc_fallback() {
+        let room_id = Uuid::new_v4();
+        let ready_without_source: EventRoom = serde_json::from_value(json!({
+            "phase": "ready",
+            "roomId": room_id,
+            "revision": "2"
+        }))
+        .expect("legacy EventRoom::Ready parses");
+        assert!(matches!(
+            ready_without_source,
+            EventRoom::Ready {
+                room_source: None,
+                ..
+            }
+        ));
+
+        let ready_with_source: EventRoom = serde_json::from_value(json!({
+            "phase": "ready",
+            "roomId": room_id,
+            "revision": "2",
+            "roomSource": { "sourceHash": "abc" }
+        }))
+        .expect("combined EventRoom::Ready parses");
+        assert!(matches!(
+            ready_with_source,
+            EventRoom::Ready {
+                room_source: Some(_),
+                ..
+            }
+        ));
+
+        let out: StartAndFinalizeOutcome = serde_json::from_value(json!({
+            "resourceId": Uuid::new_v4(),
+            "gameId": Uuid::new_v4(),
+            "pendingStarter": true
+        }))
+        .expect("StartAndFinalizeOutcome parses");
+        assert!(out.pending_starter);
+
+        assert!(is_missing_rpc(&crate::backend::RpcDiagnosticError::Http {
+            status: 404,
+            pg_code: None,
+        }));
+        assert!(is_missing_rpc(&crate::backend::RpcDiagnosticError::Http {
+            status: 400,
+            pg_code: Some("PGRST202".to_owned()),
+        }));
+        assert!(!is_missing_rpc(&crate::backend::RpcDiagnosticError::Http {
+            status: 503,
+            pg_code: Some("PGRST003".to_owned()),
+        }));
     }
 }
