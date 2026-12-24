@@ -2,6 +2,7 @@ import type {
   CardCoordinateSpace,
   MovementLifecycleEvent,
   MovementLifecycleListener,
+  MovementLifecycleMetadata,
   MovementLifecyclePhase,
   MovementLifecycleVelocitySnapshot,
 } from "./physical-card";
@@ -577,6 +578,7 @@ export class MovementLifecycleBus {
     batchId?: string | undefined;
     category?: string | undefined;
     interrupted?: boolean | undefined;
+    meta?: MovementLifecycleMetadata | undefined;
   }): void {
     this.emit({
       phase: options.phase,
@@ -590,6 +592,7 @@ export class MovementLifecycleBus {
       batchId: options.batchId,
       category: options.category,
       interrupted: options.interrupted,
+      meta: options.meta,
     });
   }
 

@@ -2271,7 +2271,6 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
           ),
           table: {
             prepared,
-            stagedMana: plan?.length ?? 0,
             feedbackActive: live.connectionState === "live",
             audible,
             outcome: feedbackOutcome,

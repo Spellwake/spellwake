@@ -4,6 +4,7 @@ import type {
   LiveCardRim,
   LiveSceneCard,
 } from "./live-match-scene";
+import type { VfxImpactTier } from "./vfx";
 
 /**
  * Pure Foreground-space data contracts and slot-pose math for physical 3D
@@ -49,6 +50,12 @@ export type LivePhysicalCastingCard = {
   originPileKey?: string | undefined;
   /** Optional fallback stage coordinates when spawning without an existing tabletop actor. */
   originStagePos?: { x: number; y: number; width?: number } | undefined;
+  /** Optional authoritative color hex for restrained cast VFX & audio. */
+  colorHex?: number | undefined;
+  /** Optional impact tier for restrained cast VFX. */
+  impactTier?: VfxImpactTier | undefined;
+  /** True when controlled by the local viewer. */
+  isViewer?: boolean | undefined;
 };
 
 export type LivePhysicalStackItemKind = "spell" | "copy" | "ability";
@@ -80,6 +87,12 @@ export type LivePhysicalStackItem = {
   rim?: LiveCardRim | null | undefined;
   /** Optional tabletop/stack origin key so newly spawned abilities & copies emerge smoothly. */
   originKey?: string | undefined;
+  /** Optional authoritative color hex for restrained stack VFX & audio. */
+  colorHex?: number | undefined;
+  /** Optional impact tier for restrained stack VFX. */
+  impactTier?: VfxImpactTier | undefined;
+  /** True when controlled by the local viewer. */
+  isViewer?: boolean | undefined;
 };
 
 export type LivePhysicalStackState = {
