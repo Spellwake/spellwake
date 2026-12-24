@@ -41,7 +41,7 @@ pub(crate) use source_reader::{
     open_custom_playtest_game_with_runtime, open_qualified_game_with_runtime,
     open_reserved_game_with_runtime, sweep_due_response_clocks_with_runtime,
 };
-mod translate;
+pub(crate) mod translate;
 
 // Player-facing counter names cover all 109 permanent counter kinds and exclude player-only counters.
 impl From<crate::player_wire::PlayerCounterKind> for spellwake_engine::effects::CounterKind {
@@ -453,10 +453,6 @@ pub struct NativeScope<'a> {
     // Set only while building a new surface. An individual probe may skip
     // invalid proposals, but a host limitation invalidates the whole result.
     probe_error: Option<Arc<std::sync::OnceLock<NativeBridgeError>>>,
-    // Private continuations exist only during one legal surface computation.
-    target_queries:
-        std::sync::Mutex<Vec<std::sync::Arc<legal_surface::target_search::TargetQuery>>>,
-    price_queries: std::sync::Mutex<legal_surface::prices::Registry>,
     source: &'a GameState,
     binding: NativeBinding,
     // Recovered states may not carry a sealed engine cache. The scope borrows
@@ -478,8 +474,6 @@ impl<'a> NativeScope<'a> {
         binding.validate_source(source)?;
         Ok(Self {
             probe_error: None,
-            target_queries: Default::default(),
-            price_queries: Default::default(),
             source,
             binding,
             evaluated: std::sync::OnceLock::new(),
@@ -499,8 +493,6 @@ impl<'a> NativeScope<'a> {
     fn staged_probe(&self) -> Self {
         Self {
             probe_error: Some(Default::default()),
-            target_queries: Default::default(),
-            price_queries: Default::default(),
             source: self.source,
             evaluated: self.evaluated.clone(),
             binding: self.binding.clone(),
@@ -557,7 +549,7 @@ impl<'a> NativeScope<'a> {
             candidate,
         })
     }
-    fn seat(&self, seat_id: Uuid) -> Result<SeatId, NativeBridgeError> {
+    pub(crate) fn seat(&self, seat_id: Uuid) -> Result<SeatId, NativeBridgeError> {
         self.binding
             .seats
             .iter()

@@ -1758,7 +1758,7 @@ pub fn compact_prompt_with_knowledge_and_chat(
                     entry.insert("action".into(), Value::String("cast-with-resources".into()));
                     let mut ordered_prices = Vec::new();
                     let mut last_slots = None;
-                    for price in sp.ordered_prices() {
+                    for price in spell_ordered_prices(sp) {
                         let slots = price.slots;
                         let mut action = serde_json::to_value(price.action).unwrap_or_default();
                         action["slotTargets"] = json!([]);
@@ -1838,13 +1838,13 @@ pub fn compact_prompt_with_knowledge_and_chat(
                     entry.insert("action".into(), Value::String(action_kind.into()));
                     entry.insert("targets".into(), Value::Array(targets));
                 }
-                if let Some(options) = sp.scalar_x_prices() {
+                if let Some(options) = spell_scalar_x_prices(sp) {
                     let prices = options.iter().map(|p|
                         codec.rewrite_value_to_short(&json!({"chosenX":p.x.to_string(),"cost":p.cost,"target":p.targets}))
                     ).collect();
                     entry.insert("target_prices".into(),Value::Array(prices));
                 }
-                if let Some(options) = sp.target_prices() {
+                if let Some(options) = spell_target_prices(sp) {
                     let prices = options.iter().map(|option| {
                         let mut price = json!({"cost":option.cost});
                         if let Some(slots) = &option.slots {
@@ -3586,6 +3586,217 @@ pub fn sanitize_chat_reply(raw: &str) -> Option<String> {
     } else {
         Some(trimmed.to_owned())
     }
+}
+
+struct OrderedPrice<'a> {
+    action: PlayerAction,
+    candidates: &'a [crate::player_wire::PlayerHandle],
+    x_resources: &'a [crate::player_wire::PlayerCastResource],
+    slots: &'a [crate::player_wire::PlayerCastSlotOffer],
+}
+
+pub(super) fn has_ordered_prices(sp: &crate::ai_runtime::affordances::CastableSpell) -> bool {
+    !spell_ordered_prices(sp).is_empty()
+}
+
+struct ScalarXPrice<'a> {
+    x: u32,
+    cost: &'a str,
+    targets: &'a [crate::player_wire::PlayerTarget],
+}
+
+fn spell_scalar_x_prices(
+    sp: &crate::ai_runtime::affordances::CastableSpell,
+) -> Option<Vec<ScalarXPrice<'_>>> {
+    let choices = sp.x_choices.as_ref()?;
+    if sp.cost_options.is_none() && choices.windows(2).all(|p| p[0].targets == p[1].targets) {
+        return None;
+    }
+    if !sp.resources.is_empty()
+        || !sp.x_resources.is_empty()
+        || !matches!(
+            &sp.sample_action,
+            Some(PlayerAction::CastWithResources {
+                target: Some(_),
+                ..
+            })
+        )
+        || choices.iter().any(|p| {
+            !p.hybrid_choices.is_empty() || p.slots.is_some() || !p.target_plans.is_empty()
+        })
+    {
+        return None;
+    }
+    let mut prices = Vec::new();
+    for p in choices {
+        prices.push(ScalarXPrice {
+            x: p.x,
+            cost: &p.cost,
+            targets: p.targets.as_deref()?,
+        });
+    }
+    for p in sp.cost_options.iter().flatten() {
+        if p.intent.is_some()
+            || p.adventure
+            || p.face.is_some()
+            || p.use_alternative
+            || p.gift_recipient_seat_id.is_some()
+            || !p.resources.is_empty()
+            || !p.additional.is_empty()
+            || !p.hybrid_choices.is_empty()
+            || p.slots.is_some()
+            || !p.target_plans.is_empty()
+            || !p.mode_slots.is_empty()
+        {
+            return None;
+        }
+        prices.push(ScalarXPrice {
+            x: p.x?,
+            cost: &p.cost,
+            targets: p.targets.as_deref()?,
+        });
+    }
+    Some(prices)
+}
+
+fn spell_target_prices(
+    sp: &crate::ai_runtime::affordances::CastableSpell,
+) -> Option<&[crate::player_wire::PlayerCastCostOption]> {
+    let options = sp.cost_options.as_deref()?;
+    let scalar = matches!(sp.sample_action, Some(PlayerAction::CastTargeted { .. }));
+    (options.len() >= 2
+        && options.iter().all(|o| {
+            o.resources.is_empty()
+                && o.additional.is_empty()
+                && o.intent.is_none()
+                && o.hybrid_choices.is_empty()
+                && o.x.is_none()
+                && o.face.is_none()
+                && !o.adventure
+                && !o.use_alternative
+                && o.gift_recipient_seat_id.is_none()
+                && o.mode_slots.is_empty()
+                && !o.use_slot_targets
+                && o.target_query.is_none()
+                && o.target_plans.is_empty()
+                && if scalar {
+                    o.targets.is_some() && o.slots.is_none()
+                } else {
+                    o.slots.as_ref().is_some_and(|s| {
+                        !s.is_empty()
+                            && s.iter().all(|slot| {
+                                slot.group == Some(0)
+                                    && slot.division.is_none()
+                                    && slot.tuples.is_empty()
+                                    && slot.targets == s[0].targets
+                            })
+                    })
+                }
+        }))
+    .then_some(options)
+}
+
+fn spell_ordered_prices(
+    sp: &crate::ai_runtime::affordances::CastableSpell,
+) -> Vec<OrderedPrice<'_>> {
+    let mut out = Vec::new();
+    let Some(sample @ PlayerAction::CastWithResources { .. }) = sp.sample_action.as_ref() else {
+        return out;
+    };
+    let fixed = |slots: &[crate::player_wire::PlayerCastSlotOffer]| {
+        slots.len() >= 2
+            && slots.iter().enumerate().all(|(i, s)| {
+                s.group.map(usize::from) == Some(i)
+                    && s.division.is_none()
+                    && s.minimum.is_none()
+                    && s.maximum.is_none()
+            })
+    };
+    for price in sp.cost_options.iter().flatten() {
+        let Some(slots) = price.slots.as_deref().filter(|s| fixed(s)) else {
+            continue;
+        };
+        if !price.use_slot_targets || !price.mode_slots.is_empty() || !price.target_plans.is_empty()
+        {
+            continue;
+        }
+        out.push(OrderedPrice {
+            action: PlayerAction::CastWithResources {
+                adventure: price.adventure,
+                face: price.face,
+                hybrid_choices: price.hybrid_choices.clone(),
+                fixed_targets: vec![],
+                permanent_targets: vec![],
+                slot_targets: vec![],
+                target_division: vec![],
+                chosen_x: price
+                    .x
+                    .and_then(|x| crate::player_wire::RulesCount::try_from(x.to_string()).ok()),
+                modes: vec![],
+                use_alternative: price.use_alternative,
+                additional: price.additional.clone(),
+                intent: price.intent.clone(),
+                gift_recipient_seat_id: price.gift_recipient_seat_id,
+                sticker_kicker: false,
+                source: sp.source.clone(),
+                target: None,
+                payment: price.payment.clone(),
+                resources: price.resources.clone(),
+            },
+            candidates: &price.candidates,
+            x_resources: &[],
+            slots,
+        });
+    }
+    if let Some(choices) = &sp.x_choices {
+        for price in choices {
+            let Some(slots) = price.slots.as_deref().filter(|s| fixed(s)) else {
+                continue;
+            };
+            if !price.use_slot_targets || !price.target_plans.is_empty() {
+                continue;
+            }
+            let mut action = sample.clone();
+            if let PlayerAction::CastWithResources {
+                chosen_x,
+                payment,
+                resources,
+                hybrid_choices,
+                ..
+            } = &mut action
+            {
+                *chosen_x = crate::player_wire::RulesCount::try_from(price.x.to_string()).ok();
+                payment.clone_from(&price.payment);
+                hybrid_choices.clone_from(&price.hybrid_choices);
+                if !sp.x_resources.is_empty() {
+                    *resources = sp
+                        .x_resources
+                        .iter()
+                        .take(price.x as usize)
+                        .cloned()
+                        .collect();
+                }
+            }
+            out.push(OrderedPrice {
+                action,
+                candidates: &[],
+                x_resources: &sp.x_resources,
+                slots,
+            });
+        }
+    } else if sp.cost_options.is_none()
+        && sp.use_slot_targets
+        && sp.target_plans.is_empty()
+        && let Some(slots) = sp.slots.as_deref().filter(|s| fixed(s))
+    {
+        out.push(OrderedPrice {
+            action: sample.clone(),
+            candidates: &[],
+            x_resources: &[],
+            slots,
+        });
+    }
+    out
 }
 
 #[cfg(test)]

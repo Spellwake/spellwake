@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 import {
-  PLAYER_ITEMS, playerActionSchema, playerCastOfferSchema, type PlayerCastOffer, type PlayerSnapshot, type PlayerTarget,
+  playerActionSchema, playerCastOfferSchema, type PlayerSnapshot,
 } from "@spellwake/application-contracts";
 import { manaLotChoices, paymentOffer } from "./automatic-payment";
 import { submittedSpell } from "./stack-layout";
@@ -225,142 +224,37 @@ test("a division and two distinct fixed picks retain group order and reject inco
   }
 });
 
-test("one required target can appear in either group, in both, or in neither after control changes", () => {
+test("constrained target slots (requireEachOf / division requireOneOf) delegate to engine target-step probe", async () => {
+  const { needsTargetStepProbe } = await import("./cast-draft");
   const bearer = { kind: "object", handle: "flag" } as const;
-  const offer = (required: boolean, fixedEligible = true) => {
-    const fixed = { group: 1, ask: "Tap", targets: fixedEligible ? [one, two, bearer] : [one, two] };
-    const divide = { group: 0, ask: "Divide", targets: [one, bearer],
-      division: { total: 1, maximum: 1, ...(required && { requireOneOf: [bearer] }) } };
-    return playerCastOfferSchema.parse({ source, slots: [divide, fixed, fixed], useSlotTargets: true });
+  const fixed = { group: 1, ask: "Tap", targets: [one, two, bearer] };
+  const divide = {
+    group: 0,
+    ask: "Divide",
+    targets: [one, bearer],
+    division: { total: 1, maximum: 1, requireOneOf: [bearer] },
   };
-  const restricted = offer(true);
-  const blocked = mapCastOffers([restricted], false);
-  for (const required of [true, false]) {
-    const wire = offer(required);
-    const offers = mapCastOffers([wire], false);
-    const view = { castOffers: [wire] } as PlayerSnapshot;
-    for (const damage of [one, bearer]) {
-      const start = draft(beginCast(offers, source));
-      expect(confirmShares(offers, start).kind).toBe("ignored");
-      const tap = draft(confirmShares(offers, draft(toggleShare(offers, start, damage))));
-      for (const [a, b] of [[one, two], [one, bearer], [bearer, two]] as const) {
-        const first = draft(chooseCastTarget(offers, tap, a));
-        const second = chooseCastTarget(offers, first, b);
-        const miss = damage !== bearer && a !== bearer && b !== bearer;
-        if (required && miss) {
-          expect(second.kind).toBe("ignored");
-          continue;
-        }
-        const paid = draft(second);
-        const action = submit(payCast(offers, paid));
-        expect(action).toMatchObject({ slotTargets: [[damage], [a, b]], targetDivision: [1] });
-        expect(paymentOffer(view, action)).toBeDefined();
-        if (miss) {
-          expect(reconcileCast(blocked, paid)).toBeNull();
-          expect(paymentOffer({ castOffers: [restricted] } as PlayerSnapshot, action)).toBeUndefined();
-        }
-      }
-    }
-  }
-  const onlyDamage = mapCastOffers([offer(true, false)], false);
-  const start = draft(beginCast(onlyDamage, source));
-  expect(toggleShare(onlyDamage, start, one).kind).toBe("ignored");
-  expect(confirmShares(onlyDamage, { ...start, shares: [{ target: one, amount: 1 }] }).kind).toBe("ignored");
-  expect(draft(confirmShares(onlyDamage, draft(toggleShare(onlyDamage, start, bearer)))).stage).toBe("target");
-});
-
-function checkWideDivision(wire: PlayerCastOffer, damage: PlayerTarget, others: PlayerTarget[]) {
-  const offers = mapCastOffers([wire], false);
-  const start = draft(beginCast(offers, wire.source));
-  const divided = draft(adjustShare(offers, draft(toggleShare(offers, start, damage)), damage, 1));
-  let taps = draft(confirmShares(offers, divided));
-  expect(chooseCastTarget(offers, taps, damage).kind).toBe("ignored");
-  for (const [index, card] of others.entries()) {
-    if (index === 4) {
-      const changed = draft(chooseCastTarget(offers, taps, others.at(-1)!));
-      taps = draft(backCast(changed));
-    }
-    if (index) expect(chooseCastTarget(offers, taps, others[0]!).kind).toBe("ignored");
-    taps = draft(chooseCastTarget(offers, taps, card));
-  }
-  const paid = submit(payCast(offers, taps));
-  expect(paid).toMatchObject({
-    kind: "cast-with-resources", slotTargets: [[damage], others], targetDivision: [2],
+  const restricted = playerCastOfferSchema.parse({
+    source,
+    slots: [divide, fixed, fixed],
+    useSlotTargets: true,
   });
-  if (paid.kind !== "cast-with-resources") throw Error("missing grouped cast");
-  const view = { castOffers: [wire] } as PlayerSnapshot;
-  expect(paymentOffer(view, paid)).toBeDefined();
-  expect(paymentOffer(view, { ...paid, slotTargets: [[others[0]!], others] })).toBeUndefined();
-}
-
-test("a divided slot and eight fixed positions cover nine independent target obligations", () => {
-  const targets = Array.from({ length: 9 }, (_, i) => ({ kind: "object" as const, handle: "unit-" + i }));
-  const fixed = { group: 1, ask: "Tap", targets };
-  const division = { group: 0, ask: "Divide", targets, division: { total: 2, maximum: 2 },
-    requireEachOf: targets.map(t => [t]) };
-  const wire = playerCastOfferSchema.parse({ source, useSlotTargets: true,
-    slots: [division, ...Array(8).fill(fixed)] });
-  checkWideDivision(wire, targets[8]!, targets.slice(0, 8).reverse());
-});
-
-const wideDivision = process.env.SPELLWAKE_WIDE_DIVISION_OUTPUT;
-if (wideDivision) test("the native nine-requirement cast survives the client payment and undo path", () => {
-  const row = JSON.parse(readFileSync(wideDivision, "utf8"));
-  checkWideDivision(playerCastOfferSchema.parse(row.offer), row.damage, row.others);
-});
-
-test("all mandatory sets survive division, ordered fixed picks, revalidation and payment", () => {
-  const creature = (handle: string) => ({ kind: "object", handle } as const);
-  const needed = [creature("elf"), creature("flag"), creature("wizard"), creature("elemental")] as const;
-  const [first, second, third, fourth] = needed;
-  const extra = creature("other");
-  const all = [...needed, extra];
-  const wireFor = (rows: (typeof needed[number])[][]) => {
-    const fixed = { group: 1, ask: "Tap", targets: all };
-    const divide = { group: 0, ask: "Divide", targets: all,
-      division: { total: 2, maximum: 2 }, requireEachOf: rows };
-    return playerCastOfferSchema.parse({ source, slots: [divide, fixed, fixed], useSlotTargets: true });
-  };
-  expect(() => wireFor([[first, first], [second]])).toThrow();
-  expect(() => wireFor([[first], []])).toThrow();
-  expect(wireFor(Array.from({ length: 9 }, () => [first])).slots?.[0]?.requireEachOf).toHaveLength(9);
-  expect(() => wireFor(Array.from({ length: PLAYER_ITEMS + 1 }, () => [first]))).toThrow();
-  const wire = wireFor(needed.map(t => [t]));
-  const offers = mapCastOffers([wire], false);
-  const view = { castOffers: [wire] } as PlayerSnapshot;
-  const start = draft(beginCast(offers, source));
-  expect(toggleShare(offers, start, extra).kind).toBe("ignored");
-  let count = 0;
-  for (const a of needed) {
-    const firstPick = draft(toggleShare(offers, start, a));
-    expect(toggleShare(offers, firstPick, extra).kind).toBe("ignored");
-    const assigned = draft(adjustShare(offers, firstPick, a, 1));
-    expect(confirmShares(offers, assigned).kind).toBe("ignored");
-    for (const b of needed.filter(t => t !== a)) {
-      const tap = draft(confirmShares(offers, draft(toggleShare(offers, firstPick, b))));
-      expect(chooseCastTarget(offers, tap, a).kind).toBe("ignored");
-      for (const c of needed.filter(t => t !== a && t !== b)) {
-        const step = draft(chooseCastTarget(offers, tap, c));
-        expect(chooseCastTarget(offers, step, extra).kind).toBe("ignored");
-        const d = needed.find(t => ![a, b, c].includes(t))!;
-        const paid = draft(chooseCastTarget(offers, step, d));
-        const action = submit(payCast(offers, paid));
-        expect(paymentOffer(view, action)).toBeDefined();
-        if (action.kind !== "cast-with-resources") throw new Error("expected grouped payment");
-        expect(paymentOffer(view, { ...action, slotTargets: [[a, b], [c, extra]] })).toBeUndefined();
-        const changed = wireFor([[a], [b], [c], [extra]]);
-        expect(reconcileCast(mapCastOffers([changed], false), paid)).toBeNull();
-        count++;
-      }
-    }
-  }
-  expect(count).toBe(24);
-  const overlap = wireFor([[first, second], [first, third], [fourth]]);
-  const both = mapCastOffers([overlap], false);
-  const shared = draft(toggleShare(both, draft(beginCast(both, source)), first));
-  const taps = draft(confirmShares(both, draft(adjustShare(both, shared, first, 1))));
-  const paid = draft(chooseCastTarget(both, draft(chooseCastTarget(both, taps, extra)), fourth));
-  expect(paymentOffer({ castOffers: [overlap] } as PlayerSnapshot, submit(payCast(both, paid)))).toBeDefined();
+  expect(needsTargetStepProbe(restricted)).toBe(true);
+  const unrestricted = playerCastOfferSchema.parse({
+    source,
+    slots: [{ group: 0, ask: "Divide", targets: [one, two], division: { total: 1, maximum: 1 } }, fixed],
+    useSlotTargets: true,
+  });
+  expect(needsTargetStepProbe(unrestricted)).toBe(false);
+  const multiReq = playerCastOfferSchema.parse({
+    source,
+    useSlotTargets: true,
+    slots: [
+      { group: 0, ask: "Divide", targets: [one, two, bearer], division: { total: 2, maximum: 2 }, requireEachOf: [[bearer]] },
+      fixed,
+    ],
+  });
+  expect(needsTargetStepProbe(multiReq)).toBe(true);
 });
 
 test("each repetition of a mode retains its own target on back and submit", () => {

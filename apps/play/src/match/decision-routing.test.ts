@@ -44,14 +44,22 @@ test("each native decision and nested prompt is projected and has a reply path",
 
 test("every engine command has a translator and every priority action has a producer", () => {
   expect(missing(engine, "GameCommand", translate)).toEqual([]);
-  // Ignore handle collectors, codecs and tests. They consume already built actions.
-  const legal = service("native_game/legal_surface.rs").split("fn collect_action_handles")[0]!;
-  const producers = [legal, service("native_game/legal_surface/cast_variants.rs"),
-    service("native_game/legal_surface/cast_variants/prices.rs"),
-    service("native_game/legal_surface/mana_choices.rs")].join("\n");
+  // Priority action production is owned by `crates/engine/src/decision_session` and
+  // projected onto wire actions by `translate.rs` (`command_to_action` / `project_cast_*`).
+  const engineSession = [
+    read("crates/engine/src/decision_session.rs"),
+    read("crates/engine/src/decision_session/priority.rs"),
+    read("crates/engine/src/decision_session/priority/spells.rs"),
+    read("crates/engine/src/decision_session/cast_variants.rs"),
+    read("crates/engine/src/decision_session/prices.rs"),
+    read("crates/engine/src/decision_session/mana_choices.rs"),
+  ].join("\n");
+  expect(missing(read("crates/engine/src/mana.rs"), "CastResource", engineSession)).toEqual([]);
+  const reverseProject = translate.split("pub(super) fn project_hybrid_side")[1] ?? "";
+  const producers = [service("native_game/legal_surface.rs"), reverseProject].join("\n");
   expect(missing(actions, "PlayerAction", producers)).toEqual(["Choose", "Concede", "Developer", "Pass"]);
   expect(missing(actions, "PlayerCastFace", producers)).toEqual([]);
-  expect(missing(actions, "PlayerCastResource", producers.replace(/\bResource::/g, "PlayerCastResource::"))).toEqual([]);
+  expect(missing(actions, "PlayerCastResource", producers)).toEqual([]);
   expect(missing(read("crates/engine/src/mana.rs"), "CastResource", translate)).toEqual([]);
 });
 

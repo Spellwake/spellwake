@@ -2277,7 +2277,7 @@ fn valid_cast_payment(
         && payment.as_ref().is_none_or(PlayerPayment::valid)
 }
 impl PlayerAction {
-    pub(super) fn valid(&self) -> bool {
+    pub(crate) fn valid(&self) -> bool {
         match self {
             #[cfg(debug_assertions)]
             Self::Developer { change } => change.valid(),

@@ -340,15 +340,7 @@ fn price_pages_cover_modifiers_multikicker_and_ai_cost_options() {
     );
 
     // Verify AI compact prompt & affordance matching expose cost_options and has_more_prices.
-    let affordances = PriorityAffordances {
-        basic_actions: surface.basic_actions.clone(),
-        mana_sources: surface.mana_sources.clone(),
-        castable_hand: surface.castable_hand.clone(),
-        castable_spells: surface.castable_spells.clone(),
-        activatable_abilities: surface.activatable_abilities.clone(),
-        special_actions: surface.special_actions.clone(),
-        has_any_legal_non_pass: surface.has_any_legal_non_pass,
-    };
+    let affordances = PriorityAffordances::from_legal_surface(surface);
     let (prompt, _codec) = compact_prompt_with_knowledge(
         snapshot,
         &affordances,

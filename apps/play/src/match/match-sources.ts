@@ -7,7 +7,10 @@ import type {
   TableOpening,
   PlayerManaQuoteRequest,
   PlayerManaQuote,
+  PlayerCombatProbe,
   PlayerCombatProbeRequest,
+  PlayerDecisionProbe,
+  PlayerDecisionProbeRequest,
   AppearanceSelection,
   PlayerSnapshot,
 } from "@spellwake/application-contracts";
@@ -161,7 +164,8 @@ export type MatchSource =
       reconnect?: () => void;
       /** Check the proposed declaration without submitting it. Null means the read failed. */
       quoteMana?: (request: PlayerManaQuoteRequest, signal: AbortSignal) => Promise<PlayerManaQuote["offer"] | null>;
-      probeCombat?: (request: PlayerCombatProbeRequest, signal: AbortSignal) => Promise<boolean | null>;
+      probeCombat?: (request: PlayerCombatProbeRequest, signal: AbortSignal) => Promise<PlayerCombatProbe | null>;
+      probeDecision?: (request: PlayerDecisionProbeRequest, signal: AbortSignal) => Promise<PlayerDecisionProbe | null>;
       /** Most recent confirmed stream activity, including idle keepalives. */
       lastServerSyncAtMs?: number;
       /** Set once the game is over. Absent or null while it is being played. */
@@ -171,7 +175,7 @@ export type MatchSource =
       commandPending: boolean;
       commandError: string | null;
       dismissCommandError: () => void;
-      sendAction: (action: MatchActionCommand, onAccepted?: () => void, mana?: readonly import("./mana-plan").PlannedMana[]) => Promise<void>;
+      sendAction: (action: MatchActionCommand, onAccepted?: () => void, mana?: readonly import("./staged-mana").StagedManaTap[]) => Promise<void>;
       canPlanMana?: boolean;
       focusTargets?: (prefix: import("./target-pages").TargetPrefix | null) => void;
       loadMorePrices?: (source: string) => void;

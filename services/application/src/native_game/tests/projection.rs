@@ -3715,10 +3715,8 @@ fn shared_team_staged_combat_decline_restarts_whole_team() {
         },
     );
     assert!(
-        snap0.decisions[0]
-            .validate_response(&decline_cmd0, u0, &roster_uuids, &[])
-            .is_err(),
-        "Unstaged Attackers domain must reject Decline in Rust wire validator"
+        scope0.propose(&decline_cmd0).is_err(),
+        "Unstaged Attackers domain must reject Decline in the authoritative engine"
     );
     // P0 stages attacking with card 1.
     let dec_p0 = state.pending_decision().expect("P0 declare attackers");
@@ -3811,10 +3809,8 @@ fn shared_team_staged_combat_decline_restarts_whole_team() {
         },
     );
     assert!(
-        snap2.decisions[0]
-            .validate_response(&decline_cmd2, u2, &roster_uuids, &[])
-            .is_err(),
-        "Unstaged Blockers domain must reject Decline in Rust wire validator"
+        scope2.propose(&decline_cmd2).is_err(),
+        "Unstaged Blockers domain must reject Decline in the authoritative engine"
     );
     let after_p2 = blk_state
         .advance(GameInput {

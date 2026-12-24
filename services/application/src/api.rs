@@ -62,6 +62,8 @@ mod native_view_routes;
 pub(crate) use native_view_routes::combat::probe_test;
 #[cfg(test)]
 pub(crate) use native_view_routes::mana::mana_quote_test;
+#[cfg(test)]
+pub(crate) use native_view_routes::probe::decision_probe_test;
 mod onboarding_routes;
 mod opening_choice_routes;
 mod patreon_routes;
@@ -949,6 +951,10 @@ fn router_with_state(state: ApiState) -> Router {
         .route(
             "/v1/games/{game}/combat-probe",
             post(native_view_routes::combat::read),
+        )
+        .route(
+            "/v1/games/{game}/decision-probe",
+            post(native_view_routes::probe::read),
         )
         .route(
             "/v1/games/{game}/price-page",

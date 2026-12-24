@@ -8,6 +8,8 @@ import time
 from pathlib import Path
 from urllib.parse import urlparse
 
+from ci_scope import desktop_packages_affected, detect_changed_files
+
 REPO = "Spellwake/spellwake"
 CHECKS = ("tauri", "rust", "public-boundary-guard", "domain-health", "catalog-refresh")
 MIGRATIONS = "services/application/supabase/migrations"
@@ -51,7 +53,27 @@ def checked_run(runs, sha, allow_retry=True):
     return selected[".github/workflows/tauri.yml"]["id"]
 
 
+def desktop_release_required(changed_files, current_version, get=github):
+    """Return True unless no desktop/client files changed AND current_version is already published."""
+    if desktop_packages_affected(changed_files):
+        return True
+    try:
+        latest = get("releases/latest")
+    except Exception:
+        return True
+    if not isinstance(latest, dict):
+        return True
+    return not (
+        latest.get("tag_name") == f"app-v{current_version}"
+        and latest.get("draft") is False
+        and latest.get("prerelease") is False
+    )
+
+
 def gate(sha):
+    changed_files = detect_changed_files("HEAD^1")
+    current_version = json.loads(Path("src-tauri/tauri.conf.json").read_text(encoding="utf8"))["version"]
+    need_desktop = desktop_release_required(changed_files, current_version)
     start = time.monotonic()
     failed_at = None
     while time.monotonic() - start < 105 * 60:
@@ -63,13 +85,16 @@ def gate(sha):
         failed_at = (failed_at or time.monotonic()) if failed else None
         run_id = checked_run(runs, sha, not failed_at or time.monotonic() - failed_at < 180)
         if run_id:
-            jobs = github(f"actions/runs/{run_id}/jobs?per_page=100")["jobs"]
-            if not any(job["name"] == "Verify signed desktop updates" and job["conclusion"] == "success"
-                       for job in jobs):
-                raise RuntimeError("Missing signed desktop qualification")
+            if need_desktop:
+                jobs = github(f"actions/runs/{run_id}/jobs?per_page=100")["jobs"]
+                if not any(job["name"] == "Verify signed desktop updates" and job["conclusion"] == "success"
+                           for job in jobs):
+                    raise RuntimeError("Missing signed desktop qualification")
             with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf8") as output:
-                print(f"desktop_run={run_id}", file=output)
-            print(f"Main {sha} qualified using desktop run {run_id}")
+                print(f"desktop_run={run_id if need_desktop else ''}", file=output)
+                print(f"publish_desktop={'true' if need_desktop else 'false'}", file=output)
+            mode = f"signed desktop run {run_id}" if need_desktop else f"backend-only (reusing published app-v{current_version})"
+            print(f"Main {sha} qualified: {mode}")
             return
         time.sleep(35)
     raise RuntimeError("Timed out waiting for main qualification")

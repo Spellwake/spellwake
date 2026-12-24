@@ -81,76 +81,6 @@
       }
     },
     {
-      "name": "choice-banding-two-ordinary-followers",
-      "kind": "choice",
-      "wire": "{\"requestId\":\"00000000-0000-0000-0000-000000000005\",\"basis\":{\"gameId\":\"00000000-0000-0000-0000-000000000001\",\"contextId\":\"00000000-0000-0000-0000-000000000002\",\"epoch\":\"1\",\"revision\":\"3\"},\"action\":{\"kind\":\"choose\",\"decision\":\"d1\",\"response\":{\"kind\":\"attackers\",\"assignments\":[{\"attacker\":\"a1\",\"defender\":{\"kind\":\"seat\",\"seatId\":\"00000000-0000-0000-0000-000000000004\"},\"band\":17},{\"attacker\":\"a2\",\"defender\":{\"kind\":\"seat\",\"seatId\":\"00000000-0000-0000-0000-000000000004\"},\"band\":17},{\"attacker\":\"a3\",\"defender\":{\"kind\":\"seat\",\"seatId\":\"00000000-0000-0000-0000-000000000004\"},\"band\":17}]}}}",
-      "valid": false,
-      "context": {
-        "basis": {
-          "gameId": "00000000-0000-0000-0000-000000000001",
-          "contextId": "00000000-0000-0000-0000-000000000002",
-          "epoch": "1",
-          "revision": "3"
-        },
-        "viewer": "00000000-0000-0000-0000-000000000003",
-        "roster": [
-          "00000000-0000-0000-0000-000000000003",
-          "00000000-0000-0000-0000-000000000004"
-        ],
-        "descriptor": {
-          "decision": "d1",
-          "basis": {
-            "gameId": "00000000-0000-0000-0000-000000000001",
-            "contextId": "00000000-0000-0000-0000-000000000002",
-            "epoch": "1",
-            "revision": "3"
-          },
-          "respondingSeatIds": [
-            "00000000-0000-0000-0000-000000000003"
-          ],
-          "visibility": "responding-seat",
-          "kind": "declare-attackers",
-          "domain": {
-            "kind": "attackers",
-            "choices": [
-              {
-                "attacker": "a1",
-                "defenders": [
-                  {
-                    "kind": "seat",
-                    "seatId": "00000000-0000-0000-0000-000000000004"
-                  }
-                ],
-                "banding": true
-              },
-              {
-                "attacker": "a2",
-                "defenders": [
-                  {
-                    "kind": "seat",
-                    "seatId": "00000000-0000-0000-0000-000000000004"
-                  }
-                ]
-              },
-              {
-                "attacker": "a3",
-                "defenders": [
-                  {
-                    "kind": "seat",
-                    "seatId": "00000000-0000-0000-0000-000000000004"
-                  }
-                ]
-              }
-            ],
-            "required": [
-              "a1"
-            ]
-          },
-          "deadlineAt": null
-        }
-      }
-    },
-    {
       "name": "choice-banding-legendary-grant",
       "kind": "choice",
       "wire": "{\"requestId\":\"00000000-0000-0000-0000-000000000005\",\"basis\":{\"gameId\":\"00000000-0000-0000-0000-000000000001\",\"contextId\":\"00000000-0000-0000-0000-000000000002\",\"epoch\":\"1\",\"revision\":\"3\"},\"action\":{\"kind\":\"choose\",\"decision\":\"d1\",\"response\":{\"kind\":\"attackers\",\"assignments\":[{\"attacker\":\"a1\",\"defender\":{\"kind\":\"seat\",\"seatId\":\"00000000-0000-0000-0000-000000000004\"},\"band\":17},{\"attacker\":\"a2\",\"defender\":{\"kind\":\"seat\",\"seatId\":\"00000000-0000-0000-0000-000000000004\"},\"band\":17},{\"attacker\":\"a3\",\"defender\":{\"kind\":\"seat\",\"seatId\":\"00000000-0000-0000-0000-000000000004\"},\"band\":17}]}}}",
@@ -2443,57 +2373,6 @@
       }
     },
     {
-      "name": "choice-required-attacker",
-      "kind": "choice",
-      "wire": "{\"requestId\":\"00000000-0000-0000-0000-000000000005\",\"basis\":{\"gameId\":\"00000000-0000-0000-0000-000000000001\",\"contextId\":\"00000000-0000-0000-0000-000000000002\",\"epoch\":\"1\",\"revision\":\"3\"},\"action\":{\"kind\":\"choose\",\"decision\":\"d1\",\"response\":{\"kind\":\"attackers\",\"assignments\":[]}}}",
-      "valid": false,
-      "context": {
-        "basis": {
-          "gameId": "00000000-0000-0000-0000-000000000001",
-          "contextId": "00000000-0000-0000-0000-000000000002",
-          "epoch": "1",
-          "revision": "3"
-        },
-        "viewer": "00000000-0000-0000-0000-000000000003",
-        "roster": [
-          "00000000-0000-0000-0000-000000000003",
-          "00000000-0000-0000-0000-000000000004"
-        ],
-        "descriptor": {
-          "decision": "d1",
-          "basis": {
-            "gameId": "00000000-0000-0000-0000-000000000001",
-            "contextId": "00000000-0000-0000-0000-000000000002",
-            "epoch": "1",
-            "revision": "3"
-          },
-          "respondingSeatIds": [
-            "00000000-0000-0000-0000-000000000003"
-          ],
-          "visibility": "responding-seat",
-          "kind": "declare-attackers",
-          "domain": {
-            "kind": "attackers",
-            "choices": [
-              {
-                "attacker": "a1",
-                "defenders": [
-                  {
-                    "kind": "seat",
-                    "seatId": "00000000-0000-0000-0000-000000000004"
-                  }
-                ]
-              }
-            ],
-            "required": [
-              "a1"
-            ]
-          },
-          "deadlineAt": null
-        }
-      }
-    },
-    {
       "name": "choice-blockers",
       "kind": "choice",
       "wire": "{\"requestId\":\"00000000-0000-0000-0000-000000000005\",\"basis\":{\"gameId\":\"00000000-0000-0000-0000-000000000001\",\"contextId\":\"00000000-0000-0000-0000-000000000002\",\"epoch\":\"1\",\"revision\":\"3\"},\"action\":{\"kind\":\"choose\",\"decision\":\"d1\",\"response\":{\"kind\":\"blockers\",\"assignments\":[{\"blocker\":\"b1\",\"attackers\":[\"a2\",\"a1\"]}]}}}",
@@ -2608,136 +2487,10 @@
       }
     },
     {
-      "name": "choice-menace-single-blocker",
-      "kind": "choice",
-      "wire": "{\"requestId\":\"00000000-0000-0000-0000-000000000005\",\"basis\":{\"gameId\":\"00000000-0000-0000-0000-000000000001\",\"contextId\":\"00000000-0000-0000-0000-000000000002\",\"epoch\":\"1\",\"revision\":\"3\"},\"action\":{\"kind\":\"choose\",\"decision\":\"d1\",\"response\":{\"kind\":\"blockers\",\"assignments\":[{\"blocker\":\"b1\",\"attackers\":[\"a1\"]}]}}}",
-      "valid": false,
-      "context": {
-        "basis": {
-          "gameId": "00000000-0000-0000-0000-000000000001",
-          "contextId": "00000000-0000-0000-0000-000000000002",
-          "epoch": "1",
-          "revision": "3"
-        },
-        "viewer": "00000000-0000-0000-0000-000000000003",
-        "roster": [
-          "00000000-0000-0000-0000-000000000003",
-          "00000000-0000-0000-0000-000000000004"
-        ],
-        "descriptor": {
-          "decision": "d1",
-          "basis": {
-            "gameId": "00000000-0000-0000-0000-000000000001",
-            "contextId": "00000000-0000-0000-0000-000000000002",
-            "epoch": "1",
-            "revision": "3"
-          },
-          "respondingSeatIds": [
-            "00000000-0000-0000-0000-000000000003"
-          ],
-          "visibility": "responding-seat",
-          "kind": "declare-blockers",
-          "domain": {
-            "kind": "blockers",
-            "choices": [
-              {
-                "blocker": "b1",
-                "attackers": [
-                  "a1",
-                  "a2"
-                ],
-                "minimum": "0",
-                "maximum": "1"
-              },
-              {
-                "blocker": "b2",
-                "attackers": [
-                  "a1"
-                ],
-                "minimum": "0",
-                "maximum": "1"
-              }
-            ],
-            "required": [],
-            "minimumIfBlocked": [
-              {
-                "attacker": "a1",
-                "minimum": "2"
-              }
-            ]
-          },
-          "deadlineAt": null
-        }
-      }
-    },
-    {
       "name": "choice-menace-two-blockers",
       "kind": "choice",
       "wire": "{\"requestId\":\"00000000-0000-0000-0000-000000000005\",\"basis\":{\"gameId\":\"00000000-0000-0000-0000-000000000001\",\"contextId\":\"00000000-0000-0000-0000-000000000002\",\"epoch\":\"1\",\"revision\":\"3\"},\"action\":{\"kind\":\"choose\",\"decision\":\"d1\",\"response\":{\"kind\":\"blockers\",\"assignments\":[{\"blocker\":\"b1\",\"attackers\":[\"a1\"]},{\"blocker\":\"b2\",\"attackers\":[\"a1\"]}]}}}",
       "valid": true,
-      "context": {
-        "basis": {
-          "gameId": "00000000-0000-0000-0000-000000000001",
-          "contextId": "00000000-0000-0000-0000-000000000002",
-          "epoch": "1",
-          "revision": "3"
-        },
-        "viewer": "00000000-0000-0000-0000-000000000003",
-        "roster": [
-          "00000000-0000-0000-0000-000000000003",
-          "00000000-0000-0000-0000-000000000004"
-        ],
-        "descriptor": {
-          "decision": "d1",
-          "basis": {
-            "gameId": "00000000-0000-0000-0000-000000000001",
-            "contextId": "00000000-0000-0000-0000-000000000002",
-            "epoch": "1",
-            "revision": "3"
-          },
-          "respondingSeatIds": [
-            "00000000-0000-0000-0000-000000000003"
-          ],
-          "visibility": "responding-seat",
-          "kind": "declare-blockers",
-          "domain": {
-            "kind": "blockers",
-            "choices": [
-              {
-                "blocker": "b1",
-                "attackers": [
-                  "a1",
-                  "a2"
-                ],
-                "minimum": "0",
-                "maximum": "1"
-              },
-              {
-                "blocker": "b2",
-                "attackers": [
-                  "a1"
-                ],
-                "minimum": "0",
-                "maximum": "1"
-              }
-            ],
-            "required": [],
-            "minimumIfBlocked": [
-              {
-                "attacker": "a1",
-                "minimum": "2"
-              }
-            ]
-          },
-          "deadlineAt": null
-        }
-      }
-    },
-    {
-      "name": "choice-illegal-blocker-pair",
-      "kind": "choice",
-      "wire": "{\"requestId\":\"00000000-0000-0000-0000-000000000005\",\"basis\":{\"gameId\":\"00000000-0000-0000-0000-000000000001\",\"contextId\":\"00000000-0000-0000-0000-000000000002\",\"epoch\":\"1\",\"revision\":\"3\"},\"action\":{\"kind\":\"choose\",\"decision\":\"d1\",\"response\":{\"kind\":\"blockers\",\"assignments\":[{\"blocker\":\"b2\",\"attackers\":[\"a2\"]}]}}}",
-      "valid": false,
       "context": {
         "basis": {
           "gameId": "00000000-0000-0000-0000-000000000001",
@@ -2960,65 +2713,6 @@
       }
     },
     {
-      "name": "choice-trample-under-lethal",
-      "kind": "choice",
-      "wire": "{\"requestId\":\"00000000-0000-0000-0000-000000000005\",\"basis\":{\"gameId\":\"00000000-0000-0000-0000-000000000001\",\"contextId\":\"00000000-0000-0000-0000-000000000002\",\"epoch\":\"1\",\"revision\":\"3\"},\"action\":{\"kind\":\"choose\",\"decision\":\"d1\",\"response\":{\"kind\":\"combat-damage\",\"assignments\":[{\"source\":\"a1\",\"target\":{\"kind\":\"seat\",\"seatId\":\"00000000-0000-0000-0000-000000000004\"},\"amount\":\"2\"},{\"source\":\"a1\",\"target\":{\"kind\":\"object\",\"handle\":\"o1\"},\"amount\":\"3\"}]}}}",
-      "valid": false,
-      "context": {
-        "basis": {
-          "gameId": "00000000-0000-0000-0000-000000000001",
-          "contextId": "00000000-0000-0000-0000-000000000002",
-          "epoch": "1",
-          "revision": "3"
-        },
-        "viewer": "00000000-0000-0000-0000-000000000003",
-        "roster": [
-          "00000000-0000-0000-0000-000000000003",
-          "00000000-0000-0000-0000-000000000004"
-        ],
-        "descriptor": {
-          "decision": "d1",
-          "basis": {
-            "gameId": "00000000-0000-0000-0000-000000000001",
-            "contextId": "00000000-0000-0000-0000-000000000002",
-            "epoch": "1",
-            "revision": "3"
-          },
-          "respondingSeatIds": [
-            "00000000-0000-0000-0000-000000000003"
-          ],
-          "visibility": "responding-seat",
-          "kind": "assign-combat-damage",
-          "domain": {
-            "kind": "combat-damage",
-            "sources": [
-              {
-                "source": "a1",
-                "targets": [
-                  {
-                    "kind": "seat",
-                    "seatId": "00000000-0000-0000-0000-000000000004"
-                  },
-                  {
-                    "kind": "object",
-                    "handle": "o1"
-                  }
-                ],
-                "total": "5",
-                "trampleLethal": [
-                  {
-                    "blocker": "o1",
-                    "amount": "4"
-                  }
-                ]
-              }
-            ]
-          },
-          "deadlineAt": null
-        }
-      }
-    },
-    {
       "name": "choice-trample-all-to-blocker",
       "kind": "choice",
       "wire": "{\"requestId\":\"00000000-0000-0000-0000-000000000005\",\"basis\":{\"gameId\":\"00000000-0000-0000-0000-000000000001\",\"contextId\":\"00000000-0000-0000-0000-000000000002\",\"epoch\":\"1\",\"revision\":\"3\"},\"action\":{\"kind\":\"choose\",\"decision\":\"d1\",\"response\":{\"kind\":\"combat-damage\",\"assignments\":[{\"source\":\"a1\",\"target\":{\"kind\":\"object\",\"handle\":\"o1\"},\"amount\":\"5\"}]}}}",
@@ -3129,59 +2823,6 @@
                     "amount": "0"
                   }
                 ]
-              }
-            ]
-          },
-          "deadlineAt": null
-        }
-      }
-    },
-    {
-      "name": "choice-combat-unconserved",
-      "kind": "choice",
-      "wire": "{\"requestId\":\"00000000-0000-0000-0000-000000000005\",\"basis\":{\"gameId\":\"00000000-0000-0000-0000-000000000001\",\"contextId\":\"00000000-0000-0000-0000-000000000002\",\"epoch\":\"1\",\"revision\":\"3\"},\"action\":{\"kind\":\"choose\",\"decision\":\"d1\",\"response\":{\"kind\":\"combat-damage\",\"assignments\":[{\"source\":\"a1\",\"target\":{\"kind\":\"seat\",\"seatId\":\"00000000-0000-0000-0000-000000000004\"},\"amount\":\"4\"}]}}}",
-      "valid": false,
-      "context": {
-        "basis": {
-          "gameId": "00000000-0000-0000-0000-000000000001",
-          "contextId": "00000000-0000-0000-0000-000000000002",
-          "epoch": "1",
-          "revision": "3"
-        },
-        "viewer": "00000000-0000-0000-0000-000000000003",
-        "roster": [
-          "00000000-0000-0000-0000-000000000003",
-          "00000000-0000-0000-0000-000000000004"
-        ],
-        "descriptor": {
-          "decision": "d1",
-          "basis": {
-            "gameId": "00000000-0000-0000-0000-000000000001",
-            "contextId": "00000000-0000-0000-0000-000000000002",
-            "epoch": "1",
-            "revision": "3"
-          },
-          "respondingSeatIds": [
-            "00000000-0000-0000-0000-000000000003"
-          ],
-          "visibility": "responding-seat",
-          "kind": "assign-combat-damage",
-          "domain": {
-            "kind": "combat-damage",
-            "sources": [
-              {
-                "source": "a1",
-                "targets": [
-                  {
-                    "kind": "seat",
-                    "seatId": "00000000-0000-0000-0000-000000000004"
-                  },
-                  {
-                    "kind": "object",
-                    "handle": "o1"
-                  }
-                ],
-                "total": "5"
               }
             ]
           },
@@ -5867,7 +5508,7 @@
     {
       "name": "view-known-exact-protected-name",
       "kind": "snapshot",
-      "wire": "{\"basis\":{\"gameId\":\"00000000-0000-0000-0000-000000000001\",\"contextId\":\"00000000-0000-0000-0000-000000000002\",\"epoch\":\"1\",\"revision\":\"3\"},\"viewerSeatId\":\"00000000-0000-0000-0000-000000000003\",\"players\":[{\"seatId\":\"00000000-0000-0000-0000-000000000003\",\"life\":\"-5\",\"poison\":\"0\",\"counters\":[],\"manaPool\":[{\"color\":\"blue\",\"amount\":\"1\"}],\"handCount\":\"1\",\"libraryCount\":\"40\",\"eliminated\":false},{\"seatId\":\"00000000-0000-0000-0000-000000000004\",\"life\":\"20\",\"poison\":\"0\",\"counters\":[],\"manaPool\":[{\"color\":\"blue\",\"amount\":\"1\"}],\"handCount\":\"3\",\"libraryCount\":\"42\",\"eliminated\":false}],\"turn\":{\"number\":\"5\",\"activeSeatIds\":[\"00000000-0000-0000-0000-000000000003\"],\"prioritySeatIds\":[],\"phase\":\"combat\",\"step\":\"combat-damage\"},\"visibleObjects\":[{\"handle\":\"o-face\",\"zone\":\"z-battlefield\",\"ownerSeatId\":\"00000000-0000-0000-0000-000000000003\",\"controllerSeatId\":\"00000000-0000-0000-0000-000000000003\",\"identity\":{\"kind\":\"concealed\"},\"publicProperties\":{\"cardTypes\":[\"creature\"],\"supertypes\":[],\"creatureTypes\":[],\"landTypes\":[],\"colors\":[],\"keywords\":[\"haste\"],\"power\":\"2\",\"toughness\":\"2\"},\"tapped\":false,\"counters\":[],\"abilities\":[],\"damageMarked\":\"0\",\"attachedTo\":null},{\"handle\":\"o-hand\",\"zone\":\"z-hand-3\",\"ownerSeatId\":\"00000000-0000-0000-0000-000000000003\",\"controllerSeatId\":null,\"identity\":{\"kind\":\"known\",\"currentNames\":[\"Alpha Beta\"],\"definitionId\":\"00000000-0000-0000-0000-00000000000a\",\"printingId\":\"00000000-0000-0000-0000-00000000000b\",\"characteristics\":{\"name\":\"Public card\",\"typeLine\":\"Creature\",\"rulesText\":\"Public printed rules\",\"manaCost\":\"{U}\",\"printedPower\":\"*\",\"printedToughness\":\"2\",\"printedLoyalty\":null}},\"publicProperties\":null,\"tapped\":false,\"counters\":[],\"abilities\":[],\"damageMarked\":\"0\",\"attachedTo\":null},{\"handle\":\"o-revealed\",\"zone\":\"z-hand-4\",\"ownerSeatId\":\"00000000-0000-0000-0000-000000000004\",\"controllerSeatId\":null,\"identity\":{\"kind\":\"known\",\"currentNames\":[\"Revealed card\"],\"definitionId\":\"00000000-0000-0000-0000-00000000000a\",\"printingId\":\"00000000-0000-0000-0000-00000000000b\",\"characteristics\":{\"name\":\"Revealed card\",\"typeLine\":\"Creature\",\"rulesText\":\"Public printed rules\",\"manaCost\":\"{U}\",\"printedPower\":\"*\",\"printedToughness\":\"2\",\"printedLoyalty\":null}},\"publicProperties\":null,\"tapped\":false,\"counters\":[],\"abilities\":[],\"damageMarked\":\"0\",\"attachedTo\":null},{\"handle\":\"o-spell\",\"zone\":\"z-stack\",\"ownerSeatId\":\"00000000-0000-0000-0000-000000000003\",\"controllerSeatId\":\"00000000-0000-0000-0000-000000000003\",\"identity\":{\"kind\":\"known\",\"currentNames\":[\"Public spell\"],\"definitionId\":\"00000000-0000-0000-0000-00000000000a\",\"printingId\":\"00000000-0000-0000-0000-00000000000b\",\"characteristics\":{\"name\":\"Public spell\",\"typeLine\":\"Creature\",\"rulesText\":\"Public printed rules\",\"manaCost\":\"{U}\",\"printedPower\":\"*\",\"printedToughness\":\"2\",\"printedLoyalty\":null}},\"publicProperties\":null,\"tapped\":false,\"counters\":[],\"abilities\":[],\"damageMarked\":\"0\",\"attachedTo\":null}],\"zones\":[{\"visibility\":\"hidden\",\"handle\":\"z-library-3\",\"zoneType\":\"library\",\"ownerSeatId\":\"00000000-0000-0000-0000-000000000003\",\"hiddenCount\":\"40\"},{\"visibility\":\"visible\",\"handle\":\"z-hand-3\",\"zoneType\":\"hand\",\"ownerSeatId\":\"00000000-0000-0000-0000-000000000003\",\"objects\":[\"o-hand\"],\"orderKnown\":false},{\"visibility\":\"visible\",\"handle\":\"z-graveyard-3\",\"zoneType\":\"graveyard\",\"ownerSeatId\":\"00000000-0000-0000-0000-000000000003\",\"objects\":[],\"orderKnown\":false},{\"visibility\":\"hidden\",\"handle\":\"z-library-4\",\"zoneType\":\"library\",\"ownerSeatId\":\"00000000-0000-0000-0000-000000000004\",\"hiddenCount\":\"42\"},{\"visibility\":\"mixed\",\"handle\":\"z-hand-4\",\"zoneType\":\"hand\",\"ownerSeatId\":\"00000000-0000-0000-0000-000000000004\",\"objects\":[\"o-revealed\"],\"hiddenCount\":\"2\",\"orderKnown\":false},{\"visibility\":\"visible\",\"handle\":\"z-graveyard-4\",\"zoneType\":\"graveyard\",\"ownerSeatId\":\"00000000-0000-0000-0000-000000000004\",\"objects\":[],\"orderKnown\":false},{\"visibility\":\"visible\",\"handle\":\"z-battlefield\",\"zoneType\":\"battlefield\",\"ownerSeatId\":null,\"objects\":[\"o-face\"],\"orderKnown\":false},{\"visibility\":\"visible\",\"handle\":\"z-stack\",\"zoneType\":\"stack\",\"ownerSeatId\":null,\"objects\":[\"o-spell\"],\"orderKnown\":false},{\"visibility\":\"visible\",\"handle\":\"z-exile\",\"zoneType\":\"exile\",\"ownerSeatId\":null,\"objects\":[],\"orderKnown\":false},{\"visibility\":\"visible\",\"handle\":\"z-command\",\"zoneType\":\"command\",\"ownerSeatId\":null,\"objects\":[],\"orderKnown\":false}],\"stack\":[{\"handle\":\"stack1\",\"controllerSeatId\":\"00000000-0000-0000-0000-000000000003\",\"sourceObject\":\"o-spell\",\"label\":\"A public stack entry\",\"targets\":[{\"kind\":\"object\",\"handle\":\"o-face\"}],\"unavailableTargets\":\"0\"}],\"decisions\":[],\"throughEventSequence\":\"8\"}",
+      "wire": "{\"basis\":{\"gameId\":\"00000000-0000-0000-0000-000000000001\",\"contextId\":\"00000000-0000-0000-0000-000000000002\",\"epoch\":\"1\",\"revision\":\"3\"},\"viewerSeatId\":\"00000000-0000-0000-0000-000000000003\",\"players\":[{\"seatId\":\"00000000-0000-0000-0000-000000000003\",\"life\":\"-5\",\"poison\":\"0\",\"counters\":[],\"manaPool\":[{\"color\":\"blue\",\"amount\":\"1\"}],\"handCount\":\"1\",\"libraryCount\":\"40\",\"eliminated\":false},{\"seatId\":\"00000000-0000-0000-0000-000000000004\",\"life\":\"20\",\"poison\":\"0\",\"counters\":[],\"manaPool\":[{\"color\":\"blue\",\"amount\":\"1\"}],\"handCount\":\"3\",\"libraryCount\":\"42\",\"eliminated\":false}],\"turn\":{\"number\":\"5\",\"activeSeatIds\":[\"00000000-0000-0000-0000-000000000003\"],\"prioritySeatIds\":[],\"phase\":\"combat\",\"step\":\"combat-damage\"},\"visibleObjects\":[{\"handle\":\"o-face\",\"zone\":\"z-battlefield\",\"ownerSeatId\":\"00000000-0000-0000-0000-000000000003\",\"controllerSeatId\":\"00000000-0000-0000-0000-000000000003\",\"identity\":{\"kind\":\"concealed\"},\"publicProperties\":{\"cardTypes\":[\"creature\"],\"supertypes\":[],\"creatureTypes\":[],\"landTypes\":[],\"colors\":[],\"keywords\":[\"haste\"],\"power\":\"2\",\"toughness\":\"2\"},\"tapped\":false,\"counters\":[],\"abilities\":[],\"damageMarked\":\"0\",\"attachedTo\":null},{\"handle\":\"o-hand\",\"zone\":\"z-hand-3\",\"ownerSeatId\":\"00000000-0000-0000-0000-000000000003\",\"controllerSeatId\":null,\"identity\":{\"kind\":\"known\",\"currentNames\":[\"Alpha\u00a0Beta\"],\"definitionId\":\"00000000-0000-0000-0000-00000000000a\",\"printingId\":\"00000000-0000-0000-0000-00000000000b\",\"characteristics\":{\"name\":\"Public card\",\"typeLine\":\"Creature\",\"rulesText\":\"Public printed rules\",\"manaCost\":\"{U}\",\"printedPower\":\"*\",\"printedToughness\":\"2\",\"printedLoyalty\":null}},\"publicProperties\":null,\"tapped\":false,\"counters\":[],\"abilities\":[],\"damageMarked\":\"0\",\"attachedTo\":null},{\"handle\":\"o-revealed\",\"zone\":\"z-hand-4\",\"ownerSeatId\":\"00000000-0000-0000-0000-000000000004\",\"controllerSeatId\":null,\"identity\":{\"kind\":\"known\",\"currentNames\":[\"Revealed card\"],\"definitionId\":\"00000000-0000-0000-0000-00000000000a\",\"printingId\":\"00000000-0000-0000-0000-00000000000b\",\"characteristics\":{\"name\":\"Revealed card\",\"typeLine\":\"Creature\",\"rulesText\":\"Public printed rules\",\"manaCost\":\"{U}\",\"printedPower\":\"*\",\"printedToughness\":\"2\",\"printedLoyalty\":null}},\"publicProperties\":null,\"tapped\":false,\"counters\":[],\"abilities\":[],\"damageMarked\":\"0\",\"attachedTo\":null},{\"handle\":\"o-spell\",\"zone\":\"z-stack\",\"ownerSeatId\":\"00000000-0000-0000-0000-000000000003\",\"controllerSeatId\":\"00000000-0000-0000-0000-000000000003\",\"identity\":{\"kind\":\"known\",\"currentNames\":[\"Public spell\"],\"definitionId\":\"00000000-0000-0000-0000-00000000000a\",\"printingId\":\"00000000-0000-0000-0000-00000000000b\",\"characteristics\":{\"name\":\"Public spell\",\"typeLine\":\"Creature\",\"rulesText\":\"Public printed rules\",\"manaCost\":\"{U}\",\"printedPower\":\"*\",\"printedToughness\":\"2\",\"printedLoyalty\":null}},\"publicProperties\":null,\"tapped\":false,\"counters\":[],\"abilities\":[],\"damageMarked\":\"0\",\"attachedTo\":null}],\"zones\":[{\"visibility\":\"hidden\",\"handle\":\"z-library-3\",\"zoneType\":\"library\",\"ownerSeatId\":\"00000000-0000-0000-0000-000000000003\",\"hiddenCount\":\"40\"},{\"visibility\":\"visible\",\"handle\":\"z-hand-3\",\"zoneType\":\"hand\",\"ownerSeatId\":\"00000000-0000-0000-0000-000000000003\",\"objects\":[\"o-hand\"],\"orderKnown\":false},{\"visibility\":\"visible\",\"handle\":\"z-graveyard-3\",\"zoneType\":\"graveyard\",\"ownerSeatId\":\"00000000-0000-0000-0000-000000000003\",\"objects\":[],\"orderKnown\":false},{\"visibility\":\"hidden\",\"handle\":\"z-library-4\",\"zoneType\":\"library\",\"ownerSeatId\":\"00000000-0000-0000-0000-000000000004\",\"hiddenCount\":\"42\"},{\"visibility\":\"mixed\",\"handle\":\"z-hand-4\",\"zoneType\":\"hand\",\"ownerSeatId\":\"00000000-0000-0000-0000-000000000004\",\"objects\":[\"o-revealed\"],\"hiddenCount\":\"2\",\"orderKnown\":false},{\"visibility\":\"visible\",\"handle\":\"z-graveyard-4\",\"zoneType\":\"graveyard\",\"ownerSeatId\":\"00000000-0000-0000-0000-000000000004\",\"objects\":[],\"orderKnown\":false},{\"visibility\":\"visible\",\"handle\":\"z-battlefield\",\"zoneType\":\"battlefield\",\"ownerSeatId\":null,\"objects\":[\"o-face\"],\"orderKnown\":false},{\"visibility\":\"visible\",\"handle\":\"z-stack\",\"zoneType\":\"stack\",\"ownerSeatId\":null,\"objects\":[\"o-spell\"],\"orderKnown\":false},{\"visibility\":\"visible\",\"handle\":\"z-exile\",\"zoneType\":\"exile\",\"ownerSeatId\":null,\"objects\":[],\"orderKnown\":false},{\"visibility\":\"visible\",\"handle\":\"z-command\",\"zoneType\":\"command\",\"ownerSeatId\":null,\"objects\":[],\"orderKnown\":false}],\"stack\":[{\"handle\":\"stack1\",\"controllerSeatId\":\"00000000-0000-0000-0000-000000000003\",\"sourceObject\":\"o-spell\",\"label\":\"A public stack entry\",\"targets\":[{\"kind\":\"object\",\"handle\":\"o-face\"}],\"unavailableTargets\":\"0\"}],\"decisions\":[],\"throughEventSequence\":\"8\"}",
       "valid": true,
       "context": {
         "basis": {
@@ -31827,8 +31468,8 @@
                 "identity": {
                   "kind": "known",
                   "currentNames": [
-                    "",
-                    "𐀀"
+                    "\ue000",
+                    "\ud800\udc00"
                   ],
                   "definitionId": "00000000-0000-0000-0000-00000000000a",
                   "printingId": "00000000-0000-0000-0000-00000000000b",

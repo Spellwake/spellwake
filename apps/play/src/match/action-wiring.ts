@@ -92,7 +92,22 @@ export type ViewerEmblem = NonNullable<
   PlayerSnapshot["players"][number]["emblems"]
 >[number];
 
-const GRAVEYARD_CAST_KEYWORDS = new Set(["retrace", "jump-start", "escape"]);
+/** True when the viewer (or an active team with priority) may act right now. */
+export function mayActWithPriority(view: PlayerSnapshot): boolean {
+  const holders = view.turn?.prioritySeatIds;
+  if (!holders?.length) return false;
+  if (holders.includes(view.viewerSeatId)) return true;
+  if (view.landPlayOffers === undefined) return false;
+  if (view.hasPriorityAction) return true;
+  const team = view.players.find((p) => p.seatId === view.viewerSeatId)?.teamId;
+  return (
+    team !== undefined &&
+    view.players.some((p) => p.teamId === team && holders.includes(p.seatId)) &&
+    view.visibleObjects.some((o) =>
+      o.abilities.some((a) => a.kind === "mana" && a.canActivate === true),
+    )
+  );
+}
 
 /** Look up the zoneType of an object from the current snapshot. */
 export function resolveObjectZoneType(
@@ -135,91 +150,32 @@ export function isLandObject(object: PlayerObject): boolean {
 }
 
 /**
- * Determine whether an object in the given zone can be cast or played by the viewer.
- * Covers hand, exile, graveyard, command, and library zones cleanly.
+ * Strictly consumes engine-projected `castOffers` and `landPlayOffers`.
+ * Zero client-side zone, timing, or keyword rules inference.
  */
-export function isPlayableFromZone(
+export function isOfferedPlayable(
   object: PlayerObject,
-  zoneType: PlayerZone["zoneType"] | null,
-  viewerSeatId: string,
+  snapshot: Pick<PlayerSnapshot, "landPlayOffers">,
   castOfferHandles: ReadonlySet<string>,
-  hasServerCastOffers: boolean,
 ): boolean {
-  if (!zoneType) return false;
-  if (castOfferHandles.has(object.handle)) return true;
-
-  if (zoneType === "hand") {
-    if (object.ownerSeatId !== viewerSeatId) return false;
-    if (isLandObject(object)) return true;
-    return !hasServerCastOffers;
-  }
-
-  if (zoneType === "command") {
-    if (object.ownerSeatId !== viewerSeatId) return false;
-    if (isLandObject(object)) return true;
-    return object.commander !== undefined || !hasServerCastOffers;
-  }
-
-  if (zoneType === "exile") {
-    if (
-      object.mayPlayFromExile === true ||
-      object.mayCastFreeFromExile === true
-    ) {
-      return true;
-    }
-    if (
-      object.ownerSeatId === viewerSeatId &&
-      (object.foretoldOnTurn !== undefined ||
-        object.plottedOnTurn !== undefined ||
-        object.warpedOnTurn !== undefined)
-    ) {
-      return true;
-    }
-    return false;
-  }
-
-  if (zoneType === "graveyard") {
-    if (object.ownerSeatId !== viewerSeatId) return false;
-    return (
-      object.publicProperties?.keywords.some((kw) =>
-        GRAVEYARD_CAST_KEYWORDS.has(kw),
-      ) ?? false
-    );
-  }
-
-  if (zoneType === "library") {
-    return object.mayPlayFromLibrary === true;
-  }
-
-  return false;
+  return (
+    castOfferHandles.has(object.handle) ||
+    Boolean(snapshot.landPlayOffers?.includes(object.handle))
+  );
 }
 
-/** An ongoing zone permission can keep a card in the fan across priority
- * windows. Only a current offer enables the blue outline and a drop. */
-export function canPlayNow(
+/** True when an exiled card carries an engine-projected ongoing cast/play permission marker. */
+export function hasExilePlayMarker(
   object: PlayerObject,
-  snapshot: PlayerSnapshot,
-  spells: ReadonlySet<string>,
+  seatId: string,
 ): boolean {
-  if (spells.has(object.handle)) return true;
-  if (snapshot.landPlayOffers !== undefined)
-    return snapshot.landPlayOffers.includes(object.handle);
-  // Older match services lack the land probe. Only offer ordinary land
-  // timing here. The authoritative service still validates the action.
-  const turn = snapshot.turn;
   return (
-    !!turn &&
-    turn.activeSeatIds.includes(snapshot.viewerSeatId) &&
-    (turn.phase === "precombat-main" || turn.phase === "postcombat-main") &&
-    snapshot.stack.length === 0 &&
-    isLandObject(object) &&
-    isPlayableFromZone(
-      object,
-      resolveObjectZoneType(snapshot, object),
-      snapshot.viewerSeatId,
-      spells,
-      true,
-    )
+    object.mayPlayFromExile === true ||
+    object.mayCastFreeFromExile === true ||
+    (object.ownerSeatId === seatId &&
+      (object.foretoldOnTurn !== undefined ||
+        object.plottedOnTurn !== undefined ||
+        object.warpedOnTurn !== undefined))
   );
 }
 
@@ -286,38 +242,6 @@ export function offeredSpecialActionLabel(
     case "suspend": return "Suspend";
     case "discard-special-action": return "Discard";
   }
-}
-
-/** Fallback face-up actions only for snapshots predating actionOffers; never parse rulesText. */
-export function detectSpecialActions(
-  object: PlayerObject,
-  zoneType: PlayerZone["zoneType"] | null,
-  viewerSeatId: string,
-  snapshot?: Pick<PlayerSnapshot, "actionOffers" | "landPlayOffers">,
-): SpecialActionItem[] {
-  const items: SpecialActionItem[] = [];
-  const legacy = snapshot?.actionOffers === undefined;
-  const isController =
-    (object.controllerSeatId ?? object.ownerSeatId) === viewerSeatId;
-
-  if (
-    legacy &&
-    zoneType === "battlefield" &&
-    isController &&
-    object.faceUpOptions &&
-    object.faceUpOptions.length > 0
-  ) {
-    for (const opt of object.faceUpOptions) {
-      items.push({
-        id: `turn-face-up:${opt.ability}`,
-        kind: "turn-face-up",
-        label: `Turn face up (${formatFaceUpCost(opt)})`,
-        abilityIndex: opt.ability,
-      });
-    }
-  }
-
-  return items;
 }
 
 /** Classify an ability to decide whether it fires immediately or needs interactive parameters. */
@@ -394,44 +318,26 @@ export function classifyAbility(
 }
 
 /**
- * The snapshot includes printed abilities even in hand. Filter impossible
- * sources before offering them. Only the service can verify costs and timing.
+ * Return strictly engine-projected activatable abilities (`EffectiveAbility`).
+ * Zero client-side zone, tapped, or printed-sibling heuristics.
  */
-export function inspectionAbilities(
+export function projectedActivatableAbilities(
   object: PlayerObject,
-  zone: PlayerZone["zoneType"] | null,
-  viewerSeatId: string,
 ): PlayerObject["abilities"] {
-  if (!zone) return [];
-  const controlled = (object.controllerSeatId ?? object.ownerSeatId) === viewerSeatId;
-  // A legacy priority probe supplied payment offers for ordinary activations
-  // but omitted the explicit availability flag. A printed sibling without
-  // an offer is not a second action. Bounded combination searches stay manual.
-  const priced = object.abilities.some(ability => ability.activation);
-  return object.abilities.filter((ability) => {
-    const { kind, exhausted, input } = ability;
-    if (ability.canActivate === false || exhausted || kind === "triggered" || kind === "continuous") return false;
-    // Some permanents explicitly allow any player or only opponents to act.
-    // The viewer-specific positive probe is required for those exceptions.
-    const castMana = kind === "mana" && Boolean(ability.castMana?.length);
-    if (!controlled && (zone !== "battlefield" || (ability.canActivate !== true && !castMana) ||
-        (kind !== "mana" && kind !== "activated" && kind !== "activated-untargeted"))) return false;
-    if (priced && input && !input.multipleTargets && !input.selectedCost &&
-        (kind === "activated" || kind === "activated-untargeted") &&
-        !isOfferedAbility(ability)) return false;
-    if (zone === "battlefield" && object.tapped && requiresSourceTap(ability)) return false;
-    if (input) return !input.zones.length || input.zones.includes(zone);
-    // Archived snapshots predate the native input description.
-    if (kind === "cycling" || kind === "transmute" || kind === "ninjutsu") return zone === "hand";
-    return zone === "battlefield";
-  });
+  return object.abilities.filter(
+    (ability) =>
+      ability.kind !== "triggered" &&
+      ability.kind !== "continuous" &&
+      !ability.exhausted &&
+      (ability.canActivate === true ||
+        (ability.kind === "mana" && Boolean(ability.castMana?.length))),
+  );
 }
 
 type Ability = PlayerObject["abilities"][number];
 
-/** Older snapshots can only certify actions with a payment offer or fixed production. */
 export function isOfferedAbility(ability: Ability): boolean {
-  return ability.canActivate ?? Boolean(ability.activation || ability.manaColor);
+  return ability.canActivate === true;
 }
 
 export function requiresSourceTap(ability: Ability): boolean {
@@ -463,7 +369,7 @@ export function canActivateManaDuringDecision(
   return decision !== null && MANA_DURING_DECISION_KINDS.has(decision.domain.kind);
 }
 
-/** Battlefield mana abilities available to the viewer, including explicit grants. */
+/** Battlefield mana abilities available to the viewer, strictly from engine projection. */
 export function manaAbilitiesOnPermanent(
   object: PlayerObject,
   snapshot: PlayerSnapshot,
@@ -475,7 +381,7 @@ export function manaAbilitiesOnPermanent(
   ) {
     return [];
   }
-  return inspectionAbilities(object, "battlefield", snapshot.viewerSeatId).filter(
+  return projectedActivatableAbilities(object).filter(
     (ability) => ability.kind === "mana",
   );
 }

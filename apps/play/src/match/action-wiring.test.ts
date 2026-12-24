@@ -1,4 +1,4 @@
-import { objectPaymentOffers, objectCost } from "./object-cost";
+import { groupActionOffers, objectCostView, completeObjectCostAction } from "./mana-allocation";
 import { abilityRulesText } from "./ability-rules";
 import { describe, expect, test } from "bun:test";
 import {
@@ -40,20 +40,19 @@ import {
   buildTurnFaceUpAction,
   canActivateManaDuringDecision,
   decisionPayer,
-  canPlayNow,
   castPlayLabel,
   classifyAbility,
-  detectSpecialActions,
   emblemLabel,
   formatFaceUpCost,
-  inspectionAbilities,
+  hasExilePlayMarker,
   isActivatableEmblem,
-  isPlayableFromZone,
+  isOfferedPlayable,
   isOfferedAbility,
   offeredSpecialActionLabel,
   offeredManaSources,
   manaAbilitiesOnPermanent,
   priorityWaitLabel,
+  projectedActivatableAbilities,
   resolveObjectZoneType,
   requiresSourceTap,
 } from "./action-wiring";
@@ -618,7 +617,7 @@ function makeSnapshot(objects: PlayerObject[]): PlayerSnapshot {
 }
 
 describe("non-hand zone playability & casting", () => {
-  test("only a current offer makes a shortcut or land actionable", () => {
+  test("only engine castOffers or landPlayOffers make a card playable (zero client zone/keyword fallback)", () => {
     const emptyOffers = new Set<string>();
     const commander = makeObject({ handle: "captain", zone: "z:cmd" });
     const exiled = makeObject({
@@ -629,19 +628,15 @@ describe("non-hand zone playability & casting", () => {
     const land = makeObject({ handle: "mountain", zone: "z:hand:v" });
     land.publicProperties!.cardTypes = ["land"];
     const snapshot = makeSnapshot([commander, exiled, land]);
-    for (const obj of [commander, exiled]) {
-      expect(canPlayNow(obj, snapshot, emptyOffers)).toBe(false);
-      expect(canPlayNow(obj, snapshot, new Set([obj.handle]))).toBe(true);
+    for (const obj of [commander, exiled, land]) {
+      expect(isOfferedPlayable(obj, snapshot, emptyOffers)).toBe(false);
+      expect(isOfferedPlayable(obj, snapshot, new Set([obj.handle]))).toBe(true);
     }
-    expect(canPlayNow(land, snapshot, emptyOffers)).toBe(true);
-    expect(canPlayNow(land, { ...snapshot, turn: null }, emptyOffers)).toBe(
-      false,
-    );
     expect(
-      canPlayNow(land, { ...snapshot, landPlayOffers: [] }, emptyOffers),
+      isOfferedPlayable(land, { ...snapshot, landPlayOffers: [] }, emptyOffers),
     ).toBe(false);
     expect(
-      canPlayNow(
+      isOfferedPlayable(
         land,
         { ...snapshot, landPlayOffers: [land.handle] },
         emptyOffers,
@@ -649,8 +644,7 @@ describe("non-hand zone playability & casting", () => {
     ).toBe(true);
   });
 
-  test("exile cards with play permissions, foretell, plot, warp, or castOffer are playable", () => {
-    const emptyOffers = new Set<string>();
+  test("exile cards expose engine-projected markers and contextual labels", () => {
     const impulse = makeObject({
       handle: "obj:ex1",
       zone: "z:exile",
@@ -678,33 +672,12 @@ describe("non-hand zone playability & casting", () => {
     });
     const plainExiled = makeObject({ handle: "obj:ex6", zone: "z:exile" });
 
-    expect(
-      isPlayableFromZone(impulse, "exile", VIEWER_SEAT, emptyOffers, true),
-    ).toBe(true);
-    expect(
-      isPlayableFromZone(freeExile, "exile", VIEWER_SEAT, emptyOffers, true),
-    ).toBe(true);
-    expect(
-      isPlayableFromZone(foretold, "exile", VIEWER_SEAT, emptyOffers, true),
-    ).toBe(true);
-    expect(
-      isPlayableFromZone(plotted, "exile", VIEWER_SEAT, emptyOffers, true),
-    ).toBe(true);
-    expect(
-      isPlayableFromZone(warped, "exile", VIEWER_SEAT, emptyOffers, true),
-    ).toBe(true);
-    expect(
-      isPlayableFromZone(plainExiled, "exile", VIEWER_SEAT, emptyOffers, true),
-    ).toBe(false);
-    expect(
-      isPlayableFromZone(
-        plainExiled,
-        "exile",
-        VIEWER_SEAT,
-        new Set(["obj:ex6"]),
-        true,
-      ),
-    ).toBe(true);
+    expect(hasExilePlayMarker(impulse, VIEWER_SEAT)).toBe(true);
+    expect(hasExilePlayMarker(freeExile, VIEWER_SEAT)).toBe(true);
+    expect(hasExilePlayMarker(foretold, VIEWER_SEAT)).toBe(true);
+    expect(hasExilePlayMarker(plotted, VIEWER_SEAT)).toBe(true);
+    expect(hasExilePlayMarker(warped, VIEWER_SEAT)).toBe(true);
+    expect(hasExilePlayMarker(plainExiled, VIEWER_SEAT)).toBe(false);
 
     expect(castPlayLabel(freeExile, "exile")).toBe("Cast free from exile");
     expect(castPlayLabel(foretold, "exile")).toBe("Cast foretold");
@@ -712,92 +685,38 @@ describe("non-hand zone playability & casting", () => {
     expect(castPlayLabel(warped, "exile")).toBe("Cast warped");
   });
 
-  test("graveyard cards with flashback, escape, retrace, jump-start, disturb, or castOffer are playable", () => {
+  test("graveyard and library playability strictly require engine castOffers", () => {
     const emptyOffers = new Set<string>();
     const flashback = makeObject({
       handle: "obj:gy1",
-      zone: "z:gy:v",
-      identity: {
-        kind: "known",
-        definitionId: null,
-        printingId: null,
-        characteristics: {
-          name: "Faithless Looting",
-          typeLine: "Sorcery",
-          rulesText: "Draw two cards, then discard two cards.\nFlashback {2}{R}",
-          manaCost: "{R}",
-          printedPower: null,
-          printedToughness: null,
-          printedLoyalty: null,
-        },
-        currentNames: ["Faithless Looting"],
-      },
-    });
-    const retrace = makeObject({
-      handle: "obj:gy2",
       zone: "z:gy:v",
       publicProperties: {
         cardTypes: ["sorcery"],
         supertypes: [],
         landTypes: [],
         creatureTypes: [],
-        colors: ["black"],
-        keywords: ["retrace"],
+        colors: ["red"],
+        keywords: ["flashback"],
         power: null,
         toughness: null,
       },
     });
-    const ordinary = makeObject({ handle: "obj:gy3", zone: "z:gy:v" });
-
-    // Graveyard playability is engine-driven (castOffers or engine-projected keywords),
-    // never inferred from rulesText prose.
-    expect(
-      isPlayableFromZone(flashback, "graveyard", VIEWER_SEAT, emptyOffers, true),
-    ).toBe(false);
-    expect(
-      isPlayableFromZone(
-        flashback,
-        "graveyard",
-        VIEWER_SEAT,
-        new Set(["obj:gy1"]),
-        true,
-      ),
-    ).toBe(true);
-    expect(
-      isPlayableFromZone(retrace, "graveyard", VIEWER_SEAT, emptyOffers, true),
-    ).toBe(true);
-    expect(
-      isPlayableFromZone(ordinary, "graveyard", VIEWER_SEAT, emptyOffers, true),
-    ).toBe(false);
-    expect(
-      isPlayableFromZone(
-        ordinary,
-        "graveyard",
-        VIEWER_SEAT,
-        new Set(["obj:gy3"]),
-        true,
-      ),
-    ).toBe(true);
-    expect(castPlayLabel(flashback, "graveyard")).toBe("Cast from graveyard");
-  });
-
-  test("library top card with mayPlayFromLibrary is playable", () => {
     const topLib = makeObject({
       handle: "obj:lib1",
       zone: "z:lib:v",
       mayPlayFromLibrary: true,
     });
-    const hiddenLib = makeObject({ handle: "obj:lib2", zone: "z:lib:v" });
-    expect(
-      isPlayableFromZone(topLib, "library", VIEWER_SEAT, new Set(), true),
-    ).toBe(true);
-    expect(
-      isPlayableFromZone(hiddenLib, "library", VIEWER_SEAT, new Set(), true),
-    ).toBe(false);
+    const snap = makeSnapshot([flashback, topLib]);
+
+    expect(isOfferedPlayable(flashback, snap, emptyOffers)).toBe(false);
+    expect(isOfferedPlayable(flashback, snap, new Set(["obj:gy1"]))).toBe(true);
+    expect(isOfferedPlayable(topLib, snap, emptyOffers)).toBe(false);
+    expect(isOfferedPlayable(topLib, snap, new Set(["obj:lib1"]))).toBe(true);
+    expect(castPlayLabel(flashback, "graveyard")).toBe("Cast from graveyard");
     expect(castPlayLabel(topLib, "library")).toBe("Cast from library");
   });
 
-  test("commanders in command zone are placed with zone='command' (not 'battlefield') and are playable", () => {
+  test("commanders in command zone are placed with zone='command' (not 'battlefield')", () => {
     const commander = makeObject({
       handle: "obj:cmd1",
       zone: "z:cmd",
@@ -808,7 +727,7 @@ describe("non-hand zone playability & casting", () => {
 
     expect(resolveObjectZoneType(snapshot, commander)).toBe("command");
     expect(
-      isPlayableFromZone(commander, "command", VIEWER_SEAT, new Set(), true),
+      isOfferedPlayable(commander, snapshot, new Set(["obj:cmd1"])),
     ).toBe(true);
     expect(castPlayLabel(commander, "command")).toBe("Cast commander");
 
@@ -867,7 +786,7 @@ describe("non-hand zone playability & casting", () => {
 });
 
 describe("special actions & land entry choices validate against playerActionSchema", () => {
-  test("turn-face-up detected from object.faceUpOptions and validates", () => {
+  test("turn-face-up cost formatting and action schema validate", () => {
     const faceDownCreature = makeObject({
       handle: "obj:morph1",
       zone: "z:bf",
@@ -883,72 +802,25 @@ describe("special actions & land entry choices validate against playerActionSche
     expect(formatFaceUpCost(faceDownCreature.faceUpOptions![0]!)).toBe(
       "{2}{U}",
     );
-    const actions = detectSpecialActions(
-      faceDownCreature,
-      "battlefield",
-      VIEWER_SEAT,
-    );
-    expect(actions).toHaveLength(1);
-    expect(actions[0]?.kind).toBe("turn-face-up");
 
     const cmd = buildTurnFaceUpAction("obj:morph1", 0);
     expect(playerActionSchema.safeParse(cmd).success).toBe(true);
   });
 
   test("cast-face-down (morph & disguise), foretell, plot, suspend, discard-special-action validate", () => {
-    const morphCard = makeObject({
-      handle: "obj:h1",
-      zone: "z:hand:v",
-      identity: {
-        kind: "known",
-        definitionId: null,
-        printingId: null,
-        characteristics: {
-          name: "Willbender",
-          typeLine: "Creature — Human Wizard",
-          rulesText: "Morph {1}{U}",
-          manaCost: "{1}{U}",
-          printedPower: "1",
-          printedToughness: "2",
-          printedLoyalty: null,
-        },
-        currentNames: ["Willbender"],
-      },
-    });
-    const multiSpecial = makeObject({
-      handle: "obj:h2",
-      zone: "z:hand:v",
-      identity: {
-        kind: "known",
-        definitionId: null,
-        printingId: null,
-        characteristics: {
-          name: "Special Tester",
-          typeLine: "Sorcery",
-          rulesText:
-            "Disguise {3}\nForetell {1}{U}\nPlot {2}{U}\nSuspend 3—{U}\nYou may discard this card any time you could cast an instant.",
-          manaCost: "{3}{U}",
-          printedPower: null,
-          printedToughness: null,
-          printedLoyalty: null,
-        },
-        currentNames: ["Special Tester"],
-      },
-    });
-
-    // Special actions come strictly from engine actionOffers (never inferred from rulesText).
-    expect(detectSpecialActions(morphCard, "hand", VIEWER_SEAT, { actionOffers: [] })).toEqual([]);
-    expect(detectSpecialActions(morphCard, "hand", VIEWER_SEAT)).toEqual([]);
-    expect(detectSpecialActions(multiSpecial, "hand", VIEWER_SEAT)).toEqual([]);
-    if (multiSpecial.identity.kind !== "known") throw new Error("Expected visible identity");
-    const prose = { ...multiSpecial, identity: { ...multiSpecial.identity, characteristics: {
-      ...multiSpecial.identity.characteristics,
-      rulesText: "Whenever you foretell a card, draw a card. Morph creatures you control gain disguise.",
-    } } };
-    expect(detectSpecialActions(prose, "hand", VIEWER_SEAT)).toEqual([]);
-    expect(offeredSpecialActionLabel({ kind: "cast-face-down", source: "obj:h1", appearance: "morph", payment: null })).toBe("Morph {3}");
+    expect(
+      offeredSpecialActionLabel({
+        kind: "cast-face-down",
+        source: "obj:h1",
+        appearance: "morph",
+        payment: null,
+      }),
+    ).toBe("Morph {3}");
     for (const kind of ["foretell", "suspend", "plot"] as const) {
-      expect(offeredActionSchema.safeParse({ kind, source: "obj:h1", payment: null }).success).toBe(true);
+      expect(
+        offeredActionSchema.safeParse({ kind, source: "obj:h1", payment: null })
+          .success,
+      ).toBe(true);
     }
 
     for (const action of [
@@ -966,81 +838,7 @@ describe("special actions & land entry choices validate against playerActionSche
     }
   });
 
-  test("land entry choices (play-land, entry-color, entry-reveal) detected and validate", () => {
-    const colorLand = makeObject({
-      handle: "obj:land1",
-      zone: "z:hand:v",
-      publicProperties: {
-        cardTypes: ["land"],
-        supertypes: [],
-        landTypes: [],
-        creatureTypes: [],
-        colors: [],
-        keywords: [],
-        power: null,
-        toughness: null,
-      },
-      identity: {
-        kind: "known",
-        definitionId: null,
-        printingId: null,
-        characteristics: {
-          name: "Thriving Isle",
-          typeLine: "Land",
-          rulesText: "As Thriving Isle enters, choose a color other than blue.",
-          manaCost: null,
-          printedPower: null,
-          printedToughness: null,
-          printedLoyalty: null,
-        },
-        currentNames: ["Thriving Isle"],
-      },
-    });
-    const revealLand = makeObject({
-      handle: "obj:land2",
-      zone: "z:hand:v",
-      publicProperties: {
-        cardTypes: ["land"],
-        supertypes: [],
-        landTypes: [],
-        creatureTypes: [],
-        colors: [],
-        keywords: [],
-        power: null,
-        toughness: null,
-      },
-      identity: {
-        kind: "known",
-        definitionId: null,
-        printingId: null,
-        characteristics: {
-          name: "Port Town",
-          typeLine: "Land",
-          rulesText:
-            "As Port Town enters, you may reveal a Plains or Island card from your hand.",
-          manaCost: null,
-          printedPower: null,
-          printedToughness: null,
-          printedLoyalty: null,
-        },
-        currentNames: ["Port Town"],
-      },
-    });
-
-    // Entry choices are requested by the engine after PlayLand; detectSpecialActions never parses rulesText.
-    expect(detectSpecialActions(colorLand, "hand", VIEWER_SEAT)).toEqual([]);
-    expect(detectSpecialActions(revealLand, "hand", VIEWER_SEAT)).toEqual([]);
-    for (const zone of ["graveyard", "library", "exile", "command"] as const) {
-      expect(detectSpecialActions(colorLand, zone, VIEWER_SEAT)).toEqual([]);
-      expect(detectSpecialActions(revealLand, zone, VIEWER_SEAT)).toEqual([]);
-    }
-    expect(detectSpecialActions(revealLand, "battlefield", VIEWER_SEAT)).toEqual([]);
-    for (const land of [colorLand, revealLand]) {
-      expect(detectSpecialActions(land, "hand", VIEWER_SEAT, {
-        actionOffers: [], landPlayOffers: [land.handle],
-      })).toEqual([]);
-    }
-
+  test("land entry choices (play-land, entry-color, entry-reveal) validate", () => {
     for (const action of [
       buildPlayLandAction("obj:land1"),
       buildPlayLandWithEntryColorAction("obj:land1", "red"),
@@ -1059,18 +857,18 @@ const input: NonNullable<PlayerObject["abilities"][number]["input"]> = {
 
 test("the server binds wording to handles even for identical costs and reversed ordering", () => {
   const first = { handle: "a", kind: "activated-untargeted", label: "Activated ability",
-    oracleText: "{1}: Draw a card.", input } as const;
+    oracleText: "{1}: Draw a card.", input, canActivate: true } as const;
   const second = { ...first, handle: "b", oracleText: "{1}: You gain 1 life." };
-  const object = makeObject({handle: "source", zone: "z:bf", abilities: [second, first]});
-  expect(inspectionAbilities(object, "battlefield", VIEWER_SEAT).map(abilityRulesText))
+  const object = makeObject({ handle: "source", zone: "z:bf", abilities: [second, first] });
+  expect(projectedActivatableAbilities(object).map(abilityRulesText))
     .toEqual([second.oracleText, first.oracleText]);
   expect(abilityRulesText({ ...first, oracleText: undefined })).toBe(first.label);
-  expect(classifyAbility(object, {...first, oracleText: "Create a token with “{X}: Tap target land.”"}))
+  expect(classifyAbility(object, { ...first, oracleText: "Create a token with “{X}: Tap target land.”" }))
     .toMatchObject({ kind: "direct", action: { ability: "a" } });
 });
 
 describe("activated ability classification & command construction", () => {
-  const mana = { handle: "mana", kind: "mana", label: "Mana ability", input: { ...input, tapsSource: true } } as const;
+  const mana = { handle: "mana", kind: "mana", label: "Mana ability", input: { ...input, tapsSource: true }, canActivate: true } as const;
   const island = makeObject({
     handle: "island",
     zone: "z:bf",
@@ -1080,29 +878,28 @@ describe("activated ability classification & command construction", () => {
     },
     abilities: [mana, { handle: "trigger", kind: "triggered", label: "Triggered ability" }],
   });
-  const visible = (object: PlayerObject) =>
-    inspectionAbilities(object, resolveObjectZoneType(makeSnapshot([object]), object), VIEWER_SEAT);
 
-  test("a legacy activation offer excludes unpriced ordinary siblings but preserves complex costs", () => {
-    const offered = { kind: "activated-untargeted", handle: "plus", label: "+1", input,
+  test("projectedActivatableAbilities strictly consumes engine EffectiveAbility projection", () => {
+    const offered = { kind: "activated-untargeted", handle: "plus", label: "+1", input, canActivate: true,
       activation: { source: "island", cost: "" } } as const;
-    const unavailable = { kind: "activated", handle: "minus", label: "-7", input } as const;
-    const manual = { ...unavailable, handle: "sacrifice", input: { ...input, selectedCost: true } };
-    expect(visible({ ...island, abilities: [offered, unavailable, manual] })).toEqual([offered, manual]);
+    const unavailable = { kind: "activated", handle: "minus", label: "-7", input, canActivate: false } as const;
+    const printedOnly = { kind: "activated", handle: "printed", label: "Printed", input } as const;
+    expect(projectedActivatableAbilities({ ...island, abilities: [offered, unavailable, printedOnly] })).toEqual([offered]);
   });
 
   test("verified abilities are distinct from printed rows and fixed mana output", () => {
     const choice = playerAbilityViewSchema.parse({ ...mana, canActivate: true });
     const unavailable = { ...mana, handle: "other", canActivate: false };
+    const bare = { handle: "bare", kind: "mana" as const, label: "Mana ability" };
     expect(isOfferedAbility(choice)).toBe(true);
     expect(isOfferedAbility(unavailable)).toBe(false);
-    expect(isOfferedAbility(mana)).toBe(false);
-    expect(isOfferedAbility({ ...mana, manaColor: "blue" })).toBe(true);
-    expect(visible({ ...island, abilities: [unavailable, choice] })).toEqual([choice]);
-    expect(visible({ ...island, abilities: [unavailable] })).toEqual([]);
+    expect(isOfferedAbility(bare)).toBe(false);
+    expect(isOfferedAbility({ ...bare, manaColor: "blue" })).toBe(false);
+    expect(isOfferedAbility({ ...bare, manaColor: "blue", canActivate: true })).toBe(true);
+    expect(projectedActivatableAbilities({ ...island, abilities: [unavailable, choice] })).toEqual([choice]);
+    expect(projectedActivatableAbilities({ ...island, abilities: [unavailable] })).toEqual([]);
     expect(classifyAbility(island, unavailable).kind).toBe("non-activatable");
-    expect(playerAbilityViewSchema.safeParse({ ...mana, canActivate: "true" }).success).toBe(false);
-    // Payment decisions can still select a source without a priority probe.
+    expect(playerAbilityViewSchema.safeParse({ ...bare, canActivate: "true" }).success).toBe(false);
     expect(manaAbilitiesOnPermanent(island, makeSnapshot([island]))).toEqual([mana]);
   });
 
@@ -1117,28 +914,20 @@ describe("activated ability classification & command construction", () => {
     } }).kind).toBe("loyalty-x");
   });
 
-  test("a basic land offers a single action until tapped", () => {
-    expect(visible(island)).toEqual([mana]);
-    expect(classifyAbility(island, visible(island)[0]!)).toEqual({
+  test("a basic land offers a single action while engine canActivate is true", () => {
+    expect(projectedActivatableAbilities(island)).toEqual([mana]);
+    expect(classifyAbility(island, projectedActivatableAbilities(island)[0]!)).toEqual({
       kind: "direct", action: { kind: "activate-mana", source: "island", ability: "mana" },
     });
-    expect(inspectionAbilities({ ...island, tapped: true }, "battlefield", VIEWER_SEAT)).toEqual([]);
-  });
-
-  test("no shortcut for the wrong zone, controller, exhausted or ambiguous abilities", () => {
-    expect(visible({ ...island, zone: "z:hand:v" })).toEqual([]);
-    expect(visible({ ...island, controllerSeatId: OPPONENT_SEAT })).toEqual([]);
-    expect(visible({ ...island, abilities: [{ ...mana, exhausted: true }] })).toEqual([]);
-    expect(visible({ ...island, abilities: [mana, { ...mana, handle: "other" }] })).toHaveLength(2);
-    expect(visible({ ...island, abilities: [] })).toEqual([]);
+    expect(projectedActivatableAbilities({ ...island, abilities: [{ ...mana, exhausted: true }] })).toEqual([]);
   });
 
   test("one non-mana ability routes by native target kind even with identical labels", () => {
-    const ability = { kind: "activated", handle: "aim", label: "Activated ability" } as const;
+    const ability = { kind: "activated", handle: "aim", label: "Activated ability", canActivate: true } as const;
     const object = makeObject({ handle: "permanent", zone: "z:bf", abilities: [ability] });
-    expect(classifyAbility(object, visible(object)[0]!)).toEqual({ kind: "target", multi: false });
+    expect(classifyAbility(object, projectedActivatableAbilities(object)[0]!)).toEqual({ kind: "target", multi: false });
     object.abilities = [{ ...ability, kind: "activated-untargeted" }];
-    expect(classifyAbility(object, visible(object)[0]!)).toMatchObject({
+    expect(classifyAbility(object, projectedActivatableAbilities(object)[0]!)).toMatchObject({
       kind: "direct", action: { kind: "activate-untargeted-ability", source: "permanent" },
     });
   });
@@ -1148,109 +937,33 @@ describe("activated ability classification & command construction", () => {
     const direct = { ...grant, kind: "activated-untargeted", handle: "direct" } as const;
     const object = makeObject({ handle: "other", zone: "z:bf", controllerSeatId: OPPONENT_SEAT,
       abilities: [grant, direct, { ...grant, canActivate: false, handle: "refused" },
-        { kind: "activated", label: "Printed only", handle: "unknown",
-          activation: { source: "other", cost: "" } },
+        { kind: "activated", label: "Printed only", handle: "unknown" },
         { ...mana, canActivate: false }, { ...grant, handle: "used", exhausted: true }] });
-    expect(visible(object)).toEqual([grant, direct]);
-    expect(inspectionAbilities(object, "graveyard", VIEWER_SEAT)).toEqual([]);
+    expect(projectedActivatableAbilities(object)).toEqual([grant, direct]);
   });
 
   test("external mana needs a live viewer grant at priority and during payment", () => {
     const granted = { ...mana, canActivate: true };
+    const bare = { handle: "printed", kind: "mana" as const, label: "Mana ability" };
     const other = { ...island, ownerSeatId: OPPONENT_SEAT, controllerSeatId: OPPONENT_SEAT,
-      abilities: [granted, { ...mana, handle: "printed" }, { ...mana, handle: "expired", canActivate: false }] };
+      abilities: [granted, bare, { ...bare, handle: "expired", canActivate: false }] };
     const view = makeSnapshot([other]);
-    expect(visible(other)).toEqual([granted]);
+    expect(projectedActivatableAbilities(other)).toEqual([granted]);
     expect(manaAbilitiesOnPermanent(other, view)).toEqual([granted]);
     expect(availableBattlefieldManaSources(view).map(row => row.ability)).toEqual(["mana"]);
     expect(classifyAbility(other, granted)).toEqual({
       kind: "direct", action: { kind: "activate-mana", source: other.handle, ability: granted.handle },
     });
-    expect(visible({ ...other, tapped: true })).toEqual([]);
-    expect(visible({ ...other, abilities: [mana] })).toEqual([]);
-    const optionalCast = { ...mana, castMana: [{ produces: [{ color: "blue" as const, amount: "1" }] }] };
+    const optionalCast = { ...bare, castMana: [{ produces: [{ color: "blue" as const, amount: "1" }] }] };
     expect(manaAbilitiesOnPermanent({ ...other, abilities: [optionalCast] }, view)).toEqual([optionalCast]);
-    expect(visible({ ...other, abilities: [{ ...granted, canActivate: false }] })).toEqual([]);
-    expect(inspectionAbilities(other, "hand", VIEWER_SEAT)).toEqual([]);
+    expect(projectedActivatableAbilities({ ...other, abilities: [{ ...granted, canActivate: false }] })).toEqual([]);
   });
 
   test("a tapped permanent can still have a non-tap ability", () => {
     const sacrifice = { ...mana, input, oracleText: "Sacrifice this artifact: Add {C}." };
     const object = makeObject({ handle: "stone", zone: "z:bf", tapped: true, abilities: [sacrifice] });
-    if (object.identity.kind !== "known") throw new Error("Expected a visible stone");
-    object.identity.characteristics.rulesText = "Sacrifice this artifact: Add {C}.";
     expect(requiresSourceTap(sacrifice)).toBe(false);
-    expect(visible(object)).toEqual([sacrifice]);
-    object.abilities = [mana];
-    object.identity.characteristics.rulesText = "{T}: Add {C}.";
-    expect(visible(object)).toEqual([]);
-  });
-
-  test("inspection separates hand abilities from permanent abilities and respects control", () => {
-    const card = makeObject({
-      handle: "obj:source",
-      zone: "z:hand:v",
-      abilities: [
-        {
-          handle: "fetch",
-          kind: "activated-untargeted",
-          label: "Activated ability",
-        },
-        { handle: "equip", kind: "activated", label: "Activated ability" },
-        { handle: "mana", kind: "mana", label: "Mana ability" },
-        { handle: "cycle", kind: "cycling", label: "Cycling {2}" },
-        { handle: "transmute", kind: "transmute", label: "Transmute" },
-        { handle: "ninja", kind: "ninjutsu", label: "Ninjutsu" },
-        {
-          handle: "used",
-          kind: "activated",
-          label: "Exhaust",
-          exhausted: true,
-        },
-        {
-          handle: "trigger",
-          kind: "triggered",
-          label: "Whenever this attacks",
-        },
-        { handle: "static", kind: "continuous", label: "Flying" },
-      ],
-    });
-    const handles = (zone: Parameters<typeof inspectionAbilities>[1]) =>
-      inspectionAbilities(card, zone, VIEWER_SEAT).map((a) => a.handle);
-    expect(handles("hand")).toEqual(["cycle", "transmute", "ninja"]);
-    expect(handles("battlefield")).toEqual(["fetch", "equip", "mana"]);
-    expect(handles("command")).toEqual([]);
-    expect(handles(null)).toEqual([]);
-    expect(inspectionAbilities(card, "hand", OPPONENT_SEAT)).toEqual([]);
-    expect(inspectionAbilities(card, "battlefield", OPPONENT_SEAT)).toEqual([]);
-    const borrowed = { ...card, controllerSeatId: OPPONENT_SEAT };
-    expect(inspectionAbilities(borrowed, "battlefield", VIEWER_SEAT)).toEqual(
-      [],
-    );
-    expect(
-      inspectionAbilities(borrowed, "battlefield", OPPONENT_SEAT),
-    ).toHaveLength(3);
-  });
-
-  test("Channel is an activation, not a special discard, and commander ninjutsu survives", () => {
-    const card = makeObject({ handle: "obj:source", zone: "z:hand:v" });
-    if (card.identity.kind !== "known")
-      throw new Error("Expected known test card");
-    card.identity.characteristics.rulesText =
-      "Channel — {1}{G}, Discard this card: Destroy target artifact.";
-    card.abilities = [
-      { handle: "channel", kind: "activated", label: "Activated ability", input: { ...input, zones: ["hand"] } },
-      { handle: "mana", kind: "mana", label: "Mana ability" },
-    ];
-    expect(
-      inspectionAbilities(card, "hand", VIEWER_SEAT).map((a) => a.handle),
-    ).toEqual(["channel"]);
-    expect(detectSpecialActions(card, "hand", VIEWER_SEAT)).toEqual([]);
-    card.identity.characteristics.rulesText = "Commander ninjutsu {U}{B}";
-    card.abilities = [{ handle: "ninja", kind: "ninjutsu", label: "Ninjutsu", input: { ...input, zones: ["hand", "command"] } }];
-    expect(inspectionAbilities(card, "command", VIEWER_SEAT)).toEqual(
-      card.abilities,
-    );
+    expect(projectedActivatableAbilities(object)).toEqual([sacrifice]);
   });
 
   test("classifies every ability kind accurately and filters triggered/continuous", () => {
@@ -1418,7 +1131,7 @@ describe("activated ability classification & command construction", () => {
     );
   });
 
-  test("pending mana keeps the explicit price and opens the same board picker as priority", () => {
+  test("pending mana keeps the explicit price and groups cost-object offers cleanly", () => {
     const altar = makeObject({
       handle: "altar", zone: "z:bf",
       abilities: [{ kind: "mana", handle: "mana", label: "Sacrifice a creature: Add {C}{C}.", canActivate: false }],
@@ -1426,15 +1139,17 @@ describe("activated ability classification & command construction", () => {
     const rows = ["first", "second"].map(h => ({
       action: { kind: "activate-mana-with-cost-objects" as const, source: "altar", ability: "mana", objects: [h] },
     }));
-    const quotes = objectPaymentOffers(rows);
+    const quotes = groupActionOffers(rows);
     const options = offeredManaSources(quotes, new Map([[altar.handle, altar]]), new Map());
     expect(availableBattlefieldManaSources(makeSnapshot([altar]))).toEqual([]);
     expect(options).toHaveLength(1);
     expect(options[0]?.offer?.action).toBe(quotes[0]!.action);
     expect(options[0]?.offer?.label).toBe("Sacrifice a creature: Add {C}{C}.");
-    const picker = objectCost(quotes[0]);
-    expect(picker?.complete([])).toBeNull();
-    expect(picker?.complete(["second"])).toEqual(rows[1]!.action);
+    expect(completeObjectCostAction(quotes[0]!, [], false)).toBeNull();
+    expect(completeObjectCostAction(quotes[0]!, ["second"], true)).toEqual(rows[1]!.action);
+    const view = objectCostView([{ kind: "sacrifice", count: 1, candidates: ["first", "second"] }], [], null)!;
+    expect(view.ready).toBe(false);
+    expect([...view.allowed]).toEqual(["first", "second"]);
   });
 
   test("permits mana activation during payment and cast-recovery decisions only", () => {
@@ -1501,6 +1216,7 @@ describe("activated ability classification & command construction", () => {
           handle: "ab:u",
           kind: "mana",
           label: "Add {U}",
+          canActivate: true,
           input: {
             zones: ["battlefield"],
             tapsSource: true,
@@ -1518,12 +1234,14 @@ describe("activated ability classification & command construction", () => {
       ...island,
       handle: "obj:tapped-island",
       tapped: true,
+      abilities: [{ ...island.abilities[0]!, canActivate: false }],
     });
     const oppIsland = makeObject({
       ...island,
       handle: "obj:opp-island",
       ownerSeatId: OPPONENT_SEAT,
       controllerSeatId: OPPONENT_SEAT,
+      abilities: [{ ...island.abilities[0]!, canActivate: false }],
     });
     const snapshot = makeSnapshot([island, tappedIsland, oppIsland]);
     expect(manaAbilitiesOnPermanent(island, snapshot).map((a) => a.handle)).toEqual(["ab:u"]);

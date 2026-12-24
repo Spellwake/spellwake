@@ -47,6 +47,11 @@ class Versions(unittest.TestCase):
             hotfix_tree, _ = versioned_tree("HEAD", tree)
             hotfix_commit = git("commit-tree", hotfix_tree, "-p", base, "-m", "main hotfix 1.0.2")
             self.assertEqual(versioned_tree("HEAD", base, floor_refs=(hotfix_commit,))[1], "1.0.3")
+            # Backend-only release (bump_version=False) retains the published floor version instead of bumping.
+            self.assertEqual(
+                versioned_tree("HEAD", base, floor_refs=(hotfix_commit,), bump_version=False)[1],
+                "1.0.2",
+            )
 
 
 class ProductionChecks(unittest.TestCase):
@@ -110,3 +115,33 @@ class ProductionChecks(unittest.TestCase):
             return {"dryRun": True, "migrations": ["other.sql"]}
         with self.assertRaises(ValueError):
             prod.apply_migrations(run, {"a": (None, "a.sql")}, {}, self.fail)
+
+    def test_desktop_release_required_only_skips_when_backend_only_and_version_published(self):
+        published = {"tag_name": "app-v1.0.14", "draft": False, "prerelease": False}
+        get = lambda path: published if path == "releases/latest" else None
+        # Backend-only changes + already-published latest version skips desktop release.
+        self.assertFalse(
+            prod.desktop_release_required(["services/application/src/api.rs"], "1.0.14", get=get)
+        )
+        # Touching any desktop/frontend/contract/tauri file requires desktop release.
+        self.assertTrue(
+            prod.desktop_release_required(["apps/play/src/App.tsx"], "1.0.14", get=get)
+        )
+        self.assertTrue(
+            prod.desktop_release_required(["packages/application-contracts/src/index.ts"], "1.0.14", get=get)
+        )
+        self.assertTrue(
+            prod.desktop_release_required(["src-tauri/tauri.conf.json"], "1.0.14", get=get)
+        )
+        # Missing diff or unpublished version fails closed to requiring desktop release.
+        self.assertTrue(prod.desktop_release_required(None, "1.0.14", get=get))
+        self.assertTrue(
+            prod.desktop_release_required(["services/application/src/api.rs"], "1.0.15", get=get)
+        )
+        self.assertTrue(
+            prod.desktop_release_required(
+                ["services/application/src/api.rs"],
+                "1.0.14",
+                get=lambda _: {"tag_name": "app-v1.0.14", "draft": True, "prerelease": False},
+            )
+        )
