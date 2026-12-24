@@ -449,9 +449,9 @@ fn token_template(
     .map_err(RegistryError::TokenDefinition)
 }
 
-// Fixed 46-card teaching pool table referenced directly by compile-time lookup.
-#[allow(clippy::large_const_arrays)]
-const CARDS: [AuthoredCard; 46] = [
+fn authored_cards() -> &'static [AuthoredCard] {
+    static CARDS: std::sync::OnceLock<Vec<AuthoredCard>> = std::sync::OnceLock::new();
+    CARDS.get_or_init(|| vec![
     AuthoredCard {
         membership: &[TeachingPool::Vanilla, TeachingPool::Interaction],
         oracle_id: "86e3c86c-d50e-4aa9-b080-f68b6afee87c",
@@ -1406,10 +1406,11 @@ const CARDS: [AuthoredCard; 46] = [
             effect: AuthoredEffect::CopySpell,
         },
     },
-];
+    ])
+}
 
 pub(super) fn selected(oracle_id: &str, pool: TeachingPool) -> bool {
-    CARDS
+    authored_cards()
         .iter()
         .any(|card| card.oracle_id == oracle_id && card.membership.contains(&pool))
 }
@@ -1425,7 +1426,7 @@ pub(super) fn definition(
     vocabulary: &CreatureTypeVocabulary,
     pool: TeachingPool,
 ) -> Result<Option<Definition>, RegistryError> {
-    let cards = CARDS;
+    let cards = authored_cards();
     let Some(card) = cards
         .iter()
         .find(|card| card.oracle_id == id.as_str() && card.membership.contains(&pool))
@@ -1561,7 +1562,10 @@ pub(super) fn validate_inventory(
     if vocabulary.id().to_string() != TEACHING_VOCABULARY_ID {
         return Err(pool.error(AdmissionFailure::Vocabulary));
     }
-    for expected in CARDS.iter().filter(|card| card.membership.contains(&pool)) {
+    for expected in authored_cards()
+        .iter()
+        .filter(|card| card.membership.contains(&pool))
+    {
         let mut matching = inventory
             .cards
             .iter()

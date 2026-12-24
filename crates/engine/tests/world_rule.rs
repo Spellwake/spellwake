@@ -518,7 +518,7 @@ fn one_actual_static_entry_gives_two_worlds_equal_latest_tenure_so_even_the_olde
     };
     use spellwake_engine::program::CardType;
     let mut enabler = artifact(false);
-    enabler.continuous = Some(StaticContinuousAbility::Battlefield {
+    enabler.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(1),
         selector: PermanentSelector {
             required_types: BTreeSet::from([CardType::Creature]),
@@ -530,7 +530,7 @@ fn one_actual_static_entry_gives_two_worlds_equal_latest_tenure_so_even_the_olde
             types: TypeOperation::Keep,
             subtypes: SubtypeOperation::Keep,
         })]),
-    });
+    }));
     let mut entering = card(4, P0, enabler);
     entering.destination = ObjectDestination::Hand;
     let game = root(
@@ -650,7 +650,7 @@ fn copy_and_source_controller_changes_track_continuity_instead_of_restarting_eve
         ),
     }];
     let mut enabler = artifact(false);
-    enabler.continuous = Some(StaticContinuousAbility::Battlefield {
+    enabler.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(1),
         selector: PermanentSelector {
             required_types: BTreeSet::from([CardType::Artifact]),
@@ -664,7 +664,7 @@ fn copy_and_source_controller_changes_track_continuity_instead_of_restarting_eve
             types: TypeOperation::Keep,
             subtypes: SubtypeOperation::Keep,
         })]),
-    });
+    }));
     let mut source = card(2, P1, enabler);
     source.destination = ObjectDestination::Battlefield { controller: P0 };
     let game = root(

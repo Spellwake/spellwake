@@ -237,7 +237,7 @@ fn two_sliver_grants_stack_and_disappear_when_their_sources_leave() {
             .iter_mut()
             .find(|seed| seed.card == CardId(card))
             .unwrap();
-        seed.program.continuous = Some(StaticContinuousAbility::Battlefield {
+        seed.program.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
             id: StaticAbilityId(0),
             selector: PermanentSelector {
                 required_types: [CardType::Creature].into(),
@@ -247,7 +247,7 @@ fn two_sliver_grants_stack_and_disappear_when_their_sources_leave() {
                 granted_combat_keywords: vec![Keyword::Frenzy(1.into()), Keyword::Flanking],
                 ..Default::default()
             })]),
-        });
+        }));
     }
     let game = block_step(seeds, &[(2, B)]);
     let mut triggered = place(blocked(&game, &[]).into_state());

@@ -43,7 +43,8 @@ impl EffectWindow {
                         source
                             .printed_text
                             .continuous
-                            .iter()
+                            .as_deref()
+                            .into_iter()
                             .chain(&source.printed_text.additional_battlefield_abilities)
                             .filter_map(move |rule| {
                                 let (id, selector) = match rule {

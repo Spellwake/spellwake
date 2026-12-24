@@ -2277,7 +2277,8 @@ impl RulesView<'_> {
             current.zone == ObjectZone::Battlefield
                 && current.controller == Some(controller)
                 && current.printed_text.triggered.iter().any(|ability| {
-                    ability.condition.event == TriggerEvent::Keyword(TriggerKeywordEvent::Increment)
+                    *ability.condition.event
+                        == TriggerEvent::Keyword(TriggerKeywordEvent::Increment)
                         && current.abilities.triggered.contains(&ability.id)
                 })
         });
@@ -2445,7 +2446,7 @@ impl RulesView<'_> {
             intrinsic_mana: current.intrinsic_mana.clone(),
             colors: current.current_colors.clone(),
             abilities: current.abilities.clone(),
-            printed_text: Box::new(current.printed_text.clone()),
+            printed_text: current.printed_text.clone(),
             saddled: current.saddled,
             attacking: self
                 .combat
@@ -2462,7 +2463,7 @@ impl RulesView<'_> {
                 .triggered
                 .iter()
                 .any(|a| {
-                    a.condition.event
+                    *a.condition.event
                         == TriggerEvent::Keyword(TriggerKeywordEvent::Upkeep(
                             crate::program::UpkeepKeyword::Echo,
                         ))
@@ -2972,7 +2973,7 @@ impl TriggerState {
     ) -> impl Iterator<Item = &crate::program::TriggerEvent> {
         self.delayed_event_triggers
             .iter()
-            .map(|delay| &delay.trigger.event)
+            .map(|delay| delay.trigger.event.as_ref())
     }
     pub(crate) fn queue_immediate_delayed_copy(
         &mut self,
@@ -3618,7 +3619,7 @@ impl TriggerState {
                     for ability in granted {
                         if scheme_inactive
                             && !matches!(
-                                ability.condition.event,
+                                &*ability.condition.event,
                                 crate::program::TriggerEvent::SchemeSetInMotion
                             )
                         {
@@ -3640,7 +3641,7 @@ impl TriggerState {
                         .ok_or(TriggerError::InvalidWorld)?;
                     if scheme_inactive
                         && !matches!(
-                            ability.condition.event,
+                            &*ability.condition.event,
                             crate::program::TriggerEvent::SchemeSetInMotion
                         )
                     {
@@ -3767,7 +3768,8 @@ impl TriggerState {
                 for rule in permanent
                     .printed_text
                     .continuous
-                    .iter()
+                    .as_deref()
+                    .into_iter()
                     .chain(&permanent.printed_text.additional_battlefield_abilities)
                 {
                     let (id, count) = match rule {
@@ -3886,7 +3888,7 @@ impl TriggerState {
         }
         for ((object, granting_effect, ability_id), (source, controller, ability)) in sources {
             if (matches!(
-                ability.condition.event,
+                &*ability.condition.event,
                 TriggerEvent::Attacks {
                     mode: AttackTriggerMode::FirstThisTurn { .. },
                     ..
@@ -3959,7 +3961,7 @@ impl TriggerState {
                 )
                 .any(|target| {
                     matches!(
-                        target,
+                        target.as_ref(),
                         crate::program::BodyTarget::Object {
                             zone: crate::program::TargetZone::Battlefield,
                             filter,
@@ -3989,11 +3991,14 @@ impl TriggerState {
                         modes.options.iter_mut().map(|option| &mut option.target)
                     }),
                 ) {
-                    *target = target.clone().with_ability_source(source.object.id());
+                    **target = target
+                        .as_ref()
+                        .clone()
+                        .with_ability_source(source.object.id());
                     if let BodyTarget::Object {
                         zone: crate::program::TargetZone::Battlefield,
                         filter,
-                    } = target
+                    } = target.as_mut()
                         && filter.has_related_player()
                     {
                         let player = causes
@@ -4051,7 +4056,7 @@ impl TriggerState {
                     prepend_intervening_if_recheck(&mut body, cond);
                 }
                 let effective_controller =
-                    if matches!(ability.condition.event, TriggerEvent::Planar(_)) {
+                    if matches!(&*ability.condition.event, TriggerEvent::Planar(_)) {
                         causes
                             .members()
                             .first()
@@ -4085,10 +4090,10 @@ impl TriggerState {
                         source: source.clone(),
                         controller: effective_controller,
                         body: body.clone(),
-                        upkeep_keyword: match ability.condition.event {
+                        upkeep_keyword: match &*ability.condition.event {
                             crate::program::TriggerEvent::Keyword(
                                 crate::program::TriggerKeywordEvent::Upkeep(kw),
-                            ) => Some(kw),
+                            ) => Some(*kw),
                             _ => None,
                         },
                         mana_produced: mana_produced_from_causes(&causes, &event.occurrences),
@@ -4234,7 +4239,7 @@ impl TriggerState {
                     };
                     let bound_is_damage_source = delay.bound_target.is_some()
                         && matches!(
-                            spec.event,
+                            *spec.event,
                             crate::program::TriggerEvent::Dies {
                                 mode: crate::program::DiesTriggerMode::DamagedBySource,
                                 ..
@@ -4661,9 +4666,10 @@ impl TriggerState {
                     }],
                 )?;
                 let mut instance_body = body.as_ref().clone();
-                instance_body.target = instance_body.target.with_ability_source(source.object.id());
+                instance_body.target =
+                    Box::new(instance_body.target.with_ability_source(source.object.id()));
                 if let Some(player) = effective_related_player {
-                    match &mut instance_body.target {
+                    match &mut *instance_body.target {
                         crate::program::BodyTarget::Object { filter, .. }
                             if filter.has_related_player() =>
                         {
@@ -4910,7 +4916,7 @@ impl TriggerState {
                     .contains(&change.after.object.id())
                 && !change.after.printed_text.triggered.iter().any(|ab| {
                     matches!(
-                        ab.condition.event,
+                        &*ab.condition.event,
                         TriggerEvent::Enters {
                             cast_origin: Some(crate::program::CastEntryKind::Evoked),
                             ..
@@ -5128,7 +5134,7 @@ impl TriggerState {
                 {
                     let delayed_body = if let DelayedStepAction::ExecuteBody { body, .. } = action {
                         let mut b = *body;
-                        b.target = b.target.with_ability_source(source.object.id());
+                        b.target = Box::new(b.target.with_ability_source(source.object.id()));
                         b
                     } else {
                         let instructions = match action {
@@ -5644,7 +5650,7 @@ fn additional_trigger_count_for(
         after
     };
     let is_sacrifice_trigger = matches!(
-        ability.condition.event,
+        &*ability.condition.event,
         TriggerEvent::PlayerAction {
             action: PlayerTriggerAction::Sacrificed(_),
             ..
@@ -6125,7 +6131,8 @@ fn additional_trigger_count_for(
         for rule in permanent
             .printed_text
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(&permanent.printed_text.additional_battlefield_abilities)
         {
             if !(permanent.abilities.continuous == Some(rule.id())

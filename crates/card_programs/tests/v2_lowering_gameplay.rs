@@ -10312,7 +10312,8 @@ fn stage4a_mega_wave_a4_11_cut_down_ward_retention_discount_mana_spend_any_color
     assert!(
         spectra_ward
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(spectra_ward.additional_battlefield_abilities.iter())
             .any(|ab| matches!(
                 ab,
@@ -10361,7 +10362,7 @@ fn stage4a_mega_wave_a4_11_cut_down_ward_retention_discount_mana_spend_any_color
     );
     assert!(
         matches!(
-            orrery_color.continuous,
+            orrery_color.continuous.as_deref(),
             Some(
                 spellwake_engine::characteristics::StaticContinuousAbility::Modifier {
                     rule:
@@ -10385,7 +10386,7 @@ fn stage4a_mega_wave_a4_11_cut_down_ward_retention_discount_mana_spend_any_color
     );
     assert!(
         matches!(
-            orrery_type.continuous,
+            orrery_type.continuous.as_deref(),
             Some(
                 spellwake_engine::characteristics::StaticContinuousAbility::Modifier {
                     rule:
@@ -19394,7 +19395,7 @@ fn wave23_x_cant_be_zero_cumulative_upkeep_and_phantom_target_lowering() {
     );
     assert_eq!(heretic.activated.len(), 1);
     if let spellwake_engine::program::BodyTarget::MultiTarget(spec) =
-        &heretic.activated[0].body.target
+        &*heretic.activated[0].body.target
     {
         assert_eq!(
             spec.slots.len(),
@@ -19566,7 +19567,7 @@ fn wave25_granted_extras_and_per_player_casting_restrictions() {
         "Each player can't cast more than one noncreature spell each turn.",
     );
     assert!(matches!(
-        deafening_silence.continuous,
+        deafening_silence.continuous.as_deref(),
         Some(
             spellwake_engine::characteristics::StaticContinuousAbility::Restriction {
                 rule: spellwake_engine::characteristics::StaticRestriction::ProhibitCasting {
@@ -19634,7 +19635,7 @@ fn wave26_reserved_bindings_and_lowering_regressions() {
     assert!(matches!(
         &withdraw.kind,
         spellwake_engine::program::ProgramKind::Spell(body)
-            if matches!(body.body.target, spellwake_engine::program::BodyTarget::MultiTarget(_))
+            if matches!(*body.body.target, spellwake_engine::program::BodyTarget::MultiTarget(_))
     ));
 
     let eliminate = compile_card(
@@ -27937,7 +27938,8 @@ fn wave_b10_ignorable_static_leonin_arbiter_gameplay() {
     );
     let ability_id = arbiter
         .continuous
-        .iter()
+        .as_deref()
+        .into_iter()
         .chain(arbiter.additional_battlefield_abilities.iter())
         .find_map(|r| match r {
             spellwake_engine::characteristics::StaticContinuousAbility::IgnorableStatic {
@@ -39684,7 +39686,7 @@ fn wave_c23_millennium_calendar_1000_counter_threshold_sacrifices_and_drains() {
     );
     assert!(
         calendar.triggered.iter().any(|t| matches!(
-            t.condition.event,
+            *t.condition.event,
             spellwake_engine::program::TriggerEvent::StateThreshold(
                 spellwake_engine::program::StateThresholdKind::SourceCounters { amount: 1000, .. }
             )
@@ -40386,7 +40388,7 @@ fn wave_c23_program_validation_windshaper_pia_tenuous_captured_octomancer() {
         "Enchant opponent\nAt the beginning of enchanted opponent's end step, you and that player each draw a card.\nWhen you attack enchanted opponent or a planeswalker they control or when they attack you or a planeswalker you control, sacrifice this Aura.",
     );
     assert!(
-        truce.triggered.iter().any(|t| match &t.condition.event {
+        truce.triggered.iter().any(|t| match &*t.condition.event {
             spellwake_engine::program::TriggerEvent::Attacks {
                 mode: spellwake_engine::program::AttackTriggerMode::AtEnchantedPlayerOrPlaneswalker,
                 ..
@@ -53094,7 +53096,8 @@ fn wave_a24_drought_spell_and_activation_black_pip_surcharge() {
     let drought_statics = || {
         drought_prog
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(&drought_prog.additional_battlefield_abilities)
     };
     let spell_surcharges = drought_statics()
@@ -53456,7 +53459,8 @@ fn wave_a24_fblthp_plots_nonland_from_library_top() {
     let fblthp_statics = || {
         fblthp_prog
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(&fblthp_prog.additional_battlefield_abilities)
     };
     let has_see_top = fblthp_statics().any(|r| {
@@ -53631,7 +53635,7 @@ fn wave_a24_muldrotha_per_permanent_type_graveyard_play() {
         "During each of your turns, you may play a land and cast a permanent spell of each permanent type from your graveyard.",
     );
     // Program sanity audit: 1 ZoneCastExt with lands_allowed, own_turn_only, per_permanent_type_each_turn.
-    let has_per_type = muldrotha_prog.continuous.iter().any(|r| {
+    let has_per_type = muldrotha_prog.continuous.as_deref().into_iter().any(|r| {
         matches!(
             r,
             spellwake_engine::characteristics::StaticContinuousAbility::CastPermission {
@@ -57788,7 +57792,7 @@ fn wave_a27_kodama_of_the_east_tree_self_origin_exclusion() {
     );
     assert!(
         matches!(
-            kodama.triggered[0].condition.event,
+            *kodama.triggered[0].condition.event,
             spellwake_engine::program::TriggerEvent::Enters {
                 cast_origin: Some(spellwake_engine::program::CastEntryKind::NotPutByThisAbility),
                 ..
@@ -76819,7 +76823,8 @@ fn wave_a35_arcus_acolyte_granted_outlast_hybrid_mana() {
     assert!(
         acolyte
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(&acolyte.additional_battlefield_abilities)
             .any(|sa| matches!(
                 sa,
@@ -77738,7 +77743,7 @@ fn wave_c40_cruel_entertainment_mutual_turn_control_and_distinct_targets() {
     let spellwake_engine::program::ProgramKind::Spell(spell) = &cruel.kind else {
         panic!("Cruel Entertainment must lower as a spell");
     };
-    let spellwake_engine::program::BodyTarget::MultiTarget(mt) = &spell.body.target else {
+    let spellwake_engine::program::BodyTarget::MultiTarget(mt) = &*spell.body.target else {
         panic!("Cruel Entertainment must lower to MultiTarget with 2 distinct player slots");
     };
     assert_eq!(mt.slots.len(), 2);
@@ -84724,9 +84729,9 @@ fn wave_b41_emblem_trigger_multiplier_the_masamune() {
     );
     assert!(
         matches!(
-            masamune.continuous,
+            masamune.continuous.as_deref(),
             Some(spellwake_engine::characteristics::StaticContinuousAbility::Battlefield {
-                ref selector,
+                selector,
                 ..
             }) if selector.attached_to_source
         ),
@@ -88059,7 +88064,7 @@ fn wave_a40_primitive_justice_multi_repeatable_additional_mana_costs() {
     let spellwake_engine::program::ProgramKind::Spell(spell) = &justice.kind else {
         panic!("Primitive Justice must be a Spell");
     };
-    let spellwake_engine::program::BodyTarget::MultiTarget(ms) = &spell.body.target else {
+    let spellwake_engine::program::BodyTarget::MultiTarget(ms) = &*spell.body.target else {
         panic!("Primitive Justice must lower to a 3-slot MultiTarget");
     };
     assert_eq!(
@@ -89271,7 +89276,7 @@ fn wave_a41_the_dominion_bracelet_granted_cost_reduction_and_granting_source_exi
     let has_granted_bracelet_ab = bracelet
         .additional_battlefield_abilities
         .iter()
-        .chain(bracelet.continuous.iter())
+        .chain(bracelet.continuous.as_deref())
         .any(|st| {
             if let spellwake_engine::characteristics::StaticContinuousAbility::Battlefield {
                 parts,
@@ -95102,18 +95107,22 @@ fn wave_a43_ojer_axonil_noncombat_damage_floor_to_self_power() {
     );
     // Program sanity audit against Oracle text and MTG CR.
     assert!(
-        ojer_prog.continuous.iter().any(|ab| matches!(
-            ab,
-            StaticContinuousAbility::DamageRule {
-                rule: StaticDamageRule::ModifyDamage {
-                    recipient: StaticDamageRecipient::Opponents,
-                    kind: StaticDamageKind::NoncombatOnly,
-                    op: StaticDamageOp::FloorToExpr(_),
+        ojer_prog
+            .continuous
+            .as_deref()
+            .into_iter()
+            .any(|ab| matches!(
+                ab,
+                StaticContinuousAbility::DamageRule {
+                    rule: StaticDamageRule::ModifyDamage {
+                        recipient: StaticDamageRecipient::Opponents,
+                        kind: StaticDamageKind::NoncombatOnly,
+                        op: StaticDamageOp::FloorToExpr(_),
+                        ..
+                    },
                     ..
-                },
-                ..
-            }
-        )),
+                }
+            )),
         "Ojer Axonil must lower its noncombat damage floor to StaticDamageOp::FloorToExpr"
     );
     assert_eq!(ojer_prog.triggered.len(), 1);
@@ -96143,7 +96152,8 @@ fn wave_a44_coin_flip_replacements_krarks_thumb_and_edgar() {
     assert!(
         thumb_prog
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(&thumb_prog.additional_battlefield_abilities)
             .any(|ab| matches!(
                 ab,
@@ -96175,7 +96185,8 @@ fn wave_a44_coin_flip_replacements_krarks_thumb_and_edgar() {
     assert!(
         edgar_prog
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(&edgar_prog.additional_battlefield_abilities)
             .any(|ab| matches!(
                 ab,
@@ -96321,7 +96332,8 @@ fn wave_a44_uba_mask_exile_drawn_and_per_player_this_turn_play() {
     assert!(
         uba_mask
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(&uba_mask.additional_battlefield_abilities)
             .any(|ab| matches!(
                 ab,
@@ -96339,7 +96351,8 @@ fn wave_a44_uba_mask_exile_drawn_and_per_player_this_turn_play() {
     assert!(
         uba_mask
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(&uba_mask.additional_battlefield_abilities)
             .any(|ab| matches!(
                 ab,
@@ -96452,7 +96465,8 @@ fn wave_a44_shared_fate_exile_opponent_library_face_down_and_play() {
     assert!(
         shared_fate
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(&shared_fate.additional_battlefield_abilities)
             .any(|ab| matches!(
                 ab,
@@ -96470,7 +96484,8 @@ fn wave_a44_shared_fate_exile_opponent_library_face_down_and_play() {
     assert!(
         shared_fate
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(&shared_fate.additional_battlefield_abilities)
             .any(|ab| matches!(
                 ab,
@@ -96589,7 +96604,8 @@ fn wave_a44_parallel_thoughts_exile_pile_and_optional_draw() {
     assert!(
         parallel
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(&parallel.additional_battlefield_abilities)
             .any(|ab| matches!(
                 ab,
@@ -96824,7 +96840,8 @@ fn wave_a44_zurs_weirding_reveal_and_opponent_pay_life() {
     assert!(
         weirding
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(&weirding.additional_battlefield_abilities)
             .any(|ab| matches!(
                 ab,
@@ -97001,7 +97018,8 @@ fn wave_b50_learn_graveyard_replacement_retriever_phoenix_live_gameplay() {
     assert!(
         phoenix
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(&phoenix.additional_battlefield_abilities)
             .any(|ab| {
                 matches!(
@@ -97185,7 +97203,8 @@ fn wave_b50_life_to_zero_replacement_enduring_angel_live_gameplay() {
     assert!(
         enduring_prog
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(&enduring_prog.additional_battlefield_abilities)
             .any(|ab| {
                 matches!(
@@ -97352,7 +97371,8 @@ fn wave_b50_paired_chosen_player_damage_bitter_feud_live_gameplay() {
     assert!(
         bitter_feud
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(&bitter_feud.additional_battlefield_abilities)
             .any(|ab| {
                 matches!(
@@ -98464,7 +98484,8 @@ fn wave_a45_obstinate_familiar_optional_skip_draw() {
     assert!(
         familiar
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(&familiar.additional_battlefield_abilities)
             .any(|ab| matches!(
                 ab,
@@ -98577,7 +98598,8 @@ fn wave_a45_zabaz_glimmerwasp_modular_counter_plus_one() {
     assert!(
         zabaz
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(&zabaz.additional_battlefield_abilities)
             .any(|ab| matches!(
                 ab,
@@ -98842,7 +98864,7 @@ fn wave_b51_virtue_of_strength_tap_basic_land_mana_multiply() {
         "If you tap a basic land for mana, it produces three times as much of that mana instead.",
     );
     assert!(
-        virtue.continuous.iter().any(|ab| matches!(
+        virtue.continuous.as_deref().into_iter().any(|ab| matches!(
             ab,
             spellwake_engine::characteristics::StaticContinuousAbility::ManaReplacement { rule, .. }
                 if rule.tap_only
@@ -98969,7 +98991,7 @@ fn wave_b51_melira_living_cure_poison_cap_one_per_turn() {
         "If you would get one or more poison counters, instead you get one poison counter and you can't get additional poison counters this turn.\nExile Melira, the Living Cure: Choose another target creature or artifact. When it's put into a graveyard this turn, return that card to the battlefield under its owner's control.",
     );
     assert!(
-        melira.continuous.iter().any(|ab| matches!(
+        melira.continuous.as_deref().into_iter().any(|ab| matches!(
             ab,
             spellwake_engine::characteristics::StaticContinuousAbility::EventReplacement {
                 event: spellwake_engine::characteristics::ReplaceableEvent::PutCounters {
@@ -100816,7 +100838,7 @@ fn wave_a46_aven_mindcensor_search_top_n_instead() {
         "Flash\nFlying\nIf an opponent would search a library, that player searches the top four cards of that library instead.",
     );
     assert!(matches!(
-        mindcensor.continuous,
+        mindcensor.continuous.as_deref(),
         Some(
             spellwake_engine::characteristics::StaticContinuousAbility::EventReplacement {
                 event: spellwake_engine::characteristics::ReplaceableEvent::SearchLibrary { .. },
@@ -102217,11 +102239,11 @@ fn wave_a47_krang_player_draw_trigger_multiplier() {
         "If a player drawing a card causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time.\nWhenever a player draws their second card each turn, put a +1/+1 counter on Krang.",
     );
     assert!(matches!(
-        krang.continuous,
+        krang.continuous.as_deref(),
         Some(
             spellwake_engine::characteristics::StaticContinuousAbility::Modifier {
                 rule: spellwake_engine::characteristics::StaticModifierRule::AdditionalTrigger(
-                    ref mult
+                    mult
                 ),
                 ..
             }
@@ -109948,7 +109970,7 @@ fn wave_b60_reed_richards_first_extra_draw_replacement() {
         "Reach\nYou have no maximum hand size.\nThe first time you would draw a card each turn except the first card you draw during each of your draw steps, you draw four cards instead.",
     );
     assert!(
-        reed.continuous.iter().any(|ab| matches!(
+        reed.continuous.as_deref().into_iter().any(|ab| matches!(
             ab,
             spellwake_engine::characteristics::StaticContinuousAbility::EventReplacement {
                 event: spellwake_engine::characteristics::ReplaceableEvent::DrawFiltered {
@@ -110344,16 +110366,20 @@ fn wave_b60_wolverine_incoming_damage_heals_previous_damage() {
         "Haste\nWhen Wolverine enters, he fights up to one other target creature.\nIf damage would be dealt to Wolverine, instead that damage is dealt, but all other damage already dealt to him is healed.",
     );
     assert!(
-        wolverine.continuous.iter().any(|ab| matches!(
-            ab,
-            spellwake_engine::characteristics::StaticContinuousAbility::DamageRule {
-                rule: spellwake_engine::characteristics::StaticDamageRule::ModifyDamage {
-                    op: spellwake_engine::characteristics::StaticDamageOp::HealPreviousDamage,
+        wolverine
+            .continuous
+            .as_deref()
+            .into_iter()
+            .any(|ab| matches!(
+                ab,
+                spellwake_engine::characteristics::StaticContinuousAbility::DamageRule {
+                    rule: spellwake_engine::characteristics::StaticDamageRule::ModifyDamage {
+                        op: spellwake_engine::characteristics::StaticDamageOp::HealPreviousDamage,
+                        ..
+                    },
                     ..
-                },
-                ..
-            }
-        )),
+                }
+            )),
         "Wolverine must lower DamageHealsPreviousDamage to StaticDamageOp::HealPreviousDamage"
     );
 
@@ -110503,7 +110529,7 @@ fn wave_b60_masako_tapped_blockers_and_kembas_legion_dynamic_additional_blocks()
         "Flash\nTapped creatures you control can block as though they were untapped.",
     );
     assert!(
-        masako.continuous.iter().any(|ab| matches!(
+        masako.continuous.as_deref().into_iter().any(|ab| matches!(
             ab,
             spellwake_engine::characteristics::StaticContinuousAbility::CombatTargetRule {
                 rule: spellwake_engine::characteristics::CombatTargetRule::CanBlockAsThoughUntapped,
@@ -110522,15 +110548,20 @@ fn wave_b60_masako_tapped_blockers_and_kembas_legion_dynamic_additional_blocks()
         "Vigilance\nThis creature can block an additional creature each combat for each Equipment attached to this creature.",
     );
     assert!(
-        kembas_legion.continuous.iter().any(|ab| matches!(
-            ab,
-            spellwake_engine::characteristics::StaticContinuousAbility::CombatTargetRule {
-                rule: spellwake_engine::characteristics::CombatTargetRule::CanBlockAdditionalExpr(
-                    _
-                ),
-                ..
-            }
-        )),
+        kembas_legion
+            .continuous
+            .as_deref()
+            .into_iter()
+            .any(|ab| matches!(
+                ab,
+                spellwake_engine::characteristics::StaticContinuousAbility::CombatTargetRule {
+                    rule:
+                        spellwake_engine::characteristics::CombatTargetRule::CanBlockAdditionalExpr(
+                            _
+                        ),
+                    ..
+                }
+            )),
         "Kemba's Legion must lower CanBlockAdditionalExpr to CombatTargetRule::CanBlockAdditionalExpr"
     );
 
@@ -111407,7 +111438,7 @@ fn wave_b61_carth_the_lion_loyalty_cost_delta() {
         "Whenever Carth enters or a planeswalker you control dies, look at the top seven cards of your library. You may reveal a planeswalker card from among them and put it into your hand. Put the rest on the bottom of your library in a random order.\nPlaneswalkers' loyalty abilities you activate cost an additional [+1] to activate.",
     );
     assert!(
-        carth.continuous.iter().any(|ab| matches!(
+        carth.continuous.as_deref().into_iter().any(|ab| matches!(
             ab,
             spellwake_engine::characteristics::StaticContinuousAbility::Modifier {
                 rule: spellwake_engine::characteristics::StaticModifierRule::ActivatedAbilityCost {
@@ -111609,7 +111640,7 @@ fn wave_b61_combat_as_though_haste_and_no_defender() {
         "Haste\nAll creatures can attack your opponents and planeswalkers your opponents control as though those creatures had haste.",
     );
     assert!(
-        saddlebrute.continuous.iter().any(|ab| matches!(
+        saddlebrute.continuous.as_deref().into_iter().any(|ab| matches!(
             ab,
             spellwake_engine::characteristics::StaticContinuousAbility::CombatTargetRule {
                 rule: spellwake_engine::characteristics::CombatTargetRule::CanAttackOpponentsAsThoughHaste,
@@ -111696,7 +111727,7 @@ fn wave_b61_combat_as_though_haste_and_no_defender() {
         "Defender, reach, vigilance, trample\nThis creature can attack players who attacked you during their last turn as though it didn't have defender.\nWhenever this creature attacks, it gets +3/+3 and gains indestructible until end of turn.",
     );
     assert!(
-        sentinels.continuous.iter().any(|ab| matches!(
+        sentinels.continuous.as_deref().into_iter().any(|ab| matches!(
             ab,
             spellwake_engine::characteristics::StaticContinuousAbility::CombatTargetRule {
                 rule: spellwake_engine::characteristics::CombatTargetRule::CanAttackPlayersAsThoughNoDefender {
@@ -111811,7 +111842,11 @@ fn wave_b61_dragon_hunter_and_loot_negative_power_damage() {
         "Protection from Dragons\nThis creature can block Dragons as though it had reach.",
     );
     assert!(
-        dragon_hunter.continuous.iter().any(|ab| matches!(
+        dragon_hunter
+            .continuous
+            .as_deref()
+            .into_iter()
+            .any(|ab| matches!(
             ab,
             spellwake_engine::characteristics::StaticContinuousAbility::CombatTargetRule {
                 rule:
@@ -111942,7 +111977,7 @@ fn wave_b61_dragon_hunter_and_loot_negative_power_damage() {
         "If Loot's power is negative, he assigns combat damage as though his power were positive.\nThreshold \u{2014} Sacrifice another creature or planeswalker: Loot gets -2/-0 until end of turn. Activate only if there are seven or more cards in your graveyard.",
     );
     assert!(
-        loot.continuous.iter().any(|ab| matches!(
+        loot.continuous.as_deref().into_iter().any(|ab| matches!(
             ab,
             spellwake_engine::characteristics::StaticContinuousAbility::CombatTargetRule {
                 rule: spellwake_engine::characteristics::CombatTargetRule::AssignCombatDamageAsPositivePower,
@@ -112078,7 +112113,7 @@ fn wave_b61_birgi_boast_twice_and_overwhelming_splendor() {
         "Whenever you cast a spell, add {R}. Until end of turn, you don't lose this mana as steps and phases end.\nCreatures you control can boast twice during each of your turns rather than once.",
     );
     assert!(
-        birgi.continuous.iter().any(|ab| matches!(
+        birgi.continuous.as_deref().into_iter().any(|ab| matches!(
             ab,
             spellwake_engine::characteristics::StaticContinuousAbility::Modifier {
                 rule: spellwake_engine::characteristics::StaticModifierRule::TwiceLoyaltyPerTurn {
@@ -112240,7 +112275,7 @@ fn wave_b61_birgi_boast_twice_and_overwhelming_splendor() {
         "Enchant player\nCreatures enchanted player controls lose all abilities and have base power and toughness 1/1.\nEnchanted player can't activate abilities that aren't mana abilities or loyalty abilities.",
     );
     assert!(
-        splendor.continuous.iter().chain(&splendor.additional_battlefield_abilities).any(|ab| matches!(
+        splendor.continuous.as_deref().into_iter().chain(&splendor.additional_battlefield_abilities).any(|ab| matches!(
             ab,
             spellwake_engine::characteristics::StaticContinuousAbility::Restriction {
                 rule: spellwake_engine::characteristics::StaticRestriction::PreventMatchingNonManaActivations {
@@ -112937,7 +112972,8 @@ fn wave_b62_nowhere_to_run_ignores_hexproof_and_suppresses_ward() {
     assert!(
         nowhere
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(&nowhere.additional_battlefield_abilities)
             .any(|ab| matches!(
                 ab,
@@ -112955,7 +112991,8 @@ fn wave_b62_nowhere_to_run_ignores_hexproof_and_suppresses_ward() {
     assert!(
         nowhere
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(&nowhere.additional_battlefield_abilities)
             .any(|ab| matches!(
                 ab,
@@ -113174,7 +113211,8 @@ fn wave_b62_land_equilibrium_excess_sacrifice_on_land_entry() {
     assert!(
         land_eq
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(&land_eq.additional_battlefield_abilities)
             .any(|ab| matches!(
                 ab,
@@ -113301,7 +113339,8 @@ fn wave_b62_rain_of_riches_first_treasure_spell_cascade() {
     assert_eq!(rain.triggered.len(), 1);
     assert!(
         rain.continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(&rain.additional_battlefield_abilities)
             .any(|ab| matches!(
                 ab,
@@ -116500,7 +116539,7 @@ fn wave_a53_glyph_of_reincarnation_postcombat_destroys_historical_blockers_and_r
         other => panic!("Glyph must be a spell: {other:?}"),
     };
     assert!(
-        matches!(spell_body.body.target, BodyTarget::Object { .. }),
+        matches!(*spell_body.body.target, BodyTarget::Object { .. }),
         "Glyph must target a Wall: {:?}",
         spell_body.body.target
     );
@@ -117290,7 +117329,8 @@ fn wave_b65_susan_foreman_planeswalk_look_reorder_replacement() {
     );
     let has_planeswalk_rep = susan
         .continuous
-        .iter()
+        .as_deref()
+        .into_iter()
         .chain(susan.additional_battlefield_abilities.iter())
         .any(|ab| {
             matches!(
@@ -117558,7 +117598,8 @@ fn wave_b65_vedalken_squirrel_whacker_die_roll_base_stat_exchange() {
     );
     let has_die_exchange = whacker
         .continuous
-        .iter()
+        .as_deref()
+        .into_iter()
         .chain(whacker.additional_battlefield_abilities.iter())
         .any(|ab| {
             matches!(
@@ -121704,13 +121745,13 @@ fn build113_round6_mana_spend_policy_krrik_morph_attack_cost_and_2hg_combat() {
         None,
         "",
     );
-    red_as_blue.continuous = Some(StaticContinuousAbility::ManaSpendConversion {
+    red_as_blue.continuous = Some(Box::new(StaticContinuousAbility::ManaSpendConversion {
         id: StaticAbilityId(900),
         from: std::collections::BTreeSet::from([Color::Red]),
         to: std::collections::BTreeSet::from([Color::Blue]),
         colorless_only: false,
         self_activations_only: false,
-    });
+    }));
     let izzet_spell = compile_card(
         &vocab,
         "Izzet Probe",

@@ -835,7 +835,7 @@ fn gate3_headless_four_player_corpus_execution_smoke() {
                     artifacts_ench.push((entry.name.clone(), p));
                 }
                 ProgramKind::Spell(sp)
-                    if sp.body.target == BodyTarget::None && untargeted_spells.len() < 80 =>
+                    if *sp.body.target == BodyTarget::None && untargeted_spells.len() < 80 =>
                 {
                     untargeted_spells.push((entry.name.clone(), p));
                 }
@@ -878,7 +878,7 @@ fn gate3_headless_four_player_corpus_execution_smoke() {
             && candidate.hybrid_symbols.is_empty()
             && candidate.extra_cast_costs.is_empty();
         let simple_target = match &candidate.kind {
-            ProgramKind::Spell(sp) if sp.modes.is_none() => match sp.body.target {
+            ProgramKind::Spell(sp) if sp.modes.is_none() => match *sp.body.target {
                 BodyTarget::None => Some(None),
                 BodyTarget::Object {
                     zone: spellwake_engine::program::TargetZone::Battlefield,

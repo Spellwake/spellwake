@@ -92,7 +92,7 @@ pub(super) fn compile_rules(
                 )],
             ),
         });
-        program.continuous = Some(continuous);
+        program.continuous = Some(Box::new(continuous));
         return Some(program);
     }
     if face.type_line.as_deref() == Some("Enchantment — Aura")
@@ -124,7 +124,7 @@ pub(super) fn compile_rules(
             program::TriggerGrouping,
         };
         let mut program = Program::fortification(cost, ManaCost::generic(3.into()));
-        program.continuous = Some(StaticContinuousAbility::Battlefield {
+        program.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
             id: StaticAbilityId(1),
             selector: PermanentSelector {
                 attached_to_source: true,
@@ -133,7 +133,7 @@ pub(super) fn compile_rules(
             parts: StaticParts(vec![StaticPart::Abilities(AbilityChange::grant_keywords(
                 [KeywordAbility::Indestructible],
             ))]),
-        });
+        }));
         program.triggered.push(TriggeredAbility {
             id: TriggeredAbilityId(1),
             condition: spellwake_engine::program::TriggerSpec::becomes_tapped(
@@ -483,7 +483,7 @@ pub(super) fn compile_rules(
             .push(TriggeredAbility::cascade(TriggeredAbilityId(next)));
     }
     if !effect.is_empty() {
-        program.continuous = Some(host_effect(effect, vocabulary)?);
+        program.continuous = Some(Box::new(host_effect(effect, vocabulary)?));
     }
     for line in conditional {
         if kind != "Artifact — Equipment" {
@@ -570,7 +570,7 @@ fn compound_aura(
                 vocabulary,
             )?;
             let mut program = Program::aura(cost, EnchantRestriction::Creature);
-            program.continuous = keywords;
+            program.continuous = (keywords).map(Box::new);
             super::army_grants::add_battlefield_ability(
                 &mut program,
                 selector(),
@@ -932,6 +932,6 @@ pub(super) fn compile_bestow(
         x_symbols: 0,
         extra_costs: Vec::new(),
     });
-    program.continuous = Some(host?);
+    program.continuous = Some(Box::new(host?));
     Some(program)
 }

@@ -767,13 +767,16 @@ impl SpellFilter {
             }
             if c.flags.contains(ObjectFilterFlags::HAS_ENCHANT_CREATURE)
                 && !matches!(
-                    spell.attachment_kind,
-                    Some(crate::attachment::AttachmentKind::Aura(
+                    spell
+                        .attachment_kind
+                        .as_ref()
+                        .and_then(crate::attachment::AttachmentKind::aura_restriction),
+                    Some(
                         crate::attachment::EnchantRestriction::Creature
                             | crate::attachment::EnchantRestriction::NonblackCreature
                             | crate::attachment::EnchantRestriction::CreatureYouControl
                             | crate::attachment::EnchantRestriction::CreatureAnOpponentControls
-                    ))
+                    )
                 )
             {
                 return false;

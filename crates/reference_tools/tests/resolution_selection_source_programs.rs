@@ -255,7 +255,7 @@ fn resolution_selection_source9_programs_roundtrip_and_export() -> Result<(), St
                     spellwake_engine::program::ObjectFilter::self_object()
                 )
             );
-            assert_eq!(trigger.body.target, BodyTarget::None);
+            assert_eq!(*trigger.body.target, BodyTarget::None);
             let [Instruction::ZoneOp(spec)] = trigger.body.instructions.as_slice() else {
                 return Err("Fleshbag lacks its full selected sacrifice trigger body".into());
             };

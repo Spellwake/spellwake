@@ -1077,7 +1077,7 @@ fn later_sba_pass_uses_fresh_roster_after_source_departure() {
         D::Exile,
         true,
     )];
-    old.continuous = Some(StaticContinuousAbility::Battlefield {
+    old.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(0),
         selector: PermanentSelector {
             required_types: BTreeSet::from([crate::program::CardType::Creature]),
@@ -1088,7 +1088,7 @@ fn later_sba_pass_uses_fresh_roster_after_source_departure() {
             power: NumericExpression::Literal(0.into()),
             toughness: NumericExpression::Literal(1.into()),
         })]),
-    });
+    }));
     let mut run = Run::new(
         vec![bf(10, A, A, old), bf(20, A, A, creature(0)), world_spell()],
         A,

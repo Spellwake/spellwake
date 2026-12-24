@@ -662,7 +662,7 @@ pub(super) fn exercise(
         scenes.push(Scene::Free);
     } else {
         if matches!(
-            spell.body.target,
+            *spell.body.target,
             BodyTarget::Spell { .. }
                 | BodyTarget::StackEntry(_)
                 | BodyTarget::SpellOrPermanent { .. }
@@ -1726,7 +1726,7 @@ mod tests {
         };
         assert!(
             matches!(
-                target,
+                &**target,
                 BodyTarget::Object {
                     zone: TargetZone::OwnGraveyardOrExile,
                     ..

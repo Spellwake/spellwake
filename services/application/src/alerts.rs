@@ -24,6 +24,7 @@ pub const DEFAULT_ALERT_EMAIL_FROM: &str = "Spellwake Alerts <spellwake@notifs.a
 pub enum AlertKind {
     WotcDrift,
     OpsSyncFailure,
+    SystemOverload,
 }
 
 impl AlertKind {
@@ -32,7 +33,7 @@ impl AlertKind {
     pub const fn github_label(self) -> &'static str {
         match self {
             Self::WotcDrift => "wotc-drift",
-            Self::OpsSyncFailure => "ops-alert",
+            Self::OpsSyncFailure | Self::SystemOverload => "ops-alert",
         }
     }
 }
@@ -225,6 +226,53 @@ pub fn build_ops_sync_failure_alert(
         fingerprint,
         kind: AlertKind::OpsSyncFailure,
         severity: AlertSeverity::Critical,
+        title,
+        summary,
+        body_markdown,
+    }
+}
+
+/// Build an `OperatorAlert` for a live production overload or game-state anomaly.
+#[must_use]
+#[allow(clippy::too_many_arguments)]
+pub fn build_system_overload_alert(
+    category: &str,
+    severity: AlertSeverity,
+    machine_id: &str,
+    region: &str,
+    bucket_key: &str,
+    headline: &str,
+    diagnostics_markdown: &str,
+) -> OperatorAlert {
+    let safe_headline = sanitize_public_error_summary(headline);
+    let fingerprint = format!("sys-overload:{category}:{machine_id}:{bucket_key}");
+    let marker = alert_fingerprint_marker(&fingerprint);
+    let sev_label = match severity {
+        AlertSeverity::Critical => "CRITICAL",
+        AlertSeverity::Warning => "WARNING",
+        AlertSeverity::Info => "INFO",
+    };
+    let title =
+        format!("[Spellwake {sev_label}] Prod overload ({category}) on {machine_id} ({region})");
+    let summary = format!("{safe_headline} on machine `{machine_id}` (`{region}`).");
+    let body_markdown = format!(
+        "## Spellwake Production Overload Alert\n\n\
+         - **Severity:** `{sev_label}`\n\
+         - **Category:** `{category}`\n\
+         - **Machine:** `{machine_id}` (`{region}`)\n\
+         - **Summary:** {safe_headline}\n\n\
+         ### Live Diagnostics\n\
+         {diagnostics_markdown}\n\n\
+         ### Next Steps\n\
+         1. Inspect Fly logs for machine `{machine_id}` (`flyctl logs -a spellwake-api --instance {machine_id}`).\n\
+         2. Check Supabase `Small` CPU / connection activity and Fly active machine count.\n\
+         3. Review the recent failing routes and game-state error details logged above.\n\n\
+         {marker}\n"
+    );
+    OperatorAlert {
+        fingerprint,
+        kind: AlertKind::SystemOverload,
+        severity,
         title,
         summary,
         body_markdown,

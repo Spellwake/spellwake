@@ -366,9 +366,8 @@ impl NativeGameRuntime {
             crate::native_game::movements::RetainedMovementStep {
                 from_event_sequence,
                 event_sequence,
-                before: Arc::new(prior.state().clone()),
-                journal: Arc::new(next.candidate().rules_journal().clone()),
-                after: Arc::new(next.state().clone()),
+                before: prior.candidate_arc(),
+                after: next.candidate_arc(),
             },
         );
     }

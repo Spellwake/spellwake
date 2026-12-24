@@ -297,7 +297,7 @@ fn one_ability_component_removes_printed_abilities_then_grants_its_own_keywords(
 #[test]
 fn removing_a_live_keyword_generator_recomputes_grants_on_other_creatures() {
     let mut generator = Program::artifact(None, vec![]);
-    generator.continuous = Some(StaticContinuousAbility::Battlefield {
+    generator.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(1),
         selector: PermanentSelector {
             required_supertypes: std::collections::BTreeSet::new(),
@@ -308,7 +308,7 @@ fn removing_a_live_keyword_generator_recomputes_grants_on_other_creatures() {
         parts: StaticParts(vec![StaticPart::Abilities(AbilityChange::grant_keywords(
             [Vigilance],
         ))]),
-    });
+    }));
     let game = world(
         vocabulary(),
         vec![

@@ -534,7 +534,7 @@ fn body(change: CreatureTypeTextChange, value: &mut ExecutableBody) {
             body(change, option);
         }
     }
-    match &mut value.target {
+    match &mut *value.target {
         crate::program::BodyTarget::Object { filter, .. } => {
             filter.rewrite_creature_type(change.from, change.to);
         }
@@ -1249,7 +1249,7 @@ pub(crate) fn rewrite_body_color_words(
             rewrite_body_color_words(from, to, option);
         }
     }
-    match &mut body.target {
+    match &mut *body.target {
         crate::program::BodyTarget::Object { filter, .. } => {
             filter.rewrite_color_word(from, to);
         }
@@ -1435,7 +1435,8 @@ pub(super) fn apply_word_change(change: &WordTextChange, object: &mut ObjectChar
             for ability in object
                 .printed_text
                 .continuous
-                .iter_mut()
+                .as_deref_mut()
+                .into_iter()
                 .chain(&mut object.printed_text.additional_battlefield_abilities)
             {
                 ability.rewrite_color_word_in_rule(Some(*from), *to);
@@ -1467,7 +1468,8 @@ pub(super) fn apply_word_change(change: &WordTextChange, object: &mut ObjectChar
             for ability in object
                 .printed_text
                 .continuous
-                .iter_mut()
+                .as_deref_mut()
+                .into_iter()
                 .chain(&mut object.printed_text.additional_battlefield_abilities)
             {
                 ability.rewrite_color_word_in_rule(None, *to);
@@ -1508,7 +1510,8 @@ pub(super) fn apply_word_change(change: &WordTextChange, object: &mut ObjectChar
             for ability in object
                 .printed_text
                 .continuous
-                .iter_mut()
+                .as_deref_mut()
+                .into_iter()
                 .chain(&mut object.printed_text.additional_battlefield_abilities)
             {
                 if let StaticContinuousAbility::Battlefield {
@@ -1531,7 +1534,7 @@ pub(super) fn apply_word_change(change: &WordTextChange, object: &mut ObjectChar
         WordTextChange::ReplaceTextBox(snapshot) => {
             let source = object.abilities.source;
             let card = object.abilities.card;
-            object.printed_text = snapshot.printed_text.clone();
+            *object.printed_text = snapshot.printed_text.clone();
             object.keywords = snapshot.keywords.clone();
             object.toxic_value = snapshot.toxic_value.clone();
             object.abilities = snapshot.abilities.clone();
@@ -1561,7 +1564,7 @@ pub(super) fn apply_word_change(change: &WordTextChange, object: &mut ObjectChar
                 object
                     .printed_text
                     .additional_battlefield_abilities
-                    .push(c.clone());
+                    .push(c.as_ref().clone());
             }
             object.printed_text.additional_battlefield_abilities.extend(
                 snapshot
@@ -1648,7 +1651,7 @@ pub(super) fn apply_word_change(change: &WordTextChange, object: &mut ObjectChar
         }
     }
     if let Some(StaticContinuousAbility::Battlefield { selector, .. }) =
-        &mut object.printed_text.continuous
+        object.printed_text.continuous.as_deref_mut()
     {
         rewrite_selector_word_change(change, selector);
     }
@@ -1900,7 +1903,8 @@ fn printed(change: CreatureTypeTextChange, text: &mut PrintedText) {
     }
     for ability in text
         .continuous
-        .iter_mut()
+        .as_deref_mut()
+        .into_iter()
         .chain(&mut text.additional_battlefield_abilities)
     {
         ability.rewrite_creature_type_in_rule(change);
@@ -1999,7 +2003,8 @@ fn printed(change: CreatureTypeTextChange, text: &mut PrintedText) {
     }
     for ability in text
         .continuous
-        .iter_mut()
+        .as_deref_mut()
+        .into_iter()
         .chain(&mut text.additional_battlefield_abilities)
     {
         let StaticContinuousAbility::Battlefield {
@@ -2017,7 +2022,7 @@ fn printed(change: CreatureTypeTextChange, text: &mut PrintedText) {
         static_source_condition(change, cond);
     }
     if let Some(StaticContinuousAbility::CharacteristicDefining { parts, .. }) =
-        &mut text.continuous
+        text.continuous.as_deref_mut()
     {
         for part in &mut parts.0 {
             match part {

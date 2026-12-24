@@ -263,7 +263,7 @@ fn price_pages_cover_modifiers_multikicker_and_ai_cost_options() {
         Program::creature(Some(ManaCost::free()), 2.into(), 2.into(), BTreeSet::new()),
         "Life Discounter",
     );
-    life_disc.continuous = Some(StaticContinuousAbility::CostModifier {
+    life_disc.continuous = Some(Box::new(StaticContinuousAbility::CostModifier {
         id: StaticAbilityId(0),
         modifier: SpellCostModifier::OptionalPayLifeColorDiscount {
             filter: Box::new(ObjectFilter::any()),
@@ -271,7 +271,7 @@ fn price_pages_cover_modifiers_multikicker_and_ai_cost_options() {
             color: ManaType::Black,
             only_reduce_color: None,
         },
-    });
+    }));
     let chorus = compile(vec![face(
         "Chorus of the Conclave",
         "Creature — Dryad",

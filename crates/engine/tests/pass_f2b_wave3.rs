@@ -87,7 +87,7 @@ fn source_entry_basic_land_type_grants_chosen_land_subtype_to_controlled_lands()
     if let ProgramKind::Permanent(def) = &mut realmwright.kind {
         def.entry_tap = Some(EntryTap::ChooseBasicLandType);
     }
-    realmwright.continuous = Some(StaticContinuousAbility::Battlefield {
+    realmwright.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(1),
         selector: PermanentSelector {
             controller: ControllerSelector::SourceController,
@@ -102,7 +102,7 @@ fn source_entry_basic_land_type_grants_chosen_land_subtype_to_controlled_lands()
                 StaticLandSubtypeOperand::SourceEntryBasicLandType,
             ),
         })]),
-    });
+    }));
 
     let forest = Program::new(
         BTreeSet::from([CardType::Land]),
@@ -163,7 +163,7 @@ fn entry_tap_choose_options_gates_named_siege_modes() {
         def.entry_tap = Some(EntryTap::ChooseOptions(&["Abzan", "Mardu"]));
     }
     // Option 0 ("Abzan"): creatures you control get +2/+2.
-    siege.continuous = Some(StaticContinuousAbility::Battlefield {
+    siege.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(1),
         selector: PermanentSelector {
             controller: ControllerSelector::SourceController,
@@ -174,7 +174,7 @@ fn entry_tap_choose_options_gates_named_siege_modes() {
             power: NumericExpression::Literal(2.into()),
             toughness: NumericExpression::Literal(2.into()),
         })]),
-    });
+    }));
     siege.static_conditions.insert(
         StaticAbilityId(1),
         spellwake_engine::toolbox::ConditionExpr::source_entry_option(0),
@@ -245,7 +245,7 @@ fn combat_selector_blocking_or_blocked_by_source_grants_lifelink_only_to_engaged
     // Alms Beast: 6/6 with Haste; creatures blocking or blocked by ~ have lifelink.
     let mut alms_beast = Program::creature(None, 6.into(), 6.into(), BTreeSet::new());
     alms_beast.printed_keywords.insert(KeywordAbility::Haste);
-    alms_beast.continuous = Some(StaticContinuousAbility::Battlefield {
+    alms_beast.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(1),
         selector: PermanentSelector {
             required_types: BTreeSet::from([CardType::Creature]),
@@ -255,7 +255,7 @@ fn combat_selector_blocking_or_blocked_by_source_grants_lifelink_only_to_engaged
         parts: StaticParts(vec![StaticPart::Abilities(AbilityChange::grant_keywords(
             [KeywordAbility::Lifelink],
         ))]),
-    });
+    }));
 
     let blocker = Program::creature(None, 3.into(), 3.into(), BTreeSet::new());
     let bystander = Program::creature(None, 2.into(), 2.into(), BTreeSet::new());

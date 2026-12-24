@@ -68,7 +68,7 @@ fn planar_fixture(
         program: Program::creature(None, 3.into(), 3.into(), std::collections::BTreeSet::new()),
     });
     let source = &mut cards.last_mut().unwrap().program;
-    source.continuous = modifiers.pop();
+    source.continuous = modifiers.pop().map(Box::new);
     source.additional_battlefield_abilities = modifiers;
     let planar = if with_planes {
         let deck = [5, 7, 6]

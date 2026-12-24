@@ -4573,8 +4573,7 @@ impl EffectWindow {
                 .any(|p| {
                     entry_counters::definition_or_token_matches(p, |definition| {
                         definition.triggered.iter().any(|trigger| {
-                            matches!(
-                                trigger.body.target,
+                            matches!(*trigger.body.target,
                                 BodyTarget::Object {
                                     zone: TargetZone::RecentlyDiscardedOrFromLibrary,
                                     ..
@@ -4629,7 +4628,7 @@ impl EffectWindow {
                 .any(entry_counters::needs_cast_history)
                 .then(CastTurnHistory::default),
             spell_cast_positions: programs.values().any(|program| entry_counters::definition_or_token_matches(program, |p| {
-                matches!(&p.kind, ProgramKind::Spell(spell) if matches!(spell.body.target,
+                matches!(&p.kind, ProgramKind::Spell(spell) if matches!(*spell.body.target,
                     BodyTarget::Spell { filter, .. } if filter.ordinal_this_turn.is_some()))
             })).then(SpellCastPositions::default),
             spell_ordinals:programs.values().any(|p|entry_counters::definition_or_token_matches(p,|p|
@@ -4637,7 +4636,7 @@ impl EffectWindow {
             )).then(BTreeMap::new),
             departed_attack_defenders:programs.values().any(|program| entry_counters::definition_or_token_matches(program,|definition|
                 definition.triggered.iter().any(|trigger|trigger.body.instructions.iter().any(|op| matches!(op, Instruction::MutateObject(spec) if matches!(spec.op, crate::toolbox::ObjectMutation::Myriad))) || trigger.condition.event.any_leaf(&mut |ev| matches!(ev,crate::program::TriggerEvent::Attacks { mode: crate::program::AttackTriggerMode::OpponentsAtController { minimum: 2, .. } | crate::program::AttackTriggerMode::FirstThisTurn { highest_life: true }, .. })))
-                || definition.continuous.iter().chain(definition.additional_battlefield_abilities.iter()).any(|ab| {
+                || definition.continuous.as_deref().into_iter().chain(definition.additional_battlefield_abilities.iter()).any(|ab| {
                     matches!(
                         ab,
                         crate::characteristics::StaticContinuousAbility::Battlefield { parts, .. }
@@ -6312,7 +6311,7 @@ impl EffectWindow {
                                 .printed_text
                                 .additional_battlefield_abilities
                                 .iter()
-                                .chain(spell.printed_text.continuous.iter())
+                                .chain(spell.printed_text.continuous.as_deref())
                                 .any(|ab| {
                                     let crate::characteristics::StaticContinuousAbility::Battlefield {
                                         id,
@@ -6502,7 +6501,8 @@ impl EffectWindow {
             source
                 .printed_text
                 .continuous
-                .iter()
+                .as_deref()
+                .into_iter()
                 .chain(&source.printed_text.additional_battlefield_abilities)
                 .any(|ability| {
                     let active = source.abilities.continuous == Some(ability.id())
@@ -6711,7 +6711,7 @@ impl EffectWindow {
             || ((waiting.body.triggered_modes().is_some() || has_fixed_clauses)
                 != selected.is_some())
             || (selected.is_none()
-                && match waiting.body.target {
+                && match *waiting.body.target {
                     BodyTarget::None => !actual.targets().targets().is_empty(),
                     BodyTarget::MultiTarget(_) => false,
                     _ => {
@@ -7511,16 +7511,14 @@ impl EffectWindow {
                             )
                     }
                     crate::program::SourceZoneFilter::TargetPlayerHand => {
-                        matches!(
-                            active.target,
+                        matches!(active.target,
                             Some(TargetRef::Player(seat)) if card.zone() == ObjectZone::Hand(seat)
                         ) || self
                             .resolving_player(crate::program::ResolvingPlayer::TargetPlayer)
                             .is_ok_and(|seat| card.zone() == ObjectZone::Hand(seat))
                     }
                     crate::program::SourceZoneFilter::TargetPlayerGraveyard => {
-                        matches!(
-                            active.target,
+                        matches!(active.target,
                             Some(TargetRef::Player(seat)) if card.zone() == ObjectZone::Graveyard(seat)
                         ) || self
                             .resolving_player(crate::program::ResolvingPlayer::TargetPlayer)
@@ -13068,7 +13066,8 @@ impl EffectWindow {
             p.zone == ObjectZone::Battlefield
                 && p.printed_text
                     .continuous
-                    .iter()
+                    .as_deref()
+                    .into_iter()
                     .chain(&p.printed_text.additional_battlefield_abilities)
                     .any(|ab| {
                         (p.abilities.continuous == Some(ab.id())
@@ -16227,7 +16226,8 @@ impl EffectWindow {
             permanent
                 .printed_text
                 .continuous
-                .iter()
+                .as_deref()
+                .into_iter()
                 .chain(&permanent.printed_text.additional_battlefield_abilities)
                 .any(|ability| {
                     let active = permanent.abilities.continuous == Some(ability.id())
@@ -16271,7 +16271,8 @@ impl EffectWindow {
             permanent
                 .printed_text
                 .continuous
-                .iter()
+                .as_deref()
+                .into_iter()
                 .chain(&permanent.printed_text.additional_battlefield_abilities)
                 .filter_map(move |ability| {
                     if !is_battlefield && !is_active_plane {
@@ -17267,7 +17268,7 @@ impl EffectWindow {
                 prog.spell_subtypes.clone(),
                 prog.defined_colors(),
                 matches!(
-                    prog.permanent().and_then(|perm| perm.attachment),
+                    prog.permanent().and_then(|perm| perm.attachment.as_ref()),
                     Some(crate::attachment::AttachmentKind::Aura(_))
                 ),
             )
@@ -17823,7 +17824,8 @@ impl EffectWindow {
                 for rule in src_view
                     .printed_text
                     .continuous
-                    .iter()
+                    .as_deref()
+                    .into_iter()
                     .chain(&src_view.printed_text.additional_battlefield_abilities)
                 {
                     if let crate::characteristics::StaticContinuousAbility::CastPermission {
@@ -19030,7 +19032,7 @@ impl EffectWindow {
                 .get(&entry.id())
                 .and_then(StackPayload::body)
                 .is_some_and(|body| {
-                    body.target == BodyTarget::None
+                    *body.target == BodyTarget::None
                         || body.target.is_multi_target()
                         || body
                             .permanent_target_bounds()
@@ -20119,7 +20121,7 @@ impl EffectWindow {
                         granted_attachment: Some(crate::attachment::AttachmentKind::Aura(enchant)),
                         ..
                     },
-                ) => Some(*enchant),
+                ) => Some(**enchant),
                 _ => None,
             })
         });
@@ -21470,14 +21472,14 @@ impl EffectWindow {
         let body = self
             .stack_body(entry.id())
             .ok_or(EffectError::InconsistentProgram)?;
-        if body.target == same_name_ability_target()
+        if *body.target == same_name_ability_target()
             && !matches!(entry.kind(), StackKind::ActivatedAbility { source }
                 if self.target_shares_ability_source_name(source.id(), target, current))
             && !matches!(entry.kind(), StackKind::TriggeredAbility { .. })
         {
             return Ok(false);
         }
-        if matches!(body.target, BodyTarget::Object { zone: TargetZone::Battlefield, filter } if filter.excludes_ability_source())
+        if matches!(*body.target, BodyTarget::Object { zone: TargetZone::Battlefield, filter } if filter.excludes_ability_source())
             && matches!((target,entry.kind()),(TargetRef::Object(id), StackKind::ActivatedAbility {source} | StackKind::TriggeredAbility {source}) if source.id() == id)
         {
             return Ok(false);
@@ -21587,7 +21589,7 @@ impl EffectWindow {
             related_player: None,
         };
         let protection = protection::ProtectionSource::from(spell).with_controller(actor);
-        if let BodyTarget::MultiTarget(spec) = &body.target {
+        if let BodyTarget::MultiTarget(spec) = &*body.target {
             return self.multi_target_slot_domains(
                 spec,
                 actor,
@@ -21611,11 +21613,11 @@ impl EffectWindow {
                 }
             })
             .collect();
-        if clauses.is_empty() && body.target != BodyTarget::None {
+        if clauses.is_empty() && *body.target != BodyTarget::None {
             clauses.push(body);
         }
         let mut slots = Vec::new();
-        let first_types = clauses.first().and_then(|c| match &c.target {
+        let first_types = clauses.first().and_then(|c| match &*c.target {
             BodyTarget::Object {
                 filter: crate::program::ObjectFilter::Clause(f),
                 ..
@@ -21626,7 +21628,7 @@ impl EffectWindow {
             let mut bound;
             let clause = if let Some(x) = chosen_x {
                 bound = clause.clone();
-                bound.target = bound
+                *bound.target = bound
                     .target
                     .with_chosen_x(u32::try_from(x.to_usize().unwrap_or(0)).unwrap_or(u32::MAX));
                 &bound
@@ -21934,7 +21936,7 @@ impl EffectWindow {
             && !matches!(target, TargetRef::Object(id) if evaluated.get(id).is_some_and(|object| {
                 object.controller == Some(controller)
                     && (object.has_type(ability.host_type())
-                        || matches!(body.target, BodyTarget::Object { .. }))
+                        || matches!(*body.target, BodyTarget::Object { .. }))
             }))
         {
             return false;
@@ -21943,7 +21945,7 @@ impl EffectWindow {
             && let crate::toolbox::PlayerMutation::BindResolutionX(x_expr) = &spec.op
             && x_expr.is_world_evaluable()
         {
-            let needs_x = match &body.target {
+            let needs_x = match &*body.target {
                 BodyTarget::Object { filter, .. } => {
                     filter.has_mana_value_at_most_x() || filter.has_power_at_most_x()
                 }
@@ -23074,13 +23076,15 @@ impl EffectWindow {
             .flags
             .contains(ObjectFilterFlags::HAS_ENCHANT_CREATURE)
             && !matches!(
-                p.attachment_kind,
-                Some(crate::attachment::AttachmentKind::Aura(
+                p.attachment_kind
+                    .as_ref()
+                    .and_then(crate::attachment::AttachmentKind::aura_restriction),
+                Some(
                     crate::attachment::EnchantRestriction::Creature
                         | crate::attachment::EnchantRestriction::NonblackCreature
                         | crate::attachment::EnchantRestriction::CreatureYouControl
                         | crate::attachment::EnchantRestriction::CreatureAnOpponentControls
-                ))
+                )
             )
         {
             return false;
@@ -30478,14 +30482,12 @@ impl EffectWindow {
                 if card.zone() == ObjectZone::Exile {
                     linked_counter_sources.insert(card.id());
                 }
-                let Some(Program {
-                    continuous:
-                        Some(crate::characteristics::StaticContinuousAbility::CharacteristicDefining {
-                            parts,
-                            ..
-                        }),
+                let Some(crate::characteristics::StaticContinuousAbility::CharacteristicDefining {
+                    parts,
                     ..
-                }) = self.copiable_program(card.id())
+                }) = self
+                    .copiable_program(card.id())
+                    .and_then(|p| p.continuous.as_deref())
                 else {
                     continue;
                 };
@@ -30537,7 +30539,8 @@ impl EffectWindow {
         };
         program
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(&program.additional_battlefield_abilities)
             .any(|rule| {
                 matches!(
@@ -30582,7 +30585,8 @@ impl EffectWindow {
                 };
                 perm.printed_text
                     .continuous
-                    .iter()
+                    .as_deref()
+                    .into_iter()
                     .chain(&perm.printed_text.additional_battlefield_abilities)
                     .any(|rule| {
                         if !(perm.abilities.continuous == Some(rule.id())

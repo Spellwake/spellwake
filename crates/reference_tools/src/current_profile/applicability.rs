@@ -308,7 +308,7 @@ native!(ExecutableBody, self, {
         use spellwake_engine::program::{
             AnyTargetKind, BodyTarget, ObjectFilter, SpellFilter, TargetZone,
         };
-        match &self.target {
+        match &*self.target {
             BodyTarget::None | BodyTarget::Player { .. } | BodyTarget::MultiTarget(_) => false,
             BodyTarget::Object { zone, filter } => match zone {
                 TargetZone::Battlefield => {
@@ -401,7 +401,7 @@ native!(ExecutableBody, self, {
                 )
                 && matches!(spec.destination, spellwake_engine::toolbox::ZoneDest::Hand)
                 && spec.shuffle_library.is_none()
-                && self.target != spellwake_engine::program::BodyTarget::SINGLE_OWN_GRAVEYARD_CARD)
+                && *self.target != spellwake_engine::program::BodyTarget::SINGLE_OWN_GRAVEYARD_CARD)
                 || (matches!(
                     &spec.source,
                     spellwake_engine::toolbox::ObjectQuery::ZoneScan {
@@ -451,7 +451,7 @@ native!(ExecutableBody, self, {
                 }
                 spellwake_engine::toolbox::ContinuousPayload::TargetPreventionShield { .. } => {
                     if matches!(
-                        self.target,
+                        *self.target,
                         spellwake_engine::program::BodyTarget::Player {
                             opponents_only: false
                         } | spellwake_engine::program::BodyTarget::AnyTarget(
@@ -611,7 +611,7 @@ native!(TriggeredAbility, self, {
         TriggerFromZone, TriggerKeywordEvent, TriggerPlayerScope,
     };
     if matches!(
-        &self.condition.event,
+        &*self.condition.event,
         TriggerEvent::SpellCast { filter, self_cast: false, .. }
             if *filter == SpellFilter::historic() || *filter == SpellFilter::colorless()
     ) {
@@ -632,7 +632,7 @@ native!(TriggeredAbility, self, {
             || matches!(filter, ObjectFilter::Clause(c) if c.controller == ControllerFilter::You && !c.any_types.is_empty() && c.any_types != CardTypeMask::CREATURE)
             || matches!(filter, ObjectFilter::Either(a, b) if a.source_relation == SourceRelation::SelfObject && b.controller == ControllerFilter::You && !b.any_types.is_empty())
     };
-    let excluded = match &self.condition.event {
+    let excluded = match &*self.condition.event {
         TriggerEvent::CountersChanged {
             kind:
                 CounterTriggerKind::PlusOnePlaced {
@@ -660,7 +660,7 @@ native!(TriggeredAbility, self, {
             cast_origin: Some(_),
             ..
         } if !matches!(
-            self.condition.event,
+            *self.condition.event,
             TriggerEvent::Enters {
                 cast_origin: Some(spellwake_engine::program::CastEntryKind::Cast { .. }),
                 ..
@@ -911,7 +911,9 @@ native!(Program, self, {
     if !self.additional_battlefield_abilities.is_empty() {
         return Err(ApplicabilityError);
     }
-    self.continuous.check_current10()?;
+    if let Some(continuous) = self.continuous.as_deref() {
+        continuous.check_current10()?;
+    }
     abilities(&self.activated, &self.triggered)
 });
 native!(PrintedText, self, {
@@ -940,7 +942,9 @@ native!(PrintedText, self, {
     if !self.additional_battlefield_abilities.is_empty() {
         return Err(ApplicabilityError);
     }
-    self.continuous.check_current10()?;
+    if let Some(continuous) = self.continuous.as_deref() {
+        continuous.check_current10()?;
+    }
     abilities(&self.activated, &self.triggered)
 });
 native!(GameSeed, self, {

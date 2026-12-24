@@ -87,7 +87,7 @@ pub(super) fn lantern(card: &InventoryCard, profile: Profile) -> Option<Program>
         id: spellwake_engine::mana::ManaAbilityId(0),
         output: basic_lands::mana_output("one mana of any color")?,
     });
-    program.continuous = Some(StaticContinuousAbility::Battlefield {
+    program.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(1),
         selector: PermanentSelector {
             controller: ControllerSelector::SourceController,
@@ -95,7 +95,7 @@ pub(super) fn lantern(card: &InventoryCard, profile: Profile) -> Option<Program>
             ..PermanentSelector::default()
         },
         parts: StaticParts(vec![StaticPart::GrantAnyColorMana]),
-    });
+    }));
     Some(program)
 }
 
@@ -119,7 +119,7 @@ pub(super) fn compile(
         _ => return None,
     };
     let mut program = ordinary_creature(card, vocabulary, profile, Some("")).ok()?;
-    program.continuous = Some(StaticContinuousAbility::Battlefield {
+    program.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(1),
         selector: PermanentSelector {
             controller,
@@ -132,6 +132,6 @@ pub(super) fn compile(
             ..PermanentSelector::default()
         },
         parts: StaticParts(vec![StaticPart::GrantAnyColorMana]),
-    });
+    }));
     Some(program)
 }

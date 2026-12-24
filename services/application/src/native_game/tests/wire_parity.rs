@@ -390,10 +390,10 @@ fn discard_special_action_round_trips_and_executes_circling_vultures() {
     let vocab = synthetic_vocabulary();
     let mut vultures =
         Program::creature(Some(ManaCost::free()), 3.into(), 2.into(), BTreeSet::new());
-    vultures.continuous = Some(StaticContinuousAbility::Modifier {
+    vultures.continuous = Some(Box::new(StaticContinuousAbility::Modifier {
         id: StaticAbilityId(1),
         rule: StaticModifierRule::DiscardFromHandAnyTimeAsInstant,
-    });
+    }));
     let state = synthetic_state(
         vec![card(1, A, ObjectDestination::Hand, vultures)],
         Arc::clone(&vocab),
@@ -1312,14 +1312,14 @@ fn wave7_winter_orb_untap_keep_tapped_projects_constraints_and_bot_never_stalls(
         }),
         vec![],
     );
-    winter_orb.continuous = Some(StaticContinuousAbility::UntapRule {
+    winter_orb.continuous = Some(Box::new(StaticContinuousAbility::UntapRule {
         id: StaticAbilityId(1),
         rule: spellwake_engine::characteristics::StaticUntapRule::UntapCap {
             player: spellwake_engine::program::PlayerRelation::AnyParticipant,
             max: 1,
             filter: Box::new(spellwake_engine::program::ObjectFilter::land()),
         },
-    });
+    }));
 
     let mut state = synthetic_state(
         vec![
@@ -1481,14 +1481,14 @@ fn wave7_b1_special_actions_wire_codec_and_legal_surface_parity() {
         2.into(),
         BTreeSet::new(),
     );
-    arbiter.continuous = Some(StaticContinuousAbility::IgnorableStatic {
+    arbiter.continuous = Some(Box::new(StaticContinuousAbility::IgnorableStatic {
         id: StaticAbilityId(42),
         payer: spellwake_engine::program::PlayerRelation::AnyParticipant,
         cost: Box::new(spellwake_engine::activated::ExtraActivationCost::PayMana(
             ManaCost::generic(2.into()),
         )),
         inner: vec![],
-    });
+    }));
     let forest = || {
         Program::land(
             BTreeSet::from([LandType::Forest]),
@@ -1659,14 +1659,14 @@ fn wave7_four_player_commander_multi_archetype_full_stack_soak() {
         }),
         vec![],
     );
-    winter_orb.continuous = Some(StaticContinuousAbility::UntapRule {
+    winter_orb.continuous = Some(Box::new(StaticContinuousAbility::UntapRule {
         id: StaticAbilityId(1),
         rule: spellwake_engine::characteristics::StaticUntapRule::UntapCap {
             player: spellwake_engine::program::PlayerRelation::AnyParticipant,
             max: 1,
             filter: Box::new(spellwake_engine::program::ObjectFilter::land()),
         },
-    });
+    }));
 
     let archetypes = [
         (A, LandType::Forest, ManaType::Green),

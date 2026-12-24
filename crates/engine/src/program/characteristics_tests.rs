@@ -151,7 +151,8 @@ fn color_parts_and_indicators_have_strict_context_and_five_color_admission() {
                 StaticColorOperand::SourceCurrentColors,
             ))],
         );
-        let StaticContinuousAbility::Battlefield { selector, .. } = p.continuous.as_mut().unwrap()
+        let StaticContinuousAbility::Battlefield { selector, .. } =
+            p.continuous.as_deref_mut().unwrap()
         else {
             panic!("ordinary static fixture");
         };
@@ -732,7 +733,7 @@ fn static_program(
         unreachable!()
     };
     definition.casting_cost = Some(ManaCost::free());
-    value.continuous = Some(StaticContinuousAbility::Battlefield {
+    value.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(1),
         selector: PermanentSelector {
             required_types: required.iter().copied().collect(),
@@ -740,7 +741,7 @@ fn static_program(
             ..PermanentSelector::default()
         },
         parts: StaticParts(parts),
-    });
+    }));
     value
 }
 #[test]

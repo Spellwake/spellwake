@@ -345,7 +345,7 @@ fn controller_static() -> Program {
         controller: ControllerSelector::SourceController,
         ..PermanentSelector::default()
     };
-    source.continuous = Some(StaticContinuousAbility::Battlefield {
+    source.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(1),
         selector: PermanentSelector {
             required_supertypes: std::collections::BTreeSet::new(),
@@ -360,7 +360,7 @@ fn controller_static() -> Program {
                 toughness: NumericExpression::count(count),
             }),
         ]),
-    });
+    }));
     source
 }
 

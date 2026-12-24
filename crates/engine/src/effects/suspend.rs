@@ -516,12 +516,12 @@ impl EffectWindow {
             .copiable_program(card.id())
             .ok_or(EffectError::InconsistentProgram)?;
         let aura_or_equipment = (matches!(
-            program.permanent().and_then(|p| p.attachment),
+            program.permanent().and_then(|p| p.attachment.as_ref()),
             Some(crate::attachment::AttachmentKind::Aura(_))
         ) && prospective.has_type(CardType::Enchantment))
             || (prospective.has_type(CardType::Artifact)
-                && program.permanent().and_then(|p| p.attachment)
-                    == Some(crate::attachment::AttachmentKind::Equipment));
+                && program.permanent().and_then(|p| p.attachment.as_ref())
+                    == Some(&crate::attachment::AttachmentKind::Equipment));
         let cast_program = if card.face_down().is_some() {
             None
         } else {
@@ -666,7 +666,7 @@ impl EffectWindow {
                     .chain(spec.additional.iter())
                     .enumerate()
                 {
-                    let targets = if body.target == BodyTarget::None {
+                    let targets = if *body.target == BodyTarget::None {
                         None
                     } else {
                         Some(self.trigger_target_domain(body, caster, Some(&source))?)
@@ -838,8 +838,8 @@ impl EffectWindow {
         };
         let alternative_targetless = overload.is_some();
         let target = match &program.kind {
-            ProgramKind::Spell(spell) => spell.body.target.clone(),
-            ProgramKind::Permanent(p) => match p.attachment {
+            ProgramKind::Spell(spell) => spell.body.target.as_ref().clone(),
+            ProgramKind::Permanent(p) => match &p.attachment {
                 Some(crate::attachment::AttachmentKind::Aura(quality)) => quality.target(),
                 _ => BodyTarget::None,
             },
@@ -895,9 +895,9 @@ impl EffectWindow {
             };
             let mut options = self.trigger_target_domain(&body, caster, Some(&source))?;
             if let Some(crate::attachment::AttachmentKind::Aura(quality)) =
-                program.permanent().and_then(|p| p.attachment)
+                program.permanent().and_then(|p| p.attachment.as_ref())
             {
-                options.retain(|&t| self.aura_target_legal(quality, t, caster, &evaluated));
+                options.retain(|&t| self.aura_target_legal(**quality, t, caster, &evaluated));
             }
             if options.is_empty() && !alternative_targetless {
                 return Ok(None);

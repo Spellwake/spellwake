@@ -1117,7 +1117,7 @@ fn build_custom_token_definition(
         .chain(abilities.iter().flat_map(|f| f.keywords.iter()))
         .any(|kw| kw.kind == v2::KeywordKind::Enchant);
     let attachment = if is_aura && !has_explicit_enchant {
-        Some(AttachmentKind::Aura(EnchantRestriction::Permanent))
+        Some(AttachmentKind::aura(EnchantRestriction::Permanent))
     } else if artifact_subtypes.contains(&ArtifactSubtype::Equipment) {
         Some(AttachmentKind::Equipment)
     } else if artifact_subtypes.contains(&ArtifactSubtype::Fortification) {
@@ -1225,7 +1225,7 @@ fn build_custom_token_definition(
                         })]),
                     };
                     if program.continuous.is_none() {
-                        program.continuous = Some(stat);
+                        program.continuous = Some(Box::new(stat));
                     } else {
                         program.additional_battlefield_abilities.push(stat);
                     }
@@ -1296,7 +1296,7 @@ fn build_custom_token_definition(
         program.mana.extend(granted.mana);
         for stat in granted.statics {
             if program.continuous.is_none() {
-                program.continuous = Some(stat);
+                program.continuous = Some(Box::new(stat));
             } else {
                 program.additional_battlefield_abilities.push(stat);
             }
@@ -1332,11 +1332,8 @@ fn lower_attached_aura_token(
     let aura_restriction = definition
         .program()
         .permanent()
-        .and_then(|perm| perm.attachment)
-        .and_then(|att| match att {
-            AttachmentKind::Aura(restriction) => Some(restriction),
-            _ => None,
-        });
+        .and_then(|perm| perm.attachment.as_ref())
+        .and_then(AttachmentKind::aura_restriction);
     let Some(aura_restriction) = aura_restriction else {
         return Err(LoweringError::Unsupported("v2:token-non-aura-attached"));
     };
@@ -1356,7 +1353,7 @@ fn lower_attached_aura_token(
         ));
     }
     if atoms::is_player_subject(host_subj) {
-        if aura_restriction != spellwake_engine::attachment::EnchantRestriction::Player {
+        if *aura_restriction != spellwake_engine::attachment::EnchantRestriction::Player {
             return Err(LoweringError::Unsupported("v2:token-non-aura-attached"));
         }
         let player_host = atoms::lower_subject_to_player_selector(host_subj, acc, ctx)?;
@@ -2802,13 +2799,13 @@ fn build_predefined_token_program(
                 Box::new(NumericExpression::Eval(Box::new(types_count))),
                 Box::new(NumericExpression::Literal(1.into())),
             );
-            p.continuous = Some(StaticContinuousAbility::CharacteristicDefining {
+            p.continuous = Some(Box::new(StaticContinuousAbility::CharacteristicDefining {
                 id: StaticAbilityId(1),
                 parts: DefiningParts(vec![DefiningPart::PowerToughness {
                     power: Some(Box::new(power_expr)),
                     toughness: Some(Box::new(toughness_expr)),
                 }]),
-            });
+            }));
             let name = EnglishCardName::new("Tarmogoyf".to_string())
                 .map_err(|_| LoweringError::Unsupported("v2:predefined-token-name-invalid"))?;
             Ok((p, TokenName::Specified(name)))
@@ -3405,34 +3402,34 @@ fn build_role_token_program(kind: v2::PredefinedToken) -> LowerResult<(Program, 
 
     let role_name = match kind {
         v2::PredefinedToken::CursedRole => {
-            p.continuous = Some(StaticContinuousAbility::Battlefield {
+            p.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
                 id: StaticAbilityId(1),
                 selector: attached_sel,
                 parts: StaticParts(vec![StaticPart::SetPT(plus_one_pair)]),
-            });
+            }));
             "Cursed"
         }
         v2::PredefinedToken::MonsterRole => {
-            p.continuous = Some(StaticContinuousAbility::Battlefield {
+            p.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
                 id: StaticAbilityId(1),
                 selector: attached_sel,
                 parts: StaticParts(vec![
                     StaticPart::ModifyPT(plus_one_pair),
                     StaticPart::Abilities(AbilityChange::grant_keywords([KeywordAbility::Trample])),
                 ]),
-            });
+            }));
             "Monster"
         }
         v2::PredefinedToken::RoyalRole => {
             let ward = TriggeredAbility::ward(TriggeredAbilityId(1), ManaCost::generic(1.into()));
-            p.continuous = Some(StaticContinuousAbility::Battlefield {
+            p.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
                 id: StaticAbilityId(1),
                 selector: attached_sel,
                 parts: StaticParts(vec![
                     StaticPart::ModifyPT(plus_one_pair),
                     StaticPart::GrantTrigger(Box::new(ward)),
                 ]),
-            });
+            }));
             "Royal"
         }
         v2::PredefinedToken::SorcererRole => {
@@ -3448,22 +3445,22 @@ fn build_role_token_program(kind: v2::PredefinedToken) -> LowerResult<(Program, 
                     )))],
                 ),
             };
-            p.continuous = Some(StaticContinuousAbility::Battlefield {
+            p.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
                 id: StaticAbilityId(1),
                 selector: attached_sel,
                 parts: StaticParts(vec![
                     StaticPart::ModifyPT(plus_one_pair),
                     StaticPart::GrantTrigger(Box::new(scry_trig)),
                 ]),
-            });
+            }));
             "Sorcerer"
         }
         v2::PredefinedToken::WickedRole => {
-            p.continuous = Some(StaticContinuousAbility::Battlefield {
+            p.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
                 id: StaticAbilityId(1),
                 selector: attached_sel,
                 parts: StaticParts(vec![StaticPart::ModifyPT(plus_one_pair)]),
-            });
+            }));
             p.triggered.push(TriggeredAbility {
                 id: TriggeredAbilityId(1),
                 condition: TriggerSpec::new(TriggerEvent::Dies {
@@ -3508,11 +3505,11 @@ fn build_role_token_program(kind: v2::PredefinedToken) -> LowerResult<(Program, 
                     )))],
                 ),
             };
-            p.continuous = Some(StaticContinuousAbility::Battlefield {
+            p.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
                 id: StaticAbilityId(1),
                 selector: attached_sel,
                 parts: StaticParts(vec![StaticPart::GrantTrigger(Box::new(attack_trig))]),
-            });
+            }));
             "Young Hero"
         }
         v2::PredefinedToken::VirtuousRole => {
@@ -3525,14 +3522,14 @@ fn build_role_token_program(kind: v2::PredefinedToken) -> LowerResult<(Program, 
                 multiplier: 1.into(),
                 offset: 0.into(),
             };
-            p.continuous = Some(StaticContinuousAbility::Battlefield {
+            p.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
                 id: StaticAbilityId(1),
                 selector: attached_sel,
                 parts: StaticParts(vec![StaticPart::ModifyPT(NumericPair {
                     power: ench_count.clone(),
                     toughness: ench_count,
                 })]),
-            });
+            }));
             "Virtuous"
         }
         v2::PredefinedToken::QuestingRole => {
@@ -3568,7 +3565,7 @@ fn build_role_token_program(kind: v2::PredefinedToken) -> LowerResult<(Program, 
                     ))],
                 ),
             };
-            p.continuous = Some(StaticContinuousAbility::Battlefield {
+            p.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
                 id: StaticAbilityId(1),
                 selector: attached_sel,
                 parts: StaticParts(vec![
@@ -3590,7 +3587,7 @@ fn build_role_token_program(kind: v2::PredefinedToken) -> LowerResult<(Program, 
                     })),
                     StaticPart::GrantTrigger(Box::new(pw_damage_trig)),
                 ]),
-            });
+            }));
             "Questing"
         }
         _ => {

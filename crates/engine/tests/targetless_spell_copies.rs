@@ -560,7 +560,7 @@ fn copy_of_copy_owns_body_and_traits_after_the_physical_original_is_countered() 
     for id in [first_id, second_id] {
         assert_traits(state, id);
         assert_eq!(
-            state.execution().stack_body(id).unwrap().target,
+            *state.execution().stack_body(id).unwrap().target,
             BodyTarget::None
         );
     }

@@ -913,18 +913,22 @@ fn starship_enterprise_station_16_trigger_gated_by_charge_counters() {
         1,
         "Starship Enterprise must only have 1 top-level trigger (Landfall), not the 16+ combat-damage draw trigger"
     );
-    let has_gated_trigger = enterprise.continuous.iter().any(|c| match c {
-        StaticContinuousAbility::Battlefield {
-            selector, parts, ..
-        } => {
-            selector.station_at.map(|n| n.get()) == Some(16)
-                && parts
-                    .0
-                    .iter()
-                    .any(|p| matches!(p, StaticPart::GrantTrigger(_)))
-        }
-        _ => false,
-    });
+    let has_gated_trigger = enterprise
+        .continuous
+        .as_deref()
+        .into_iter()
+        .any(|c| match c {
+            StaticContinuousAbility::Battlefield {
+                selector, parts, ..
+            } => {
+                selector.station_at.map(|n| n.get()) == Some(16)
+                    && parts
+                        .0
+                        .iter()
+                        .any(|p| matches!(p, StaticPart::GrantTrigger(_)))
+            }
+            _ => false,
+        });
     assert!(
         has_gated_trigger,
         "Starship Enterprise 16+ combat-damage trigger must be inside station_at: Some(16) StaticPart::GrantTrigger"
@@ -1164,18 +1168,22 @@ fn uss_stargazer_station_6_picard_maneuver_trigger_gated_by_charge_counters() {
         "U.S.S. Stargazer must have 0 top-level triggers, got {:?}",
         stargazer.triggered
     );
-    let has_gated_trigger = stargazer.continuous.iter().any(|c| match c {
-        StaticContinuousAbility::Battlefield {
-            selector, parts, ..
-        } => {
-            selector.station_at.map(|n| n.get()) == Some(6)
-                && parts
-                    .0
-                    .iter()
-                    .any(|p| matches!(p, StaticPart::GrantTrigger(_)))
-        }
-        _ => false,
-    });
+    let has_gated_trigger = stargazer
+        .continuous
+        .as_deref()
+        .into_iter()
+        .any(|c| match c {
+            StaticContinuousAbility::Battlefield {
+                selector, parts, ..
+            } => {
+                selector.station_at.map(|n| n.get()) == Some(6)
+                    && parts
+                        .0
+                        .iter()
+                        .any(|p| matches!(p, StaticPart::GrantTrigger(_)))
+            }
+            _ => false,
+        });
     assert!(
         has_gated_trigger,
         "U.S.S. Stargazer Picard Maneuver trigger must be inside station_at: Some(6) StaticPart::GrantTrigger"

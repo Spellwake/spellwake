@@ -250,7 +250,7 @@ fn real_foretell_and_suspend_cards_pay_and_cast_from_actual_exile() {
         state = advance(&state, a, command);
         let exiled = oid(&state, 1);
         let plan = match &bound.instruction.kind {
-            ProgramKind::Spell(s) => s.body.target.clone(),
+            ProgramKind::Spell(s) => s.body.target.as_ref().clone(),
             _ => BodyTarget::None,
         };
         if let Some(n) = time {

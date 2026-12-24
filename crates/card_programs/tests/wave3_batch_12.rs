@@ -325,7 +325,7 @@ fn mendicant_core_max_speed_copy_trigger_requires_speed_4() {
     let copy_trig = mendicant
         .triggered
         .iter()
-        .find(|t| matches!(t.condition.event, TriggerEvent::SpellCast { .. }))
+        .find(|t| matches!(&*t.condition.event, TriggerEvent::SpellCast { .. }))
         .expect("Mendicant Core must have an artifact SpellCast trigger");
     assert!(
         copy_trig.condition.intervening_if.is_some(),
@@ -540,7 +540,7 @@ fn aether_syphon_max_speed_draw_mill_trigger_requires_speed_4() {
     let draw_trig = syphon
         .triggered
         .iter()
-        .find(|t| matches!(t.condition.event, TriggerEvent::PlayerAction { .. }))
+        .find(|t| matches!(&*t.condition.event, TriggerEvent::PlayerAction { .. }))
         .expect("Aether Syphon must have a draw trigger");
     assert!(
         draw_trig.condition.intervening_if.is_some(),
@@ -713,7 +713,7 @@ fn dredgers_insight_one_or_more_leaves_graveyard_triggers_once_per_batch() {
     let lg_trig = insight
         .triggered
         .iter()
-        .find(|t| matches!(t.condition.event, TriggerEvent::LeavesGraveyard { .. }))
+        .find(|t| matches!(&*t.condition.event, TriggerEvent::LeavesGraveyard { .. }))
         .expect("Dredger's Insight must have a LeavesGraveyard trigger");
     assert_eq!(
         lg_trig.grouping,
@@ -809,7 +809,7 @@ fn teval_balanced_scale_one_or_more_leaves_graveyard_triggers_once_per_batch() {
     let lg_trig = teval
         .triggered
         .iter()
-        .find(|t| matches!(t.condition.event, TriggerEvent::LeavesGraveyard { .. }))
+        .find(|t| matches!(&*t.condition.event, TriggerEvent::LeavesGraveyard { .. }))
         .expect("Teval must have a LeavesGraveyard trigger");
     assert_eq!(
         lg_trig.grouping,

@@ -40,7 +40,8 @@ impl EffectWindow {
             for rule in source
                 .printed_text
                 .continuous
-                .iter()
+                .as_deref()
+                .into_iter()
                 .chain(&source.printed_text.additional_battlefield_abilities)
                 .filter(|rule| {
                     source.abilities.continuous == Some(rule.id())
@@ -410,7 +411,8 @@ impl EffectWindow {
                     .is_some_and(|perm| {
                         perm.printed_text
                             .continuous
-                            .iter()
+                            .as_deref()
+                            .into_iter()
                             .chain(&perm.printed_text.additional_battlefield_abilities)
                             .any(|ab| {
                                 matches!(
@@ -755,7 +757,8 @@ impl EffectWindow {
             for ability in permanent
                 .printed_text
                 .continuous
-                .iter()
+                .as_deref()
+                .into_iter()
                 .chain(&permanent.printed_text.additional_battlefield_abilities)
             {
                 let active = permanent.abilities.continuous == Some(ability.id())
@@ -2393,7 +2396,8 @@ impl EffectWindow {
                     .and_then(|perm| {
                         perm.printed_text
                             .continuous
-                            .iter()
+                            .as_deref()
+                            .into_iter()
                             .chain(&perm.printed_text.additional_battlefield_abilities)
                             .find_map(|ab| match ab {
                                 crate::characteristics::StaticContinuousAbility::DamageRule {

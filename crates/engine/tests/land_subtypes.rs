@@ -525,14 +525,14 @@ fn newly_played_land_creature_requires_haste_and_all_removal_disables_intrinsic_
         ];
         if let Some(removal) = removal {
             let mut remover = Program::artifact(None, vec![]);
-            remover.continuous = Some(StaticContinuousAbility::Battlefield {
+            remover.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
                 id: StaticAbilityId(1),
                 selector: PermanentSelector {
                     required_types: BTreeSet::from([CardType::Land]),
                     ..PermanentSelector::default()
                 },
                 parts: StaticParts(vec![StaticPart::Abilities(AbilityChange::remove(removal))]),
-            });
+            }));
             cards.push(card(3, remover, true));
         }
         let game = world(

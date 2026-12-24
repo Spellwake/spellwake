@@ -2556,7 +2556,7 @@ pub(crate) fn lower_effects_into(
                 register_value_expr_player_targets(count_expr, acc, ctx)?;
                 let count_val = value::lower_value_expr(count_expr, ctx)?;
                 let sub_body = lower_effect_body(process, ctx)?;
-                if sub_body.target != BodyTarget::None {
+                if *sub_body.target != BodyTarget::None {
                     return Err(LoweringError::Unsupported(
                         "v2:player-action-repeat-process-once",
                     ));
@@ -5819,7 +5819,7 @@ pub(crate) fn lower_effects_into(
             })();
             if let Ok(mut next_body) = pair_res
                 && !has_disallowed_fixed_clause_bounds(&next_body)
-                && next_body.target != BodyTarget::None
+                && *next_body.target != BodyTarget::None
                 && next_body
                     .instructions
                     .iter()
@@ -6687,7 +6687,7 @@ fn try_split_multi_target_compound_effect(eff: &v2::Effect) -> Option<Vec<v2::Ef
 fn fixed_clause_binds_first_target_controller(body: &ExecutableBody) -> bool {
     !body.is_up_to_one_target()
         && matches!(
-            body.target,
+            *body.target,
             BodyTarget::Player { .. }
                 | BodyTarget::Object {
                     zone: TargetZone::Battlefield,
@@ -6710,7 +6710,7 @@ fn rewrite_related_player_to_first_target_controller(body: &mut ExecutableBody) 
     if let BodyTarget::Object {
         zone: TargetZone::Battlefield,
         filter,
-    } = &mut body.target
+    } = &mut *body.target
         && filter.has_related_player()
     {
         *filter = filter.map_clauses(map_clause);
@@ -6908,7 +6908,7 @@ fn lower_step_with_target_dispatch(
                 {
                     saved_ctx.restore(ctx);
                     let mut clause_acc = BodyAcc::new();
-                    clause_acc.target = last_body.target.clone();
+                    clause_acc.target = last_body.target.as_ref().clone();
                     clause_acc.target_set = true;
                     clause_acc.up_to_one = last_body.is_up_to_one_target();
                     if !clause_acc.up_to_one
@@ -6962,7 +6962,7 @@ fn lower_step_with_target_dispatch(
                 if let Some(Instruction::FixedTargetClause(last_body)) = acc.instructions.last_mut()
                 {
                     let mut clause_acc = BodyAcc::new();
-                    clause_acc.target = last_body.target.clone();
+                    clause_acc.target = last_body.target.as_ref().clone();
                     clause_acc.target_set = true;
                     clause_acc.up_to_one = last_body.is_up_to_one_target();
                     if !clause_acc.up_to_one
@@ -14045,7 +14045,7 @@ pub(crate) fn lower_effect_body(
     // Two creatures fighting each other compare their types to one
     // another. The spell itself is never a participant in the fight.
     if body.permanent_target_bounds == Some((2,2))
-        && let BodyTarget::Object { filter: EngineObjectFilter::Clause(clause), .. } = &mut body.target
+        && let BodyTarget::Object { filter: EngineObjectFilter::Clause(clause), .. } = &mut *body.target
         && clause.relation_predicate.is_some_and(|p| p.negated && p.property == spellwake_engine::program::SharedObjectProperty::CreatureType && p.reference == spellwake_engine::program::RelationReference::Source)
         && body.instructions.iter().any(|op|matches!(op, Instruction::DealDamage(d) if matches!(d.recipients, spellwake_engine::toolbox::DamageTargetQuery::Fight { .. })))
     {
@@ -26039,7 +26039,7 @@ fn try_fuse_for_each_player_who_does(
             r_acc.into_body()?
         } else {
             let body = lower_effect_body(&does_body, ctx)?;
-            if body.target != BodyTarget::None {
+            if *body.target != BodyTarget::None {
                 return Err(LoweringError::Unsupported("v2:for-each-player-who-does"));
             }
             body
@@ -30341,7 +30341,7 @@ fn lower_for_each(
             let sub_res = lower_effect_body(std::slice::from_ref(&guarded), ctx);
             ctx.in_loop_player = prev_loop;
             let mut sub_body = sub_res?;
-            if sub_body.target != BodyTarget::None {
+            if *sub_body.target != BodyTarget::None {
                 ctx.last_moved_binding = prev_moved;
                 return Err(LoweringError::Unsupported(
                     "v2:for-each-opponent-with-condition",
@@ -30906,7 +30906,7 @@ fn lower_for_each_players_with_condition(
         sub_acc.target_set = false;
     }
     let mut sub_body = sub_acc.into_body()?;
-    if sub_body.target != BodyTarget::None {
+    if *sub_body.target != BodyTarget::None {
         ctx.last_moved_binding = prev_moved;
         return Err(LoweringError::Unsupported("v2:for-each-players-matching"));
     }
@@ -31003,7 +31003,7 @@ fn lower_for_each_over_player_selector(
         sub_acc.target_set = false;
     }
     let sub_body = sub_acc.into_body()?;
-    if sub_body.target != BodyTarget::None {
+    if *sub_body.target != BodyTarget::None {
         return Err(LoweringError::Unsupported("v2:for-each-players-matching"));
     }
     acc.push(Instruction::ForEachPlayerQuery {
@@ -34630,7 +34630,7 @@ fn lower_delayed_event_trigger(
     let is_regenerated = !specs.is_empty()
         && specs.iter().all(|spec| {
             matches!(
-                spec.event,
+                *spec.event,
                 spellwake_engine::program::TriggerEvent::StatusChanged {
                     kind: spellwake_engine::program::StatusTriggerKind::Regenerated,
                     ..
@@ -38394,7 +38394,7 @@ fn lower_for_each_over_query_clean_attached(
     ctx.has_object_target = prev_has_obj;
     ctx.last_moved_binding = prev_moved;
     let sub_body = sub_res?;
-    if sub_body.target != BodyTarget::None {
+    if *sub_body.target != BodyTarget::None {
         return Err(LoweringError::Unsupported("v2:filter:pred:attached-to"));
     }
     acc.push(Instruction::ForEach {
@@ -40914,7 +40914,7 @@ fn is_inline_prevent_followup_body_supported(body: &ExecutableBody) -> bool {
         program::TemporaryRuleKind as Trk,
         toolbox::{ContinuousPayload as Cp, ObjectMutation, TapStateOp, ZoneDest, ZoneSelection},
     };
-    if body.target != BodyTarget::None || body.instructions.is_empty() {
+    if *body.target != BodyTarget::None || body.instructions.is_empty() {
         return false;
     }
     body.instructions.iter().all(|ins| match ins {
@@ -41420,7 +41420,7 @@ fn try_fuse_prevent_damage_shield_followup(
     let followup: DamagePreventFollowup = if let Some((mut body, end)) =
         lower_filtered_damage_prevent_branches(effects, i + 1, ctx)
     {
-        if body.target != BodyTarget::None && !temp_acc.target_set && !acc.target_set {
+        if *body.target != BodyTarget::None && !temp_acc.target_set && !acc.target_set {
             followup_target = Some(std::mem::replace(&mut body.target, BodyTarget::None));
         }
         if !is_inline_prevent_followup_body_supported(&body) {
@@ -41512,7 +41512,7 @@ fn try_fuse_prevent_damage_shield_followup(
                         saved_ctx.restore(ctx);
                         return Ok(None);
                     };
-                    if body.target != BodyTarget::None && !temp_acc.target_set && !acc.target_set {
+                    if *body.target != BodyTarget::None && !temp_acc.target_set && !acc.target_set {
                         followup_target =
                             Some(std::mem::replace(&mut body.target, BodyTarget::None));
                     }
@@ -41534,7 +41534,7 @@ fn try_fuse_prevent_damage_shield_followup(
                     saved_ctx.restore(ctx);
                     return Ok(None);
                 };
-                if body.target != BodyTarget::None && !temp_acc.target_set && !acc.target_set {
+                if *body.target != BodyTarget::None && !temp_acc.target_set && !acc.target_set {
                     followup_target = Some(std::mem::replace(&mut body.target, BodyTarget::None));
                 }
                 if !is_inline_prevent_followup_body_supported(&body) {
@@ -45965,7 +45965,7 @@ fn lower_next_time_replacement(
 }
 
 fn is_inline_replacement_body_lowerable(body: &ExecutableBody) -> bool {
-    if body.target != BodyTarget::None || body.instructions.is_empty() {
+    if *body.target != BodyTarget::None || body.instructions.is_empty() {
         return false;
     }
     body.instructions.iter().all(|ins| match ins {
@@ -46859,7 +46859,7 @@ fn try_fuse_for_each_opponent_who_didnt_discard(
 
     let loop_body = loop_body_res?;
     let repeat_body = lower_effect_body(followup_body, ctx)?;
-    if repeat_body.target != BodyTarget::None {
+    if *repeat_body.target != BodyTarget::None {
         return Err(LoweringError::Unsupported(
             "v2:stage4c:for-each-opponent-who-didnt-discard",
         ));

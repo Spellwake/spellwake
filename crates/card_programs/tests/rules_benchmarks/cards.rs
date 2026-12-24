@@ -477,7 +477,7 @@ pub(super) fn program_targets_stack_entry(prog: &Program, desc_low: &str) -> boo
         {
             return true;
         }
-        if matches!(s.body.target, BodyTarget::SpellOrPermanent { .. })
+        if matches!(*s.body.target, BodyTarget::SpellOrPermanent { .. })
             && (desc_low.contains("trigger")
                 || desc_low.contains("ability")
                 || desc_low.contains("stack"))
@@ -1152,7 +1152,7 @@ pub(super) fn evaluate_ability_slug(
     if ab.starts_with("upkeep-") {
         let has_upkeep = surviving_triggered().any(|t| {
             matches!(
-                t.condition.event,
+                *t.condition.event,
                 TriggerEvent::StepBegan {
                     step: Step::Upkeep,
                     ..
@@ -1163,18 +1163,18 @@ pub(super) fn evaluate_ability_slug(
     }
     if ab.starts_with("attack-") {
         let has_attack = surviving_triggered()
-            .any(|t| matches!(t.condition.event, TriggerEvent::Attacks { .. }));
+            .any(|t| matches!(*t.condition.event, TriggerEvent::Attacks { .. }));
         return Ok(has_attack);
     }
     if ab.starts_with("etb-") {
-        let has_etb =
-            surviving_triggered().any(|t| matches!(t.condition.event, TriggerEvent::Enters { .. }));
+        let has_etb = surviving_triggered()
+            .any(|t| matches!(*t.condition.event, TriggerEvent::Enters { .. }));
         return Ok(has_etb);
     }
     if ab.starts_with("mutate-") {
         let has_mutate = surviving_triggered().any(|t| {
             matches!(
-                t.condition.event,
+                *t.condition.event,
                 TriggerEvent::PlayerAugmentsEnchantsOrMutates { .. }
                     | TriggerEvent::StatusChanged {
                         kind: spellwake_engine::program::StatusTriggerKind::Mutated,
@@ -1187,7 +1187,7 @@ pub(super) fn evaluate_ability_slug(
     if ab.starts_with("damage-") || ab.starts_with("whenever this creature is dealt damage") {
         let has_dmg = surviving_triggered().any(|t| {
             matches!(
-                t.condition.event,
+                *t.condition.event,
                 TriggerEvent::DealtDamage { .. } | TriggerEvent::DealsDamage { .. }
             )
         });

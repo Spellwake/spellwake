@@ -51,10 +51,32 @@ pub(super) async fn read(
             };
             let mut pending = None;
             match runtime.with_human_view(&repository, &actor, &scope, |access, _, issued| {
-                let previous = match &query.cursor {
+                let previous_public = match &query.cursor {
                     None => None,
                     Some(requested) => match repository.read_human_cursor(access, requested)? {
-                        Some(previous) => Some(previous),
+                        Some(previous) => Some(previous.cursor()),
+                        None if runtime.is_ram_live_enabled()
+                            && requested.token.as_str().starts_with("n1.") =>
+                        {
+                            let expected = crate::native_game::IssuedNativeCursor::from_ram(
+                                requested.basis.clone(),
+                                access.viewer_seat_id(),
+                                requested.through_event_sequence.clone(),
+                            );
+                            let expected_public = expected.cursor();
+                            if expected_public.token == requested.token
+                                && requested.basis.game_id == access.basis().game_id
+                                && requested.basis.context_id == access.basis().context_id
+                                && requested.basis.epoch == access.basis().epoch
+                            {
+                                Some(expected_public)
+                            } else {
+                                return Ok((
+                                    fail(StatusCode::CONFLICT, "cursor", "unavailable"),
+                                    auth.resolve(&token),
+                                ));
+                            }
+                        }
                         None => {
                             return Ok((
                                 fail(StatusCode::CONFLICT, "cursor", "unavailable"),
@@ -63,7 +85,6 @@ pub(super) async fn read(
                         }
                     },
                 };
-                let previous_public = previous.as_ref().map(|source| source.cursor());
                 if query
                     .validate(access.viewer_seat_id(), previous_public.as_ref())
                     .is_err()

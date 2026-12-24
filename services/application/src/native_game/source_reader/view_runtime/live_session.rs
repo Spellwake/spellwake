@@ -23,9 +23,9 @@ use std::{
 };
 
 const ENTROPY_REFILL_THRESHOLD: usize = 256;
-const RAM_FLUSH_INTERVAL: Duration = Duration::from_secs(30);
-const RAM_FLUSH_IDLE: Duration = Duration::from_secs(20);
-const RAM_FLUSH_STEP_THRESHOLD: usize = 32;
+const RAM_FLUSH_INTERVAL: Duration = Duration::from_secs(60);
+const RAM_FLUSH_IDLE: Duration = Duration::from_secs(30);
+const RAM_FLUSH_STEP_THRESHOLD: usize = 64;
 const RAM_EVICT_IDLE: Duration = Duration::from_secs(600);
 const RAM_MAX_BATCH_CHUNK: usize = 128;
 const RAM_MAX_RECEIPTS_PER_GAME: usize = 512;
@@ -242,6 +242,22 @@ impl NativeGameRuntime {
         if let Ok(mut guard) = self.live_games.lock() {
             guard.remove(&game_id);
         }
+        self.movements.evict_game(game_id);
+    }
+
+    /// Snapshot live RAM session metrics for overload monitoring and diagnostics.
+    pub(crate) fn ram_live_metrics(&self) -> (usize, usize) {
+        let Ok(guard) = self.live_games.lock() else {
+            return (0, 0);
+        };
+        let games = guard.len();
+        let mut pending_steps = 0usize;
+        for session_arc in guard.values() {
+            if let Ok(session) = session_arc.try_lock() {
+                pending_steps = pending_steps.saturating_add(session.pending.len());
+            }
+        }
+        (games, pending_steps)
     }
 
     /// Return an existing warm `LiveGameSession` or lazily load an eligible active
@@ -977,38 +993,65 @@ impl NativeGameRuntime {
                 .map(|(id, arc)| (*id, Arc::clone(arc)))
                 .collect()
         };
-        let mut to_evict = Vec::new();
-        for (game_id, session_arc) in candidates {
-            let Ok(mut session) = session_arc.lock() else {
-                continue;
-            };
-            if session.is_evictable() {
-                to_evict.push(game_id);
-                continue;
+        let to_evict: Mutex<Vec<Uuid>> = Mutex::new(Vec::new());
+        let worker_count = candidates.len().clamp(1, 8);
+        let chunk_size = candidates.len().div_ceil(worker_count).max(1);
+        std::thread::scope(|scope| {
+            let evict_ref = &to_evict;
+            for chunk in candidates.chunks(chunk_size) {
+                scope.spawn(move || {
+                    for (game_id, session_arc) in chunk {
+                        let Ok(mut session) = session_arc.lock() else {
+                            continue;
+                        };
+                        if session.is_evictable() {
+                            if let Ok(mut list) = evict_ref.lock() {
+                                list.push(*game_id);
+                            }
+                            continue;
+                        }
+                        if !session.needs_background_flush() {
+                            continue;
+                        }
+                        let pending_count = session.pending.len();
+                        if let Err(err) = self.flush_locked_session(repository, &mut session) {
+                            session.flush_failures = session.flush_failures.saturating_add(1);
+                            crate::overload_monitor::record_ram_flush_failure(
+                                *game_id,
+                                pending_count,
+                                session.flush_failures,
+                                &err.to_string(),
+                            );
+                            tracing::warn!(
+                                game_id = %game_id,
+                                pending_steps = pending_count,
+                                failures = session.flush_failures,
+                                error = %err,
+                                "background RAM live-game flush failed"
+                            );
+                            if session.flush_failures >= 3
+                                && let Ok(mut list) = evict_ref.lock()
+                            {
+                                list.push(*game_id);
+                            }
+                        } else if session.checkpoint.state().outcome().is_some()
+                            && let Ok(mut list) = evict_ref.lock()
+                        {
+                            list.push(*game_id);
+                        }
+                    }
+                });
             }
-            if !session.needs_background_flush() {
-                continue;
-            }
-            if let Err(err) = self.flush_locked_session(repository, &mut session) {
-                session.flush_failures = session.flush_failures.saturating_add(1);
-                tracing::warn!(
-                    game_id = %game_id,
-                    failures = session.flush_failures,
-                    error = %err,
-                    "background RAM live-game flush failed"
-                );
-                if session.flush_failures >= 3 {
-                    to_evict.push(game_id);
+        });
+        let evict_list = to_evict.into_inner().unwrap_or_default();
+        if !evict_list.is_empty() {
+            if let Ok(mut guard) = self.live_games.lock() {
+                for game_id in &evict_list {
+                    guard.remove(game_id);
                 }
-            } else if session.checkpoint.state().outcome().is_some() {
-                to_evict.push(game_id);
             }
-        }
-        if !to_evict.is_empty()
-            && let Ok(mut guard) = self.live_games.lock()
-        {
-            for game_id in to_evict {
-                guard.remove(&game_id);
+            for game_id in evict_list {
+                self.movements.evict_game(game_id);
             }
         }
     }
@@ -1233,7 +1276,33 @@ impl NativeGameRuntime {
                     session.last_flushed_at = Instant::now();
                     let _ = (data.accepted_revision, data.committed_steps);
                 }
-                _ => {
+                ApiResponse::Fail { data } => {
+                    tracing::warn!(
+                        game_id = %session.game_id,
+                        flushed_revision = session.flushed_revision,
+                        batch_steps = take,
+                        fail_data = ?data,
+                        "commit_native_ram_batch rejected batch with Fail response"
+                    );
+                    return Err(invalid());
+                }
+                ApiResponse::Error { message, code } => {
+                    tracing::warn!(
+                        game_id = %session.game_id,
+                        flushed_revision = session.flushed_revision,
+                        batch_steps = take,
+                        error_code = %code,
+                        error_message = %message,
+                        "commit_native_ram_batch rejected batch with Error response"
+                    );
+                    return Err(invalid());
+                }
+                ApiResponse::Success { data } => {
+                    tracing::warn!(
+                        game_id = %session.game_id,
+                        returned_game_id = %data.game_id,
+                        "commit_native_ram_batch returned mismatched game_id"
+                    );
                     return Err(invalid());
                 }
             }

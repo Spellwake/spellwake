@@ -8,7 +8,7 @@ use spellwake_engine::{
     },
 };
 fn boon(mut program: Program, amount: i64) -> Program {
-    program.continuous = Some(StaticContinuousAbility::Battlefield {
+    program.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(2),
         selector: PermanentSelector {
             attached_to_source: true,
@@ -18,7 +18,7 @@ fn boon(mut program: Program, amount: i64) -> Program {
             power: NumericExpression::Literal(amount.into()),
             toughness: NumericExpression::Literal(0.into()),
         })]),
-    });
+    }));
     program
 }
 fn added(id: u64, owner: SeatId, program: Program, destination: ObjectDestination) -> SeedCard {
@@ -149,7 +149,7 @@ fn shroud_gained_after_attachment_keeps_the_aura_and_opponent_creatures_fail_own
         Some(ManaCost::free()),
         EnchantRestriction::CreatureYouControl,
     );
-    aura.continuous = Some(StaticContinuousAbility::Battlefield {
+    aura.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(2),
         selector: PermanentSelector {
             attached_to_source: true,
@@ -158,7 +158,7 @@ fn shroud_gained_after_attachment_keeps_the_aura_and_opponent_creatures_fail_own
         parts: StaticParts(vec![StaticPart::Abilities(AbilityChange::grant_keywords(
             [KeywordAbility::Shroud],
         ))]),
-    });
+    }));
     cards.push(added(100, A, aura, ObjectDestination::Hand));
     cards.push(creature(
         101,
@@ -207,7 +207,7 @@ fn gaining_protection_during_resolution_removes_only_attachments_of_the_matching
     red_equipment.color_indicator = Some([Color::Red].into());
     let mut protection = Program::aura(Some(ManaCost::free()), EnchantRestriction::Creature);
     protection.color_indicator = Some([Color::White].into());
-    protection.continuous = Some(StaticContinuousAbility::Battlefield {
+    protection.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(1),
         selector: PermanentSelector {
             attached_to_source: true,
@@ -216,7 +216,7 @@ fn gaining_protection_during_resolution_removes_only_attachments_of_the_matching
         parts: StaticParts(vec![StaticPart::Abilities(AbilityChange::grant_keywords(
             [KeywordAbility::ProtectionFromRed],
         ))]),
-    });
+    }));
     for (id, program) in [(100, red_aura), (102, red_equipment), (103, protection)] {
         cards.push(added(id, A, program, ObjectDestination::Hand));
     }

@@ -239,7 +239,7 @@ impl EffectWindow {
         {
             return self.legal_target_kind_in(&domain, target, entry.controller(), current);
         }
-        if matches!(payload.body.target, BodyTarget::Object { zone: crate::program::TargetZone::Battlefield, filter } if filter.excludes_ability_source())
+        if matches!(*payload.body.target, BodyTarget::Object { zone: crate::program::TargetZone::Battlefield, filter } if filter.excludes_ability_source())
             && matches!((target,entry.kind()),(TargetRef::Object(id),StackKind::ActivatedAbility {source}|StackKind::TriggeredAbility {source}) if source.id()==id)
         {
             return false;
@@ -544,9 +544,9 @@ impl EffectWindow {
                                 .permanent
                                 .as_ref()
                                 .and_then(|p| p.permanent())
-                                .and_then(|p| p.attachment)
+                                .and_then(|p| p.attachment.as_ref())
                         {
-                            self.aura_target_legal(enchant, target, actor, &evaluated)
+                            self.aura_target_legal(**enchant, target, actor, &evaluated)
                         } else {
                             false
                         }

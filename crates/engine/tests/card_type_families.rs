@@ -277,7 +277,7 @@ fn live_kindred_source_subtypes_regenerate_when_family_eligibility_changes() {
     let mut generator = Program::enchantment(None);
     generator.card_types.insert(CardType::Kindred);
     generator.creature_subtypes = subtypes(&vocabulary, &["Elf"]);
-    generator.continuous = Some(StaticContinuousAbility::Battlefield {
+    generator.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(1),
         selector: PermanentSelector {
             required_types: BTreeSet::from([CardType::Creature]),
@@ -289,7 +289,7 @@ fn live_kindred_source_subtypes_regenerate_when_family_eligibility_changes() {
             types: TypeOperation::Keep,
             subtypes: SubtypeOperation::Add(StaticSubtypeOperand::SourceCurrentSubtypes),
         })]),
-    });
+    }));
     let game = world(
         vocabulary.clone(),
         vec![
