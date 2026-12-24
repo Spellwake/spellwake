@@ -3,7 +3,9 @@
 //! Scan verification, history cursors and page composition consume this one
 //! abstraction, so the archive path cannot drift from the native path.
 use super::*;
-use crate::player_wire::{PlayerProjectionFacts, PlayerSnapshot, PlayerTerminal};
+use crate::player_wire::{
+    PlayerMovementBatch, PlayerProjectionFacts, PlayerSnapshot, PlayerTerminal,
+};
 use spellwake_contracts::creature_types::CreatureTypeVocabulary;
 
 /// Accepted SQL lineage of one cut, joined against raw archive scan items.
@@ -26,6 +28,11 @@ pub(super) trait HistoryCut {
     /// SQL-winning View receipt of this cut, used as a scan/cursor anchor.
     fn view_receipt(&self) -> Uuid;
     fn lineage(&self) -> CutLineage<'_>;
+    /// Viewer-safe single-step forward movement batch from `sequence - 1 -> sequence`,
+    /// projected under this exact perspective and disclosure.
+    fn forward_movements(&self) -> Option<&PlayerMovementBatch> {
+        None
+    }
 }
 /// One perspective/disclosure. Native walks are dense from raw event zero.
 /// A bounded archive read starts at the cursor or zero and may end with one
@@ -77,6 +84,9 @@ impl HistoryCut for NativeHistoricalObservation {
             checkpoint_id: self.checkpoint_id,
             creator_receipt_id: self.creator_receipt_id,
         }
+    }
+    fn forward_movements(&self) -> Option<&PlayerMovementBatch> {
+        self.forward_movements.as_ref()
     }
 }
 impl NativeHumanHistory {

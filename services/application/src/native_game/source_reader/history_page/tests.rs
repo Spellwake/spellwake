@@ -278,6 +278,7 @@ fn frame(
         game_id: snapshot.basis.game_id,
         context_id: snapshot.basis.context_id,
         at_event_sequence: snapshot.through_event_sequence.clone(),
+        from_event_sequence: None,
         perspective_seat_id: snapshot.viewer_seat_id,
         mode: PlayerReplayMode::HistoricalSeat,
         history: page.query.clone(),
