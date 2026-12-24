@@ -1497,6 +1497,39 @@ await withPlayE2eRuntime(
             basis: { ...BASE_SNAPSHOT.basis, revision: "15" },
             throughEventSequence: "15",
             castOffers: [],
+            movements: {
+              fromEventSequence: BASE_SNAPSHOT.throughEventSequence,
+              toEventSequence: "15",
+              continuityMode: "forward",
+              events: [
+                {
+                  eventSequence: "15",
+                  batchId: "batch-cast-15",
+                  category: "stack",
+                  reason: "cast-commit",
+                  breaksContinuity: false,
+                  sources: [
+                    {
+                      handle: CAST_SOURCE_HANDLE,
+                      zone: "hand",
+                      ownerSeatId: BASE_SNAPSHOT.viewerSeatId,
+                      controllerSeatId: BASE_SNAPSHOT.viewerSeatId,
+                      visibility: "known",
+                    },
+                  ],
+                  destinations: [
+                    {
+                      handle: STACK_ROTATED_HANDLE,
+                      stackHandle: "stack-piledriver-1",
+                      zone: "stack",
+                      ownerSeatId: BASE_SNAPSHOT.viewerSeatId,
+                      controllerSeatId: BASE_SNAPSHOT.viewerSeatId,
+                      visibility: "known",
+                    },
+                  ],
+                },
+              ],
+            },
             visibleObjects: [
               ...BASE_SNAPSHOT.visibleObjects
                 .filter((o) => o.handle !== CAST_SOURCE_HANDLE)
@@ -1545,6 +1578,39 @@ await withPlayE2eRuntime(
               ...stackSnap,
               basis: { ...stackSnap.basis, revision: "16" },
               throughEventSequence: "16",
+              movements: {
+                fromEventSequence: "15",
+                toEventSequence: "16",
+                continuityMode: "forward",
+                events: [
+                  {
+                    eventSequence: "16",
+                    batchId: "batch-resolve-16",
+                    category: "zone",
+                    reason: "resolve-permanent",
+                    breaksContinuity: false,
+                    sources: [
+                      {
+                        handle: STACK_ROTATED_HANDLE,
+                        stackHandle: "stack-piledriver-1",
+                        zone: "stack",
+                        ownerSeatId: BASE_SNAPSHOT.viewerSeatId,
+                        controllerSeatId: BASE_SNAPSHOT.viewerSeatId,
+                        visibility: "known",
+                      },
+                    ],
+                    destinations: [
+                      {
+                        handle: RESOLVED_BF_HANDLE,
+                        zone: "battlefield",
+                        ownerSeatId: BASE_SNAPSHOT.viewerSeatId,
+                        controllerSeatId: BASE_SNAPSHOT.viewerSeatId,
+                        visibility: "known",
+                      },
+                    ],
+                  },
+                ],
+              },
               visibleObjects: [
                 ...stackSnap.visibleObjects.filter(
                   (o) => o.handle !== STACK_ROTATED_HANDLE,
@@ -1629,14 +1695,29 @@ await withPlayE2eRuntime(
               page.mouse.up(),
             ]);
 
-            const castEl = page.locator(`[data-cast-handle="${CAST_SOURCE_HANDLE}"]`);
+            const castEl = page
+              .locator(
+                `[data-physical-cast="${CAST_SOURCE_HANDLE}"], [data-cast-handle="${CAST_SOURCE_HANDLE}"]`,
+              )
+              .first();
             await castEl.waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
-            const domCastSourceMounted = (await castEl.count()) > 0;
+            const castBox = await castEl.boundingBox();
+            const domCastSourceMounted = await page.evaluate(() => {
+              return (
+                document.querySelector("[data-cast-handle]") !== null ||
+                document.querySelector("[data-physical-cast] img") !== null
+              );
+            });
 
             const duringCasting = await readDiagnostics(page);
-            const handActorSurvivedDuringCasting = duringCasting.scene!.actors.some(
-              (a) => a.actorInstanceId === handActorInstanceId && a.visible,
-            );
+            const castingActorSnap =
+              duringCasting.scene!.actors.find(
+                (a) =>
+                  a.actorInstanceId === handActorInstanceId &&
+                  a.materialInstanceId === handActorMaterialId &&
+                  a.visible,
+              ) ?? null;
+            const handActorSurvivedDuringCasting = castingActorSnap !== null;
             const handActorDisposedOnCasting =
               !duringCasting.scene!.actors.some(
                 (a) => a.actorInstanceId === handActorInstanceId,
@@ -1646,14 +1727,38 @@ await withPlayE2eRuntime(
 
             // Release cast-batch -> spell commits to stack with rotated handle.
             finishCast();
-            const stackLocator = page.locator('[data-match-stack="1"]').first();
+            const stackLocator = page
+              .locator('[data-physical-stack="1"], [data-match-stack="1"]')
+              .first();
             await stackLocator.waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
-            const domCompactSpellStackMounted = (await stackLocator.count()) > 0;
+            const stackFrontBox = await page
+              .locator('[data-physical-stack="1"] [data-front]')
+              .first()
+              .boundingBox()
+              .catch(() => null);
+            const domCompactSpellStackMounted = await page.evaluate(() => {
+              return (
+                document.querySelector("[data-match-stack]") !== null ||
+                document.querySelector("[data-physical-stack] img") !== null
+              );
+            });
+
+            if (castBox && stackFrontBox && !domCastSourceMounted && !domCompactSpellStackMounted) {
+              assertCondition(
+                castBox.y - stackFrontBox.y > 20,
+                `Expected distinct Casting (${castBox.y}) vs Stack (${stackFrontBox.y}) Foreground destinations even on empty stack`,
+              );
+            }
 
             const onStack = await readDiagnostics(page);
-            const handActorSurvivedOnStack = onStack.scene!.actors.some(
-              (a) => a.actorInstanceId === handActorInstanceId && a.visible,
-            );
+            const stackActorSnap =
+              onStack.scene!.actors.find(
+                (a) =>
+                  a.actorInstanceId === handActorInstanceId &&
+                  a.materialInstanceId === handActorMaterialId &&
+                  a.visible,
+              ) ?? null;
+            const handActorSurvivedOnStack = stackActorSnap !== null;
 
             // Resolve spell onto battlefield with rotated handle via SSE snapshot.
             currentView = buildResolvedSnapshot();

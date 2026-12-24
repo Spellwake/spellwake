@@ -126,6 +126,24 @@ export {
 } from "./physical-pile-fan";
 
 export {
+  PHYSICAL_CASTING_Z_OFFSET,
+  PHYSICAL_STACK_HOVER_Z_OFFSET,
+  PHYSICAL_STACK_INSPECT_Z_OFFSET,
+  PHYSICAL_STACK_Z_MAX,
+  PHYSICAL_STACK_Z_MIN,
+  areCastingAndStackDistinct,
+  clampPhysicalStackScroll,
+  computePhysicalStackLayout,
+  maxPhysicalStackScroll,
+  type LivePhysicalCastingCard,
+  type LivePhysicalStackItem,
+  type LivePhysicalStackItemKind,
+  type LivePhysicalStackState,
+  type PhysicalStackLayout,
+  type PhysicalStackSlotPose,
+} from "./physical-casting-stack";
+
+export {
   parseHarnessScreenshotRequest,
   registerWindowSceneHarness,
   type HarnessScreenshotRequest,

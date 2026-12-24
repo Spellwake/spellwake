@@ -585,19 +585,15 @@ globalStyle(`${damageList} > div`, {
   fontSize: t.type.md,
 });
 
-/** The spell pile, to the right of the table and facing the camera (CP-01 to CP-10). */
+/** Lightweight accessible hit & caption host aligned over the 3D Foreground stack. */
 export const pileHost = style({
   position: "absolute",
-  // Shared layer with the outgoing arrow. The pile paints next, covering the
-  // arrow at its origin, including any value tab attached to the card.
   zIndex: 4,
   left: 0,
   top: 0,
   transformOrigin: "0 0",
   userSelect: "none",
 });
-// Hide the floating corner controller-initial ("Y") medallion over stack cards.
-globalStyle(`${pileHost} [role="option"] > span`, { display: "none" });
 
 /**
  * While a spell waits for its target, a player is chosen by their portrait:
@@ -665,23 +661,12 @@ globalStyle(`${railOptions} button[data-choice] > svg`, {
   height: "16PX",
   flexShrink: 0,
 });
-export const sourceFace = style({
+/** Zero-face caption/tag anchor positioned cleanly over the 3D Foreground Casting card. */
+export const physicalCastHost = style({
   position: "absolute",
   left: 0,
   top: 0,
-  filter: "drop-shadow(0 6PX 14PX #000a)",
-});
-
-export const pendingCastFallback = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "6px",
-  padding: "12px",
-  height: "100%",
-  boxSizing: "border-box",
-  color: ivory,
-  font: `500 ${t.type.sm}/1.25 ${shellTokens.serif}`,
-  background: t.glass.elevated,
+  pointerEvents: "none",
 });
 
 export const targetArrows = style({
