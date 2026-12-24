@@ -2,6 +2,7 @@ import {
   useCallback,
   useDeferredValue,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useReducer,
@@ -43,7 +44,6 @@ import { useToastFeedback } from "../../lib/use-toast-feedback";
 import {
   InspectorStage,
   SplitStageSkeleton,
-  tiltHoverHandlers,
 } from "../../components/stage";
 import { EmblemLoader } from "../../components/shell/EmblemLoader";
 import { SetBadge } from "../../components/SetBadge";
@@ -77,6 +77,11 @@ import {
 } from "../../market/prediction-sources";
 import { COIN, formatDisplayTreatment } from "./ListingDialogs";
 import { CreatePredictionDialog } from "./CreatePredictionDialog";
+import {
+  cardHasHoverFoilStage,
+  clearElementTilt,
+  unifiedTileTilt,
+} from "./browse-tile-tilt";
 import { useShellLayout } from "../../lib/display-scale";
 import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
 import * as m from "./market.css";
@@ -99,6 +104,175 @@ const PREDICTION_SORT_LABELS: Record<PredictionSort, string> = {
   "deadline-desc": "Ending latest",
   "name-asc": "Card A–Z",
 };
+
+function PredictionGridTile({
+  prediction,
+  index,
+  isSelected,
+  yesChance,
+  noChance,
+  setName,
+  onSelect,
+}: {
+  prediction: Prediction;
+  index: number;
+  isSelected: boolean;
+  yesChance: number | null;
+  noChance: number | null;
+  setName: string | null;
+  onSelect: () => void;
+}): ReactElement {
+  const artRef = useRef<HTMLSpanElement>(null);
+  const isFoilCard = cardHasHoverFoilStage(prediction.card);
+
+  useLayoutEffect(() => {
+    if (isFoilCard) clearElementTilt(artRef.current);
+  }, [isFoilCard]);
+
+  const phase = phaseOf(prediction);
+  const resolvedLabel =
+    prediction.outcome === "yes"
+      ? "Resolved · Yes"
+      : prediction.outcome === "no"
+        ? "Resolved · No"
+        : "Resolved · Void";
+
+  return (
+    <motion.button
+      type="button"
+      className={s.splitTile}
+      aria-pressed={isSelected}
+      initial={{ opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{
+        duration: 0.24,
+        ease: [0.22, 1, 0.36, 1],
+        delay: Math.min(index, 12) * 0.025,
+      }}
+      onClick={onSelect}
+      {...unifiedTileTilt(artRef, { scale: 1.03, isFoilCard })}
+    >
+      <span className={`${m.productArtBox} ${s.splitTileArtBox}`}>
+        <span ref={artRef} className={m.productArtInner}>
+          <CardFace
+            url={prediction.card.faceUrl}
+            name={prediction.card.name}
+            finish={prediction.card.finish}
+            setCode={prediction.card.setCode}
+            layout={prediction.card.layout}
+            collectorNumber={prediction.card.collectorNumber}
+            promoTypes={prediction.card.promoTypes}
+            hideFinishTag
+            loading={index < 12 ? "eager" : "lazy"}
+          />
+        </span>
+      </span>
+
+      <span className={s.splitTileBody}>
+        <span className={s.splitTilePrinting}>
+          <SetBadge
+            setCode={prediction.card.setCode}
+            setName={setName}
+            variant="full"
+            size="sm"
+          />
+          {formatDisplayTreatment(prediction.card.finish) && (
+            <span>{` · ${formatDisplayTreatment(prediction.card.finish)}`}</span>
+          )}
+        </span>
+        <span className={s.splitTileQuestion}>{questionOf(prediction)}</span>
+      </span>
+
+      {phase === "betting" ? (
+        yesChance !== null && noChance !== null ? (
+          <span className={s.tileOddsFooter}>
+            <span className={s.tileOddsLabels}>
+              <span
+                className={s.tileOddsYesLabel}
+                data-picked={
+                  prediction.mine.kind === "bet" && prediction.mine.side === "yes"
+                    ? "true"
+                    : undefined
+                }
+                data-dimmed={
+                  prediction.mine.kind === "bet" && prediction.mine.side === "no"
+                    ? "true"
+                    : undefined
+                }
+              >
+                {`Yes ${yesChance}%`}
+              </span>
+              <span
+                className={s.tileOddsNoLabel}
+                data-picked={
+                  prediction.mine.kind === "bet" && prediction.mine.side === "no"
+                    ? "true"
+                    : undefined
+                }
+                data-dimmed={
+                  prediction.mine.kind === "bet" && prediction.mine.side === "yes"
+                    ? "true"
+                    : undefined
+                }
+              >
+                {`No ${noChance}%`}
+              </span>
+            </span>
+            <span className={s.tileAccentBar} aria-hidden="true">
+              <span
+                className={s.tileAccentYes}
+                data-picked={
+                  prediction.mine.kind === "bet" && prediction.mine.side === "yes"
+                    ? "true"
+                    : undefined
+                }
+                data-dimmed={
+                  prediction.mine.kind === "bet" && prediction.mine.side === "no"
+                    ? "true"
+                    : undefined
+                }
+                style={{
+                  width: `${yesChance}%`,
+                }}
+              />
+              <span
+                className={s.tileAccentNo}
+                data-picked={
+                  prediction.mine.kind === "bet" && prediction.mine.side === "no"
+                    ? "true"
+                    : undefined
+                }
+                data-dimmed={
+                  prediction.mine.kind === "bet" && prediction.mine.side === "yes"
+                    ? "true"
+                    : undefined
+                }
+                style={{
+                  width: `${noChance}%`,
+                }}
+              />
+            </span>
+          </span>
+        ) : (
+          <span className={s.tileResolvedLine}>Open · No offers yet</span>
+        )
+      ) : phase === "resolved" ? (
+        <span
+          className={s.tileResolvedLine}
+          data-tone={
+            prediction.outcome === "yes" || prediction.outcome === "no"
+              ? prediction.outcome
+              : undefined
+          }
+        >
+          {resolvedLabel}
+        </span>
+      ) : (
+        <span className={s.tileResolvedLine}>Awaiting result</span>
+      )}
+    </motion.button>
+  );
+}
 
 const PREDICTION_CARD_FACETS: CardFacets = {
   formats: CONSTRUCTED_FORMAT_NAMES,
@@ -893,178 +1067,28 @@ export function PredictionsPage({
               >
                 {shown.map((prediction, index) => {
                   const isSelected = selected?.id === prediction.id;
-                  const phase = phaseOf(prediction);
                   const liveBook =
                     ready?.quote?.predictionId === prediction.id &&
                     ready.quote.book
                       ? ready.quote.book
                       : prediction.bookSummary;
-                  const yesChance = liveBook?.yesChance ?? null;
-                  const noChance = liveBook?.noChance ?? null;
-                  const resolvedLabel =
-                    prediction.outcome === "yes"
-                      ? "Resolved · Yes"
-                      : prediction.outcome === "no"
-                        ? "Resolved · No"
-                        : "Resolved · Void";
-
                   return (
-                    <motion.button
+                    <PredictionGridTile
                       key={prediction.id}
-                      type="button"
-                      className={s.splitTile}
-                      aria-pressed={isSelected}
-                      initial={{ opacity: 0, y: 10 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{
-                        duration: 0.24,
-                        ease: [0.22, 1, 0.36, 1],
-                        delay: Math.min(index, 12) * 0.025,
-                      }}
-                      onClick={() => {
+                      prediction={prediction}
+                      index={index}
+                      isSelected={isSelected}
+                      yesChance={liveBook?.yesChance ?? null}
+                      noChance={liveBook?.noChance ?? null}
+                      setName={
+                        prediction.card.setName ??
+                        setNameOf(prediction.card.setCode)
+                      }
+                      onSelect={() => {
                         select(prediction.id);
                         if (isCompact) setIsInspecting(true);
                       }}
-                      {...tiltHoverHandlers({ maxX: 10, maxY: 12, scale: 1.03 })}
-                    >
-                      <span
-                        className={`${m.productArtBox} ${s.splitTileArtBox}`}
-                      >
-                        <span className={m.productArtInner}>
-                          <CardFace
-                            url={prediction.card.faceUrl}
-                            name={prediction.card.name}
-                            finish={prediction.card.finish}
-                            setCode={prediction.card.setCode}
-                            collectorNumber={prediction.card.collectorNumber}
-                            promoTypes={prediction.card.promoTypes}
-                            hideFinishTag
-                            loading={index < 12 ? "eager" : "lazy"}
-                          />
-                        </span>
-                      </span>
-
-                      <span className={s.splitTileBody}>
-                        <span className={s.splitTilePrinting}>
-                          <SetBadge
-                            setCode={prediction.card.setCode}
-                            setName={
-                              prediction.card.setName ??
-                              setNameOf(prediction.card.setCode)
-                            }
-                            variant="full"
-                            size="sm"
-                          />
-                          {formatDisplayTreatment(prediction.card.finish) && (
-                            <span>{` · ${formatDisplayTreatment(prediction.card.finish)}`}</span>
-                          )}
-                        </span>
-                        <span className={s.splitTileQuestion}>
-                          {questionOf(prediction)}
-                        </span>
-                      </span>
-
-                      {phase === "betting" ? (
-                        yesChance !== null && noChance !== null ? (
-                          <span className={s.tileOddsFooter}>
-                            <span className={s.tileOddsLabels}>
-                              <span
-                                className={s.tileOddsYesLabel}
-                                data-picked={
-                                  prediction.mine.kind === "bet" &&
-                                  prediction.mine.side === "yes"
-                                    ? "true"
-                                    : undefined
-                                }
-                                data-dimmed={
-                                  prediction.mine.kind === "bet" &&
-                                  prediction.mine.side === "no"
-                                    ? "true"
-                                    : undefined
-                                }
-                              >
-                                {`Yes ${yesChance}%`}
-                              </span>
-                              <span
-                                className={s.tileOddsNoLabel}
-                                data-picked={
-                                  prediction.mine.kind === "bet" &&
-                                  prediction.mine.side === "no"
-                                    ? "true"
-                                    : undefined
-                                }
-                                data-dimmed={
-                                  prediction.mine.kind === "bet" &&
-                                  prediction.mine.side === "yes"
-                                    ? "true"
-                                    : undefined
-                                }
-                              >
-                                {`No ${noChance}%`}
-                              </span>
-                            </span>
-                            <span className={s.tileAccentBar} aria-hidden="true">
-                              <span
-                                className={s.tileAccentYes}
-                                data-picked={
-                                  prediction.mine.kind === "bet" &&
-                                  prediction.mine.side === "yes"
-                                    ? "true"
-                                    : undefined
-                                }
-                                data-dimmed={
-                                  prediction.mine.kind === "bet" &&
-                                  prediction.mine.side === "no"
-                                    ? "true"
-                                    : undefined
-                                }
-                                style={{
-                                  width: `${yesChance}%`,
-                                }}
-                              />
-                              <span
-                                className={s.tileAccentNo}
-                                data-picked={
-                                  prediction.mine.kind === "bet" &&
-                                  prediction.mine.side === "no"
-                                    ? "true"
-                                    : undefined
-                                }
-                                data-dimmed={
-                                  prediction.mine.kind === "bet" &&
-                                  prediction.mine.side === "yes"
-                                    ? "true"
-                                    : undefined
-                                }
-                                style={{
-                                  width: `${noChance}%`,
-                                }}
-                              />
-                            </span>
-                          </span>
-                        ) : (
-                          <span className={s.tileResolvedLine}>
-                            Open · No offers yet
-                          </span>
-                        )
-                      ) : phase === "resolved" ? (
-                        <span
-                          className={s.tileResolvedLine}
-                          data-tone={
-                            prediction.outcome === "yes" ||
-                            prediction.outcome === "no"
-                              ? prediction.outcome
-                              : undefined
-                          }
-                        >
-                          {resolvedLabel}
-                        </span>
-                      ) : (
-                        <span className={s.tileResolvedLine}>
-                          Awaiting result
-                        </span>
-                      )}
-                    </motion.button>
+                    />
                   );
                 })}
               </div>

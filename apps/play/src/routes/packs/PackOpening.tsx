@@ -21,7 +21,6 @@ import {
   SealedProduct3D,
   classifyMtgjsonProductLine,
   resolveSealedModelKind,
-  type SealedProductModelKind,
 } from "@spellwake/sealed-products";
 import { SetBadge } from "../../components/SetBadge";
 import { MAGIC_CARD_BACK_URL } from "../../cosmetics/card-backs";
@@ -35,7 +34,6 @@ import {
   StageZoomOverlay,
   computeCardZoomOrigin,
   computeZoomOrigin,
-  resolveZoomCardRotation,
   type CardZoomOrigin,
 } from "../cards/CardZoomOverlay";
 import { OpeningStage } from "./OpeningStage";
@@ -45,6 +43,14 @@ import {
   buildSealedProductSkin,
 } from "./SealedProductStill";
 import { useSetShowcaseArt, useSetSymbol } from "./pack-assets";
+import {
+  PACK_SEALED_SLOT_FRAME_SELECTOR,
+  buildSealedGrantSquareRect,
+  cardUsesWebGLStage,
+  measurePackCardSlot,
+  resolvePackSlotFrameElement,
+  shouldApplyPackSlotTilt,
+} from "./pack-opening-helpers";
 import * as s from "./packs.css";
 
 // Open another removes the focused button while the next pack resolves.
@@ -53,11 +59,6 @@ function restoreOpeningFocus(button: HTMLButtonElement | null): void {
   if (button?.closest("dialog")?.open && document.activeElement === document.body) {
     button.focus({ preventScroll: true });
   }
-}
-
-function isFoilFinish(finish: string | null | undefined): boolean {
-  const normalized = (finish ?? "").trim().toLowerCase();
-  return normalized !== "" && normalized !== "nonfoil" && normalized !== "non-foil";
 }
 
 function formatOpeningHeading(
@@ -102,16 +103,26 @@ function PackCardSlot({
   const [hasSettled, setHasSettled] = useState(reduce || staged);
 
   const finishText = visibleFinishLabel(card.finish);
-  const foilActive = isUp && isFoilFinish(card.finish);
-  // The foil renderer owns pointer motion once this face is up.
+  const foilActive = isUp && cardUsesWebGLStage(card);
+  const allowCssTilt = shouldApplyPackSlotTilt({
+    isUp,
+    reduce,
+    isLifted,
+    card,
+  });
+  // Reset any slot CSS tilt once the WebGL foil stage owns pointer motion or
+  // while the card is lifted into full-screen inspection.
   useLayoutEffect(() => {
-    if ((foilActive || reduce) && tiltRef.current) tiltRef.current.style.transform = "";
-  }, [foilActive, reduce]);
+    if (!allowCssTilt && tiltRef.current) {
+      tiltRef.current.style.transform = "";
+    }
+  }, [allowCssTilt]);
 
   return (
     <motion.li
-      {...(reduce || foilActive ? {} : cardTilt(tiltRef, 1.045))}
+      {...(allowCssTilt ? cardTilt(tiltRef, 1.045) : {})}
       ref={liRef}
+      data-card-slot-frame=""
       initial={reduce || staged ? false : { opacity: 0, y: 36, scale: 0.94 }}
       animate={{ opacity: isLifted ? 0 : 1, y: 0, scale: 1 }}
       transition={{
@@ -196,27 +207,6 @@ function PackCardSlot({
   );
 }
 
-function computeSealedGrantZoomOrigin(
-  rect: DOMRect,
-  modelKind: SealedProductModelKind,
-): CardZoomOrigin {
-  // Booster pack stills use `fillHeight` inside the 63:88 slot so their 1:1 canvas
-  // spans `rect.height x rect.height`; other sealed boxes fit within `rect.width`.
-  const visualSize = modelKind === "booster_pack" ? rect.height : rect.width;
-  const cx = rect.left + rect.width / 2;
-  const cy = rect.top + rect.height / 2;
-  const squareRect = new DOMRect(
-    cx - visualSize / 2,
-    cy - visualSize / 2,
-    visualSize,
-    visualSize,
-  );
-  return computeZoomOrigin(squareRect, {
-    aspectRatio: 1,
-    maxWidth: 500,
-  });
-}
-
 function SealedGrantSlot({
   grant,
   index,
@@ -235,11 +225,19 @@ function SealedGrantSlot({
   const liRef = useRef<HTMLLIElement>(null);
   const tiltRef = useRef<HTMLDivElement>(null);
   const [hasSettled, setHasSettled] = useState(reduce || staged);
+  const allowCssTilt = !reduce && !isLifted;
+
+  useLayoutEffect(() => {
+    if (!allowCssTilt && tiltRef.current) {
+      tiltRef.current.style.transform = "";
+    }
+  }, [allowCssTilt]);
 
   return (
     <motion.li
-      {...(reduce ? {} : cardTilt(tiltRef, 1.045))}
+      {...(allowCssTilt ? cardTilt(tiltRef, 1.045) : {})}
       ref={liRef}
+      data-sealed-slot-frame=""
       initial={reduce || staged ? false : { opacity: 0, y: 40, scale: 0.94 }}
       animate={{ opacity: isLifted ? 0 : 1, y: 0, scale: 1 }}
       onAnimationComplete={() => {
@@ -422,6 +420,9 @@ export function PackOpening({
   const [inspectedIndex, setInspectedIndex] = useState<number | null>(null);
   const [liftedIndex, setLiftedIndex] = useState<number | null>(null);
   const [inspectOrigin, setInspectOrigin] = useState<CardZoomOrigin | null>(null);
+  const [inspectSourceRect, setInspectSourceRect] = useState<DOMRect | null>(
+    null,
+  );
   const [inspectedGrantIndex, setInspectedGrantIndex] = useState<number | null>(
     null,
   );
@@ -534,8 +535,11 @@ export function PackOpening({
     setIsRevealingAll(false);
     setInspectedIndex(null);
     setLiftedIndex(null);
+    setInspectOrigin(null);
+    setInspectSourceRect(null);
     setInspectedGrantIndex(null);
     setLiftedGrantIndex(null);
+    setGrantInspectOrigin(null);
     revealSweepOrderRef.current = new Map();
   }, [opening.packId, cards, sealedGrants]);
   useEffect(() => {
@@ -578,27 +582,38 @@ export function PackOpening({
     setIsRevealingAll(true);
     setRevealed(new Set(cards.map((card) => card.key)));
   };
+  const inspectCardAt = (
+    targetIndex: number,
+    fallbackRect?: DOMRect,
+  ): void => {
+    const candidate = cards?.[targetIndex];
+    if (!candidate) return;
+    const measured = measurePackCardSlot(
+      list.current,
+      targetIndex,
+      candidate,
+      fallbackRect,
+    );
+    if (measured) {
+      setInspectSourceRect(measured.sourceRect);
+      setInspectOrigin(
+        computeCardZoomOrigin(measured.sourceRect, {
+          rotated: measured.rotated,
+        }),
+      );
+    }
+    setLiftedIndex(targetIndex);
+    setInspectedIndex(targetIndex);
+  };
+
   const stepInspected = (delta: -1 | 1): void => {
     if (!cards || inspectedIndex === null) return;
     for (let step = 1; step <= cards.length; step += 1) {
-      const nextIndex = (inspectedIndex + delta * step + cards.length) % cards.length;
+      const nextIndex =
+        (inspectedIndex + delta * step + cards.length) % cards.length;
       const candidate = cards[nextIndex];
       if (candidate && revealed.has(candidate.key)) {
-        const slotElement = list.current?.querySelectorAll("[data-card-slot]")[nextIndex];
-        if (slotElement) {
-          const isSideways =
-            resolveZoomCardRotation({
-              layout: candidate.layout,
-              typeLine: candidate.typeLine,
-            }) === 90;
-          setInspectOrigin(
-            computeCardZoomOrigin(slotElement.getBoundingClientRect(), {
-              rotated: isSideways,
-            }),
-          );
-        }
-        setLiftedIndex(nextIndex);
-        setInspectedIndex(nextIndex);
+        inspectCardAt(nextIndex);
         return;
       }
     }
@@ -618,24 +633,38 @@ export function PackOpening({
     return urls;
   }, [cards]);
 
+  const inspectGrantAt = (
+    targetIndex: number,
+    fallbackRect?: DOMRect,
+  ): void => {
+    const targetGrant = sealedGrants[targetIndex];
+    if (!targetGrant) return;
+    const frameElement = resolvePackSlotFrameElement(
+      list.current,
+      PACK_SEALED_SLOT_FRAME_SELECTOR,
+      targetIndex,
+    );
+    const rect = frameElement?.getBoundingClientRect() ?? fallbackRect ?? null;
+    if (rect) {
+      setGrantInspectOrigin(
+        computeZoomOrigin(
+          buildSealedGrantSquareRect(rect, targetGrant.modelKind),
+          {
+            aspectRatio: 1,
+            maxWidth: 500,
+          },
+        ),
+      );
+    }
+    setLiftedGrantIndex(targetIndex);
+    setInspectedGrantIndex(targetIndex);
+  };
+
   const stepInspectedGrant = (delta: -1 | 1): void => {
     if (sealedGrants.length === 0 || inspectedGrantIndex === null) return;
     const nextIndex =
       (inspectedGrantIndex + delta + sealedGrants.length) % sealedGrants.length;
-    const nextGrant = sealedGrants[nextIndex];
-    const slotElement = list.current?.querySelectorAll("[data-sealed-slot]")[
-      nextIndex
-    ];
-    if (slotElement && nextGrant) {
-      setGrantInspectOrigin(
-        computeSealedGrantZoomOrigin(
-          slotElement.getBoundingClientRect(),
-          nextGrant.modelKind,
-        ),
-      );
-    }
-    setLiftedGrantIndex(nextIndex);
-    setInspectedGrantIndex(nextIndex);
+    inspectGrantAt(nextIndex);
   };
 
   return (
@@ -766,11 +795,7 @@ export function PackOpening({
                   isLifted={liftedGrantIndex === index}
                   reduce={reduce}
                   onInspect={(rect) => {
-                    setGrantInspectOrigin(
-                      computeSealedGrantZoomOrigin(rect, grant.modelKind),
-                    );
-                    setLiftedGrantIndex(index);
-                    setInspectedGrantIndex(index);
+                    inspectGrantAt(index, rect);
                   }}
                 />
               ))}
@@ -790,16 +815,7 @@ export function PackOpening({
                     setRevealed((current) => new Set(current).add(card.key));
                   }}
                   onInspect={(rect) => {
-                    const isSideways =
-                      resolveZoomCardRotation({
-                        layout: card.layout,
-                        typeLine: card.typeLine,
-                      }) === 90;
-                    setInspectOrigin(
-                      computeCardZoomOrigin(rect, { rotated: isSideways }),
-                    );
-                    setLiftedIndex(index);
-                    setInspectedIndex(index);
+                    inspectCardAt(index, rect);
                   }}
                 />
               ))}
@@ -890,9 +906,13 @@ export function PackOpening({
               }
             : null
         }
+        sourceRect={inspectSourceRect}
         origin={inspectOrigin}
         onClose={() => setInspectedIndex(null)}
-        onExitComplete={() => setLiftedIndex(null)}
+        onExitComplete={() => {
+          setLiftedIndex(null);
+          setInspectSourceRect(null);
+        }}
         onStep={stepInspected}
         portal={false}
       />

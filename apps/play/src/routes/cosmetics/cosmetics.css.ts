@@ -118,8 +118,6 @@ export const stageTiltInner = style({
   height: "100%",
   display: "grid",
   placeItems: "center",
-  transform:
-    "perspective(840px) rotateX(var(--sw-tilt-x, 0deg)) rotateY(var(--sw-tilt-y, 0deg)) scale(var(--sw-tilt-scale, 1))",
   transition: "transform 160ms cubic-bezier(0.22, 1, 0.36, 1)",
   selectors: {
     "&:hover": { willChange: "transform" },
