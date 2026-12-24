@@ -138,6 +138,31 @@ def verify_staging_push_workflows(
     return True, f"All {len(STAGING_REQUIRED_WORKFLOWS)} staging push workflows passed for {staging_sha[:9]}.", staging_sha
 
 
+def has_active_branch_runs(
+    repo: str,
+    branch: str,
+    head_sha: str,
+    get: Callable[[str], object] | None = None,
+) -> tuple[bool, list[str]]:
+    """Return (active, names) when pull_request checks are actively running on branch@head_sha."""
+    fetch = get or (lambda path: gh_api(repo, path))
+    payload = fetch(
+        f"actions/runs?event=pull_request&branch={branch}&head_sha={head_sha}&per_page=100"
+    )
+    workflow_runs = payload.get("workflow_runs", []) if isinstance(payload, dict) else []
+    active: list[str] = []
+    for run in workflow_runs:
+        if (
+            run.get("repository", {}).get("full_name") == repo
+            and run.get("head_repository", {}).get("full_name") == repo
+            and run.get("head_branch") == branch
+            and run.get("head_sha") == head_sha
+            and run.get("status") in ("queued", "in_progress", "waiting", "pending", "requested")
+        ):
+            active.append(str(run.get("name") or run.get("path") or run.get("id")))
+    return (len(active) > 0, active)
+
+
 def resolve_auto_merge(spec: PromotionSpec, requested: bool) -> bool:
     """Enforce policy: dev-to-staging can never auto-merge."""
     if not spec.allow_auto_merge:
@@ -220,6 +245,7 @@ def promote(
     *,
     auto_merge: bool = False,
     expected_staging_sha: str | None = None,
+    force_update: bool = False,
     dry_run: bool = False,
     run: Callable[..., str] = run_cmd,
 ) -> int:
@@ -303,6 +329,27 @@ def promote(
                 + body.replace("Automated exact-tree promotion", "Automated versioned promotion"))
 
     if action == "update":
+        if (
+            direction == "dev-to-staging"
+            and existing_head
+            and not force_update
+            and not dry_run
+        ):
+            active, active_names = has_active_branch_runs(
+                repo,
+                spec.branch,
+                existing_head,
+                get=lambda path: gh_api(repo, path, run=run),
+            )
+            if active:
+                msg = (
+                    f"Deferring `{spec.branch}` refresh: active CI checks are still running on "
+                    f"`{existing_head[:9]}` ({', '.join(active_names[:5])}). "
+                    "Use workflow_dispatch (`--force-update`) to override."
+                )
+                print(msg)
+                _write_summary([f"### Promotion `{direction}` deferred", "", msg])
+                return 0
         commit_message = f"{title}\n\nSource: {source_sha}\nTree: {source_tree}\n"
         new_sha = run(
             ["git", "commit-tree", source_tree, "-p", target_sha],
@@ -437,6 +484,11 @@ def main(argv: list[str] | None = None) -> int:
         "--expected-staging-sha",
         default=os.environ.get("EXPECTED_STAGING_SHA") or None,
     )
+    parser.add_argument(
+        "--force-update",
+        action="store_true",
+        help="Force-update promote/dev-to-staging even when CI checks are currently running.",
+    )
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
     return promote(
@@ -444,6 +496,7 @@ def main(argv: list[str] | None = None) -> int:
         args.repo,
         auto_merge=args.auto_merge,
         expected_staging_sha=args.expected_staging_sha,
+        force_update=args.force_update,
         dry_run=args.dry_run,
     )
 
