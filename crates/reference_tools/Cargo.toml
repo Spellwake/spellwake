@@ -25,3 +25,19 @@ tempfile = "3"
 [[test]]
 name = "integration"
 path = "tests/integration.rs"
+
+[[test]]
+name = "teaching_decks"
+path = "tests/teaching_decks.rs"
+
+[[test]]
+name = "interaction_games"
+path = "tests/interaction_games.rs"
+
+[[test]]
+name = "mandatory_games"
+path = "tests/mandatory_games.rs"
+
+[[test]]
+name = "predecessor_api"
+path = "tests/predecessor_api.rs"
