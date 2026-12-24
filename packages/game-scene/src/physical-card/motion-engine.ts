@@ -189,6 +189,51 @@ export interface MovementLifecycleVelocitySnapshot {
   speed: number;
 }
 
+export interface MovementLifecycleImpactSeam {
+  readonly at: { readonly x: number; readonly y: number; readonly z: number };
+  readonly dir: { readonly x: number; readonly z: number };
+  readonly span: number;
+  readonly flash: number;
+  readonly sparks: number;
+  readonly delay?: number | undefined;
+}
+
+export interface MovementLifecycleMetadata {
+  /** Authoritative card or object key/handle when available. */
+  readonly key?: string | undefined;
+  /** World-space position of the card at this lifecycle moment (when applicable). */
+  readonly worldPos?: { readonly x: number; readonly z: number } | undefined;
+  /** World-space origin position (e.g. spell cast or strike origin). */
+  readonly originPos?: { readonly x: number; readonly z: number } | undefined;
+  /** Authoritative color hex for restrained color-attuned magical treatments. */
+  readonly colorHex?: number | undefined;
+  /** Card classification hints for physical contact & restrained VFX tuning. */
+  readonly isLand?: boolean | undefined;
+  readonly isPermanent?: boolean | undefined;
+  readonly isAbility?: boolean | undefined;
+  readonly isViewer?: boolean | undefined;
+  readonly impactTier?: "subtle" | "standard" | "heavy" | "epic" | undefined;
+  /** Combat power or damage magnitude when applicable. */
+  readonly power?: number | undefined;
+  /** True when a combat strike targets a player seat directly. */
+  readonly targetIsSeat?: boolean | undefined;
+  /** Exact collision seam for physical combat strike contact VFX. */
+  readonly impactSeam?: MovementLifecycleImpactSeam | undefined;
+  /** Coordinated batch index & size (board wipes, multi-land taps, multi-draws). */
+  readonly batchIndex?: number | undefined;
+  readonly batchSize?: number | undefined;
+  /** Authoritative continuity mode; FX coordinators strictly suppress non-forward modes. */
+  readonly continuityMode?: "forward" | "snapshot-reset" | "replay-seek" | undefined;
+  /** Pre-scheduled delay (seconds) until visual accent/contact (e.g. strike or departure). */
+  readonly accentDelaySec?: number | undefined;
+  /** Departure animation speed scale (e.g. 0.55 in fast mode). */
+  readonly speedScale?: number | undefined;
+  /** Pile kind for pile expand/collapse (`"graveyard" | "exile" | "library" | ...`). */
+  readonly pileKind?: string | undefined;
+  /** Departure visual kind when integrated with `card-departure.ts`. */
+  readonly departureKind?: "rip" | "burn" | "hand" | "library" | undefined;
+}
+
 export interface MovementLifecycleEvent {
   readonly phase: MovementLifecyclePhase;
   readonly visualId: VisualCardId;
@@ -201,6 +246,7 @@ export interface MovementLifecycleEvent {
   readonly batchId?: string | undefined;
   readonly category?: string | undefined;
   readonly interrupted?: boolean | undefined;
+  readonly meta?: MovementLifecycleMetadata | undefined;
 }
 
 export type MovementLifecycleListener = (event: MovementLifecycleEvent) => void;
@@ -1137,10 +1183,18 @@ export class CardMotionEngine {
 
   private emit(event: MovementLifecycleEvent): void {
     for (const listener of this.phaseListeners[event.phase]) {
-      listener(event);
+      try {
+        listener(event);
+      } catch {
+        // Isolate subscriber errors so card physics never stalls.
+      }
     }
     for (const listener of this.allListeners) {
-      listener(event);
+      try {
+        listener(event);
+      } catch {
+        // Isolate subscriber errors so card physics never stalls.
+      }
     }
   }
 }

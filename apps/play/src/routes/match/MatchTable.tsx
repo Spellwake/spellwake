@@ -75,6 +75,7 @@ import { useAccountSummary } from "../../data/account";
 import { wearTierOf } from "../../cosmetics/wear-effects";
 import { playmatEffectIdOf, usePlaymatEffectSeeds } from "../../cosmetics/playmat-effects";
 import { hasAnchorListeners, notifyAnchorsChanged } from "./anchors";
+import { objectColorHex, permanentImpactTier } from "../../match/match-events";
 import { useMatchFeedback } from "./use-match-feedback";
 import { useTableGestures } from "./use-table-gestures";
 import { BoardSeatCrest } from "./BoardSeatCrest";
@@ -355,7 +356,6 @@ export function MatchTable({
   cameraTuning = null,
   fastMode = false,
   feedbackSnapshot,
-  stagedMana = 0,
   feedbackActive = true,
   audible = true,
   effectsVolume = 0,
@@ -458,8 +458,6 @@ export function MatchTable({
   fastMode?: boolean;
   /** Authoritative snapshot used for diffing animation/audio cues (defaults to `snapshot`). */
   feedbackSnapshot?: PlayerSnapshot | undefined;
-  /** Number of locally staged mana taps waiting to commit. */
-  stagedMana?: number | undefined;
   /** Whether live transition animations should fire. */
   feedbackActive?: boolean | undefined;
   /** Whether sound effects should be audible. */
@@ -1153,6 +1151,20 @@ export function MatchTable({
           (placement.key === land.handle ||
             (landVisualId && resolvedVisualId === landVisualId)),
       );
+      const cardTypes = object?.publicProperties?.cardTypes ?? [];
+      const isLandCard =
+        cardTypes.includes("land") && !cardTypes.includes("creature");
+      const isPermanentCard =
+        zone === "battlefield" ||
+        cardTypes.some(
+          (type) =>
+            type === "land" ||
+            type === "creature" ||
+            type === "artifact" ||
+            type === "enchantment" ||
+            type === "planeswalker" ||
+            type === "battle",
+        );
       return {
         key: placement.key,
         visualId: resolvedVisualId,
@@ -1205,6 +1217,13 @@ export function MatchTable({
         foldedKeys,
         sourceZone: zone === "command" || zone === "exile" ? zone : undefined,
         print: faceUrl || inspectFaceUrl ? print?.treatment : undefined,
+        colorHex: object ? objectColorHex(object) : undefined,
+        isLand: object ? isLandCard : undefined,
+        isPermanent: object ? isPermanentCard : undefined,
+        impactTier: object ? permanentImpactTier(object) : undefined,
+        isViewer:
+          (object?.controllerSeatId ?? object?.ownerSeatId ?? placement.seatId) ===
+          snapshot.viewerSeatId,
       };
     });
   }, [
@@ -1226,6 +1245,7 @@ export function MatchTable({
     movementFrame,
     isOffered,
     isPlayable,
+    snapshot.viewerSeatId,
   ]);
 
   const seatCount = snapshot.players.length;
@@ -1439,11 +1459,10 @@ export function MatchTable({
     snapshot: feedbackSnapshot ?? snapshot,
     movementFrame,
     sceneRef,
-    stagedMana,
+    scene: mountedScene,
     active: feedbackActive,
     audible,
     volume: effectsVolume,
-    fastMode,
     outcome,
   });
 

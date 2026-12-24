@@ -93,7 +93,9 @@ export {
   type MovementDestinationPlan,
   type MovementEndpointRef,
   type MovementLifecycleEvent,
+  type MovementLifecycleImpactSeam,
   type MovementLifecycleListener,
+  type MovementLifecycleMetadata,
   type MovementLifecyclePhase,
   type MovementLifecycleVelocitySnapshot,
   type MovementTransitionEvent,
@@ -127,6 +129,23 @@ export {
   type PhysicalFlipPose,
   type PointerTargetKind,
 } from "./interaction-controller";
+
+export {
+  MAX_BATCH_DEPARTURE_VFX,
+  MAX_BATCH_DEPARTURE_VOICES,
+  MAX_DRAW_POLYPHONY,
+  MAX_ENTER_POLYPHONY,
+  MAX_STRIKE_POLYPHONY,
+  MAX_TAP_POLYPHONY,
+  MovementLifecycleFxCoordinator,
+  type LifecycleAudioCue,
+  type LifecycleAudioListener,
+  type LifecycleCameraImpulseSink,
+  type LifecycleFxConfig,
+  type LifecycleFxSource,
+  type LifecycleVfxSink,
+  type MovementLifecycleFxOptions,
+} from "./lifecycle-fx";
 
 export interface PhysicalCardRuntimeOptions {
   scene: THREE.Scene;

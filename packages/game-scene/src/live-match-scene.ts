@@ -56,8 +56,13 @@ import {
 import {
   CARD_MOTION_PROFILES,
   type MovementLifecycleListener,
+  type MovementLifecycleMetadata,
   type MovementLifecyclePhase,
 } from "./physical-card/motion-engine";
+import {
+  MovementLifecycleFxCoordinator,
+  type LifecycleAudioListener,
+} from "./physical-card/lifecycle-fx";
 import {
   MovementLifecycleBus,
   computeCombatPostureOffset,
@@ -165,9 +170,10 @@ import {
 import { loadBakedRoom, type LoadedRoomInstance } from "./room-loader";
 import { ISLAND_HORIZON } from "./room-effects";
 import { createTabletopMicroDetailSet } from "./micro-detail-maps";
-import { SceneVfxManager, type ImpactSeam, type SceneEffectEvent } from "./vfx";
+import { SceneVfxManager, type ImpactSeam, type SceneEffectEvent, type VfxImpactTier } from "./vfx";
 import {
   CardDepartures,
+  DEPARTURE_ACCENT,
   departureSchedule,
   type DepartureGlide,
   type DepartureKind,
@@ -292,6 +298,16 @@ export type LiveSceneCard = {
   sourceZone?: "command" | "exile" | undefined;
   /** Treatment of the actual visible printing, independent of card type. */
   print?: TablePrint | undefined;
+  /** Optional authoritative color hex for restrained tabletop VFX & audio. */
+  colorHex?: number | undefined;
+  /** True when the card is a non-creature land (soft tabletop placement contact). */
+  isLand?: boolean | undefined;
+  /** True when the card is a permanent on or entering the battlefield. */
+  isPermanent?: boolean | undefined;
+  /** Impact tier for restrained enter/departure VFX & audio scaling. */
+  impactTier?: VfxImpactTier | undefined;
+  /** True when owned/controlled by the local viewer seat. */
+  isViewer?: boolean | undefined;
 };
 
 export type LivePhysicalInspectionState = {
@@ -570,6 +586,8 @@ export type LiveMatchSceneHandle = {
     phase: MovementLifecyclePhase,
     listener: MovementLifecycleListener,
   ): () => void;
+  /** Subscribe to coordinated, polyphony-capped physical card audio cues driven by the lifecycle bus. */
+  onLifecycleAudio(listener: LifecycleAudioListener): () => void;
   /** Update hovered card inside the physical 3D opening hand without rebuilding the scene. */
   setOpeningHandHover(key: string | null): void;
   /** Update dragged card pose inside the physical 3D opening hand without rebuilding the scene. */
@@ -1006,7 +1024,9 @@ type CardActor = {
     startPos?: THREE.Vector3 | undefined;
     arcHeight?: number | undefined;
     flipFaceUp?: boolean | undefined;
+    meta?: MovementLifecycleMetadata | undefined;
   } | undefined;
+  tappingReason?: "tap" | "untap" | undefined;
   group: THREE.Group;
   surfaceId: string;
   layers: THREE.Mesh[];
@@ -1259,6 +1279,7 @@ export function mountLiveMatchScene(
   const lifecycleBus = new MovementLifecycleBus();
   let lastMovementFrame: LiveMovementFrame | null = null;
   let forceImmediateReconcile = false;
+  let hasHydratedInitialScene = false;
   type PendingAuthoritativeArrival = {
     sourceWorldPos: THREE.Vector3 | null;
     sourceWorldQuat: THREE.Quaternion | null;
@@ -1269,6 +1290,8 @@ export function mountLiveMatchScene(
     tokenSpawn: boolean;
     reason: string;
     batchId: string;
+    batchIndex: number;
+    batchSize: number;
     category: string;
     visualId: string | null;
   };
@@ -1280,6 +1303,8 @@ export function mountLiveMatchScene(
     breaksContinuity: boolean;
     reason: string;
     batchId: string;
+    batchIndex: number;
+    batchSize: number;
     category: string;
     delaySec: number;
   };
@@ -1310,6 +1335,7 @@ export function mountLiveMatchScene(
     leftEmitted: boolean;
     impactEmitted: boolean;
     lastTravelQuarter: number;
+    meta?: MovementLifecycleMetadata | undefined;
   };
   const transientTravelActors = new Map<string, TransientTravelEntry>();
   let transientTravelSeq = 0;
@@ -1341,6 +1367,34 @@ export function mountLiveMatchScene(
   const vfx = new SceneVfxManager();
   boardGroup.add(vfx.group);
   boardGroup.add(vfx.lights);
+  // Stage 7: Unified lifecycle-driven VFX & audio coordinator subscribed ONLY
+  // to `lifecycleBus` so movement physics stays 100% independent of FX state.
+  const lifecycleFx = new MovementLifecycleFxCoordinator({
+    vfx: {
+      trigger(event) {
+        const ok = vfx.trigger(event);
+        if (ok) scheduleRender();
+        return ok;
+      },
+      impact(seam) {
+        const ok = vfx.impact(seam);
+        if (ok) scheduleRender();
+        return ok;
+      },
+    },
+    cameraImpulse: {
+      onCameraImpulse: (strength, duration, delaySec) => {
+        triggerCameraImpulse(strength, duration, delaySec ?? 0);
+        if (!reducedMotion) scheduleRender();
+      },
+    },
+    getTableCenter: () => getTableCenter(),
+    vfxEnabled: activeProfile.vfxEnabled,
+    audioEnabled: true,
+    reducedMotion: false,
+    fastMode: false,
+  });
+  lifecycleFx.attach(lifecycleBus);
   // Card departures (rip, burn, return home). Fire lights mount dark with the
   // board so a burn never changes the light count or relinks a program.
   const departures = new CardDepartures();
@@ -1510,6 +1564,10 @@ export function mountLiveMatchScene(
     thump: number;
     visualId?: string | undefined;
     actorInstanceId?: number | undefined;
+    power?: number | undefined;
+    batchIndex?: number | undefined;
+    batchSize?: number | undefined;
+    targetIsSeat?: boolean | undefined;
   }[] = [];
   const recentCardPositions = new Map<string, { x: number; z: number }>();
   let latestState: LiveMatchSceneState | null = null;
@@ -1609,6 +1667,11 @@ export function mountLiveMatchScene(
     at: number;
     density: number;
     seed: number;
+    batchId?: string | undefined;
+    batchIndex?: number | undefined;
+    batchSize?: number | undefined;
+    reason?: string | undefined;
+    accentDelaySec?: number | undefined;
   };
   // Claimed cards keep their real mesh until their turn in the sweep (or
   // until a combat hit lands), then hand over to the departure.
@@ -1859,6 +1922,11 @@ export function mountLiveMatchScene(
     vfx.configure({
       enabled: activeProfile.vfxEnabled,
       reducedMotion,
+    });
+    lifecycleFx.configure({
+      vfxEnabled: activeProfile.vfxEnabled,
+      reducedMotion,
+      fastMode,
     });
   }
 
@@ -3380,6 +3448,18 @@ export function mountLiveMatchScene(
       actor.inspectAge = 0;
       actor.flipTarget = inspection.flipped;
       actor.flipProgress = inspection.flipped ? 1 : 0;
+      if (!forceImmediateReconcile && hasHydratedInitialScene) {
+        lifecycleBus.emitQuick({
+          phase: "pickup",
+          visualId: actor.visualId ?? actor.key,
+          actorInstanceId: actor.actorInstanceId,
+          reason: "inspect-enter",
+          fromSpace: actor.homeSpace,
+          toSpace: "foreground",
+          progress: 0,
+          category: "zone",
+        });
+      }
     } else if (actor.flipTarget !== inspection.flipped) {
       actor.flipTarget = inspection.flipped;
       if (reducedMotion) actor.flipProgress = inspection.flipped ? 1 : 0;
@@ -3424,11 +3504,24 @@ export function mountLiveMatchScene(
       actor.posVel.copy(transferred.velocity.linear);
       dirtyLayers = true;
     }
+    const wasInspected = actor.inspected;
     actor.inspected = false;
     actor.inspectReturning = !reducedMotion;
     actor.inspectAge = 0;
     actor.flipTarget = false;
     actor.flipProgress = 0;
+    if (wasInspected && !forceImmediateReconcile && hasHydratedInitialScene) {
+      lifecycleBus.emitQuick({
+        phase: "leave",
+        visualId: actor.visualId ?? actor.key,
+        actorInstanceId: actor.actorInstanceId,
+        reason: "inspect-return",
+        fromSpace: "foreground",
+        toSpace: actor.homeSpace,
+        progress: 0,
+        category: "zone",
+      });
+    }
     const isHovered = state.hoveredKey === card.key && !state.draggedCard;
     actor.raised = isHovered;
     actor.hoverAge = 0;
@@ -3749,6 +3842,22 @@ export function mountLiveMatchScene(
     prevPile: LivePhysicalPileState,
   ): boolean {
     if (pileActors.size === 0) return false;
+    if (!forceImmediateReconcile && hasHydratedInitialScene) {
+      lifecycleBus.emitQuick({
+        phase: "leave",
+        visualId: prevPile.pileKey,
+        actorInstanceId: 0,
+        reason: "pile-collapse",
+        fromSpace: "foreground",
+        toSpace: "world",
+        progress: 0,
+        category: "zone",
+        meta: {
+          pileKind: prevPile.kind,
+          batchSize: pileActors.size,
+        },
+      });
+    }
     if (reducedMotion || forceImmediateReconcile) {
       const toDispose = Array.from(pileActors.values());
       pileActors.clear();
@@ -3816,6 +3925,22 @@ export function mountLiveMatchScene(
     const isFreshOpen = !prevPile || prevPile.pileKey !== nextPile.pileKey;
     if (prevPile && prevPile.pileKey !== nextPile.pileKey && pileActors.size > 0) {
       if (collapseActivePileActors(prevPile)) dirtyLayers = true;
+    }
+    if (isFreshOpen && !forceImmediateReconcile && hasHydratedInitialScene) {
+      lifecycleBus.emitQuick({
+        phase: "leave",
+        visualId: nextPile.pileKey,
+        actorInstanceId: 0,
+        reason: "pile-expand",
+        fromSpace: "world",
+        toSpace: "foreground",
+        progress: 0,
+        category: "zone",
+        meta: {
+          pileKind: nextPile.kind,
+          batchSize: nextPile.cards.length,
+        },
+      });
     }
 
     if (isFreshOpen) {
@@ -4005,6 +4130,18 @@ export function mountLiveMatchScene(
           actor.inspectAge = 0;
           actor.flipTarget = nextInspect.flipped;
           actor.flipProgress = nextInspect.flipped ? 1 : 0;
+          if (!forceImmediateReconcile && hasHydratedInitialScene) {
+            lifecycleBus.emitQuick({
+              phase: "pickup",
+              visualId: actor.visualId ?? key,
+              actorInstanceId: actor.actorInstanceId,
+              reason: "inspect-enter",
+              fromSpace: "foreground",
+              toSpace: "foreground",
+              progress: 0,
+              category: "zone",
+            });
+          }
         } else if (actor.flipTarget !== nextInspect.flipped) {
           actor.flipTarget = nextInspect.flipped;
           if (reducedMotion) actor.flipProgress = nextInspect.flipped ? 1 : 0;
@@ -4014,6 +4151,18 @@ export function mountLiveMatchScene(
         actor.inspectReturning = !reducedMotion;
         actor.flipTarget = false;
         actor.flipProgress = 0;
+        if (!forceImmediateReconcile && hasHydratedInitialScene) {
+          lifecycleBus.emitQuick({
+            phase: "leave",
+            visualId: actor.visualId ?? key,
+            actorInstanceId: actor.actorInstanceId,
+            reason: "inspect-return",
+            fromSpace: "foreground",
+            toSpace: "foreground",
+            progress: 0,
+            category: "zone",
+          });
+        }
       }
 
       if (syncPileActorInspectFaces(actor, card)) dirtyLayers = true;
@@ -4652,6 +4801,37 @@ export function mountLiveMatchScene(
       castingVisualId = nextCasting.visualId ?? actor.visualId ?? null;
       castingFaceUrl = nextCasting.faceUrl;
       castingFallbackName = nextCasting.fallback?.name;
+
+      if (!sameExistingCasting && !forceImmediateReconcile && hasHydratedInitialScene) {
+        const castMeta: MovementLifecycleMetadata = {
+          key: nextCasting.key,
+          colorHex: nextCasting.colorHex,
+          impactTier: nextCasting.impactTier,
+          isViewer: nextCasting.isViewer ?? true,
+        };
+        lifecycleBus.emitQuick({
+          phase: "pickup",
+          visualId: nextCasting.visualId ?? actor.visualId ?? nextCasting.key,
+          actorInstanceId: actor.actorInstanceId,
+          reason: "cast-announce",
+          fromSpace: "camera",
+          toSpace: "foreground",
+          progress: 0,
+          category: "stack",
+          meta: castMeta,
+        });
+        lifecycleBus.emitQuick({
+          phase: "leave",
+          visualId: nextCasting.visualId ?? actor.visualId ?? nextCasting.key,
+          actorInstanceId: actor.actorInstanceId,
+          reason: "cast-announce",
+          fromSpace: "camera",
+          toSpace: "foreground",
+          progress: 0,
+          category: "stack",
+          meta: castMeta,
+        });
+      }
     }
 
     // 2. Reconcile physical 3D Stack actors (seamless Casting -> Stack handoff +
@@ -4859,6 +5039,7 @@ export function mountLiveMatchScene(
         actor.emergeDelaySec = 0;
         actor.strike = undefined;
         actor.recoil = undefined;
+        actor.travelLifecycle = undefined;
         actor.motionMode = fromCasting ? "castingToStack" : "normal";
         if (actor.group.visible !== slot.visible) {
           actor.group.visible = slot.visible;
@@ -4876,6 +5057,18 @@ export function mountLiveMatchScene(
             actor.inspectAge = 0;
             actor.flipTarget = nextInspect.flipped;
             actor.flipProgress = nextInspect.flipped ? 1 : 0;
+            if (!forceImmediateReconcile && hasHydratedInitialScene) {
+              lifecycleBus.emitQuick({
+                phase: "pickup",
+                visualId: actor.visualId ?? item.stackHandle,
+                actorInstanceId: actor.actorInstanceId,
+                reason: "inspect-enter",
+                fromSpace: "foreground",
+                toSpace: "foreground",
+                progress: 0,
+                category: "zone",
+              });
+            }
           } else if (actor.flipTarget !== nextInspect.flipped) {
             actor.flipTarget = nextInspect.flipped;
             if (reducedMotion) actor.flipProgress = nextInspect.flipped ? 1 : 0;
@@ -4885,6 +5078,18 @@ export function mountLiveMatchScene(
           actor.inspectReturning = !reducedMotion;
           actor.flipTarget = false;
           actor.flipProgress = 0;
+          if (!forceImmediateReconcile && hasHydratedInitialScene) {
+            lifecycleBus.emitQuick({
+              phase: "leave",
+              visualId: actor.visualId ?? item.stackHandle,
+              actorInstanceId: actor.actorInstanceId,
+              reason: "inspect-return",
+              fromSpace: "foreground",
+              toSpace: "foreground",
+              progress: 0,
+              category: "zone",
+            });
+          }
         }
 
         if (syncStackActorInspectFaces(actor, item)) dirtyLayers = true;
@@ -4958,6 +5163,45 @@ export function mountLiveMatchScene(
           actor.currentScale = actor.targetScale;
           applyCardScale(actor);
           actor.initialized = true;
+        }
+
+        if ((fromCasting || freshlySpawned) && !forceImmediateReconcile && hasHydratedInitialScene) {
+          const originPos =
+            (item.originKey ? getCardWorldPosition(item.originKey) : null) ??
+            getSeatWorldPosition(item.controllerSeatId) ??
+            undefined;
+          const commitMeta: MovementLifecycleMetadata = {
+            key: item.stackHandle,
+            colorHex: item.colorHex,
+            impactTier: item.impactTier,
+            isAbility: item.kind !== "spell",
+            isViewer: item.isViewer ?? (viewerSeatId ? item.controllerSeatId === viewerSeatId : undefined),
+            originPos,
+            worldPos: getTableCenter(),
+          };
+          const commitReason = item.isCopy ? "spell-copy-created" : "cast-commit";
+          lifecycleBus.emitQuick({
+            phase: "leave",
+            visualId: item.visualId ?? actor.visualId ?? item.stackHandle,
+            actorInstanceId: actor.actorInstanceId,
+            reason: commitReason,
+            fromSpace: "foreground",
+            toSpace: "foreground",
+            progress: 0,
+            category: "stack",
+            meta: commitMeta,
+          });
+          lifecycleBus.emitQuick({
+            phase: "impact",
+            visualId: item.visualId ?? actor.visualId ?? item.stackHandle,
+            actorInstanceId: actor.actorInstanceId,
+            reason: commitReason,
+            fromSpace: "foreground",
+            toSpace: "foreground",
+            progress: 1,
+            category: "stack",
+            meta: commitMeta,
+          });
         }
 
         nextStackActors.set(item.stackHandle, actor);
@@ -5107,6 +5351,12 @@ export function mountLiveMatchScene(
     pendingArrivalsByKey.clear();
     pendingArrivalsByVisual.clear();
     plannedBattlefieldDepartures.clear();
+    vfx.clear();
+    pendingImpacts.length = 0;
+    pendingImpulses.length = 0;
+    thumps.length = 0;
+    shakeDuration = 0;
+    shakeStrength = 0;
     cancelDepartures();
     for (const actor of actors.values()) {
       actor.strike = undefined;
@@ -5134,8 +5384,19 @@ export function mountLiveMatchScene(
     batchId: string;
     category: string;
     visualId: string;
+    meta?: MovementLifecycleMetadata | undefined;
   }): void {
     const { actor } = options;
+    const fromWorldPos = { x: actor.group.position.x, z: actor.group.position.z };
+    const toWorldPos = { x: options.toPos.x, z: options.toPos.z };
+    const leaveMeta: MovementLifecycleMetadata = {
+      ...options.meta,
+      worldPos: options.meta?.worldPos ?? fromWorldPos,
+    };
+    const impactMeta: MovementLifecycleMetadata = {
+      ...options.meta,
+      worldPos: toWorldPos,
+    };
     actor.inspected = false;
     actor.inspectReturning = false;
     actor.strike = undefined;
@@ -5182,6 +5443,7 @@ export function mountLiveMatchScene(
         progress: 0,
         batchId: options.batchId,
         category: options.category,
+        meta: leaveMeta,
       });
       lifecycleBus.emitQuick({
         phase: "leave",
@@ -5193,6 +5455,7 @@ export function mountLiveMatchScene(
         progress: 0,
         batchId: options.batchId,
         category: options.category,
+        meta: leaveMeta,
       });
       lifecycleBus.emitQuick({
         phase: "impact",
@@ -5204,6 +5467,7 @@ export function mountLiveMatchScene(
         progress: 1,
         batchId: options.batchId,
         category: options.category,
+        meta: impactMeta,
       });
       lifecycleBus.emitQuick({
         phase: "settle",
@@ -5215,6 +5479,7 @@ export function mountLiveMatchScene(
         progress: 1,
         batchId: options.batchId,
         category: options.category,
+        meta: impactMeta,
       });
       disposeActor(actor);
       return;
@@ -5246,6 +5511,7 @@ export function mountLiveMatchScene(
       leftEmitted: false,
       impactEmitted: false,
       lastTravelQuarter: 0,
+      meta: options.meta,
     };
     transientTravelActors.set(id, entry);
     lifecycleBus.emitQuick({
@@ -5258,6 +5524,7 @@ export function mountLiveMatchScene(
       progress: 0,
       batchId: entry.batchId,
       category: entry.category,
+      meta: leaveMeta,
     });
   }
 
@@ -5315,6 +5582,7 @@ export function mountLiveMatchScene(
       // Hard Replay-Seek & Reconnect Safety: cancel every in-flight forward
       // transition and snap directly to the authoritative state with ZERO
       // invented forward gameplay animations!
+      lifecycleFx.setSuppressed(true);
       cancelAllTransientMovements();
       forceImmediateReconcile = true;
       return true;
@@ -5322,6 +5590,7 @@ export function mountLiveMatchScene(
 
     if (planned.journeys.length === 0) return false;
 
+    const viewerSeatId = state.playmats?.find((m) => m.isViewer)?.seatId;
     const nextActiveKeys = new Set(state.cards.map((c) => c.key));
     const nextStackHandles = new Set((state.stack?.items ?? []).map((i) => i.stackHandle));
     let dirtyLayers = false;
@@ -5335,29 +5604,33 @@ export function mountLiveMatchScene(
     };
 
     for (const journey of planned.journeys) {
-      const { kind, source, destination, reason, batchId, category, delaySec } = journey;
+      const { kind, source, destination, reason, batchId, batchIndex, batchSize, category, delaySec } = journey;
 
       if (kind === "library-shuffle") {
         const seatId = source?.ownerSeatId ?? destination?.ownerSeatId;
-        if (seatId && !reducedMotion) {
-          libraryShufflePulses.set(`${seatId}:library`, {
-            startedAtMs: performance.now() + delaySec * 1000,
-            durationMs: fastMode ? 240 : 420,
-          });
-          const libActor = actors.get(`${seatId}:library`);
-          if (libActor) {
-            lifecycleBus.emitQuick({
-              phase: "pickup",
-              visualId: `${seatId}:library`,
-              actorInstanceId: libActor.actorInstanceId,
-              reason: "shuffle",
-              fromSpace: "world",
-              toSpace: "world",
-              progress: 0,
-              batchId,
-              category: "hidden",
+        if (seatId) {
+          if (!reducedMotion) {
+            libraryShufflePulses.set(`${seatId}:library`, {
+              startedAtMs: performance.now() + delaySec * 1000,
+              durationMs: fastMode ? 240 : 420,
             });
           }
+          const libActor = actors.get(`${seatId}:library`);
+          lifecycleBus.emitQuick({
+            phase: "pickup",
+            visualId: `${seatId}:library`,
+            actorInstanceId: libActor?.actorInstanceId ?? 0,
+            reason: "shuffle",
+            fromSpace: "world",
+            toSpace: "world",
+            progress: 0,
+            batchId,
+            category: "hidden",
+            meta: {
+              accentDelaySec: delaySec,
+              isViewer: viewerSeatId ? seatId === viewerSeatId : undefined,
+            },
+          });
         }
         continue;
       }
@@ -5397,6 +5670,8 @@ export function mountLiveMatchScene(
           tokenSpawn: true,
           reason,
           batchId,
+          batchIndex,
+          batchSize,
           category,
           visualId: destination.visualId,
         });
@@ -5518,6 +5793,8 @@ export function mountLiveMatchScene(
           tokenSpawn: false,
           reason,
           batchId,
+          batchIndex,
+          batchSize,
           category,
           visualId: destination.visualId,
         });
@@ -5592,6 +5869,8 @@ export function mountLiveMatchScene(
           tokenSpawn: false,
           reason,
           batchId,
+          batchIndex,
+          batchSize,
           category,
           visualId: destination.visualId,
         });
@@ -5616,6 +5895,8 @@ export function mountLiveMatchScene(
             breaksContinuity: journey.breaksContinuity,
             reason,
             batchId,
+            batchIndex,
+            batchSize,
             category,
             delaySec,
           });
@@ -5626,6 +5907,27 @@ export function mountLiveMatchScene(
             (found.source === "stack" && nextStackHandles.has(found.mapKey)) ||
             (found.source === "actors" && nextActiveKeys.has(found.mapKey));
           if (!stillActive) {
+            const stackMetaItem = found.source === "stack" ? stackItemsByHandle.get(found.mapKey) : undefined;
+            const prevCardMeta = found.source === "actors" ? lastCardsByKey.get(found.mapKey) : undefined;
+            const depMeta: MovementLifecycleMetadata = {
+              key: found.mapKey,
+              colorHex: stackMetaItem?.colorHex ?? prevCardMeta?.colorHex,
+              impactTier: stackMetaItem?.impactTier ?? prevCardMeta?.impactTier,
+              isViewer:
+                stackMetaItem?.isViewer ??
+                prevCardMeta?.isViewer ??
+                (viewerSeatId ? source.ownerSeatId === viewerSeatId : undefined),
+              batchIndex,
+              batchSize,
+              departureKind:
+                destination.zone === "exile"
+                  ? "burn"
+                  : destination.zone === "hand"
+                    ? "hand"
+                    : destination.zone === "library"
+                      ? "library"
+                      : "rip",
+            };
             if (found.source === "stack") {
               stackActors.delete(found.mapKey);
               stackItemsByHandle.delete(found.mapKey);
@@ -5675,6 +5977,7 @@ export function mountLiveMatchScene(
                 batchId,
                 category,
                 visualId: source.visualId ?? source.handle ?? source.stackHandle ?? found.mapKey,
+                meta: depMeta,
               });
               dirtyLayers = true;
             } else {
@@ -5745,6 +6048,12 @@ export function mountLiveMatchScene(
             batchId,
             category,
             visualId: destination.visualId ?? source.visualId ?? `anon:${transientTravelSeq}`,
+            meta: {
+              batchIndex,
+              batchSize,
+              isViewer: viewerSeatId ? destination.ownerSeatId === viewerSeatId : false,
+              colorHex: dstPileCard?.colorHex,
+            },
           });
           dirtyLayers = true;
         }
@@ -5763,6 +6072,27 @@ export function mountLiveMatchScene(
               : destination.zone === "stack"
                 ? "foreground"
                 : "world";
+          const nextCard = destination.handle
+            ? state.cards.find((c) => c.key === destination.handle)
+            : undefined;
+          const transferMeta: MovementLifecycleMetadata = {
+            key: destination.handle ?? source.handle,
+            colorHex: nextCard?.colorHex,
+            isLand: nextCard?.isLand,
+            isPermanent: nextCard?.isPermanent ?? destination.zone === "battlefield",
+            impactTier: nextCard?.impactTier,
+            isViewer:
+              nextCard?.isViewer ??
+              (viewerSeatId
+                ? (destination.controllerSeatId ?? destination.ownerSeatId) === viewerSeatId
+                : undefined),
+            worldPos:
+              found.actor.zone === "battlefield"
+                ? { x: found.actor.baseBoardPos.x, z: found.actor.baseBoardPos.z }
+                : undefined,
+            batchIndex,
+            batchSize,
+          };
           found.actor.motionMode =
             source.zone === "stack" ? "stackToDestination" : "zoneTravel";
           found.actor.emergeDelaySec = delaySec;
@@ -5776,6 +6106,7 @@ export function mountLiveMatchScene(
             impactEmitted: false,
             lastTravelQuarter: 0,
             arcHeight: source.zone === "stack" ? 0.55 : 0.4,
+            meta: transferMeta,
           };
           lifecycleBus.emitQuick({
             phase: "pickup",
@@ -5787,6 +6118,7 @@ export function mountLiveMatchScene(
             progress: 0,
             batchId,
             category,
+            meta: transferMeta,
           });
           if (delaySec <= 0) {
             lifecycleBus.emitQuick({
@@ -5799,6 +6131,7 @@ export function mountLiveMatchScene(
               progress: 0,
               batchId,
               category,
+              meta: transferMeta,
             });
           }
         }
@@ -5988,10 +6321,25 @@ export function mountLiveMatchScene(
       }
       dirtyLayers = true;
     }
-    if (mulliganReturnedCount > 0 && !reducedMotion) {
-      libraryShufflePulses.set(`${nextOpening.seatId}:library`, {
-        startedAtMs: performance.now() + 180,
-        durationMs: fastMode ? 240 : 420,
+    if (mulliganReturnedCount > 0) {
+      if (!reducedMotion) {
+        libraryShufflePulses.set(`${nextOpening.seatId}:library`, {
+          startedAtMs: performance.now() + 180,
+          durationMs: fastMode ? 240 : 420,
+        });
+      }
+      const libActor = actors.get(`${nextOpening.seatId}:library`);
+      lifecycleBus.emitQuick({
+        phase: "pickup",
+        visualId: `${nextOpening.seatId}:library`,
+        actorInstanceId: libActor?.actorInstanceId ?? 0,
+        reason: "shuffle",
+        fromSpace: "world",
+        toSpace: "world",
+        progress: 0,
+        batchId: `mulligan:${nextOpening.seatId}`,
+        category: "hidden",
+        meta: { accentDelaySec: 0.18, isViewer: true },
       });
     }
 
@@ -6093,6 +6441,18 @@ export function mountLiveMatchScene(
           actor.inspectAge = 0;
           actor.flipTarget = nextInspect.flipped;
           actor.flipProgress = nextInspect.flipped ? 1 : 0;
+          if (!forceImmediateReconcile && hasHydratedInitialScene) {
+            lifecycleBus.emitQuick({
+              phase: "pickup",
+              visualId: actor.visualId ?? card.key,
+              actorInstanceId: actor.actorInstanceId,
+              reason: "inspect-enter",
+              fromSpace: "foreground",
+              toSpace: "foreground",
+              progress: 0,
+              category: "zone",
+            });
+          }
         } else if (actor.flipTarget !== nextInspect.flipped) {
           actor.flipTarget = nextInspect.flipped;
           if (reducedMotion) actor.flipProgress = nextInspect.flipped ? 1 : 0;
@@ -6102,6 +6462,18 @@ export function mountLiveMatchScene(
         actor.inspectReturning = !reducedMotion;
         actor.flipTarget = false;
         actor.flipProgress = 0;
+        if (!forceImmediateReconcile && hasHydratedInitialScene) {
+          lifecycleBus.emitQuick({
+            phase: "leave",
+            visualId: actor.visualId ?? card.key,
+            actorInstanceId: actor.actorInstanceId,
+            reason: "inspect-return",
+            fromSpace: "foreground",
+            toSpace: "foreground",
+            progress: 0,
+            category: "zone",
+          });
+        }
       }
 
       if (syncStackActorInspectFaces(actor, card)) dirtyLayers = true;
@@ -6154,6 +6526,11 @@ export function mountLiveMatchScene(
             progress: 0,
             batchId: `opening:${nextOpening.seatId}`,
             category: "zone",
+            meta: {
+              batchIndex: slot.index,
+              batchSize: nextOpening.cards.length,
+              isViewer: true,
+            },
           });
         } else {
           actor.group.position.copy(actor.targetPosition);
@@ -6382,6 +6759,18 @@ export function mountLiveMatchScene(
           actor.inspectAge = 0;
           actor.flipTarget = nextInspect.flipped;
           actor.flipProgress = nextInspect.flipped ? 1 : 0;
+          if (!forceImmediateReconcile && hasHydratedInitialScene) {
+            lifecycleBus.emitQuick({
+              phase: "pickup",
+              visualId: actor.visualId ?? key,
+              actorInstanceId: actor.actorInstanceId,
+              reason: "inspect-enter",
+              fromSpace: "foreground",
+              toSpace: "foreground",
+              progress: 0,
+              category: "zone",
+            });
+          }
         } else if (actor.flipTarget !== nextInspect.flipped) {
           actor.flipTarget = nextInspect.flipped;
           if (reducedMotion) actor.flipProgress = nextInspect.flipped ? 1 : 0;
@@ -6391,6 +6780,18 @@ export function mountLiveMatchScene(
         actor.inspectReturning = !reducedMotion && !card.faceDown;
         actor.flipTarget = false;
         actor.flipProgress = 0;
+        if (!forceImmediateReconcile && hasHydratedInitialScene) {
+          lifecycleBus.emitQuick({
+            phase: "leave",
+            visualId: actor.visualId ?? key,
+            actorInstanceId: actor.actorInstanceId,
+            reason: "inspect-return",
+            fromSpace: "foreground",
+            toSpace: "foreground",
+            progress: 0,
+            category: "zone",
+          });
+        }
       }
 
       if (card.faceDown) {
@@ -6778,6 +7179,15 @@ export function mountLiveMatchScene(
     if (isCardDiagnosticsEnabled()) {
       diagFullSceneRebuilds += 1;
     }
+    const isInitialHydration = !hasHydratedInitialScene;
+    const isFreshNonForwardFrame =
+      state.movementFrame !== null &&
+      state.movementFrame !== undefined &&
+      state.movementFrame !== lastMovementFrame &&
+      state.movementFrame.continuityMode !== "forward";
+    if (isInitialHydration || isFreshNonForwardFrame) {
+      lifecycleFx.setSuppressed(true);
+    }
     boardShadowCheckNeeded = true;
     forceProject = true;
 
@@ -6823,8 +7233,20 @@ export function mountLiveMatchScene(
       reducedMotion,
       fastMode,
     });
+    lifecycleFx.configure({
+      vfxEnabled: activeProfile.vfxEnabled,
+      reducedMotion,
+      fastMode,
+    });
     departures.configure({ fastMode });
-    if (reducedMotion) cancelDepartures();
+    if (reducedMotion) {
+      cancelDepartures();
+      pendingImpacts.length = 0;
+      pendingImpulses.length = 0;
+      thumps.length = 0;
+      shakeDuration = 0;
+      shakeStrength = 0;
+    }
     tabletopProps.configure({ reducedMotion, fastMode });
     const die = state.planarDie;
     if (die) {
@@ -7334,9 +7756,11 @@ export function mountLiveMatchScene(
         nextDeclaredBlockers.set(entry.blocker, list.join(","));
       }
     }
+    const newlyDeclaredAttackerKeys = new Set<string>();
     if (!forceImmediateReconcile) {
       for (const attacker of nextDeclaredAttackers) {
         if (!prevDeclaredAttackers.has(attacker)) {
+          newlyDeclaredAttackerKeys.add(attacker);
           const a = actors.get(attacker);
           if (a) {
             lifecycleBus.emitQuick({
@@ -7391,6 +7815,12 @@ export function mountLiveMatchScene(
     prevDeclaredBlockers = nextDeclaredBlockers;
     const cardsByKeyForCombat = new Map<string, LiveSceneCard>();
     for (const card of state.cards) cardsByKeyForCombat.set(card.key, card);
+    const frameTapEvents: Array<{
+      actor: CardActor;
+      card: LiveSceneCard;
+      reason: "tap" | "untap";
+    }> = [];
+    const viewerSeatIdForFx = state.playmats?.find((m) => m.isViewer)?.seatId;
     lastHandIndexByKey.clear();
     lastHandKeysByIndex = [];
     const previousCards = new Map(lastCardsByKey);
@@ -7792,6 +8222,17 @@ export function mountLiveMatchScene(
           !isPhysicallyInspected
         ) {
           actor.tapping = true;
+          const prevTapped = Math.abs(actor.lastRotateDeg % 180) > 45;
+          const nextTapped = Math.abs(card.rotateDeg % 180) > 45;
+          if (
+            prevTapped !== nextTapped &&
+            !forceImmediateReconcile &&
+            !newlyDeclaredAttackerKeys.has(card.key)
+          ) {
+            const tapReason: "tap" | "untap" = nextTapped ? "tap" : "untap";
+            actor.tappingReason = tapReason;
+            frameTapEvents.push({ actor, card, reason: tapReason });
+          }
         }
         actor.lastRotateDeg = card.rotateDeg;
 
@@ -7845,18 +8286,18 @@ export function mountLiveMatchScene(
       } else if (!actor.initialized || reducedMotion || resized || fovChanged || forceImmediateReconcile) {
         // A viewport change or replay-seek/snapshot-reset reconciles immediately
         // with zero invented forward gameplay transitions.
-        const authArrival =
+        const rawAuthArrival =
           !actor.initialized &&
-          !reducedMotion &&
           !resized &&
           !fovChanged &&
           !forceImmediateReconcile
             ? (pendingArrivalsByKey.get(card.key) ??
                 (card.visualId ? pendingArrivalsByVisual.get(card.visualId) : undefined))
             : undefined;
+        const authArrival = !reducedMotion ? rawAuthArrival : undefined;
         const arriving =
           !actor.initialized &&
-          !authArrival &&
+          !rawAuthArrival &&
           card.arrival &&
           !reducedMotion &&
           !resized &&
@@ -7866,8 +8307,54 @@ export function mountLiveMatchScene(
         actor.group.position.copy(actor.targetPosition);
         actor.group.quaternion.copy(actor.targetQuaternion);
         actor.currentScale = actor.targetScale;
-        if (authArrival) {
+        if (rawAuthArrival && reducedMotion && hasHydratedInitialScene) {
+          // Under reducedMotion, snap immediately without 3D motion/VFX bursts
+          // while emitting authoritative lifecycle hooks so physical audio stays alive.
           const toSpace: CardCoordinateSpace = card.zone === "hand" ? "camera" : "world";
+          const reducedMeta: MovementLifecycleMetadata = {
+            key: card.key,
+            colorHex: card.colorHex,
+            isLand: card.isLand,
+            isPermanent: card.isPermanent ?? card.zone === "battlefield",
+            impactTier: card.impactTier,
+            isViewer: card.isViewer ?? (card.zone === "hand" ? true : undefined),
+            batchIndex: rawAuthArrival.batchIndex,
+            batchSize: rawAuthArrival.batchSize,
+            worldPos:
+              toSpace === "world"
+                ? { x: actor.targetPosition.x, z: actor.targetPosition.z }
+                : undefined,
+          };
+          for (const phase of ["pickup", "leave", "impact", "settle"] as const) {
+            lifecycleBus.emitQuick({
+              phase,
+              visualId: rawAuthArrival.visualId ?? card.visualId ?? card.key,
+              actorInstanceId: actor.actorInstanceId,
+              reason: rawAuthArrival.reason,
+              fromSpace: rawAuthArrival.sourceSpace,
+              toSpace,
+              progress: phase === "impact" || phase === "settle" ? 1 : 0,
+              batchId: rawAuthArrival.batchId,
+              category: rawAuthArrival.category,
+              meta: reducedMeta,
+            });
+          }
+        } else if (authArrival) {
+          const toSpace: CardCoordinateSpace = card.zone === "hand" ? "camera" : "world";
+          const arrivalMeta: MovementLifecycleMetadata = {
+            key: card.key,
+            colorHex: card.colorHex,
+            isLand: card.isLand,
+            isPermanent: card.isPermanent ?? card.zone === "battlefield",
+            impactTier: card.impactTier,
+            isViewer: card.isViewer ?? (card.zone === "hand" ? true : undefined),
+            batchIndex: authArrival.batchIndex,
+            batchSize: authArrival.batchSize,
+            worldPos:
+              toSpace === "world"
+                ? { x: actor.targetPosition.x, z: actor.targetPosition.z }
+                : undefined,
+          };
           if (authArrival.tokenSpawn) {
             actor.group.position.set(
               actor.targetPosition.x,
@@ -7917,6 +8404,7 @@ export function mountLiveMatchScene(
             startPos: actor.group.position.clone(),
             arcHeight: toSpace === "world" ? 0.55 : 0.08,
             flipFaceUp: authArrival.flipFaceUp,
+            meta: arrivalMeta,
           };
           if (authArrival.flipFaceUp && actor.backLayer && !actor.backLayer.visible) {
             actor.backLayer.visible = true;
@@ -7933,6 +8421,7 @@ export function mountLiveMatchScene(
             progress: 0,
             batchId: authArrival.batchId,
             category: authArrival.category,
+            meta: arrivalMeta,
           });
           if (authArrival.delaySec <= 0) {
             lifecycleBus.emitQuick({
@@ -7945,6 +8434,7 @@ export function mountLiveMatchScene(
               progress: 0,
               batchId: authArrival.batchId,
               category: authArrival.category,
+              meta: arrivalMeta,
             });
           }
         } else if (arriving && card.arrival) {
@@ -7956,6 +8446,39 @@ export function mountLiveMatchScene(
           actor.group.position.set(entry.x, entry.y, -distance).applyMatrix4(camera.matrixWorld);
           actor.group.quaternion.copy(camera.quaternion);
           actor.currentScale = entry.scale;
+          const landMeta: MovementLifecycleMetadata = {
+            key: card.key,
+            colorHex: card.colorHex,
+            isLand: card.isLand ?? true,
+            isPermanent: true,
+            impactTier: card.impactTier ?? "subtle",
+            isViewer: card.isViewer ?? true,
+            worldPos: { x: actor.targetPosition.x, z: actor.targetPosition.z },
+          };
+          actor.travelLifecycle = {
+            reason: "zone-change",
+            category: "zone",
+            fromSpace: "camera",
+            toSpace: "world",
+            totalDistance: Math.max(
+              0.01,
+              actor.group.position.distanceTo(actor.targetPosition),
+            ),
+            impactEmitted: false,
+            lastTravelQuarter: 0,
+            meta: landMeta,
+          };
+          lifecycleBus.emitQuick({
+            phase: "leave",
+            visualId: card.visualId ?? card.key,
+            actorInstanceId: actor.actorInstanceId,
+            reason: "zone-change",
+            fromSpace: "camera",
+            toSpace: "world",
+            progress: 0,
+            category: "zone",
+            meta: landMeta,
+          });
         }
         applyCardScale(actor);
         actor.initialized = true;
@@ -7964,6 +8487,59 @@ export function mountLiveMatchScene(
           0.01,
           actor.group.position.distanceTo(actor.targetPosition),
         );
+      }
+    }
+
+    // Emit coordinated batched Tap / Untap lifecycle hooks synchronized to the
+    // 155ms in-place rotation (with automatic polyphony capping for 5+ lands!).
+    if (frameTapEvents.length > 0 && !forceImmediateReconcile && hasHydratedInitialScene) {
+      const tapBatchId = `tap:${state.movementFrame?.toEventSequence ?? performance.now()}`;
+      const tapSize = frameTapEvents.filter((e) => e.reason === "tap").length;
+      const untapSize = frameTapEvents.length - tapSize;
+      let tapIdx = 0;
+      let untapIdx = 0;
+      for (const ev of frameTapEvents) {
+        const isTap = ev.reason === "tap";
+        const idx = isTap ? tapIdx++ : untapIdx++;
+        const total = isTap ? tapSize : untapSize;
+        const meta: MovementLifecycleMetadata = {
+          key: ev.card.key,
+          colorHex: ev.card.colorHex,
+          isLand: ev.card.isLand,
+          isPermanent: true,
+          isViewer:
+            ev.card.isViewer ??
+            (viewerSeatIdForFx && ev.card.pileSeatId
+              ? ev.card.pileSeatId === viewerSeatIdForFx
+              : true),
+          worldPos: { x: ev.actor.baseBoardPos.x, z: ev.actor.baseBoardPos.z },
+          batchIndex: idx,
+          batchSize: total,
+        };
+        lifecycleBus.emitQuick({
+          phase: "pickup",
+          visualId: ev.actor.visualId ?? ev.card.key,
+          actorInstanceId: ev.actor.actorInstanceId,
+          reason: ev.reason,
+          fromSpace: "world",
+          toSpace: "world",
+          progress: 0,
+          batchId: tapBatchId,
+          category: "battlefield-state",
+          meta,
+        });
+        lifecycleBus.emitQuick({
+          phase: "leave",
+          visualId: ev.actor.visualId ?? ev.card.key,
+          actorInstanceId: ev.actor.actorInstanceId,
+          reason: ev.reason,
+          fromSpace: "world",
+          toSpace: "world",
+          progress: 0,
+          batchId: tapBatchId,
+          category: "battlefield-state",
+          meta,
+        });
       }
     }
 
@@ -8041,9 +8617,46 @@ export function mountLiveMatchScene(
         actor.zone === "battlefield" &&
         actor.initialized &&
         actor.group.visible &&
-        !reducedMotion &&
         !forceImmediateReconcile
       ) {
+        if (reducedMotion) {
+          const planned = plannedBattlefieldDepartures.get(key);
+          if (planned && hasHydratedInitialScene) {
+            const depKind: DepartureKind =
+              planned.destination.zone === "exile"
+                ? "burn"
+                : planned.destination.zone === "hand"
+                  ? "hand"
+                  : planned.destination.zone === "library"
+                    ? "library"
+                    : "rip";
+            const prevCard = previousCards.get(key);
+            lifecycleBus.emitQuick({
+              phase: "leave",
+              visualId: actor.visualId ?? key,
+              actorInstanceId: actor.actorInstanceId,
+              reason: planned.reason,
+              fromSpace: "world",
+              toSpace: depKind === "hand" ? "camera" : "world",
+              progress: 0,
+              batchId: planned.batchId,
+              category: planned.category,
+              meta: {
+                key,
+                departureKind: depKind,
+                batchIndex: planned.batchIndex,
+                batchSize: planned.batchSize,
+                accentDelaySec: planned.delaySec,
+                speedScale: departures.speed,
+                colorHex: prevCard?.colorHex,
+                impactTier: prevCard?.impactTier,
+                worldPos: { x: actor.baseBoardPos.x, z: actor.baseBoardPos.z },
+              },
+            });
+          }
+          disposeActor(actor);
+          continue;
+        }
         const stale = leaving.get(key);
         if (stale) disposeActor(stale.actor);
         leaving.set(key, { actor, card: previousCards.get(key) });
@@ -8051,12 +8664,47 @@ export function mountLiveMatchScene(
       }
       disposeActor(actor);
     }
+
+    // Drive authoritative battlefield departures (`destroy`, `sacrifice`, `exile`,
+    // `return-to-hand`, `put-top`, `put-bottom`, and `batchId` board wipes) directly
+    // from Phase 1 movement facts without legacy snapshot-diff guessing!
+    if (
+      !reducedMotion &&
+      !forceImmediateReconcile &&
+      hasHydratedInitialScene &&
+      leaving.size > 0 &&
+      plannedBattlefieldDepartures.size > 0
+    ) {
+      const authDepartureItems: LiveDepartureItem[] = [];
+      for (const [key, planned] of plannedBattlefieldDepartures) {
+        if (!leaving.has(key)) continue;
+        const kind: DepartureKind =
+          planned.destination.zone === "exile"
+            ? "burn"
+            : planned.destination.zone === "hand"
+              ? "hand"
+              : planned.destination.zone === "library"
+                ? "library"
+                : "rip";
+        authDepartureItems.push({
+          key,
+          kind,
+          seatId: planned.destination.ownerSeatId,
+        });
+      }
+      if (authDepartureItems.length > 0) {
+        playDepartures(authDepartureItems);
+      }
+    }
+
     if (layersDirty) {
       materialsChanged = true;
       rebuildLayers();
     }
 
+    hasHydratedInitialScene = true;
     forceImmediateReconcile = false;
+    lifecycleFx.setSuppressed(false);
     scheduleRender();
   }
 
@@ -8343,19 +8991,26 @@ export function mountLiveMatchScene(
         continue;
       }
       pendingImpacts.splice(i, 1);
-      vfx.impact(pending.seam);
-      if (pending.visualId !== undefined && pending.actorInstanceId !== undefined) {
-        lifecycleBus.emitQuick({
-          phase: "impact",
-          visualId: pending.visualId,
-          actorInstanceId: pending.actorInstanceId,
-          reason: "combat-strike",
-          fromSpace: "world",
-          toSpace: "world",
-          progress: 0.9,
-          category: "combat",
-        });
-      }
+      // Drive combat strike impact VFX + contact foley through the unified
+      // lifecycle bus so combat physics stays decoupled from VFX/audio state.
+      lifecycleBus.emitQuick({
+        phase: "impact",
+        visualId: pending.visualId ?? "combat-strike",
+        actorInstanceId: pending.actorInstanceId ?? 0,
+        reason: "combat-strike",
+        fromSpace: "world",
+        toSpace: "world",
+        progress: 0.9,
+        category: "combat",
+        meta: {
+          impactSeam: pending.seam,
+          power: pending.power,
+          batchIndex: pending.batchIndex,
+          batchSize: pending.batchSize,
+          targetIsSeat: pending.targetIsSeat,
+          worldPos: { x: pending.seam.at.x, z: pending.seam.at.z },
+        },
+      });
       if (!reducedMotion && !freeLookEnabled && pending.thump > 0) {
         thumps.push({
           start: pending.at,
@@ -8524,6 +9179,7 @@ export function mountLiveMatchScene(
             progress: 0,
             batchId: actor.travelLifecycle.batchId,
             category: actor.travelLifecycle.category,
+            meta: actor.travelLifecycle.meta,
           });
         }
         animating = true;
@@ -8675,7 +9331,27 @@ export function mountLiveMatchScene(
           actor.group.quaternion.copy(actor.targetQuaternion);
           actorMoved = true;
         }
-        if (actor.tapping) actor.tapping = false;
+        if (actor.tapping) {
+          actor.tapping = false;
+          if (actor.tappingReason) {
+            const tapReason = actor.tappingReason;
+            actor.tappingReason = undefined;
+            lifecycleBus.emitQuick({
+              phase: "settle",
+              visualId: actor.visualId ?? actor.key,
+              actorInstanceId: actor.actorInstanceId,
+              reason: tapReason,
+              fromSpace: "world",
+              toSpace: "world",
+              progress: 1,
+              category: "battlefield-state",
+              meta: {
+                key: actor.key,
+                worldPos: { x: actor.targetPosition.x, z: actor.targetPosition.z },
+              },
+            });
+          }
+        }
       }
 
       if (Math.abs(actor.targetScale - actor.currentScale) > 0.0005) {
@@ -8715,6 +9391,13 @@ export function mountLiveMatchScene(
           Math.min(1, 1 - remainingDist / Math.max(0.01, tl.totalDistance)),
         );
         const travelQuarter = Math.floor(progress * 4);
+        const buildStepMeta = (): MovementLifecycleMetadata | undefined => {
+          const livePos =
+            tl.toSpace === "world"
+              ? { x: actor.targetPosition.x, z: actor.targetPosition.z }
+              : tl.meta?.worldPos;
+          return tl.meta || livePos ? { ...tl.meta, worldPos: livePos } : undefined;
+        };
         if (travelQuarter > (tl.lastTravelQuarter ?? 0) && progress < 0.88) {
           tl.lastTravelQuarter = travelQuarter;
           lifecycleBus.emitQuick({
@@ -8727,6 +9410,7 @@ export function mountLiveMatchScene(
             progress,
             batchId: tl.batchId,
             category: tl.category,
+            meta: buildStepMeta(),
           });
         }
         if (!tl.impactEmitted && progress >= 0.88) {
@@ -8741,6 +9425,7 @@ export function mountLiveMatchScene(
             progress,
             batchId: tl.batchId,
             category: tl.category,
+            meta: buildStepMeta(),
           });
         }
         const travelSettled =
@@ -8772,6 +9457,7 @@ export function mountLiveMatchScene(
             progress: 1,
             batchId: tl.batchId,
             category: tl.category,
+            meta: buildStepMeta(),
           });
         }
       }
@@ -9225,6 +9911,10 @@ export function mountLiveMatchScene(
             progress: 0,
             batchId: entry.batchId,
             category: entry.category,
+            meta: {
+              ...entry.meta,
+              worldPos: { x: entry.fromPos.x, z: entry.fromPos.z },
+            },
           });
         }
         entry.elapsedSec += dt;
@@ -9251,6 +9941,7 @@ export function mountLiveMatchScene(
         }
 
         const quarter = Math.floor(u * 4);
+        const destWorldPos = { x: entry.toPos.x, z: entry.toPos.z };
         if (quarter > entry.lastTravelQuarter && u < 0.88) {
           entry.lastTravelQuarter = quarter;
           lifecycleBus.emitQuick({
@@ -9263,6 +9954,10 @@ export function mountLiveMatchScene(
             progress: u,
             batchId: entry.batchId,
             category: entry.category,
+            meta: {
+              ...entry.meta,
+              worldPos: { x: entry.actor.group.position.x, z: entry.actor.group.position.z },
+            },
           });
         }
 
@@ -9278,6 +9973,10 @@ export function mountLiveMatchScene(
             progress: u,
             batchId: entry.batchId,
             category: entry.category,
+            meta: {
+              ...entry.meta,
+              worldPos: destWorldPos,
+            },
           });
         }
 
@@ -9293,6 +9992,10 @@ export function mountLiveMatchScene(
             progress: 1,
             batchId: entry.batchId,
             category: entry.category,
+            meta: {
+              ...entry.meta,
+              worldPos: destWorldPos,
+            },
           });
           disposeActor(entry.actor);
           travelDisposedAny = true;
@@ -9333,14 +10036,16 @@ export function mountLiveMatchScene(
         animating = true;
         if (elapsed < 0) continue;
         const u = elapsed / pulse.durationMs;
+        // Two-beat physical deck riffle: brief packet lift + lateral cut sway + crisp settle.
         const envelope = Math.sin(Math.PI * u);
+        const beat = Math.sin(Math.PI * Math.min(1, u * 2)) * (u < 0.5 ? 1 : 0.72);
         const riffle = Math.sin(u * Math.PI * 6) * envelope;
         libActor.group.position.set(
-          libActor.targetPosition.x + riffle * 0.12,
-          libActor.targetPosition.y + Math.abs(riffle) * 0.16,
-          libActor.targetPosition.z,
+          libActor.targetPosition.x + riffle * 0.14,
+          libActor.targetPosition.y + Math.abs(beat) * 0.22 + Math.abs(riffle) * 0.08,
+          libActor.targetPosition.z + Math.cos(u * Math.PI * 4) * envelope * 0.05,
         );
-        _bfTiltQuat.setFromAxisAngle(AXIS_Z, riffle * 0.08);
+        _bfTiltQuat.setFromAxisAngle(AXIS_Z, riffle * 0.095);
         libActor.group.quaternion.copy(libActor.targetQuaternion).multiply(_bfTiltQuat);
         boardMoved = true;
       }
@@ -9646,13 +10351,40 @@ export function mountLiveMatchScene(
       power?: number | undefined;
     }[],
   ): void {
-    if (lifetime.disposed || reducedMotion || !strikes.length) return;
+    if (lifetime.disposed || !strikes.length) return;
+    if (reducedMotion) {
+      // Under reducedMotion, suppress 3D lunge, impact light, and camera thump
+      // while still emitting lifecycle `impact` hooks so contact audio plays.
+      for (const [i, { attacker, target, power: rawPower }] of strikes.entries()) {
+        const actor = actors.get(attacker) ?? leaving.get(attacker)?.actor;
+        lifecycleBus.emitQuick({
+          phase: "impact",
+          visualId: actor?.visualId ?? attacker,
+          actorInstanceId: actor?.actorInstanceId ?? 0,
+          reason: "combat-strike",
+          fromSpace: "world",
+          toSpace: "world",
+          progress: 1,
+          category: "combat",
+          meta: {
+            key: attacker,
+            power: Math.max(1, rawPower ?? 2),
+            batchIndex: i,
+            batchSize: strikes.length,
+            targetIsSeat: !("card" in target),
+          },
+        });
+      }
+      return;
+    }
     const now = performance.now();
     const speed = fastMode ? 0.55 : 1;
     const schedule = strikeSchedule(strikes.map(({ power }) => power ?? 2), speed);
-    for (const [i, { attacker, target }] of strikes.entries()) {
+    for (const [i, { attacker, target, power: rawPower }] of strikes.entries()) {
       const entry = schedule[i]!;
       const { profile } = entry;
+      const power = Math.max(1, rawPower ?? 2);
+      const targetIsSeat = !("card" in target);
       // A card that dies in this same update still lands its blow (or takes
       // it) before its departure begins.
       const actor = actors.get(attacker) ?? leaving.get(attacker)?.actor;
@@ -9698,6 +10430,16 @@ export function mountLiveMatchScene(
         toSpace: "world",
         progress: 0,
         category: "combat",
+        meta: {
+          key: attacker,
+          power,
+          batchIndex: i,
+          batchSize: strikes.length,
+          targetIsSeat,
+          accentDelaySec: Math.max(0, entry.contact - 0.141),
+          originPos: { x: home.x, z: home.z },
+          worldPos: { x: point.x, z: point.z },
+        },
       });
       const span = 2 * Math.min(tangentHalf, struck ? cardHalfExtent(struck, -dirZ, dirX) : tangentHalf) * 0.9;
       pendingImpacts.push({
@@ -9716,6 +10458,10 @@ export function mountLiveMatchScene(
         thump: profile.camera * (struck ? 1 : 1.25),
         visualId: actor.visualId ?? attacker,
         actorInstanceId: actor.actorInstanceId,
+        power,
+        batchIndex: i,
+        batchSize: strikes.length,
+        targetIsSeat,
       });
       if (struck) {
         const defenderUnit = struck.cardWidth * struck.targetScale;
@@ -9956,6 +10702,17 @@ export function mountLiveMatchScene(
     const untapped = cardTargetQuaternion("battlefield", actor.faceDown, tapped ? rotation - 90 : rotation);
     const release = () => {
       if (!departing.delete(actor)) return;
+      lifecycleBus.emitQuick({
+        phase: "settle",
+        visualId: actor.visualId ?? item.key,
+        actorInstanceId: actor.actorInstanceId,
+        reason: held.reason ?? (item.kind === "hand" ? "return-to-hand" : "put-bottom"),
+        fromSpace: "world",
+        toSpace: item.kind === "hand" ? "camera" : "world",
+        progress: 1,
+        batchId: held.batchId,
+        category: "zone",
+      });
       disposeActor(actor);
       rebuildLayers();
       boardShadowCheckNeeded = true;
@@ -10011,13 +10768,25 @@ export function mountLiveMatchScene(
     actor.rimMesh.visible = false;
     actor.sourceGlow.visible = false;
     const departureReason =
-      item.kind === "rip"
+      held.reason ??
+      (item.kind === "rip"
         ? "destroy"
         : item.kind === "burn"
           ? "exile"
           : item.kind === "hand"
             ? "return-to-hand"
-            : "put-bottom";
+            : "put-bottom");
+    const departureMeta: MovementLifecycleMetadata = {
+      key: item.key,
+      departureKind: item.kind,
+      batchIndex: held.batchIndex ?? 0,
+      batchSize: held.batchSize ?? 1,
+      accentDelaySec: held.accentDelaySec ?? DEPARTURE_ACCENT[item.kind] * departures.speed,
+      speedScale: departures.speed,
+      colorHex: card?.colorHex,
+      impactTier: card?.impactTier,
+      worldPos: { x: actor.group.position.x, z: actor.group.position.z },
+    };
     lifecycleBus.emitQuick({
       phase: "leave",
       visualId: actor.visualId ?? item.key,
@@ -10026,7 +10795,9 @@ export function mountLiveMatchScene(
       fromSpace: "world",
       toSpace: item.kind === "hand" ? "camera" : "world",
       progress: 0,
+      batchId: held.batchId,
       category: "zone",
+      meta: departureMeta,
     });
     if (item.kind === "rip" || item.kind === "burn") {
       departures.start({ kind: item.kind, sheet: sheetFor(actor, card), delay: 0, seed: held.seed }, held.at, held.density);
@@ -10039,7 +10810,9 @@ export function mountLiveMatchScene(
         fromSpace: "world",
         toSpace: "world",
         progress: 1,
+        batchId: held.batchId,
         category: "zone",
+        meta: departureMeta,
       });
       lifecycleBus.emitQuick({
         phase: "settle",
@@ -10049,7 +10822,9 @@ export function mountLiveMatchScene(
         fromSpace: "world",
         toSpace: "world",
         progress: 1,
+        batchId: held.batchId,
         category: "zone",
+        meta: departureMeta,
       });
       disposeActor(actor);
       rebuildLayers();
@@ -10091,10 +10866,12 @@ export function mountLiveMatchScene(
     const speed = departures.speed;
     const schedule = departureSchedule(claimed.map(({ item }) => item.kind), speed);
     const density = (activeProfile.vfxEnabled ? 1 : 0.35) / Math.sqrt(claimed.length);
+    const fallbackBatchId = `dep:${Math.round(now)}:${claimed.length}`;
     const timings = claimed.map(({ actor, card, item }, i) => {
       const base = schedule[i]!;
       const start = Math.max(base.start, combatWait(actor, now));
       const shift = start - base.start;
+      const planned = plannedBattlefieldDepartures.get(item.key);
       heldDepartures.push({
         actor,
         card,
@@ -10102,6 +10879,11 @@ export function mountLiveMatchScene(
         at: now + start * 1000,
         density,
         seed: departureSeed(item.key),
+        batchId: planned?.batchId ?? fallbackBatchId,
+        batchIndex: i,
+        batchSize: claimed.length,
+        reason: planned?.reason,
+        accentDelaySec: DEPARTURE_ACCENT[item.kind] * speed,
       });
       departing.add(actor);
       return { kind: base.kind, start, accent: base.accent + shift, end: base.end + shift };
@@ -10278,6 +11060,7 @@ export function mountLiveMatchScene(
     roomLoadAbort?.abort();
     loadedRoom?.dispose();
     loadedRoom = null;
+    lifecycleFx.dispose();
     vfx.dispose();
     companions.dispose();
     for (const marker of exileMarkers.values()) marker.material.dispose();
@@ -10682,6 +11465,9 @@ export function mountLiveMatchScene(
       listener: MovementLifecycleListener,
     ): () => void {
       return lifecycleBus.onPhase(phase, listener);
+    },
+    onLifecycleAudio(listener: LifecycleAudioListener): () => void {
+      return lifecycleFx.onAudioCue(listener);
     },
     setOpeningHandHover(key: string | null): void {
       if (lifetime.disposed || !activeOpeningHand || !latestState) return;

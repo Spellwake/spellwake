@@ -85,6 +85,7 @@ import {
 } from "./PhysicalDecisionHost";
 import { cardDetails } from "./CardCounters";
 import { inspectionFacts } from "../../match/battlefield-stats";
+import { objectColorHex, permanentImpactTier } from "../../match/match-events";
 import { resolveDeckSleeve, resolveSleeve3DSpec } from "../../cosmetics/sleeve-catalog";
 import { resolveSleeveFinish } from "../../cosmetics/card-backs";
 import { wearTierOf } from "../../cosmetics/wear-effects";
@@ -268,7 +269,6 @@ type PlayBindings = {
     | "onRollPlanarDie"
     | "onHoldingChange"
     | "onCancelTargeting"
-    | "stagedMana"
     | "feedbackActive"
     | "audible"
     | "outcome"
@@ -892,6 +892,9 @@ export function GameExperience({
       deck: seatPileDecks.get(ownerSeat),
       originPileKey: play?.casting?.originPileKey ?? undefined,
       originStagePos: play?.casting?.castOrigin ?? undefined,
+      colorHex: obj ? objectColorHex(obj) : undefined,
+      impactTier: obj ? permanentImpactTier(obj) : undefined,
+      isViewer: ownerSeat === snapshot.viewerSeatId,
     };
   }, [
     castingView,
@@ -966,6 +969,9 @@ export function GameExperience({
         deck: seatPileDecks.get(ownerSeat),
         rim,
         originKey: entry.copyOf ?? entry.sourceObject ?? undefined,
+        colorHex: srcObj ? objectColorHex(srcObj) : undefined,
+        impactTier: srcObj ? permanentImpactTier(srcObj) : undefined,
+        isViewer: entry.controllerSeatId === snapshot.viewerSeatId,
       };
     });
     const scale = stackCol.stack.scale;
