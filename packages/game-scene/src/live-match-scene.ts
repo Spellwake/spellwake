@@ -42,6 +42,17 @@ import {
   type CardActorDiagnosticSnapshot,
   type LiveSceneDiagnosticsSnapshot,
 } from "./card-diagnostics";
+import {
+  createCardSpaceRig,
+  reparentCardPreservingWorldPose,
+  type CardCoordinateSpace,
+  type CardSpaceRig,
+} from "./physical-card/coordinate-spaces";
+import {
+  computePhysicalCardTilt,
+  computePhysicalFlipPose,
+} from "./physical-card/interaction-controller";
+import { CARD_MOTION_PROFILES } from "./physical-card/motion-engine";
 import { createExileMarker, LIP_X, LIP_Y } from "./exile-marker";
 import {
   CARD_HEIGHT,
@@ -210,16 +221,43 @@ export type LiveSceneCard = {
   } | undefined;
   /** Dynamic card face image URL from catalogue/Scryfall, loaded on demand. */
   faceUrl?: string | undefined;
+  /** Optional reverse face URL for double-faced cards (enables physical 180° 3D flip during inspection). */
+  backFaceUrl?: string | undefined;
+  /** Optional authorized known face URL for viewer-owned face-down permanents when physically inspected. */
+  inspectFaceUrl?: string | undefined;
   /** Optional translucent Scryfall reminder-token image layered over a face-down card back (e.g. Manifest / Morph / Disguise). */
   faceDownOverlayUrl?: string | undefined;
   /** Text fallback when faceUrl is absent or unavailable. */
   fallback?: LiveCardFallback | undefined;
-  /** Active interaction highlight rim rendered directly in 3D. */
+  /** Active interaction highlight rim rendered directly in 3D (marks, offered, playable). */
   rim?: LiveCardRim | null | undefined;
+  /** Default non-mana activatable rim overridden by gold payment preview on hover. */
+  activatableRim?: LiveCardRim | null | undefined;
+  /** Optional rim activated only while this card is hovered (avoids full scene rebuilds on hover). */
+  hoverRim?: LiveCardRim | null | undefined;
+  /** Optional mana-source keys highlighted gold while this card is hovered or dragged. */
+  hoverPaySources?: readonly string[] | undefined;
+  /** Folded copy keys represented by a land stack so hover payment preview highlights the stack. */
+  foldedKeys?: readonly string[] | undefined;
+  /** Landscape card face (e.g. planar cards) held at 90° during foreground inspection. */
+  landscape?: boolean | undefined;
   /** A persistent zone glow, independent of whether the player may act. */
   sourceZone?: "command" | "exile" | undefined;
   /** Treatment of the actual visible printing, independent of card type. */
   print?: TablePrint | undefined;
+};
+
+export type LivePhysicalInspectionState = {
+  /** Key of the existing 3D card actor lifted into Foreground inspection space. */
+  key: string;
+  /** True when the player flipped a double-faced card to inspect its reverse face. */
+  flipped: boolean;
+  /** Horizontal pixel shift (leftward) to leave room for the side action panel on wide screens. */
+  shiftLeftPx: number;
+  /** Vertical pixel shift (upward) to leave room for stacked controls on narrow screens. */
+  shiftUpPx: number;
+  /** Target inspected card width in stage CSS pixels. */
+  targetWidthPx: number;
 };
 
 export type LiveScenePlaymat = {
@@ -329,6 +367,8 @@ export type LiveMatchSceneState = {
   /** Optional DEV-mode live camera framing overrides. */
   cameraTuning?: LiveCameraTuning | null | undefined;
   hoveredKey: string | null;
+  /** Active physical 3D foreground inspection state for an existing tabletop actor. */
+  inspection?: LivePhysicalInspectionState | null | undefined;
   reducedMotion: boolean;
   /** Spike Fast Mode: trims card travel, camera transitions, and VFX durations. */
   fastMode?: boolean | undefined;
@@ -447,6 +487,12 @@ export type LiveMatchSceneHandle = {
   getCameraState(): LiveCameraSnapshot;
   /** Pick a playmat at a stage-local CSS coordinate using the rendered pose. */
   seatAt(x: number, y: number): string | null;
+  /** Update live normalized pointer coordinates `[-1, 1]` for physical 3D inspection tilt without React re-renders. */
+  setInspectionPointer(nx: number, ny: number): void;
+  /** Returns true when a live 3D card actor currently exists for `key`. */
+  hasCardActor(key: string): boolean;
+  /** Returns the latest projected stage-space rect for `key`, or null. */
+  getProjectedCardRect(key: string): ProjectedCardRect | null;
   captureScreenshot(
     options?: SceneScreenshotOptions,
   ): SceneResult<SceneScreenshotResult>;
@@ -478,6 +524,8 @@ export type LiveMatchSceneHandle = {
 const FOV_DEG = 24;
 const WORLD_TABLE_HEIGHT = 32;
 const HAND_DEPTH = 3.2;
+const FOREGROUND_DEPTH = 2.38;
+const INSPECT_SCRIM_DEPTH = 2.92;
 const MAX_STACK_PLATES = 56;
 const MAX_VISUAL_STACK_BANDS = 10;
 const MAX_WORN_STACK_PLATES = 16;
@@ -864,6 +912,10 @@ type CardActor = {
   frontFilmLayer: THREE.Mesh | null;
   faceMesh: THREE.Mesh;
   faceMaterial: THREE.MeshStandardMaterial;
+  backFaceMesh: THREE.Mesh | null;
+  backFaceMaterial: THREE.MeshStandardMaterial | null;
+  backFaceSourceKey: string;
+  releaseBackFoil?: (() => void) | undefined;
   faceDownOverlayMesh: THREE.Mesh | null;
   faceDownOverlayMaterial: THREE.MeshStandardMaterial | null;
   faceDownOverlayUrl: string;
@@ -871,6 +923,15 @@ type CardActor = {
   sourceGlow: THREE.Mesh;
   raised: boolean;
   hoverAge: number;
+  currentSpace: CardCoordinateSpace;
+  homeSpace: CardCoordinateSpace;
+  inspected: boolean;
+  inspectReturning: boolean;
+  inspectAge: number;
+  flipTarget: boolean;
+  flipProgress: number;
+  tapping: boolean;
+  lastRotateDeg: number | null;
   /** Live combat strike. Times in ms on the frame clock; lengths in world units. */
   strike?: {
     start: number;
@@ -911,8 +972,11 @@ type CardActor = {
   cardWidth: number;
   cardHeight: number;
   initialized: boolean;
-  /** Cached board resting Y without hover lift so hover-only updates stay O(1). */
+  /** Cached board resting pose without hover lift so hover-only updates stay O(1). */
   baseBoardY: number;
+  baseBoardPos: THREE.Vector3;
+  baseBoardQuat: THREE.Quaternion;
+  baseBoardScale: number;
 };
 
 /**
@@ -1023,6 +1087,39 @@ export function mountLiveMatchScene(
   const boardGroup = new THREE.Group();
   scene.add(boardGroup);
 
+  const spaceRig: CardSpaceRig = createCardSpaceRig({
+    scene,
+    camera,
+    worldRoot: boardGroup,
+    cameraRoot: handGroup,
+    foregroundDistance: FOREGROUND_DEPTH,
+  });
+  const foregroundGroup = spaceRig.foreground;
+
+  // Reusable camera-attached dimming scrim rendered strictly behind Foreground
+  // inspection actors and in front of hand/battlefield so inspected 3D cards stay
+  // crisply lit without any DOM backdrop darkening the WebGL canvas.
+  const inspectScrimGeo = ownGeo(new THREE.PlaneGeometry(16, 12));
+  const inspectScrimMat = ownMat(
+    new THREE.MeshBasicMaterial({
+      color: 0x050609,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    }),
+  );
+  const inspectScrimMesh = new THREE.Mesh(inspectScrimGeo, inspectScrimMat);
+  inspectScrimMesh.name = "spellwake-inspect-scrim";
+  inspectScrimMesh.position.set(0, 0, -INSPECT_SCRIM_DEPTH);
+  inspectScrimMesh.renderOrder = 1;
+  inspectScrimMesh.frustumCulled = false;
+  inspectScrimMesh.visible = false;
+  camera.add(inspectScrimMesh);
+  let inspectScrimOpacity = 0;
+  let activeInspection: LivePhysicalInspectionState | null = null;
+  const inspectPointer = { x: 0, y: 0 };
+  const lastProjectedRects = new Map<string, ProjectedCardRect>();
+
   const roomContainer = new THREE.Group();
   roomContainer.name = "spellwake-room-container";
   roomContainer.scale.setScalar(ROOM_SCALE);
@@ -1056,7 +1153,7 @@ export function mountLiveMatchScene(
   keyLight.shadow.bias = -0.0003;
   keyLight.shadow.normalBias = 0.02;
   keyLight.shadow.radius = 2.5;
-  const cardLayers = new CardLayers(new Set([handGroup]));
+  const cardLayers = new CardLayers(new Set([handGroup, foregroundGroup]));
   // Static room geometry and transient additive VFX never cast board shadows.
   const updateShadow = tableShadowUpdates(
     scene,
@@ -1988,9 +2085,14 @@ export function mountLiveMatchScene(
   ): void {
     if (cache.size < maxEntries) return;
     const inUse = new Set<THREE.Texture>();
-    for (const actor of actors.values()) {
+    const collect = (actor: CardActor) => {
       if (actor.faceMaterial.map) inUse.add(actor.faceMaterial.map);
-    }
+      if (actor.backFaceMaterial?.map) inUse.add(actor.backFaceMaterial.map);
+      if (actor.faceDownOverlayMaterial?.map) inUse.add(actor.faceDownOverlayMaterial.map);
+    };
+    for (const actor of actors.values()) collect(actor);
+    for (const actor of departing) collect(actor);
+    for (const { actor } of leaving.values()) collect(actor);
     for (const [key, tex] of cache.entries()) {
       if (cache.size < maxEntries) break;
       if (inUse.has(tex)) continue;
@@ -2091,6 +2193,21 @@ export function mountLiveMatchScene(
       actor.stackMesh = null;
     }
     actor.releaseFoil?.();
+    actor.releaseFoil = undefined;
+    actor.releaseBackFoil?.();
+    actor.releaseBackFoil = undefined;
+    if (actor.backFaceMaterial) {
+      ownedMaterials.delete(actor.backFaceMaterial);
+      actor.backFaceMaterial.dispose();
+      actor.backFaceMaterial = null;
+      actor.backFaceMesh = null;
+    }
+    if (actor.faceDownOverlayMaterial) {
+      ownedMaterials.delete(actor.faceDownOverlayMaterial);
+      actor.faceDownOverlayMaterial.dispose();
+      actor.faceDownOverlayMaterial = null;
+      actor.faceDownOverlayMesh = null;
+    }
     ownedMaterials.delete(actor.faceMaterial);
     actor.faceMaterial.dispose();
   }
@@ -2245,12 +2362,24 @@ export function mountLiveMatchScene(
       surfaceId,
       faceMesh,
       faceMaterial,
+      backFaceMesh: null,
+      backFaceMaterial: null,
+      backFaceSourceKey: "",
       faceDownOverlayMesh: null,
       faceDownOverlayMaterial: null,
       faceDownOverlayUrl: "",
       rimMesh,
       raised: false,
       hoverAge: 1,
+      currentSpace: card.zone === "hand" ? "camera" : "world",
+      homeSpace: card.zone === "hand" ? "camera" : "world",
+      inspected: false,
+      inspectReturning: false,
+      inspectAge: 0,
+      flipTarget: false,
+      flipProgress: 0,
+      tapping: false,
+      lastRotateDeg: null,
       stackMesh: null,
       stackCount: 0,
       stackFaceDown: false,
@@ -2266,6 +2395,9 @@ export function mountLiveMatchScene(
       cardHeight: SLEEVE_HEIGHT,
       initialized: false,
       baseBoardY: BOARD_Y,
+      baseBoardPos: new THREE.Vector3(),
+      baseBoardQuat: new THREE.Quaternion(),
+      baseBoardScale: 1,
     };
   }
 
@@ -2351,9 +2483,11 @@ export function mountLiveMatchScene(
   // Keep the resting row in mat space. Camera movement adjusts the 3D meshes
   // and their projected hit areas together, without restarting card motion.
   const rearFaces: {
-    rowZ: number; faceY: number; halfDepth: number; offsetZ?: number;
-    position: THREE.Vector3; target?: THREE.Vector3;
-    snap?: boolean;
+    rowZ: number; faceY: number; halfDepth: number; offsetZ?: number | undefined;
+    position: THREE.Vector3; target?: THREE.Vector3 | undefined;
+    extraTarget?: THREE.Vector3 | undefined;
+    skipPosition?: (() => boolean) | undefined;
+    snap?: boolean | undefined;
   }[] = [];
   function alignRearFaces(pose: TablePose | null, syncing = false) {
     for (const face of rearFaces) {
@@ -2363,10 +2497,14 @@ export function mountLiveMatchScene(
       const z = center + (face.offsetZ ?? 0);
       if (face.target) {
         if (face.target.z === z) continue;
+        const delta = z - face.target.z;
+        face.target.z = z;
+        if (face.extraTarget) face.extraTarget.z += delta;
         // On a state change let the card spring to its new target. A camera
         // change instead moves both positions, keeping any motion in flight.
-        if (!syncing || face.snap) face.position.z += z - face.target.z;
-        face.target.z = z;
+        if (!face.skipPosition?.() && (!syncing || face.snap)) {
+          face.position.z += delta;
+        }
         handOnlySync = false;
         boardShadowCheckNeeded = true;
       } else {
@@ -2437,7 +2575,257 @@ export function mountLiveMatchScene(
   let lastChairTargetKey = "";
   let lastHandCount = 0;
   const lastHandIndexByKey = new Map<string, number>();
+  let lastHandKeysByIndex: string[] = [];
   const lastCardsByKey = new Map<string, LiveSceneCard>();
+  let lastHoverPayingKeys = new Set<string>();
+  const _bfTiltQuat = new THREE.Quaternion();
+  const _inspectBaseQuat = new THREE.Quaternion();
+
+  function sameInspection(
+    a: LivePhysicalInspectionState | null | undefined,
+    b: LivePhysicalInspectionState | null | undefined,
+  ): boolean {
+    if (!a && !b) return true;
+    if (!a || !b) return false;
+    return (
+      a.key === b.key &&
+      a.flipped === b.flipped &&
+      a.shiftLeftPx === b.shiftLeftPx &&
+      a.shiftUpPx === b.shiftUpPx &&
+      a.targetWidthPx === b.targetWidthPx
+    );
+  }
+
+  function computeHoverPayingSet(state: LiveMatchSceneState): Set<string> {
+    const sourceKey = state.draggedCard?.key ?? state.hoveredKey;
+    if (!sourceKey) return new Set();
+    const card = lastCardsByKey.get(sourceKey);
+    if (!card?.hoverPaySources?.length) return new Set();
+    return new Set(card.hoverPaySources);
+  }
+
+  function buildFaceSourceKey(
+    card: LiveSceneCard,
+    faceDown: boolean,
+    empty: boolean,
+    isPhysicallyInspected: boolean,
+  ): { key: string; url: string | undefined } {
+    const useInspectFace = isPhysicallyInspected && faceDown && Boolean(card.inspectFaceUrl);
+    if (empty || (faceDown && !useInspectFace)) {
+      return { key: "", url: undefined };
+    }
+    const url = useInspectFace ? card.inspectFaceUrl : card.faceUrl;
+    if (!url) {
+      return {
+        key: `text:${card.fallback?.name ?? ""}:${card.fallback?.stats ?? ""}`,
+        url: undefined,
+      };
+    }
+    return {
+      key: [
+        useInspectFace ? "inspect" : "table",
+        url,
+        card.print?.finish,
+        card.print?.originalFrame,
+        card.print?.neonColor,
+        card.print?.patternKind,
+        card.print?.borderColor,
+      ].join("|"),
+      url,
+    };
+  }
+
+  function resolveEffectiveRim(
+    card: LiveSceneCard,
+    isDragged: boolean,
+    dragged: LiveDraggedCard | null,
+    isHovered: boolean,
+    hoverPayingSet: ReadonlySet<string>,
+  ): LiveCardRim | null {
+    if (isDragged && dragged?.overPlayZone) return "gold";
+    if (card.rim) return card.rim;
+    if (card.zone === "battlefield") {
+      if (
+        hoverPayingSet.has(card.key) ||
+        card.foldedKeys?.some((folded) => hoverPayingSet.has(folded))
+      ) {
+        return "gold";
+      }
+      if (card.activatableRim) return card.activatableRim;
+      if (isHovered && card.hoverRim) return card.hoverRim;
+    }
+    return null;
+  }
+
+  function syncActorRim(
+    actor: CardActor,
+    card: LiveSceneCard,
+    isDragged: boolean,
+    dragged: LiveDraggedCard | null,
+    isHovered: boolean,
+    hoverPayingSet: ReadonlySet<string>,
+    flame: boolean,
+  ): void {
+    if (actor.inspected) {
+      actor.sourceGlow.visible = false;
+      actor.rimMesh.visible = false;
+      return;
+    }
+    actor.sourceGlow.visible = Boolean(card.sourceZone);
+    actor.sourceGlow.material = card.sourceZone === "exile" ? exileGlow : commandGlow;
+    const rim = resolveEffectiveRim(card, isDragged, dragged, isHovered, hoverPayingSet);
+    actor.rimMesh.visible = !!rim && rim !== card.sourceZone;
+    const playable = rim === "playable";
+    actor.rimMesh.geometry = playable || rim === "gold" || rim === "teal" ? sourceRimGeo : rimGeo;
+    if (playable && flame) {
+      flameLight ??= makeLight("flame");
+      actor.rimMesh.material = flameLight.material;
+      animateRims = true;
+    } else if (rim === "gold") {
+      actor.rimMesh.material = selectedLight;
+    } else if (playable || rim === "teal") {
+      actor.rimMesh.material = staticLight;
+    } else if (rim) {
+      actor.rimMesh.material = sharedRimMaterials[rim];
+    }
+  }
+
+  function requestBackFaceTexture(
+    url: string,
+    actor: CardActor,
+    sourceKey: string,
+    print: TablePrint | undefined,
+  ): void {
+    const bind = (texture: THREE.Texture | null): void => {
+      if (
+        lifetime.disposed ||
+        actors.get(actor.key) !== actor ||
+        actor.backFaceSourceKey !== sourceKey ||
+        !actor.backFaceMaterial
+      ) {
+        return;
+      }
+      if (!texture || actor.backFaceMaterial.map === texture) return;
+      actor.backFaceMaterial.map = texture;
+      actor.backFaceMaterial.color.setHex(0xffffff);
+      actor.backFaceMaterial.needsUpdate = true;
+      materialsChanged = true;
+      if (print && print.finish !== "nonfoil") {
+        actor.releaseBackFoil?.();
+        actor.releaseBackFoil = attachTableFoil(
+          actor.backFaceMaterial,
+          texture,
+          print,
+          scheduleRender,
+        );
+      }
+      scheduleRender();
+    };
+    const cached = urlTextures.get(url);
+    if (cached) {
+      urlTextures.delete(url);
+      urlTextures.set(url, cached);
+      bind(cached);
+      return;
+    }
+    void loadFaceTexture(url).then(bind);
+  }
+
+  function syncActorInspectFaces(actor: CardActor, card: LiveSceneCard): boolean {
+    let dirtyLayers = false;
+    const hasDfcBack = Boolean(card.backFaceUrl && !actor.faceDown);
+    if (actor.inspected && hasDfcBack && card.backFaceUrl) {
+      if (!actor.backFaceMaterial || !actor.backFaceMesh) {
+        const backMat = ownMat(
+          new THREE.MeshStandardMaterial({
+            color: 0xd8d0be,
+            roughness: 0.66,
+            metalness: 0,
+            envMapIntensity: 0.2,
+            polygonOffset: true,
+            polygonOffsetFactor: -2,
+            polygonOffsetUnits: -2,
+          }),
+        );
+        const backMesh = new THREE.Mesh(bareBackGeo, backMat);
+        actor.group.add(backMesh);
+        actor.backFaceMaterial = backMat;
+        actor.backFaceMesh = backMesh;
+      }
+      const nextBackKey = [
+        card.backFaceUrl,
+        card.print?.finish,
+        card.print?.originalFrame,
+        card.print?.neonColor,
+        card.print?.patternKind,
+        card.print?.borderColor,
+      ].join("|");
+      if (actor.backFaceSourceKey !== nextBackKey) {
+        actor.releaseBackFoil?.();
+        actor.releaseBackFoil = undefined;
+        actor.backFaceSourceKey = nextBackKey;
+        actor.backFaceMaterial.map = null;
+        actor.backFaceMaterial.color.setHex(0xd8d0be);
+        actor.backFaceMaterial.needsUpdate = true;
+        requestBackFaceTexture(card.backFaceUrl, actor, nextBackKey, card.print);
+      }
+      actor.backFaceMesh.visible = true;
+      // Hide sleeve back while showing the actual reverse face of a DFC during 3D flip.
+      if (actor.backLayer && actor.backLayer.visible) {
+        actor.backLayer.visible = false;
+        if (actor.backingLayer) actor.backingLayer.visible = false;
+        dirtyLayers = true;
+      }
+    } else {
+      if (actor.backFaceMesh && actor.backFaceMesh.visible) {
+        actor.backFaceMesh.visible = false;
+      }
+      // Show the real equipped sleeve back when inspecting a single-faced card
+      // (or when face-down on the table) so 3D tilt reveals authentic thickness & sleeve.
+      const showBack = actor.faceDown || actor.inspected;
+      if (actor.backLayer && actor.backLayer.visible !== showBack) {
+        actor.backLayer.visible = showBack;
+        if (actor.backingLayer) actor.backingLayer.visible = showBack;
+        dirtyLayers = true;
+      }
+    }
+
+    // For a viewer-owned face-down permanent (e.g. Morph/Manifest), show its
+    // authorized front face on the front mesh while physically inspecting, and
+    // deterministically release its foil/face binding on exit.
+    if (actor.inspected && actor.faceDown && card.inspectFaceUrl) {
+      actor.faceMesh.visible = true;
+      const { key: inspectKey, url: inspectUrl } = buildFaceSourceKey(
+        card,
+        true,
+        false,
+        true,
+      );
+      if (actor.faceSourceKey !== inspectKey) {
+        actor.releaseFoil?.();
+        actor.releaseFoil = undefined;
+        actor.faceSourceKey = inspectKey;
+        actor.faceMaterial.map = null;
+        actor.faceMaterial.color.setHex(0xd8d0be);
+        actor.faceMaterial.needsUpdate = true;
+        if (inspectUrl) {
+          requestFaceTexture(inspectUrl, actor, inspectKey, card.print, card.fallback);
+        }
+      }
+    } else {
+      actor.faceMesh.visible = !actor.faceDown;
+      if (actor.faceDown && actor.faceSourceKey !== "") {
+        actor.releaseFoil?.();
+        actor.releaseFoil = undefined;
+        actor.faceSourceKey = "";
+        actor.faceMaterial.map = null;
+        actor.faceMaterial.color.setHex(0xd8d0be);
+        actor.faceMaterial.needsUpdate = true;
+      }
+    }
+
+    return dirtyLayers;
+  }
 
   function applyHandRestPose(
     actor: CardActor,
@@ -2446,6 +2834,7 @@ export function mountLiveMatchScene(
     handCount: number,
     state: LiveMatchSceneState,
     isHovered: boolean,
+    hoveredHandIdx: number | null = null,
   ): void {
     const { width, height } = state.stage;
     // Derive each layer at its own depth so outer cards do not drift
@@ -2460,13 +2849,19 @@ export function mountLiveMatchScene(
     const widthPx = isHovered
       ? handPreviewWidth(card.width, width, height, handRight)
       : card.width;
+    let neighborShiftPx = 0;
+    if (!isHovered && hoveredHandIdx !== null) {
+      const dist = handIdx - hoveredHandIdx;
+      if (dist === -1) neighborShiftPx = -card.width * 0.14;
+      else if (dist === 1) neighborShiftPx = card.width * 0.14;
+    }
     const centerX = isHovered
       ? THREE.MathUtils.clamp(
           card.x,
           widthPx / 2 + 18,
           handRight - widthPx / 2 - 18,
         )
-      : card.x;
+      : card.x + neighborShiftPx;
     const heightPx = (widthPx * SLEEVE_HEIGHT) / SLEEVE_WIDTH;
     const centerY = isHovered
       ? handPreviewY(card.y, height - (state.handBottomInset ?? 0), heightPx, state.clearTop ?? 0)
@@ -2490,15 +2885,219 @@ export function mountLiveMatchScene(
     );
   }
 
-  function isHoverOnlyUpdate(
+  function applyBattlefieldPose(
+    actor: CardActor,
+    card: LiveSceneCard,
+    state: LiveMatchSceneState,
+    isHovered: boolean,
+  ): void {
+    const empty = card.zone === "pile" && card.count === 0;
+    if (!isHovered || empty) {
+      actor.targetPosition.copy(actor.baseBoardPos);
+      actor.targetQuaternion.copy(actor.baseBoardQuat);
+      actor.targetScale = actor.baseBoardScale;
+      return;
+    }
+    if (card.zone === "pile") {
+      actor.targetPosition.set(
+        actor.baseBoardPos.x,
+        actor.baseBoardPos.y + 0.16,
+        actor.baseBoardPos.z,
+      );
+      actor.targetQuaternion.copy(actor.baseBoardQuat);
+      actor.targetScale = actor.baseBoardScale;
+      return;
+    }
+    // Physical 3D battlefield hover: lift and moderately enlarge the actual 3D
+    // permanent in place over its reserved slot with controlled perspective tilt
+    // toward the camera, preserving live foil, wear, and table lighting.
+    const zoomFactor = state.tilted ? 1.38 : 1.56;
+    const hoverScale = actor.baseBoardScale * zoomFactor;
+    const tiltAngle = reducedMotion
+      ? 0.24
+      : Math.min(0.68, Math.max(0.28, (Math.PI / 2 - cameraPose.pitch) * 0.56));
+    const tapped = Math.abs(card.rotateDeg % 180) > 45;
+    const halfDepth = ((tapped ? actor.cardWidth : actor.cardHeight) * hoverScale) / 2;
+    const clearanceY = halfDepth * Math.sin(tiltAngle) + 0.34;
+    const liftY = Math.max(0.82, clearanceY);
+    _bfTiltQuat.setFromAxisAngle(AXIS_X, tiltAngle);
+    actor.targetPosition.set(
+      actor.baseBoardPos.x,
+      actor.baseBoardPos.y + liftY,
+      actor.baseBoardPos.z,
+    );
+    actor.targetQuaternion.copy(actor.baseBoardQuat).premultiply(_bfTiltQuat);
+    actor.targetScale = hoverScale;
+  }
+
+  function applyForegroundInspectPose(
+    actor: CardActor,
+    card: LiveSceneCard,
+    inspection: LivePhysicalInspectionState,
+    state: LiveMatchSceneState,
+    timeSec: number,
+  ): void {
+    const { width, height } = state.stage;
+    const centerX = width / 2 - inspection.shiftLeftPx;
+    const centerY = height / 2 - inspection.shiftUpPx;
+    const mapped = stageToHandLocal(
+      centerX,
+      centerY,
+      inspection.targetWidthPx,
+      state.stage,
+      activeFovDeg,
+      FOREGROUND_DEPTH,
+    );
+    const tilt = computePhysicalCardTilt(inspectPointer.x, inspectPointer.y, {
+      mode: "inspect",
+      timeSec: reducedMotion ? 0 : timeSec,
+      reducedMotion,
+    });
+    const showKnownFront = actor.faceDown && Boolean(card.inspectFaceUrl);
+    const baseFaceDown = actor.faceDown && !showKnownFront;
+    _inspectBaseQuat.copy(
+      cardTargetQuaternion("hand", baseFaceDown, card.landscape ? 90 : 0),
+    );
+    const hasFlip = Boolean(card.backFaceUrl || card.inspectFaceUrl);
+    // `actor.flipProgress` is a scalar in [0, 1] (0 = front, 1 = back), so
+    // pass `"back"` unconditionally to map 0 -> 0 rad and 1 -> PI rad cleanly
+    // in both flip directions without ever inverting the resting front face.
+    const flip = hasFlip
+      ? computePhysicalFlipPose("back", actor.flipProgress, {
+          baseQuaternion: _inspectBaseQuat,
+          liftHeight: 0.08,
+          reducedMotion,
+        })
+      : { quaternion: _inspectBaseQuat, liftZ: 0, angleRad: 0 };
+
+    actor.targetPosition.set(mapped.x, mapped.y, flip.liftZ);
+    actor.targetScale = mapped.scale;
+    actor.targetQuaternion.copy(tilt.quaternion).multiply(flip.quaternion).normalize();
+  }
+
+  function enterActorInspection(
+    actor: CardActor,
+    card: LiveSceneCard,
+    inspection: LivePhysicalInspectionState,
+    state: LiveMatchSceneState,
+  ): boolean {
+    let dirtyLayers = false;
+    const wasInspected = actor.inspected;
+    if (actor.currentSpace !== "foreground") {
+      spaceRig.updateMatrices();
+      const transferred = reparentCardPreservingWorldPose(
+        actor.group,
+        actor.currentSpace,
+        "foreground",
+        spaceRig,
+        {
+          linear: actor.posVel.clone(),
+          angular: new THREE.Vector3(),
+          scale: new THREE.Vector3(),
+        },
+      );
+      actor.currentSpace = "foreground";
+      actor.currentScale = transferred.pose.scale.x;
+      actor.posVel.copy(transferred.velocity.linear);
+      dirtyLayers = true;
+    }
+    actor.inspected = true;
+    actor.inspectReturning = false;
+    actor.raised = true;
+    actor.strike = undefined;
+    actor.recoil = undefined;
+    if (!wasInspected) {
+      actor.inspectAge = 0;
+      actor.flipTarget = inspection.flipped;
+      actor.flipProgress = inspection.flipped ? 1 : 0;
+    } else if (actor.flipTarget !== inspection.flipped) {
+      actor.flipTarget = inspection.flipped;
+      if (reducedMotion) actor.flipProgress = inspection.flipped ? 1 : 0;
+    }
+    if (syncActorInspectFaces(actor, card)) dirtyLayers = true;
+    actor.sourceGlow.visible = false;
+    actor.rimMesh.visible = false;
+    applyForegroundInspectPose(actor, card, inspection, state, performance.now() * 0.001);
+    if (reducedMotion) {
+      actor.posVel.set(0, 0, 0);
+      actor.group.position.copy(actor.targetPosition);
+      actor.group.quaternion.copy(actor.targetQuaternion);
+      actor.currentScale = actor.targetScale;
+      applyCardScale(actor);
+    }
+    return dirtyLayers;
+  }
+
+  function exitActorInspection(
+    actor: CardActor,
+    card: LiveSceneCard,
+    state: LiveMatchSceneState,
+    flame: boolean,
+  ): boolean {
+    let dirtyLayers = false;
+    if (actor.currentSpace === "foreground") {
+      spaceRig.updateMatrices();
+      const transferred = reparentCardPreservingWorldPose(
+        actor.group,
+        "foreground",
+        actor.homeSpace,
+        spaceRig,
+        {
+          linear: actor.posVel.clone(),
+          angular: new THREE.Vector3(),
+          scale: new THREE.Vector3(),
+        },
+      );
+      actor.currentSpace = actor.homeSpace;
+      actor.currentScale = transferred.pose.scale.x;
+      actor.posVel.copy(transferred.velocity.linear);
+      dirtyLayers = true;
+    }
+    actor.inspected = false;
+    actor.inspectReturning = !reducedMotion;
+    actor.inspectAge = 0;
+    actor.flipTarget = false;
+    actor.flipProgress = 0;
+    const isHovered = state.hoveredKey === card.key && !state.draggedCard;
+    actor.raised = isHovered;
+    actor.hoverAge = 0;
+    if (syncActorInspectFaces(actor, card)) dirtyLayers = true;
+    syncActorRim(actor, card, false, null, isHovered, lastHoverPayingKeys, flame);
+    if (card.zone === "hand") {
+      const hoveredHandIdx = state.hoveredKey ? (lastHandIndexByKey.get(state.hoveredKey) ?? null) : null;
+      applyHandRestPose(
+        actor,
+        card,
+        lastHandIndexByKey.get(card.key) ?? 0,
+        lastHandCount,
+        state,
+        isHovered,
+        hoveredHandIdx,
+      );
+    } else {
+      applyBattlefieldPose(actor, card, state, isHovered);
+      boardShadowCheckNeeded = true;
+    }
+    if (reducedMotion) {
+      actor.posVel.set(0, 0, 0);
+      actor.group.position.copy(actor.targetPosition);
+      actor.group.quaternion.copy(actor.targetQuaternion);
+      actor.currentScale = actor.targetScale;
+      applyCardScale(actor);
+      actor.inspectReturning = false;
+    }
+    return dirtyLayers;
+  }
+
+  function isSameCardSceneState(
     prev: LiveMatchSceneState | null,
     next: LiveMatchSceneState,
   ): boolean {
     if (!prev || prev.draggedCard || next.draggedCard) return false;
     return (
       prev.cards === next.cards &&
+      prev.planarDie === next.planarDie &&
       prev.playmats === next.playmats &&
-      prev.seatSeals === next.seatSeals &&
       prev.seatPets === next.seatPets &&
       prev.stage.width === next.stage.width &&
       prev.stage.height === next.stage.height &&
@@ -2524,6 +3123,112 @@ export function mountLiveMatchScene(
     );
   }
 
+  function isSameBaseSceneState(
+    prev: LiveMatchSceneState | null,
+    next: LiveMatchSceneState,
+  ): boolean {
+    return isSameCardSceneState(prev, next) && prev?.seatSeals === next.seatSeals;
+  }
+
+  function isHoverOnlyUpdate(
+    prev: LiveMatchSceneState | null,
+    next: LiveMatchSceneState,
+  ): boolean {
+    return (
+      isSameBaseSceneState(prev, next) &&
+      sameInspection(prev?.inspection, next.inspection)
+    );
+  }
+
+  function isInspectionOnlyUpdate(
+    prev: LiveMatchSceneState | null,
+    next: LiveMatchSceneState,
+  ): boolean {
+    return (
+      isSameBaseSceneState(prev, next) &&
+      !sameInspection(prev?.inspection, next.inspection)
+    );
+  }
+
+  function applyHoverFastPath(
+    prevHovered: string | null,
+    nextHovered: string | null,
+    state: LiveMatchSceneState,
+  ): void {
+    const prevHandIdx = prevHovered ? (lastHandIndexByKey.get(prevHovered) ?? null) : null;
+    const nextHandIdx = nextHovered ? (lastHandIndexByKey.get(nextHovered) ?? null) : null;
+    const affectedKeys = new Set<string>();
+    if (prevHovered) affectedKeys.add(prevHovered);
+    if (nextHovered) affectedKeys.add(nextHovered);
+    for (const idx of [
+      prevHandIdx !== null ? prevHandIdx - 1 : -1,
+      prevHandIdx !== null ? prevHandIdx + 1 : -1,
+      nextHandIdx !== null ? nextHandIdx - 1 : -1,
+      nextHandIdx !== null ? nextHandIdx + 1 : -1,
+    ]) {
+      const neighborKey = idx >= 0 ? lastHandKeysByIndex[idx] : undefined;
+      if (neighborKey) affectedKeys.add(neighborKey);
+    }
+
+    const nextPaying = computeHoverPayingSet(state);
+    const rimAffectedKeys = new Set<string>(affectedKeys);
+    for (const key of lastHoverPayingKeys) rimAffectedKeys.add(key);
+    for (const key of nextPaying) rimAffectedKeys.add(key);
+    // Include any land stacks whose folded copies changed payment preview status.
+    if (lastHoverPayingKeys.size > 0 || nextPaying.size > 0) {
+      for (const [key, card] of lastCardsByKey) {
+        if (
+          card.foldedKeys?.some(
+            (folded) => lastHoverPayingKeys.has(folded) || nextPaying.has(folded),
+          )
+        ) {
+          rimAffectedKeys.add(key);
+        }
+      }
+    }
+    lastHoverPayingKeys = nextPaying;
+    const flame = usesFlame(activeQuality, reducedMotion);
+
+    for (const key of affectedKeys) {
+      const actor = actors.get(key);
+      const card = lastCardsByKey.get(key);
+      if (!actor || !card || actor.inspected) continue;
+      const isHovered = nextHovered === key;
+      if (actor.raised !== isHovered) {
+        actor.raised = isHovered;
+        actor.hoverAge = 0;
+      }
+      if (card.zone === "hand") {
+        applyHandRestPose(
+          actor,
+          card,
+          lastHandIndexByKey.get(key) ?? 0,
+          lastHandCount,
+          state,
+          isHovered,
+          nextHandIdx,
+        );
+      } else {
+        applyBattlefieldPose(actor, card, state, isHovered);
+        boardShadowCheckNeeded = true;
+      }
+      if (reducedMotion) {
+        actor.posVel.set(0, 0, 0);
+        actor.group.position.copy(actor.targetPosition);
+        actor.group.quaternion.copy(actor.targetQuaternion);
+        actor.currentScale = actor.targetScale;
+        applyCardScale(actor);
+      }
+    }
+
+    for (const key of rimAffectedKeys) {
+      const actor = actors.get(key);
+      const card = lastCardsByKey.get(key);
+      if (!actor || !card) continue;
+      syncActorRim(actor, card, false, null, nextHovered === key, nextPaying, flame);
+    }
+  }
+
   function applyState(state: LiveMatchSceneState): void {
     const prevState = latestState;
     latestState = state;
@@ -2540,38 +3245,59 @@ export function mountLiveMatchScene(
       if (isCardDiagnosticsEnabled()) {
         diagHoverFastPathUpdates += 1;
       }
-      for (const key of [prevHovered, nextHovered]) {
-        if (!key) continue;
-        const actor = actors.get(key);
-        const card = lastCardsByKey.get(key);
-        if (!actor || !card) continue;
-        const isHovered = nextHovered === key;
-        if (actor.raised !== isHovered) {
-          actor.raised = isHovered;
-          actor.hoverAge = 0;
+      applyHoverFastPath(prevHovered, nextHovered, state);
+      forceProject = true;
+      scheduleRender();
+      return;
+    }
+
+    if (isInspectionOnlyUpdate(prevState, state)) {
+      const prevInspect = activeInspection;
+      const nextInspect = state.inspection ?? null;
+      activeInspection = nextInspect;
+      if (!nextInspect || prevInspect?.key !== nextInspect.key) {
+        inspectPointer.x = 0;
+        inspectPointer.y = 0;
+      }
+      const flame = usesFlame(activeQuality, reducedMotion);
+      let dirtyLayers = false;
+      if (prevInspect && prevInspect.key !== nextInspect?.key) {
+        const prevActor = actors.get(prevInspect.key);
+        const prevCard = lastCardsByKey.get(prevInspect.key);
+        if (prevActor && prevCard && prevActor.inspected) {
+          if (exitActorInspection(prevActor, prevCard, state, flame)) {
+            dirtyLayers = true;
+          }
         }
-        if (card.zone === "hand") {
-          applyHandRestPose(
-            actor,
-            card,
-            lastHandIndexByKey.get(key) ?? 0,
-            lastHandCount,
-            state,
-            isHovered,
-          );
-        } else {
-          const empty = card.zone === "pile" && card.count === 0;
-          actor.targetPosition.y =
-            actor.baseBoardY + (isHovered && !empty ? 0.16 : 0);
-          boardShadowCheckNeeded = true;
+      }
+      if (nextInspect) {
+        const nextActor = actors.get(nextInspect.key);
+        const nextCard = lastCardsByKey.get(nextInspect.key);
+        if (nextActor && nextCard) {
+          if (enterActorInspection(nextActor, nextCard, nextInspect, state)) {
+            dirtyLayers = true;
+          }
         }
-        if (reducedMotion) {
-          actor.posVel.set(0, 0, 0);
-          actor.group.position.copy(actor.targetPosition);
-          actor.group.quaternion.copy(actor.targetQuaternion);
-          actor.currentScale = actor.targetScale;
-          applyCardScale(actor);
-        }
+      }
+      if (prevState && prevState.hoveredKey !== state.hoveredKey) {
+        applyHoverFastPath(prevState.hoveredKey, state.hoveredKey, state);
+      }
+      if (dirtyLayers) {
+        materialsChanged = true;
+        rebuildLayers();
+      }
+      forceProject = true;
+      scheduleRender();
+      return;
+    }
+
+    if (isSameCardSceneState(prevState, state) && prevState?.seatSeals !== state.seatSeals) {
+      if (seatSealsRig) {
+        seatSealsRig.sync(matPoses, state.seatSeals ?? [], !state.tilted);
+      }
+      if (prevState && prevState.hoveredKey !== state.hoveredKey) {
+        if (isCardDiagnosticsEnabled()) diagHoverFastPathUpdates += 1;
+        applyHoverFastPath(prevState.hoveredKey, state.hoveredKey, state);
       }
       forceProject = true;
       scheduleRender();
@@ -2927,17 +3653,32 @@ export function mountLiveMatchScene(
       actors.set(key, retained);
     }
     lastHandIndexByKey.clear();
+    lastHandKeysByIndex = [];
     const previousCards = new Map(lastCardsByKey);
     lastCardsByKey.clear();
     let handCount = 0;
     for (const card of state.cards) {
       lastCardsByKey.set(card.key, card);
       if (card.zone === "hand") {
-        lastHandIndexByKey.set(card.key, handCount++);
+        lastHandIndexByKey.set(card.key, handCount);
+        lastHandKeysByIndex.push(card.key);
+        handCount += 1;
       }
     }
     lastHandCount = handCount;
     const dragged = state.draggedCard ?? null;
+    const nextInspect = state.inspection ?? null;
+    const prevInspect = activeInspection;
+    activeInspection = nextInspect;
+    if (!nextInspect || prevInspect?.key !== nextInspect.key) {
+      inspectPointer.x = 0;
+      inspectPointer.y = 0;
+    }
+    lastHoverPayingKeys = computeHoverPayingSet(state);
+    const hoveredHandIdx =
+      !dragged && state.hoveredKey
+        ? (lastHandIndexByKey.get(state.hoveredKey) ?? null)
+        : null;
     // Track placed battlefield card bounds so overlapping cards shingle cleanly above each other.
     const placedTableRects: Array<{
       minX: number;
@@ -2990,20 +3731,44 @@ export function mountLiveMatchScene(
         layersDirty = true;
       }
 
+      const desiredHomeSpace: CardCoordinateSpace = card.zone === "hand" ? "camera" : "world";
       const desiredParent = card.zone === "hand" ? handGroup : boardGroup;
+      const isPhysicallyInspected = nextInspect?.key === card.key;
+      actor.homeSpace = desiredHomeSpace;
+      actor.zone = card.zone;
       actor.thickness = card.thickness ?? 1;
       applyCardScale(actor);
-      if (actor.group.parent !== desiredParent) {
-        desiredParent.add(actor.group);
-        actor.zone = card.zone;
-        actor.initialized = false;
-        layersDirty = true;
+      if (!isPhysicallyInspected) {
+        if (actor.inspected) {
+          if (exitActorInspection(actor, card, state, flame)) layersDirty = true;
+        } else if (actor.group.parent !== desiredParent) {
+          if (actor.initialized && actor.currentSpace !== desiredHomeSpace) {
+            spaceRig.updateMatrices();
+            const transferred = reparentCardPreservingWorldPose(
+              actor.group,
+              actor.currentSpace,
+              desiredHomeSpace,
+              spaceRig,
+              {
+                linear: actor.posVel.clone(),
+                angular: new THREE.Vector3(),
+                scale: new THREE.Vector3(),
+              },
+            );
+            actor.currentScale = transferred.pose.scale.x;
+            actor.posVel.copy(transferred.velocity.linear);
+          } else {
+            desiredParent.add(actor.group);
+            actor.initialized = false;
+          }
+          actor.currentSpace = desiredHomeSpace;
+          layersDirty = true;
+        }
       }
 
       const empty = card.zone === "pile" && card.count === 0;
-      // Keep the projection for picking, but an empty zone casts no shadow,
-      // shows no sleeve or outline, and contributes no physical stack height.
-      const visible = !empty && !card.inspecting;
+      // Physically inspected tabletop actors ALWAYS remain visible and active!
+      const visible = !empty && (!card.inspecting || isPhysicallyInspected);
       if (card.zone !== "battlefield" || !visible || reducedMotion) {
         actor.strike = undefined;
         actor.recoil = undefined;
@@ -3015,13 +3780,7 @@ export function mountLiveMatchScene(
       const faceDown =
         card.kind === "back" || card.kind === "library" || Boolean(card.faceDown);
       actor.faceDown = faceDown;
-      actor.faceMesh.visible = !faceDown;
-      const showBack = faceDown;
-      if (actor.backLayer && actor.backLayer.visible !== showBack) {
-        actor.backLayer.visible = showBack;
-        if (actor.backingLayer) actor.backingLayer.visible = showBack;
-        layersDirty = true;
-      }
+      if (syncActorInspectFaces(actor, card)) layersDirty = true;
       if (actor.frontFilmLayer && actor.frontFilmLayer.visible !== !faceDown) {
         actor.frontFilmLayer.visible = !faceDown;
         layersDirty = true;
@@ -3095,85 +3854,67 @@ export function mountLiveMatchScene(
       }
 
       // The same pile can reveal successive copies of one scan with different finishes.
-      const nextSourceKey = faceDown || empty ? "" : card.faceUrl
-        ? [
-            card.faceUrl,
-            card.print?.finish,
-            card.print?.originalFrame,
-            card.print?.neonColor,
-            card.print?.patternKind,
-            card.print?.borderColor,
-          ].join("|")
-        : `text:${card.fallback?.name ?? ""}:${card.fallback?.stats ?? ""}`;
+      const { key: nextSourceKey, url: faceUrlForSlot } = buildFaceSourceKey(
+        card,
+        faceDown,
+        empty,
+        isPhysicallyInspected,
+      );
       if (actor.faceSourceKey !== nextSourceKey) {
         materialsChanged = true;
         actor.releaseFoil?.();
         actor.releaseFoil = undefined;
         actor.faceSourceKey = nextSourceKey;
-        actor.faceMaterial.map = !faceDown && !empty && !card.faceUrl && card.fallback
-          ? fallbackTextureFor(card.fallback)
-          : null;
+        actor.faceMaterial.map =
+          nextSourceKey.startsWith("text:") && card.fallback
+            ? fallbackTextureFor(card.fallback)
+            : null;
         actor.faceMaterial.color.setHex(actor.faceMaterial.map ? 0xffffff : 0xd8d0be);
         actor.faceMaterial.needsUpdate = true;
-        if (!faceDown && !empty && card.faceUrl) {
-          requestFaceTexture(card.faceUrl, actor, nextSourceKey, card.print, card.fallback);
+        if (faceUrlForSlot) {
+          requestFaceTexture(faceUrlForSlot, actor, nextSourceKey, card.print, card.fallback);
         }
       }
 
       const isDragged = dragged !== null && dragged.key === card.key;
-      // A gold or violet halo identifies the source even when a second,
-      // crisp blue edge advertises a legal play.
-      actor.sourceGlow.visible = Boolean(card.sourceZone);
-      actor.sourceGlow.material = card.sourceZone === "exile" ? exileGlow : commandGlow;
-      const rim = isDragged && dragged.overPlayZone ? "gold" : card.rim;
-      actor.rimMesh.visible = !!rim && rim !== card.sourceZone;
-      const playable = rim === "playable";
-      actor.rimMesh.geometry = playable || rim === "gold" || rim === "teal" ? sourceRimGeo : rimGeo;
-      if (playable && flame) {
-        flameLight ??= makeLight("flame");
-        actor.rimMesh.material = flameLight.material;
-        animateRims = true;
-      } else if (rim === "gold") {
-        actor.rimMesh.material = selectedLight;
-      } else if (playable || rim === "teal") {
-        actor.rimMesh.material = staticLight;
-      } else if (rim) {
-        actor.rimMesh.material = sharedRimMaterials[rim];
-      }
+      const isHovered = !isDragged && !isPhysicallyInspected && state.hoveredKey === card.key;
+      syncActorRim(actor, card, isDragged, dragged, isHovered, lastHoverPayingKeys, flame);
 
       syncStack(actor, card, surface);
 
-      const isHovered = !isDragged && state.hoveredKey === card.key;
-      if (actor.raised !== isHovered) {
+      if (!isPhysicallyInspected && actor.raised !== isHovered) {
         actor.raised = isHovered;
         actor.hoverAge = 0;
       }
+
       if (card.zone === "hand") {
-        if (isDragged) {
-          const mapped = stageToHandLocal(
-            dragged.x,
-            dragged.y,
-            handPreviewWidth(card.width, state.stage.width, state.stage.height,
-              state.stage.width - (state.handRightInset ?? 0)),
-            state.stage,
-            activeFovDeg,
-            HAND_DEPTH - 0.36,
-          );
-          const tiltZ = reducedMotion ? 0 : THREE.MathUtils.clamp(-dragged.velocityX * 0.24, -9, 9);
-          const baseQuat = cardTargetQuaternion("hand", faceDown, tiltZ);
-          if (dragged.overPlayZone) {
-            const forwardPitch = new THREE.Quaternion().setFromAxisAngle(
-              new THREE.Vector3(1, 0, 0),
-              -0.12,
+        if (!isPhysicallyInspected) {
+          if (isDragged) {
+            const mapped = stageToHandLocal(
+              dragged.x,
+              dragged.y,
+              handPreviewWidth(card.width, state.stage.width, state.stage.height,
+                state.stage.width - (state.handRightInset ?? 0)),
+              state.stage,
+              activeFovDeg,
+              HAND_DEPTH - 0.36,
             );
-            baseQuat.multiply(forwardPitch);
+            const tiltZ = reducedMotion ? 0 : THREE.MathUtils.clamp(-dragged.velocityX * 0.24, -9, 9);
+            const baseQuat = cardTargetQuaternion("hand", faceDown, tiltZ);
+            if (dragged.overPlayZone) {
+              const forwardPitch = new THREE.Quaternion().setFromAxisAngle(
+                new THREE.Vector3(1, 0, 0),
+                -0.12,
+              );
+              baseQuat.multiply(forwardPitch);
+            }
+            actor.targetPosition.set(mapped.x, mapped.y, -HAND_DEPTH + 0.36);
+            actor.targetScale = mapped.scale;
+            actor.targetQuaternion.copy(baseQuat);
+          } else {
+            const handIdx = lastHandIndexByKey.get(card.key) ?? 0;
+            applyHandRestPose(actor, card, handIdx, handCount, state, isHovered, hoveredHandIdx);
           }
-          actor.targetPosition.set(mapped.x, mapped.y, -HAND_DEPTH + 0.36);
-          actor.targetScale = mapped.scale;
-          actor.targetQuaternion.copy(baseQuat);
-        } else {
-          const handIdx = lastHandIndexByKey.get(card.key) ?? 0;
-          applyHandRestPose(actor, card, handIdx, handCount, state, isHovered);
         }
       } else {
         const mapped = stageToTableWorld(
@@ -3184,7 +3925,6 @@ export function mountLiveMatchScene(
         );
         const stackHeight =
           actor.stackCount * surface.effectiveStackLayerStep * mapped.scale;
-        const hoverLift = isHovered && !empty ? 0.16 : 0;
         const tapped = Math.abs(card.rotateDeg % 180) > 45;
         const halfW = ((tapped ? SLEEVE_HEIGHT : SLEEVE_WIDTH) * mapped.scale) / 2;
         const halfH = ((tapped ? SLEEVE_WIDTH : SLEEVE_HEIGHT) * mapped.scale) / 2;
@@ -3205,7 +3945,6 @@ export function mountLiveMatchScene(
         }
         const shingleStep = 0.068 * mapped.scale * actor.thickness;
         actor.baseBoardY = baseY + stackHeight;
-        const layerY = actor.baseBoardY + hoverLift;
         if (!empty)
           placedTableRects.push({
             minX,
@@ -3214,12 +3953,35 @@ export function mountLiveMatchScene(
             maxZ,
             topY: baseY + stackHeight + shingleStep,
           });
-        actor.targetPosition.set(mapped.x, layerY, mapped.z);
+        actor.baseBoardPos.set(mapped.x, actor.baseBoardY, mapped.z);
+        actor.baseBoardScale = mapped.scale;
+        actor.baseBoardQuat.copy(
+          cardTargetQuaternion(card.zone, faceDown, card.rotateDeg),
+        );
+        if (
+          card.zone === "battlefield" &&
+          actor.initialized &&
+          actor.lastRotateDeg !== null &&
+          actor.lastRotateDeg !== card.rotateDeg &&
+          !isPhysicallyInspected
+        ) {
+          actor.tapping = true;
+        }
+        actor.lastRotateDeg = card.rotateDeg;
+
+        if (!isPhysicallyInspected) {
+          applyBattlefieldPose(actor, card, state, isHovered);
+        }
         if (card.zone === "pile" || card.rearRow) {
           const faceY = actor.baseBoardY + Math.abs(faceOffset(faceDown)) * mapped.scale * actor.thickness;
           const face = {
-            position: actor.group.position, target: actor.targetPosition,
-            rowZ: mapped.z, faceY, halfDepth: halfH,
+            position: actor.group.position,
+            target: actor.baseBoardPos,
+            extraTarget: isPhysicallyInspected ? undefined : actor.targetPosition,
+            skipPosition: () => actor.inspected,
+            rowZ: mapped.z,
+            faceY,
+            halfDepth: halfH,
             snap: !actor.initialized || reducedMotion || resized || fovChanged,
           };
           rearFaces.push(face);
@@ -3228,15 +3990,35 @@ export function mountLiveMatchScene(
             pileRows.push({ seatId: card.pileSeatId, kind: card.kind, face });
           }
         }
-        actor.targetScale = mapped.scale;
-        actor.targetQuaternion.copy(
-          cardTargetQuaternion(card.zone, faceDown, card.rotateDeg),
-        );
       }
 
-      // A viewport change reprojects the whole fan in one frame. Springing
-      // between two coordinate systems leaves the outer cards offscreen.
-      if (!actor.initialized || reducedMotion || resized || fovChanged) {
+      if (isPhysicallyInspected && nextInspect) {
+        if (!actor.initialized) {
+          // If an actor was freshly allocated/recreated mid-inspection (e.g. via
+          // cosmetics hot-swap), mount it directly in Foreground space at its
+          // foreground target pose so it never flashes at the camera origin.
+          foregroundGroup.add(actor.group);
+          actor.currentSpace = "foreground";
+          actor.inspected = true;
+          actor.flipTarget = nextInspect.flipped;
+          actor.flipProgress = nextInspect.flipped ? 1 : 0;
+          if (syncActorInspectFaces(actor, card)) layersDirty = true;
+          actor.sourceGlow.visible = false;
+          actor.rimMesh.visible = false;
+          applyForegroundInspectPose(actor, card, nextInspect, state, performance.now() * 0.001);
+          actor.posVel.set(0, 0, 0);
+          actor.group.position.copy(actor.targetPosition);
+          actor.group.quaternion.copy(actor.targetQuaternion);
+          actor.currentScale = actor.targetScale;
+          applyCardScale(actor);
+          actor.initialized = true;
+          layersDirty = true;
+        } else if (enterActorInspection(actor, card, nextInspect, state)) {
+          layersDirty = true;
+        }
+      } else if (!actor.initialized || reducedMotion || resized || fovChanged) {
+        // A viewport change reprojects the whole fan in one frame. Springing
+        // between two coordinate systems leaves the outer cards offscreen.
         const arriving = !actor.initialized && card.arrival && !reducedMotion && !resized && !fovChanged;
         actor.posVel.set(0, 0, 0);
         actor.group.position.copy(actor.targetPosition);
@@ -3269,10 +4051,26 @@ export function mountLiveMatchScene(
     }
     for (const [key, actor] of actors) {
       if (activeKeys.has(key)) continue;
+      if (actor.currentSpace === "foreground") {
+        // Redirect a card destroyed/moved mid-inspection seamlessly from its
+        // live Foreground pose into world space so departures fly cleanly
+        // toward its authoritative destination instead of abruptly vanishing.
+        spaceRig.updateMatrices();
+        const transferred = reparentCardPreservingWorldPose(
+          actor.group,
+          "foreground",
+          "world",
+          spaceRig,
+        );
+        actor.currentSpace = "world";
+        actor.currentScale = transferred.pose.scale.x;
+        actor.inspected = false;
+        actor.group.visible = true;
+      }
       if (actor.zone !== "hand") {
         recentCardPositions.set(key, {
-          x: actor.targetPosition.x,
-          z: actor.targetPosition.z,
+          x: actor.baseBoardPos.x,
+          z: actor.baseBoardPos.z,
         });
         while (recentCardPositions.size > 128) {
           const oldest = recentCardPositions.keys().next().value;
@@ -3363,6 +4161,8 @@ export function mountLiveMatchScene(
     }
     if (planar) project("plane:die", planar.pivot, 1, 1, 1, true);
     for (const [key, rect] of projectedSeats) rects.set(key, rect);
+    lastProjectedRects.clear();
+    for (const [key, rect] of rects) lastProjectedRects.set(key, rect);
     onProject(rects);
   }
 
@@ -3605,22 +4405,89 @@ export function mountLiveMatchScene(
         }
       }
     }
+    const targetScrimOpacity =
+      activeInspection && actors.has(activeInspection.key) ? 0.48 : 0;
+    if (Math.abs(inspectScrimOpacity - targetScrimOpacity) > 0.002) {
+      const scrimAlpha = reducedMotion ? 1 : 1 - Math.exp(-(fastMode ? 32 : 18) * dt);
+      inspectScrimOpacity = THREE.MathUtils.lerp(
+        inspectScrimOpacity,
+        targetScrimOpacity,
+        scrimAlpha,
+      );
+      if (Math.abs(inspectScrimOpacity - targetScrimOpacity) <= 0.002) {
+        inspectScrimOpacity = targetScrimOpacity;
+      } else {
+        animating = true;
+      }
+      inspectScrimMat.opacity = inspectScrimOpacity;
+    }
+    inspectScrimMesh.visible = inspectScrimOpacity > 0.002;
+    let hasForegroundActivity = inspectScrimMesh.visible;
+
     const cardStiff = fastMode ? 220 : 120;
     const cardDamp = fastMode ? 29.5 : 21.8;
     // Keep the hand's scale, rotation and travel together during fast sweeps.
     const handAlpha = reducedMotion ? 1 : 1 - Math.exp(-(fastMode ? 36 : 24) * dt);
+    const inspectEnterAlpha = reducedMotion
+      ? 1
+      : 1 - Math.exp(-(CARD_MOTION_PROFILES.inspectEnter.stiffnessFactor / (CARD_MOTION_PROFILES.inspectEnter.durationMs / 1000)) * (fastMode ? 1.5 : 0.72) * dt);
+    const inspectReturnAlpha = reducedMotion
+      ? 1
+      : 1 - Math.exp(-(CARD_MOTION_PROFILES.inspectReturn.stiffnessFactor / (CARD_MOTION_PROFILES.inspectReturn.durationMs / 1000)) * (fastMode ? 1.5 : 0.65) * dt);
+    const tapQuatAlpha = reducedMotion
+      ? 1
+      : 1 - Math.exp(-(CARD_MOTION_PROFILES.tapUntap.stiffnessFactor / (CARD_MOTION_PROFILES.tapUntap.durationMs / 1000)) * (fastMode ? 1.5 : 0.7) * dt);
+    const bfHoverAlpha = reducedMotion ? 1 : 1 - Math.exp(-(fastMode ? 34 : 21) * dt);
     for (const actor of actors.values()) {
       const isActivelyDragged = draggedKeyNow === actor.key;
-      const inHand = actor.group.parent === handGroup && !isActivelyDragged;
+      const isInspecting = actor.inspected && activeInspection?.key === actor.key;
+      const inHand = actor.group.parent === handGroup && !isActivelyDragged && !isInspecting;
       const isHandActor = actor.group.parent === handGroup;
+      if (isInspecting) hasForegroundActivity = true;
+
+      if (isInspecting && activeInspection && latestState) {
+        const card = lastCardsByKey.get(actor.key);
+        if (card) {
+          const desiredFlip = actor.flipTarget ? 1 : 0;
+          if (Math.abs(actor.flipProgress - desiredFlip) > 1e-4) {
+            if (reducedMotion) {
+              actor.flipProgress = desiredFlip;
+            } else {
+              const step = dt / (fastMode ? 0.14 : 0.24);
+              actor.flipProgress =
+                desiredFlip > actor.flipProgress
+                  ? Math.min(1, actor.flipProgress + step)
+                  : Math.max(0, actor.flipProgress - step);
+              animating = true;
+            }
+          }
+          applyForegroundInspectPose(actor, card, activeInspection, latestState, now * 0.001);
+          if (!reducedMotion) {
+            // Keep subtle live pointer tilt & foil shimmer responsive while inspecting.
+            animating = true;
+          }
+        }
+      }
+
       let actorMoved = false;
-      let poseAlpha = inHand ? handAlpha : alpha;
-      if (inHand && !reducedMotion && actor.hoverAge < HAND_LIFT_SECONDS) {
+      let poseAlpha = isInspecting
+        ? inspectEnterAlpha
+        : actor.inspectReturning
+          ? inspectReturnAlpha
+          : inHand
+            ? handAlpha
+            : actor.zone === "battlefield" && actor.raised
+              ? bfHoverAlpha
+              : alpha;
+      let quatAlpha = actor.tapping ? tapQuatAlpha : poseAlpha;
+      if (inHand && !actor.inspectReturning && !reducedMotion && actor.hoverAge < HAND_LIFT_SECONDS) {
         const step = Math.min(dt, actor.hoverAge === 0 ? 1 / 60 : 1 / 30);
         poseAlpha = handLiftAlpha(actor.hoverAge, step, actor.raised, fastMode);
+        quatAlpha = poseAlpha;
         actor.hoverAge += step;
       } else if (isActivelyDragged && !reducedMotion) {
         poseAlpha = 1 - Math.exp(-48 * dt);
+        quatAlpha = poseAlpha;
       }
       const strike = actor.strike;
       const recoil = actor.recoil;
@@ -3656,7 +4523,7 @@ export function mountLiveMatchScene(
           animating = true;
         }
         actorMoved = true;
-      } else if (reducedMotion || isActivelyDragged || inHand) {
+      } else if (reducedMotion || isActivelyDragged || inHand || isInspecting || actor.inspectReturning || (actor.zone === "battlefield" && actor.raised)) {
         actor.posVel.set(0, 0, 0);
         if (actor.group.position.distanceToSquared(actor.targetPosition) > 1e-5) {
           actor.group.position.lerp(
@@ -3702,12 +4569,15 @@ export function mountLiveMatchScene(
       }
 
       if (actor.group.quaternion.angleTo(actor.targetQuaternion) > 0.001) {
-        actor.group.quaternion.slerp(actor.targetQuaternion, poseAlpha);
+        actor.group.quaternion.slerp(actor.targetQuaternion, quatAlpha);
         animating = true;
         actorMoved = true;
-      } else if (!actor.group.quaternion.equals(actor.targetQuaternion)) {
-        actor.group.quaternion.copy(actor.targetQuaternion);
-        actorMoved = true;
+      } else {
+        if (!actor.group.quaternion.equals(actor.targetQuaternion)) {
+          actor.group.quaternion.copy(actor.targetQuaternion);
+          actorMoved = true;
+        }
+        if (actor.tapping) actor.tapping = false;
       }
 
       if (Math.abs(actor.targetScale - actor.currentScale) > 0.0005) {
@@ -3725,8 +4595,18 @@ export function mountLiveMatchScene(
         actorMoved = true;
       }
 
+      if (
+        actor.inspectReturning &&
+        actor.group.position.distanceToSquared(actor.targetPosition) <= 1e-5 &&
+        actor.group.quaternion.angleTo(actor.targetQuaternion) <= 0.001 &&
+        Math.abs(actor.targetScale - actor.currentScale) <= 0.0005
+      ) {
+        actor.inspectReturning = false;
+      }
+
       if (actorMoved) {
-        if (isHandActor) handMoved = true;
+        if (isInspecting) hasForegroundActivity = true;
+        else if (isHandActor) handMoved = true;
         else boardMoved = true;
       }
     }
@@ -3796,7 +4676,7 @@ export function mountLiveMatchScene(
     }
 
     if (boardMoved) boardShadowCheckNeeded = true;
-    handOnlySync = handMoved && !boardMoved && !boardShadowCheckNeeded;
+    handOnlySync = handMoved && !boardMoved && !boardShadowCheckNeeded && !hasForegroundActivity;
 
     if (currentStage.width > 0 && currentStage.height > 0) {
       renderer.render(scene, camera);
@@ -3807,7 +4687,7 @@ export function mountLiveMatchScene(
         finished.roll?.dispose();
         finished.onRevealed();
       }
-      if (forceProject || cameraMoved || handMoved || boardMoved) {
+      if (forceProject || cameraMoved || handMoved || boardMoved || hasForegroundActivity) {
         forceProject = false;
         projectActors();
       }
@@ -4574,19 +5454,24 @@ export function mountLiveMatchScene(
     }
     for (const actor of actors.values()) {
       actor.releaseFoil?.();
+      actor.releaseBackFoil?.();
       actor.group.removeFromParent();
       if (actor.stackMesh) actor.stackMesh.dispose();
     }
     departures.dispose();
     for (const actor of [...departing, ...[...leaving.values()].map((held) => held.actor)]) {
       actor.releaseFoil?.();
+      actor.releaseBackFoil?.();
       actor.group.removeFromParent();
     }
     departing.clear();
     leaving.clear();
     heldDepartures.length = 0;
     cardLayers.dispose();
+    spaceRig.dispose();
+    inspectScrimMesh.removeFromParent();
     actors.clear();
+    lastProjectedRects.clear();
     recentCardPositions.clear();
     pendingImpulses.length = 0;
     thumps.length = 0;
@@ -4786,6 +5671,26 @@ export function mountLiveMatchScene(
       return side;
     },
     seatAt,
+    setInspectionPointer(nx: number, ny: number): void {
+      if (lifetime.disposed) return;
+      const clampedX = Math.max(-1, Math.min(1, nx));
+      const clampedY = Math.max(-1, Math.min(1, ny));
+      if (
+        Math.abs(inspectPointer.x - clampedX) < 1e-4 &&
+        Math.abs(inspectPointer.y - clampedY) < 1e-4
+      ) {
+        return;
+      }
+      inspectPointer.x = clampedX;
+      inspectPointer.y = clampedY;
+      if (activeInspection) scheduleRender();
+    },
+    hasCardActor(key: string): boolean {
+      return !lifetime.disposed && actors.has(key);
+    },
+    getProjectedCardRect(key: string): ProjectedCardRect | null {
+      return lastProjectedRects.get(key) ?? null;
+    },
     getCameraState(): LiveCameraSnapshot {
       return {
         pitchDeg: Number(THREE.MathUtils.radToDeg(cameraPose.pitch).toFixed(1)),

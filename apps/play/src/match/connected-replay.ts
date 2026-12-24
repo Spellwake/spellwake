@@ -12,7 +12,7 @@ import { ownerBearer } from "../data/account";
 import { useDeckFormats } from "../data/deck-commands";
 import { seatRows } from "../league/history-read";
 import { opponentsLine } from "../league/history-sources";
-import { visiblePrint } from "./match-prints";
+import { visibleFaceUrl } from "./match-prints";
 import { useMatchPrints } from "./use-match-prints";
 import { gameRows } from "./match-series";
 import {
@@ -198,7 +198,7 @@ export function useConnectedReplay(
     chooseGame,
     seatNames,
     prints,
-    faceOf: (object) => visiblePrint(prints, object)?.url ?? undefined,
+    faceOf: (object) => visibleFaceUrl(prints, object),
     snapshot: frame.data ?? null,
     step,
     steps: history.isPending ? 0 : line.steps.length,

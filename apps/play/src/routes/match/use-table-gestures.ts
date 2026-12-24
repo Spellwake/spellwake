@@ -5,7 +5,11 @@ import {
   useState,
   type RefObject,
 } from "react";
-import type { LiveMatchSceneHandle } from "@spellwake/game-scene";
+import type {
+  CardInteractionController,
+  LiveMatchSceneHandle,
+  PointerTargetKind,
+} from "@spellwake/game-scene";
 import type { FixedTableSlot, TableView } from "../../match/table-model";
 import { pulledSeat } from "../../match/table-navigation";
 
@@ -16,12 +20,30 @@ interface GestureOptions {
   viewer: string;
   slots: readonly FixedTableSlot[];
   scene: LiveMatchSceneHandle | null;
+  interaction?: CardInteractionController | undefined;
   disabled: boolean;
   onChangeView?: ((view: TableView) => void) | undefined;
   onLanding?: ((seatId: string | null) => void) | undefined;
 }
 
-/** Only the tabletop owns these gestures. HUD, browser and cast drags retain their own input. */
+function classifyTablePointerTarget(target: EventTarget | null): PointerTargetKind {
+  if (!(target instanceof Element)) return "ui-control";
+  if (target.closest("[data-pile]")) return "pile";
+  if (
+    target.closest("[data-board-card]") ||
+    target.closest('[data-zone="hand"]') ||
+    target.closest('[data-zone="command"]') ||
+    target.closest('[data-zone="exile"]') ||
+    target.closest("[data-physical-inspect-card]")
+  ) {
+    return "card";
+  }
+  if (target.closest("canvas")) return "table";
+  return "ui-control";
+}
+
+/** Only bare table space owns camera navigation (priority 6). Cards, piles,
+ * HUD, active drags, and inspections never let table panning capture clicks. */
 export function useTableGestures(
   root: RefObject<HTMLDivElement | null>,
   options: GestureOptions,
@@ -61,6 +83,7 @@ export function useTableGestures(
       if (!pull) return;
       const id = pull.id;
       pull = null;
+      latest.current.interaction?.endPointer(id, true);
       if (el.hasPointerCapture(id)) el.releasePointerCapture(id);
       setOffset(null);
       latest.current.onLanding?.(null);
@@ -74,12 +97,25 @@ export function useTableGestures(
       )
         return;
       suppressClick = false;
-      if (
-        !(e.target instanceof Element) ||
-        (!e.target.closest("canvas") && !e.target.closest("[data-board-card]"))
-      )
+      const targetKind = classifyTablePointerTarget(e.target);
+      const controller = latest.current.interaction;
+      if (controller) {
+        const decision = controller.arbitrate("pointerdown", targetKind);
+        // Priority 6 (table camera) may NEVER capture a pointer that started on
+        // a battlefield/hand card, pile, UI control, or while higher-priority
+        // interactions (decisions, drags, inspection) are active.
+        if (!decision.allowTableCamera || targetKind !== "table") return;
+      } else if (targetKind !== "table") {
         return;
+      }
       const { x, y } = local(e);
+      controller?.beginPointerDown({
+        targetKind: "table",
+        pointerId: e.pointerId,
+        pointerType: e.pointerType,
+        clientX: e.clientX,
+        clientY: e.clientY,
+      });
       pull = {
         id: e.pointerId,
         x,
@@ -153,6 +189,10 @@ export function useTableGestures(
         Math.abs(e.deltaX) > Math.abs(e.deltaY)
       )
         return;
+      const controller = latest.current.interaction;
+      if (controller && !controller.arbitrate("wheel", "table").allowTableCamera) {
+        return;
+      }
       e.preventDefault();
       if (e.deltaY > 0 && subject)
         latest.current.onChangeView({ kind: "overview" });

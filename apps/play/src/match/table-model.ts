@@ -248,10 +248,14 @@ function stackKey(card: PlayerObject): string | null {
     return null;
   // The projection has no token flag. Require an explicit public token type
   // line rather than treating every object without a printing as a token.
-  if (!types(card).includes("land") && !isToken(card)) return null;
+  const land = types(card).includes("land");
+  if (!land && !isToken(card)) return null;
+  // Matching lands keep stable group membership independent of tapped state so
+  // tapping or staging mana in a crowded row rotates cards in place without
+  // regrouping or shifting adjacent mana sources.
   return JSON.stringify([
     card.identity,
-    card.tapped,
+    land ? null : card.tapped,
     card.ownerSeatId,
     card.controllerSeatId,
     card.protectorSeatId,
@@ -374,12 +378,16 @@ function placeBoard(
     const groups = groupRow(cards, rows.attached, fighting, groupState).map(group => {
       const lands = cards === rows.lands && !group.attached;
       const visible = lands ? Math.min(3, group.cards.length) : group.cards.length;
-      const spread = Math.min(group.attached ? 0.62 : lands ? 0.42 : 0.315,
+      // Reserve enough horizontal step in folded land groups so an untapped land
+      // behind a tapped land still exposes a clickable leading edge.
+      const spread = Math.min(group.attached ? 0.62 : lands ? 0.56 : 0.315,
         2 / Math.max(1, visible - 1));
-      // Reserve turning room before a tap. Share the spare space in a
-      // fuller lane so tapping does not resize the other mana sources.
-      const face = lands && cards.length <= individualLandLimit
-        ? Math.max(SLEEVE_WIDTH, Math.min(SLEEVE_HEIGHT, (available - gap * (cards.length - 1)) / cards.length))
+      // Reserve turning room before a tap in both ordinary and crowded mana rows
+      // so tapping or staging mana never shifts or resizes any land slot.
+      const face = lands
+        ? cards.length <= individualLandLimit
+          ? Math.max(SLEEVE_WIDTH, Math.min(SLEEVE_HEIGHT, (available - gap * (cards.length - 1)) / cards.length))
+          : SLEEVE_HEIGHT
         : Math.max(...group.cards.map(widthOf));
       return { ...group, lands, visible, spread, face, span: face + spread * (visible - 1) };
     });
@@ -1159,9 +1167,10 @@ export function layoutTable(
           return (combatRank.get(left.handle) ?? combatRank.size) -
             (combatRank.get(right.handle) ?? combatRank.size);
         }
-        // The server can rekey matching copies. Keep the available stack first.
-        return row === board.lands && row.length > individualLandLimit
-          ? Number(left.tapped) - Number(right.tapped) : 0;
+        // Keep land slots & group ordering independent of tapped state even in
+        // crowded mana rows so ordinary taps and reversible staged mana taps
+        // rotate cleanly in place without swapping visible copies.
+        return 0;
       });
     }
   }
