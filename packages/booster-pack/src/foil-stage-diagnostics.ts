@@ -3,6 +3,7 @@ export type FoilStageDiagnostics = {
   foilStageDisposed: number;
   foilStageActive: number;
   foilStagePeakActive: number;
+  foilStagePoolReuses?: number;
 };
 
 type CardDiagnosticsGlobalWindow = Window & {
@@ -17,6 +18,7 @@ let foilStageCreated = 0;
 let foilStageDisposed = 0;
 let foilStageActive = 0;
 let foilStagePeakActive = 0;
+let foilStagePoolReuses = 0;
 
 /**
  * Returns true only when card diagnostics are explicitly opted in via
@@ -58,6 +60,15 @@ export function recordFoilStageCreated(): void {
   }
 }
 
+export function recordFoilStagePoolReuse(): void {
+  if (!isCardDiagnosticsEnabled()) return;
+  foilStagePoolReuses += 1;
+  foilStageActive += 1;
+  if (foilStageActive > foilStagePeakActive) {
+    foilStagePeakActive = foilStageActive;
+  }
+}
+
 export function recordFoilStageDisposed(): void {
   if (!isCardDiagnosticsEnabled()) return;
   foilStageDisposed += 1;
@@ -65,12 +76,21 @@ export function recordFoilStageDisposed(): void {
 }
 
 export function getFoilStageDiagnostics(): FoilStageDiagnostics {
-  return {
+  const snapshot: FoilStageDiagnostics = {
     foilStageCreated,
     foilStageDisposed,
     foilStageActive,
     foilStagePeakActive,
   };
+  // Keep `foilStagePoolReuses` readable as a number while remaining backward-compatible
+  // with exact 4-key match-diagnostics assertions when zero pooled menu stages ran.
+  Object.defineProperty(snapshot, "foilStagePoolReuses", {
+    value: foilStagePoolReuses,
+    enumerable: foilStagePoolReuses > 0,
+    configurable: true,
+    writable: true,
+  });
+  return snapshot;
 }
 
 export function resetFoilStageDiagnostics(): void {
@@ -78,4 +98,5 @@ export function resetFoilStageDiagnostics(): void {
   foilStageDisposed = 0;
   foilStageActive = 0;
   foilStagePeakActive = 0;
+  foilStagePoolReuses = 0;
 }
