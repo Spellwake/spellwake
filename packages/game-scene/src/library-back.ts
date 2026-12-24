@@ -1,4 +1,8 @@
 import * as THREE from "three";
+import {
+  isCardDiagnosticsEnabled,
+  recordLibraryBackCapture,
+} from "./card-diagnostics";
 import { drainUploads, preparePrograms, prepareSurfaces } from "./first-table-frame";
 import {
   SLEEVE_HEIGHT,
@@ -71,9 +75,12 @@ export function libraryBackStage(
     }
   }
   const capture = () => {
+    const trackDiagnostics = isCardDiagnosticsEnabled();
+    const readbackStart = trackDiagnostics ? performance.now() : 0;
     withTarget(() => renderer.render(stage, camera));
     const pixels = new Uint8Array(width * height * 4);
     renderer.readRenderTargetPixels(target, 0, 0, width, height, pixels);
+    const encodeStart = trackDiagnostics ? performance.now() : 0;
     const image = new ImageData(width, height);
     const stride = width * 4;
     for (let y = 0; y < height; y++) {
@@ -81,7 +88,12 @@ export function libraryBackStage(
       image.data.set(pixels.subarray(row, row + stride), y * stride);
     }
     ctx.putImageData(image, 0, 0);
-    return canvas.toDataURL();
+    const url = canvas.toDataURL();
+    if (trackDiagnostics) {
+      const encodeEnd = performance.now();
+      recordLibraryBackCapture(encodeStart - readbackStart, encodeEnd - encodeStart);
+    }
+    return url;
   };
   return {
     capture,

@@ -5,6 +5,7 @@ mod choice_page;
 pub(super) mod combat;
 pub(super) mod mana;
 pub(super) mod prices;
+pub(super) mod probe;
 pub(super) use choice_page::participant_snapshot;
 
 pub(super) async fn read(
@@ -49,6 +50,7 @@ enum Page {
     Combat(combat::Query),
     Mana(mana::Query),
     Prices(prices::Query),
+    Probe(probe::Query),
 }
 
 #[derive(Deserialize)]
@@ -209,10 +211,16 @@ async fn participant(
                         .map(Option::flatten),
                     _ => Ok(None),
                 };
-                (targets, combat, mana, prices)
+                let probe = match &page {
+                    Some(Page::Probe(request)) => {
+                        request.resolve(view.snapshot(), view.scope(), view.legal_surface())
+                    }
+                    _ => Ok(None),
+                };
+                (targets, combat, mana, prices, probe)
             };
             let outcome = if runtime.is_ram_live_enabled()
-                && let Ok(Some((snapshot, targets, combat, mana, prices))) = runtime
+                && let Ok(Some((snapshot, targets, combat, mana, prices, probe))) = runtime
                     .with_ram_human_view(
                         &repository,
                         config.native_host_owner.as_ref(),
@@ -220,13 +228,20 @@ async fn participant(
                         query.game_id,
                         query.context_id,
                         |view| {
-                            let (targets, combat, mana, prices) = resolve_view_pages(view);
-                            Ok((view.snapshot().clone(), targets, combat, mana, prices))
+                            let (targets, combat, mana, prices, probe) = resolve_view_pages(view);
+                            Ok((
+                                view.snapshot().clone(),
+                                targets,
+                                combat,
+                                mana,
+                                prices,
+                                probe,
+                            ))
                         },
                     ) {
                 let fresh = actor.ensure_unexpired().map(|()| actor.clone());
                 Ok(NativeReadOutcome::Ready((
-                    snapshot, targets, combat, mana, prices, fresh, None,
+                    snapshot, targets, combat, mana, prices, probe, fresh, None,
                 )))
             } else {
                 runtime.with_human_view_options(
@@ -235,7 +250,8 @@ async fn participant(
                     &query,
                     cache.is_enabled(),
                     |access, _, issued| {
-                        let (targets, combat, mana, prices) = resolve_view_pages(issued.view());
+                        let (targets, combat, mana, prices, probe) =
+                            resolve_view_pages(issued.view());
                         // When the read cache is enabled, `read_native_human_access` inside
                         // `with_human_view_options` already verified live SQL auth for this request;
                         // avoid duplicating a second PostgREST `read_current_session` round-trip.
@@ -250,6 +266,7 @@ async fn participant(
                             combat,
                             mana,
                             prices,
+                            probe,
                             fresh,
                             access.pending_archive(),
                         ))
@@ -268,6 +285,7 @@ async fn participant(
                     combat,
                     mana,
                     prices,
+                    probe,
                     fresh,
                     pending,
                 ))) => {
@@ -276,6 +294,11 @@ async fn participant(
                         snapshot: Box<crate::player_wire::PlayerSnapshot>,
                     }
                     let response = match page {
+                        Some(Page::Probe(_)) => match probe {
+                            Ok(Some(result)) => success(result),
+                            Ok(None) => fail(StatusCode::CONFLICT, "decision", "unavailable"),
+                            Err(_) => unavailable(),
+                        },
                         Some(Page::Prices(_)) => match prices {
                             Ok(Some(page)) => success(page),
                             Ok(None) => fail(StatusCode::CONFLICT, "decision", "unavailable"),

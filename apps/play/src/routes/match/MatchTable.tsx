@@ -12,7 +12,7 @@ import type { CastOffer } from "../../match/cast-draft";
 import { LoyaltyBadge } from "../../components/CardIcon";
 import { CardCounters, Designations, StatPair } from "./CardCounters";
 import { battlefieldCounters, battlefieldDesignations, battlefieldStats } from "../../match/battlefield-stats";
-import { inspectionAbilities } from "../../match/action-wiring";
+import { projectedActivatableAbilities } from "../../match/action-wiring";
 import type {
   PlayerObject,
   PlayerSnapshot,
@@ -1027,7 +1027,7 @@ export function MatchTable({
     const hovered = visiblePlacements.find((placement) => placement.key === previewKey && placement.zone === "battlefield");
     const hoveredObject = hovered && visibleObject(hovered);
     const actions = hoveredObject && canActivate
-      ? inspectionAbilities(hoveredObject, "battlefield", snapshot.viewerSeatId) : [];
+      ? projectedActivatableAbilities(hoveredObject) : [];
     const paying = paymentPreview && canActivate ? paymentPreview.paySources :
       actions.length === 1 ? actions[0]?.activation?.paySources ?? [] : [];
     const last = priorView.current;
@@ -1128,7 +1128,7 @@ export function MatchTable({
             ? paying.includes(object.handle) ||
               placement.landStack?.folded.some(card => paying.includes(card.handle))
               ? "gold"
-              : inspectionAbilities(object, zone, snapshot.viewerSeatId).some((a) =>
+              : projectedActivatableAbilities(object).some((a) =>
                   a.kind !== "mana" || object.handle === hoveredKey)
                 ? "teal" : null
             : null),

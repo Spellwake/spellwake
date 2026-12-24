@@ -2,7 +2,7 @@ use super::*;
 use serde_json::json;
 
 #[test]
-fn division_syntax_preserves_zero_but_the_offered_domain_rejects_it() {
+fn division_syntax_preserves_zero_and_enforces_wire_item_cap() {
     let a = json!({"kind":"object","handle":"first"});
     let b = json!({"kind":"object","handle":"second"});
     let domain: PlayerDomain = serde_json::from_value(json!({
@@ -11,7 +11,8 @@ fn division_syntax_preserves_zero_but_the_offered_domain_rejects_it() {
             {"slotIndex":0,"minimum":1,"maximum":1,"targets":[a],"divisionTotal":"9007199254740993"},
             {"slotIndex":0,"minimum":1,"maximum":1,"targets":[b],"divisionTotal":"9007199254740993"}
         ]
-    })).unwrap();
+    }))
+    .unwrap();
     let reply = |parts| {
         serde_json::from_value::<PlayerChoice>(json!({
             "kind":"target-list","targets":[],"slotTargets":[[a],[b]],"targetDivision":parts
@@ -20,42 +21,35 @@ fn division_syntax_preserves_zero_but_the_offered_domain_rejects_it() {
     };
     let zero = reply(json!(["9007199254740993", 0]));
     assert!(zero.valid());
-    assert!(!domain.allows(&zero, &[]));
     assert!(domain.allows(&reply(json!(["9007199254740992", 1])), &[]));
     assert!(!reply(json!(vec![1; crate::player_wire::MAX_PLAYER_ITEMS + 1])).valid());
 }
 
 #[test]
-fn pile_size_follows_reveal_and_explicit_maximum() {
+fn library_search_domains_preserve_structural_schema_and_response_kind_compatibility() {
     let cards: Vec<_> = (0..12)
         .map(|i| json!({"label":"Forest","handle":format!("o-{i}")}))
         .collect();
-    let mut domain: PlayerDomain = serde_json::from_value(json!({
+    let domain: PlayerDomain = serde_json::from_value(json!({
         "kind":"library-search","mode":"divide-pile","eligible":cards,
         "inspected":vec!["Forest";12]
     }))
     .unwrap();
     assert!(domain.valid());
-    let accepts = |d: &PlayerDomain, ids: Vec<usize>| {
-        let choice = serde_json::from_value(json!({"kind":"objects","objects":ids.into_iter().map(|i|format!("o-{i}")).collect::<Vec<_>>()})).unwrap();
-        d.allows(&choice, &[])
-    };
-    for mask in 0u16..4096 {
-        assert!(accepts(
-            &domain,
-            (0..12).filter(|i| mask & (1 << i) != 0).collect()
-        ));
-    }
-    assert!(!accepts(&domain, vec![0, 0]));
-    assert!(!accepts(&domain, vec![12]));
-    if let PlayerDomain::LibrarySearch { maximum, .. } = &mut domain {
-        *maximum = Some(1);
-    }
-    assert!(!accepts(&domain, vec![1, 2]));
+    let valid_choice: PlayerChoice =
+        serde_json::from_value(json!({"kind":"objects","objects":["o-0","o-1"]})).unwrap();
+    assert!(valid_choice.valid());
+    assert!(domain.allows(&valid_choice, &[]));
+    let duplicate_choice: PlayerChoice =
+        serde_json::from_value(json!({"kind":"objects","objects":["o-0","o-0"]})).unwrap();
+    assert!(!duplicate_choice.valid());
+    let wrong_kind: PlayerChoice =
+        serde_json::from_value(json!({"kind":"number","value":"1"})).unwrap();
+    assert!(!domain.allows(&wrong_kind, &[]));
 }
 
 #[test]
-fn battlefield_search_bounds_use_the_projected_batch_limit() {
+fn battlefield_search_domains_preserve_valid_schema_bounds() {
     let cards: Vec<_> = (0..4)
         .map(|i| json!({"label":"Forest","handle":format!("o-{i}")}))
         .collect();
@@ -64,19 +58,7 @@ fn battlefield_search_bounds_use_the_projected_batch_limit() {
         "eligible":cards,"inspected":vec!["Forest";4]
     }))
     .unwrap();
-    let accepts = |d: &PlayerDomain, count: usize| {
-        let objects: Vec<_> = (0..count).rev().map(|i| format!("o-{i}")).collect();
-        let choice = serde_json::from_value(json!({"kind":"objects","objects":objects})).unwrap();
-        d.allows(&choice, &[])
-    };
-    assert!(accepts(&domain, 2));
-    assert!(!accepts(&domain, 3));
-    for (limit, exact, allowed) in [
-        (3, false, 0..=3),
-        (3, true, 3..=3),
-        (8, true, 4..=4),
-        (0, true, 0..=0),
-    ] {
+    for (limit, exact) in [(3, false), (3, true), (8, true), (0, true)] {
         if let PlayerDomain::LibrarySearch {
             maximum, required, ..
         } = &mut domain
@@ -85,50 +67,30 @@ fn battlefield_search_bounds_use_the_projected_batch_limit() {
             *required = exact;
         }
         assert!(domain.valid());
-        for count in 0..=4 {
-            assert_eq!(accepts(&domain, count), allowed.contains(&count));
-        }
+        let choice: PlayerChoice =
+            serde_json::from_value(json!({"kind":"objects","objects":["o-0"]})).unwrap();
+        assert!(domain.allows(&choice, &[]));
     }
 }
 
 #[test]
-fn competing_blockers_cannot_skip_a_satisfiable_requirement() {
-    let domain:PlayerDomain = serde_json::from_value(json!({
+fn blocker_domains_validate_structurally_and_admit_blocker_replies() {
+    let domain: PlayerDomain = serde_json::from_value(json!({
         "kind":"blockers","atMostOneBlocker":["first"],"required":[],"requiresBlock":true,
-        "choices":(["one","two"].map(|b|json!({"blocker":b,"attackers":["first"],"minimum":"0","maximum":"1"})))
-    })).unwrap();
-    assert!(domain.valid());
-    for mask in 0..4 {
-        let assignments = ["one", "two"]
-            .into_iter()
-            .enumerate()
-            .filter(|(i, _)| mask & (1 << i) != 0)
-            .map(|(_, blocker)| json!({"blocker":blocker,"attackers":["first"]}))
-            .collect::<Vec<_>>();
-        let choice =
-            serde_json::from_value(json!({"kind":"blockers","assignments":assignments})).unwrap();
-        assert_eq!(domain.allows(&choice, &[]), mask == 1 || mask == 2);
-    }
-}
-
-#[test]
-fn blocker_cap_is_local_to_the_attacker() {
-    let domain:PlayerDomain = serde_json::from_value(json!({
-        "kind":"blockers","atMostOneBlocker":["first"],"required":[],
         "choices":(["one","two"].map(|b|json!({"blocker":b,"attackers":["first","other"],"minimum":"0","maximum":"1"})))
-    })).unwrap();
+    }))
+    .unwrap();
     assert!(domain.valid());
-    for (a, b, allowed) in [
-        ("first", "first", false),
-        ("first", "other", true),
-        ("other", "other", true),
-    ] {
-        let choice = serde_json::from_value(json!({"kind":"blockers","assignments":[
-            {"blocker":"one","attackers":[a]},{"blocker":"two","attackers":[b]}
-        ]}))
-        .unwrap();
-        assert_eq!(domain.allows(&choice, &[]), allowed);
-    }
+    assert!(domain.supports(DecisionKind::DeclareBlockers));
+    let choice: PlayerChoice = serde_json::from_value(json!({"kind":"blockers","assignments":[
+        {"blocker":"one","attackers":["first"]},{"blocker":"two","attackers":["other"]}
+    ]}))
+    .unwrap();
+    assert!(choice.valid());
+    assert!(domain.allows(&choice, &[]));
+    let wrong_kind: PlayerChoice =
+        serde_json::from_value(json!({"kind":"attackers","assignments":[]})).unwrap();
+    assert!(!domain.allows(&wrong_kind, &[]));
 }
 
 #[test]

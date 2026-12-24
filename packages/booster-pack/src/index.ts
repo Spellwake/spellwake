@@ -15,6 +15,13 @@ export type {
   NeonInkColor,
   PatternFoilKind,
 } from "./foil-card-stage";
+export {
+  getFoilStageDiagnostics,
+  isCardDiagnosticsEnabled,
+  resetFoilStageDiagnostics,
+  setCardDiagnosticsEnabled,
+  type FoilStageDiagnostics,
+} from "./foil-stage-diagnostics";
 
 export function loadFoilCardStage(): Promise<typeof import("./foil-card-stage")> {
   return import("./foil-card-stage");

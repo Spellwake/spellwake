@@ -1,125 +1,90 @@
-//! Continuations for cast prices. Only the cursor crosses the wire. Both the
-//! first page and later pages run the same complete native announcement.
-use super::*;
-use crate::player_wire::PlayerCastCostOption;
-use serde::{Deserialize, Serialize};
-use std::sync::Arc;
+//! Engine-owned resumable cast price paging (`NativePriceQuery`).
+use super::{DecisionSession, cast_variants::Variants, target_search::NativeTargetQuery, types::*};
+use crate::{
+    mana::{CastResource, ManaType},
+    object_identity::{ObjectId, ObjectZone},
+    targets::TargetRef,
+};
+use std::{collections::BTreeMap, sync::Arc};
 
-pub(crate) type Registry = BTreeMap<PlayerHandle, Arc<Query>>;
 const STEPS: usize = 128;
 const MAX_UNPLAYABLE_TRIALS: usize = 2048;
 const ROWS: usize = 64;
-const BYTES: usize = crate::player_wire::MAX_PLAYER_WIRE_BYTES / 4;
+const MAX_PAGE_WEIGHT: usize = 65_536;
 
-/// A proposal bound only. The complete command, including the chosen sources,
-/// is validated for every amount and can still require a different payment.
-pub(super) fn available_mana(snapshot: &PlayerSnapshot, sources: &[ManaSourceInfo]) -> u32 {
-    let mut best = BTreeMap::<_, u32>::new();
+pub(crate) fn available_mana(pool: &BTreeMap<ManaType, u32>, sources: &[ManaSourceInfo]) -> u32 {
+    let mut best = BTreeMap::<ObjectId, u32>::new();
     for source in sources {
-        let amount = best.entry(&source.source).or_default();
+        let amount = best.entry(source.source).or_default();
         *amount = (*amount).max(source.total_amount());
     }
-    current_mana_pool(snapshot)
-        .into_values()
+    pool.values()
+        .copied()
         .chain(best.into_values())
         .fold(0, u32::saturating_add)
 }
 
-#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct Position {
-    family: usize,
-    values: Vec<u32>,
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PricePosition {
+    pub family: usize,
+    pub values: Vec<u32>,
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct Page {
-    pub(crate) options: Vec<PlayerCastCostOption>,
-    pub(crate) cursor: Option<Position>,
+#[derive(Debug, Clone)]
+pub struct PricePage {
+    pub options: Vec<CastCostOption>,
+    pub cursor: Option<PricePosition>,
 }
 
-pub(crate) struct Resolved {
-    pub(crate) page: Page,
-    queries: Vec<Arc<target_search::TargetQuery>>,
+pub struct ResolvedPricePage {
+    pub page: PricePage,
+    pub target_queries: Vec<Arc<NativeTargetQuery>>,
 }
 
-impl Resolved {
-    pub(crate) fn targets(&self, id: u32) -> Option<&target_search::TargetQuery> {
+impl ResolvedPricePage {
+    #[must_use]
+    pub fn targets(&self, id: u32) -> Option<&NativeTargetQuery> {
         if !self.page.options.iter().any(|o| o.target_query == Some(id)) {
             return None;
         }
-        self.queries.get(id as usize).map(Arc::as_ref)
+        self.target_queries.get(id as usize).map(Arc::as_ref)
     }
 }
 
-pub(crate) fn resolve(
-    surface: &LegalActionSurface,
-    scope: &NativeScope<'_>,
-    snapshot: &PlayerSnapshot,
-    source: &PlayerHandle,
-    cursor: Option<&Position>,
-) -> Result<Option<Resolved>, NativeBridgeError> {
-    let Some(query) = surface.price_queries.get(source) else {
-        return Ok(None);
-    };
-    if !snapshot
-        .cast_offers
-        .iter()
-        .flatten()
-        .any(|o| &o.source == source && o.has_more_prices)
-    {
-        return Ok(None);
-    }
-    let mut staged = scope.staged_probe();
-    staged
-        .target_queries
-        .get_mut()
-        .expect("local registry")
-        .clone_from(&surface.target_queries);
-    let Some(page) = query.page(&staged, snapshot, source, cursor)? else {
-        return Ok(None);
-    };
-    Ok(Some(Resolved {
-        page,
-        queries: staged.target_queries.into_inner().expect("local registry"),
-    }))
-}
-
-pub(crate) struct Query {
-    families: Vec<(Family, Vec<u32>)>,
-    zone: PlayerZoneKind,
-    sources: Vec<ManaSourceInfo>,
-    targets: Vec<PlayerTarget>,
+pub struct NativePriceQuery {
+    pub(crate) families: Vec<(PriceFamily, Vec<u32>)>,
+    pub(crate) zone: ObjectZone,
+    pub(crate) sources: Vec<ManaSourceInfo>,
+    pub(crate) targets: Vec<TargetRef>,
 }
 
 #[derive(Default)]
-pub(super) struct Search {
-    trials: usize,
-    deferred: Vec<(Family, Vec<u32>)>,
-    registered: bool,
+pub(crate) struct PriceSearch {
+    pub(crate) trials: usize,
+    pub(crate) deferred: Vec<(PriceFamily, Vec<u32>)>,
+    pub(crate) registered: bool,
 }
 
-impl Search {
-    pub(super) fn pending(&self) -> bool {
+impl PriceSearch {
+    pub(crate) fn pending(&self) -> bool {
         self.registered || !self.deferred.is_empty()
     }
 }
 
-pub(super) enum Family {
+pub(crate) enum PriceFamily {
     Modifiers {
         base: ParsedManaCost,
         x: Option<u32>,
         title: String,
-        additional: Vec<PlayerAdditionalCost>,
-        life: Arc<Vec<(PlayerHandle, u8, ManaColor)>>,
-        counters: Arc<Vec<PlayerHandle>>,
+        additional: Vec<AdditionalCostChoice>,
+        life: Arc<Vec<(ObjectId, u8, ManaType)>>,
+        counters: Arc<Vec<ObjectId>>,
         available: u32,
     },
     Side {
         label: String,
         cost: ParsedManaCost,
-        face: Option<PlayerCastFace>,
+        face: Option<CastFace>,
         adventure: bool,
         maximum: u32,
     },
@@ -133,19 +98,18 @@ pub(super) enum Family {
     },
     RemoveCounters {
         base: ParsedManaCost,
-        source: PlayerHandle,
+        source: ObjectId,
         per_counter: u32,
         maximum: u32,
     },
-    Quoted(Vec<PlayerCastCostOption>),
+    Quoted(Vec<CastCostOption>),
 }
 
-impl Family {
-    fn start(&self) -> Option<Vec<u32>> {
+impl PriceFamily {
+    pub(crate) fn start(&self) -> Option<Vec<u32>> {
         match self {
             Self::Modifiers { life, counters, .. } => {
                 let mut values = vec![0; life.len() + counters.len()];
-                // The all-zero branch is the unmodified quote.
                 self.advance(&mut values).then_some(values)
             }
             Self::Side { .. } | Self::Quoted(_) => Some(vec![0]),
@@ -156,7 +120,7 @@ impl Family {
         }
     }
 
-    fn contains(&self, values: &[u32]) -> bool {
+    pub(crate) fn contains(&self, values: &[u32]) -> bool {
         match self {
             Self::Modifiers {
                 life,
@@ -184,9 +148,7 @@ impl Family {
         }
     }
 
-    // One mixed-radix path. No counter distribution or life-source subset is
-    // materialized until its turn. Carrying resets only the lower coordinates.
-    fn advance(&self, values: &mut [u32]) -> bool {
+    pub(crate) fn advance(&self, values: &mut [u32]) -> bool {
         if let Self::Modifiers {
             life, available, ..
         } = self
@@ -211,7 +173,7 @@ impl Family {
         self.contains(values)
     }
 
-    fn apply(&self, variants: &mut Variants<'_, '_>, values: &[u32]) {
+    pub(crate) fn apply(&self, variants: &mut Variants<'_, '_>, values: &[u32]) {
         let n = values[0];
         match self {
             Self::Quoted(rows) => variants.options.push(rows[n as usize].clone()),
@@ -225,51 +187,51 @@ impl Family {
                 ..
             } => {
                 let mut cost = base.clone();
-                let mut intent = PlayerCastIntent::default();
+                let mut intent = CastIntent::default();
                 let mut names = Vec::new();
                 if !title.is_empty() {
                     names.push(title.clone());
                 }
-                for (i, (source, amount, color)) in life.iter().enumerate() {
+                for (i, &(source, amount, color)) in life.iter().enumerate() {
                     if values[i] == 0 {
                         continue;
                     }
-                    if let Some(pip) = cost.colored.get_mut(color) {
+                    if let Some(pip) = cost.colored.get_mut(&color) {
                         *pip = pip.saturating_sub(1);
                     }
                     if intent.life_source.is_none() {
-                        intent.life_source = Some(source.clone());
+                        intent.life_source = Some(source);
                     } else {
-                        intent.extra_life_sources.push(source.clone());
+                        intent.extra_life_sources.push(source);
                     }
                     let mut name = format!("Pay {amount} life");
                     if life.len() > 1 {
                         name.push_str(&format!(
                             " ({} {})",
-                            object_display_name(variants.snapshot, source),
+                            variants.session.object_name(source),
                             i + 1
                         ));
                     }
                     names.push(name);
                 }
-                for (i, source) in counters.iter().enumerate() {
+                for (i, &source) in counters.iter().enumerate() {
                     let amount = values[life.len() + i];
                     if amount == 0 {
                         continue;
                     }
                     cost = cost.with_extra_generic(amount);
                     if intent.counter_source.is_none() {
-                        intent.counter_source = Some(source.clone());
+                        intent.counter_source = Some(source);
                         intent.counter_mana = Some(amount);
                     } else {
-                        intent.extra_counter_payments.push((source.clone(), amount));
+                        intent.extra_counter_payments.push((source, amount));
                     }
                     let mut name =
                         format!("Add {amount} counter{}", if amount == 1 { "" } else { "s" });
                     if counters.len() > 1 {
                         name.push_str(&format!(
                             " ({} {})",
-                            object_display_name(variants.snapshot, source),
+                            variants.session.object_name(source),
                             i + 1
                         ));
                     }
@@ -281,7 +243,7 @@ impl Family {
                     *x,
                     Some(intent),
                     additional,
-                    vec![],
+                    Vec::new(),
                 );
             }
             Self::Side {
@@ -297,7 +259,7 @@ impl Family {
                     *face,
                     *adventure,
                     false,
-                    vec![],
+                    Vec::new(),
                     Some(n),
                 );
             }
@@ -308,8 +270,6 @@ impl Family {
                 x,
                 ..
             } => {
-                // Printed multikickers have a concrete ManaCost. Scale it
-                // directly instead of rebuilding a price n times on resume.
                 let mut extra = step.clone();
                 extra.generic = extra.generic.saturating_mul(n);
                 extra.snow = extra.snow.saturating_mul(n);
@@ -317,18 +277,16 @@ impl Family {
                     *amount = amount.saturating_mul(n);
                 }
                 let cost = base.with_extra_cost(&extra);
-                let times =
-                    RulesCount::try_from(n.to_string()).expect("positive multikicker count");
                 variants.quote(
                     format!("Kicked ×{n}"),
                     &cost,
                     *x,
                     None,
-                    &[PlayerAdditionalCost {
+                    &[AdditionalCostChoice {
                         index: *index,
-                        times,
+                        times: n,
                     }],
-                    vec![],
+                    Vec::new(),
                 );
             }
             Self::RemoveCounters {
@@ -339,25 +297,50 @@ impl Family {
             } => {
                 let mut cost = base.clone();
                 cost.generic = base.generic.saturating_sub(n.saturating_mul(*per_counter));
-                let name = object_display_name(variants.snapshot, source);
+                let name = variants.session.object_name(*source);
                 variants.add(
                     &format!("Remove {n} counters from {name}"),
                     &cost,
                     None,
                     false,
                     false,
-                    vec![PlayerCastResource::RemoveCounterForReduction {
-                        source: source.clone(),
-                        count: n,
-                    }],
+                    vec![NativeCastResource::Resource(
+                        CastResource::RemoveCounterForReduction {
+                            permanent: *source,
+                            count: n,
+                        },
+                    )],
                 );
             }
         }
     }
 }
 
-fn price_bytes(option: &PlayerCastCostOption) -> usize {
-    serde_json::to_vec(option).map_or(BYTES, |bytes| bytes.len())
+fn option_weight(option: &CastCostOption) -> usize {
+    let base = 192 + option.id.len() + option.label.len() + option.cost.len();
+    let targets = option.targets.as_ref().map_or(0, |t| t.len() * 48);
+    let slots = option.slots.as_ref().map_or(0, |ss| {
+        ss.iter()
+            .map(|s| {
+                64 + s.targets.len() * 48
+                    + s.tuples.len() * 96
+                    + s.second_target_masks
+                        .iter()
+                        .map(|m| m.len() * 12)
+                        .sum::<usize>()
+                    + s.third_target_masks.len() * 12
+            })
+            .sum::<usize>()
+    });
+    let plans: usize = option
+        .target_plans
+        .iter()
+        .map(|row| row.iter().map(|g| g.len() * 48 + 8).sum::<usize>())
+        .sum();
+    let taps = option.taps.len() * 80;
+    let cands = option.candidates.len() * 48;
+    let res = option.resources.len() * 64;
+    base + targets + slots + plans + taps + cands + res
 }
 
 fn price_id(family: usize, values: &[u32], offset: usize) -> String {
@@ -378,22 +361,16 @@ fn price_id(family: usize, values: &[u32], offset: usize) -> String {
 }
 
 impl Variants<'_, '_> {
-    pub(super) fn family(&mut self, family: Family) {
+    pub(crate) fn family(&mut self, family: PriceFamily) {
         let Some(mut values) = family.start() else {
             return;
         };
         loop {
-            if self.scope.checked_probe().is_err() {
+            if self.session.check_error().is_err() {
                 return;
             }
-            // Without a witness the next batch is still needed to establish
-            // playability. A run of rejected prices is never the verdict, but
-            // fail closed with `TargetCapacity` once an unplayable search exceeds
-            // the synchronous host budget so huge/infinite mana cannot stall.
             if self.first.is_none() && self.search.trials >= MAX_UNPLAYABLE_TRIALS {
-                if let Some(error) = &self.scope.probe_error {
-                    error.get_or_init(|| NativeBridgeError::TargetCapacity);
-                }
+                self.session.record_capacity_exceeded();
                 return;
             }
             if self.first.is_some() && (self.search.trials >= STEPS || self.options.len() >= ROWS) {
@@ -408,84 +385,82 @@ impl Variants<'_, '_> {
         }
     }
 
-    pub(super) fn register_prices(&mut self) {
+    pub(crate) fn register_prices(&mut self) {
         if self.first.is_none() {
             return;
         }
-        let mut bytes = 0usize;
+        let mut weight = 0usize;
         let split = self
             .options
             .iter()
             .take(ROWS)
             .take_while(|row| {
-                let size = price_bytes(row);
-                if bytes != 0 && bytes.saturating_add(size) > BYTES {
+                let size = option_weight(row);
+                if weight != 0 && weight.saturating_add(size) > MAX_PAGE_WEIGHT {
                     return false;
                 }
-                bytes += size;
+                weight += size;
                 true
             })
             .count();
         if split < self.options.len() {
-            self.search
-                .deferred
-                .insert(0, (Family::Quoted(self.options.split_off(split)), vec![0]));
+            self.search.deferred.insert(
+                0,
+                (PriceFamily::Quoted(self.options.split_off(split)), vec![0]),
+            );
         }
         if self.search.deferred.is_empty() {
             return;
         }
-        let query = Query {
+        let query = NativePriceQuery {
             families: std::mem::take(&mut self.search.deferred),
             zone: self.zone,
             targets: self.targets.to_vec(),
             sources: self.mana_sources.to_vec(),
         };
-        self.scope
-            .price_queries
-            .lock()
-            .expect("local price registry")
-            .insert(self.object.handle.clone(), Arc::new(query));
+        self.session.register_price_query(self.source, query);
         self.search.registered = true;
     }
 }
 
-impl Query {
-    fn start(&self, family: usize) -> Option<Position> {
-        Some(Position {
+impl NativePriceQuery {
+    fn start(&self, family: usize) -> Option<PricePosition> {
+        Some(PricePosition {
             family,
             values: self.families.get(family)?.1.clone(),
         })
     }
 
-    pub(crate) fn page(
+    pub fn page(
         &self,
-        scope: &NativeScope<'_>,
-        snapshot: &PlayerSnapshot,
-        source: &PlayerHandle,
-        cursor: Option<&Position>,
-    ) -> Result<Option<Page>, NativeBridgeError> {
-        let Some(object) = snapshot
-            .visible_objects
-            .iter()
-            .find(|o| &o.handle == source)
-        else {
-            return Ok(None);
-        };
+        session: &DecisionSession<'_>,
+        source: ObjectId,
+        existing_target_queries: &[Arc<NativeTargetQuery>],
+        cursor: Option<&PricePosition>,
+    ) -> Result<Option<ResolvedPricePage>, DecisionSessionError> {
+        let paged_session = DecisionSession::new(session.state, session.actor)
+            .with_visible_objects(session.visible_object_ids())
+            .with_display_metadata(
+                session.display_names.clone(),
+                session.rules_texts.clone(),
+                session.split_names.clone(),
+            )
+            .with_target_queries(existing_target_queries.to_vec());
+
         let Some(mut position) = cursor.cloned().or_else(|| self.start(0)) else {
             return Ok(None);
         };
         let mut variants = Variants {
-            scope,
-            snapshot,
-            object,
+            session: &paged_session,
+            source,
             zone: self.zone,
             mana_sources: &self.sources,
             targets: &self.targets,
             first: None,
-            options: vec![],
-            search: Search::default(),
+            options: Vec::new(),
+            search: PriceSearch::default(),
         };
-        let mut bytes = 0usize;
+        let mut weight = 0usize;
         for _ in 0..STEPS {
             let Some((family, start)) = self.families.get(position.family) else {
                 return Ok(None);
@@ -497,37 +472,44 @@ impl Query {
             }
             let before = variants.options.len();
             family.apply(&mut variants, &position.values);
-            scope.checked_probe()?;
+            paged_session.check_error()?;
             if variants.options.len() > before {
-                let mut added_bytes = 0usize;
+                let mut added_weight = 0usize;
                 for (offset, row) in variants.options[before..].iter_mut().enumerate() {
                     row.id = price_id(position.family, &position.values, offset);
-                    added_bytes = added_bytes.saturating_add(price_bytes(row));
+                    added_weight = added_weight.saturating_add(option_weight(row));
                 }
-                if bytes > 0
-                    && (bytes.saturating_add(added_bytes) > BYTES || variants.options.len() > ROWS)
+                if weight > 0
+                    && (weight.saturating_add(added_weight) > MAX_PAGE_WEIGHT
+                        || variants.options.len() > ROWS)
                 {
                     variants.options.truncate(before);
                     break;
                 }
-                bytes = bytes.saturating_add(added_bytes);
+                weight = weight.saturating_add(added_weight);
             }
             if !family.advance(&mut position.values) {
                 let Some(next) = self.start(position.family + 1) else {
-                    return Ok(Some(Page {
-                        options: variants.options,
-                        cursor: None,
+                    return Ok(Some(ResolvedPricePage {
+                        page: PricePage {
+                            options: variants.options,
+                            cursor: None,
+                        },
+                        target_queries: paged_session.take_target_queries(),
                     }));
                 };
                 position = next;
             }
-            if variants.options.len() >= ROWS {
+            if variants.options.len() >= ROWS || weight >= MAX_PAGE_WEIGHT {
                 break;
             }
         }
-        Ok(Some(Page {
-            options: variants.options,
-            cursor: Some(position),
+        Ok(Some(ResolvedPricePage {
+            page: PricePage {
+                options: variants.options,
+                cursor: Some(position),
+            },
+            target_queries: paged_session.take_target_queries(),
         }))
     }
 }

@@ -523,11 +523,10 @@ impl NativeGameRuntime {
                     .checkpoint
                     .binding(seat_id)
                     .map_err(|error| NativeSourceError(Failure::Checkpoint(error)))?;
-                let dummy_ref = session.checkpoint.reference().clone();
                 let restored = RestoredNativeView::from_cached(
                     session.checkpoint.state(),
                     binding,
-                    dummy_ref,
+                    cached.reference.clone(),
                     cached,
                 )
                 .map_err(|error| NativeSourceError(Failure::View(error)))?;
@@ -715,11 +714,10 @@ impl NativeGameRuntime {
                 .checkpoint
                 .binding(seat_id)
                 .map_err(|error| NativeSourceError(Failure::Checkpoint(error)))?;
-            let dummy_ref = session.checkpoint.reference().clone();
             let restored = RestoredNativeView::from_cached(
                 session.checkpoint.state(),
                 binding,
-                dummy_ref,
+                cached.reference.clone(),
                 cached,
             )
             .map_err(|error| NativeSourceError(Failure::View(error)))?;

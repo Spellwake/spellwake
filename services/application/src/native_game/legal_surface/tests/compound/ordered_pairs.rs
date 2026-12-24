@@ -1812,15 +1812,13 @@ fn ordered_chain_prunes_dead_second_choices_before_showing_the_first() {
 
 #[test]
 fn fixed_products_retain_late_rows_and_bound_oversized_domains() {
-    let seats = |count| {
+    let seats = |count: u32| {
         (1..=count)
-            .map(|id| PlayerTarget::Seat {
-                seat_id: Uuid::from_u128(id),
-            })
+            .map(|id| TargetRef::Player(SeatId(id)))
             .collect::<Vec<_>>()
     };
-    let rows = |slots: &[Vec<PlayerTarget>], distinct| {
-        let mut search = target_search::PlanSearch::fixed(slots, distinct);
+    let rows = |slots: &[Vec<TargetRef>], distinct| {
+        let mut search = ds::NativePlanSearch::fixed(slots, distinct);
         let mut out = vec![];
         loop {
             let page = search.page(113);
@@ -1857,7 +1855,7 @@ fn fixed_products_retain_late_rows_and_bound_oversized_domains() {
     for a in &domains[0] {
         for b in &domains[1] {
             for c in &domains[2] {
-                assert!(plans.contains(&vec![vec![a.clone()], vec![b.clone()], vec![c.clone()]]));
+                assert!(plans.contains(&vec![vec![*a], vec![*b], vec![*c]]));
             }
         }
     }
@@ -1865,8 +1863,8 @@ fn fixed_products_retain_late_rows_and_bound_oversized_domains() {
     let pairs = rows(&[domain.clone(), domain.clone()], true);
     assert_eq!(pairs.len(), 32 * 31);
     assert!(pairs.iter().all(|row| row[0] != row[1]));
-    assert!(pairs.contains(&vec![domain[30].clone(), domain[31].clone()]));
-    let mut large = target_search::PlanSearch::fixed(&vec![seats(1000); 8], false);
+    assert!(pairs.contains(&vec![domain[30], domain[31]]));
+    let mut large = ds::NativePlanSearch::fixed(&vec![seats(1000); 8], false);
     let page = large.page(256);
     assert!(!page.complete && !page.rows.is_empty());
     assert!(large.page(256).rows.first() != page.rows.last());

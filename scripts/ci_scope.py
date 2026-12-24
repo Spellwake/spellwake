@@ -117,6 +117,24 @@ MOBILE_EMULATOR_PREFIXES = (
     ".github/actions/setup-spellwake/",
 )
 
+DESKTOP_PACKAGE_EXACT = {
+    "package.json",
+    "bun.lock",
+    "eslint.config.mjs",
+    "rust-toolchain.toml",
+    "scripts/ci_scope.py",
+    "scripts/ci_version.py",
+    "scripts/ci_production.py",
+    ".github/workflows/tauri.yml",
+}
+DESKTOP_PACKAGE_PREFIXES = (
+    "apps/play/",
+    "apps/site/",
+    "packages/",
+    "src-tauri/",
+    ".github/actions/setup-spellwake/",
+)
+
 
 def _matches(paths: list[str], exact: set[str], prefixes: tuple[str, ...]) -> bool:
     for path in paths:
@@ -134,11 +152,16 @@ def _matches_script_ts(paths: list[str]) -> bool:
     return False
 
 
-def detect_changed_files(base_ref: str = "HEAD^1", run=subprocess.check_output) -> list[str] | None:
-    """Return NUL-delimited changed files (without rename folding or CR normalization) between base_ref and HEAD."""
+def detect_changed_files(
+    base_ref: str = "HEAD^1",
+    run=subprocess.check_output,
+    *,
+    target_ref: str = "HEAD",
+) -> list[str] | None:
+    """Return NUL-delimited changed files (without rename folding or CR normalization) between base_ref and target_ref."""
     try:
         raw = run(
-            ["git", "diff", "-z", "--no-renames", "--name-only", base_ref, "HEAD"],
+            ["git", "diff", "-z", "--no-renames", "--name-only", base_ref, target_ref],
             timeout=30,
         )
     except (OSError, subprocess.SubprocessError):
@@ -217,6 +240,16 @@ def _mobile_emulators_affected(changed_files: list[str] | None) -> bool:
     return _matches(changed_files, MOBILE_EMULATOR_EXACT, MOBILE_EMULATOR_PREFIXES)
 
 
+def desktop_packages_affected(changed_files: list[str] | None) -> bool:
+    """Fail closed when changed files relative to main cannot be determined."""
+    if changed_files is None:
+        return True
+    return (
+        _matches(changed_files, DESKTOP_PACKAGE_EXACT, DESKTOP_PACKAGE_PREFIXES)
+        or _matches_script_ts(changed_files)
+    )
+
+
 def compute_scope(
     env: dict[str, str],
     changed_files: list[str] | None = None,
@@ -254,12 +287,14 @@ def compute_scope(
     if full:
         is_release_push = event == "push" and ref in ("refs/heads/staging", "refs/heads/main")
         if is_release_push:
+            desktop_packages = desktop_packages_affected(changed_files)
             mobile_emulators = (
                 False
                 if (ref == "refs/heads/main" and staging_mobile_verified)
                 else _mobile_emulators_affected(changed_files)
             )
         else:
+            desktop_packages = True
             mobile_emulators = True
         return {
             "full": True,
@@ -273,7 +308,7 @@ def compute_scope(
             "api_linux_release": True,
             "web_validate": True,
             "tauri_native_check": False,
-            "desktop_packages": True,
+            "desktop_packages": desktop_packages,
             "mobile_emulators": mobile_emulators,
         }
 

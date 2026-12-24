@@ -1,15 +1,21 @@
-import { validTrampleAllocation, type PlayerDomain } from "@spellwake/application-contracts";
+import type {
+  PlayerDecisionProbe,
+  PlayerDomain,
+} from "@spellwake/application-contracts";
 import { targetKey, type CombatTarget } from "./combat-draft";
 
 /**
- * Assigning combat damage, as approved (DA-01 to DA-10): each source starts
- * from a suggested split, and a minus or plus beside each target moves one
- * point at a time. Only Confirm submits, and it sends every source together.
- * Pure, so every press can be tested.
+ * Thin UI slider/input state for assigning combat damage.
+ * All trample, lethal, deathtouch, and alternative-route legality rules are owned
+ * by Rust `DecisionSession::query_combat_damage` via `/decision-probe` (`combat-damage`).
  */
 
 export type DamageDomain = Extract<PlayerDomain, { kind: "combat-damage" }>;
 export type DamageSource = DamageDomain["sources"][number];
+export type DamageProbe = Extract<
+  PlayerDecisionProbe,
+  { kind: "combat-damage" }
+>;
 
 export interface DamageDraft {
   /** The source whose targets carry the controls. */
@@ -23,75 +29,61 @@ const sum = (values: readonly bigint[]): bigint =>
   values.reduce((total, value) => total + value, 0n);
 const sourceOf = (domain: DamageDomain, handle: string) =>
   domain.sources.find((source) => source.source === handle);
-
-/** Minimums for the suggested allocation to the furthest available defender. */
-function lethalFloors(source: DamageSource): bigint[] {
-  return source.targets.map((target) =>
-    target.kind === "object"
-      ? count(
-          source.trampleLethal?.find((row) => row.blocker === target.handle)
-            ?.amount ?? "0",
-        )
-      : 0n,
-  );
-}
-function defenderIndex(source: DamageSource): number {
-  if (!source.trampleLethal?.length) return -1;
-  const seat = source.targets.findIndex(target => target.kind === "seat");
-  return seat >= 0 ? seat : source.targets.findIndex(
-    target => target.kind === "object" && target.handle === source.defendingObject,
-  );
-}
-
 const allTo = (source: DamageSource, target: number) =>
-  source.targets.map((_, index) => index === target ? count(source.total) : 0n);
+  source.targets.map((_, index) => (index === target ? count(source.total) : 0n));
 
-/** Damage reaches a defender only past lethal damage to every blocker. */
-function tramplesLegally(
-  source: DamageSource,
-  amounts: readonly bigint[],
-): boolean {
-  return (!source.alternative && !source.trampleLethal?.length) || validTrampleAllocation(
-    source,
-    source.targets.map((target, index) => ({ target, amount: String(amounts[index] ?? 0n) })),
-  );
+/** Apply engine-computed `suggestedAssignments` into local slider state. */
+export function applySuggestedDamage(
+  domain: DamageDomain,
+  suggested: DamageProbe["suggestedAssignments"],
+  active?: string | null,
+): DamageDraft {
+  const amounts = new Map<string, readonly bigint[]>();
+  for (const source of domain.sources) {
+    const rows = suggested.filter((r) => r.source === source.source);
+    if (rows.length > 0) {
+      amounts.set(
+        source.source,
+        source.targets.map((target) => {
+          const match = rows.find(
+            (r) => targetKey(r.target) === targetKey(target),
+          );
+          return match ? count(match.amount) : 0n;
+        }),
+      );
+    } else {
+      amounts.set(source.source, defaultSourceSplit(source));
+    }
+  }
+  return {
+    active:
+      active && sourceOf(domain, active)
+        ? active
+        : (domain.sources[0]?.source ?? null),
+    amounts,
+  };
 }
 
-/**
- * A legal starting split: lethal damage to each blocker in the order offered
- * and the rest to the defender when the source tramples, otherwise everything
- * on the first target. The game stays the judge of what is legal.
- */
-export function suggestDamage(source: DamageSource): bigint[] {
-  const total = count(source.total);
+/** Simple initial UI split (all damage to first offered target until engine suggestion arrives). */
+function defaultSourceSplit(source: DamageSource): bigint[] {
   const amounts = source.targets.map(() => 0n);
-  if (amounts.length === 0) return amounts;
-  if (source.singleRecipientOnly || source.alternative) {
-    const first = source.targets.findIndex((_, i) => tramplesLegally(source, allTo(source, i)));
-    return first < 0 ? amounts : allTo(source, first);
-  }
-  const defender = defenderIndex(source);
-  if (defender < 0) {
-    amounts[0] = total;
-    return amounts;
-  }
-  let left = total;
-  lethalFloors(source).forEach((floor, index) => {
-    const given = floor < left ? floor : left;
-    amounts[index] = given;
-    left -= given;
-  });
-  // Anything left only after every blocker holds lethal goes to the defender.
-  amounts[defender]! += left;
+  if (amounts.length > 0) amounts[0] = count(source.total);
   return amounts;
 }
 
-/** A new decision: every source suggested, the first one active. */
-export function startDamage(domain: DamageDomain): DamageDraft {
+/** A new decision: initialized cleanly, the first source active. */
+export function startDamage(
+  domain: DamageDomain,
+  suggested?: DamageProbe["suggestedAssignments"],
+): DamageDraft {
+  if (suggested?.length) return applySuggestedDamage(domain, suggested);
   return {
     active: domain.sources[0]?.source ?? null,
     amounts: new Map(
-      domain.sources.map((source) => [source.source, suggestDamage(source)]),
+      domain.sources.map((source) => [
+        source.source,
+        defaultSourceSplit(source),
+      ]),
     ),
   };
 }
@@ -101,6 +93,7 @@ export const amountsOf = (
   source: DamageSource,
 ): readonly bigint[] =>
   draft.amounts.get(source.source) ?? source.targets.map(() => 0n);
+
 export const assignedOf = (draft: DamageDraft, source: DamageSource): bigint =>
   sum(amountsOf(draft, source));
 
@@ -115,23 +108,10 @@ export function selectSource(
     : draft;
 }
 
-/**
- * The target a plus would take a point from once everything is assigned: the
- * last offered target that can spare one, never the receiver, and never a
- * blocker that would drop below lethal while damage reaches a defender.
- */
-function donor(
-  source: DamageSource,
-  amounts: readonly bigint[],
-  receiver: number,
-): number {
+/** Last non-zero recipient other than `receiver` to transfer one point from when full. */
+function donor(amounts: readonly bigint[], receiver: number): number {
   for (let index = amounts.length - 1; index >= 0; index -= 1) {
-    if (index === receiver || (amounts[index] ?? 0n) === 0n) continue;
-    const next = amounts.map((value, at) =>
-      at === index ? value - 1n : at === receiver ? value + 1n : value,
-    );
-    if (!tramplesLegally(source, next)) continue;
-    return index;
+    if (index !== receiver && (amounts[index] ?? 0n) > 0n) return index;
   }
   return -1;
 }
@@ -140,7 +120,8 @@ export const canMinus = (
   draft: DamageDraft,
   source: DamageSource,
   target: number,
-): boolean => !source.singleRecipientOnly && (amountsOf(draft, source)[target] ?? 0n) > 0n;
+): boolean =>
+  !source.singleRecipientOnly && (amountsOf(draft, source)[target] ?? 0n) > 0n;
 
 export function canPlus(
   draft: DamageDraft,
@@ -150,22 +131,10 @@ export function canPlus(
   const amounts = amountsOf(draft, source);
   if (target < 0 || target >= amounts.length) return false;
   const total = count(source.total);
-  if (source.singleRecipientOnly)
-    return amounts[target] !== total && tramplesLegally(source, allTo(source, target));
+  if (source.singleRecipientOnly) return amounts[target] !== total;
   const assigned = sum(amounts);
   if (assigned > total) return false;
-  if (assigned < total) {
-    // Multiple unassigned points may leave several blockers short of lethal.
-    // Let each shortfall be repaired before the entire split is confirmable.
-    if (defenderIndex(source) >= 0 && amounts[target]! < lethalFloors(source)[target]!) return true;
-    const next = amounts.map((value, at) =>
-      at === target ? value + 1n : value,
-    );
-    return tramplesLegally(source, next);
-  }
-  // Disjoint assignment routes can have no legal one-point transfer.
-  return donor(source, amounts, target) >= 0 ||
-    (!!source.alternative && amounts[target] !== total && tramplesLegally(source, allTo(source, target)));
+  return assigned < total || donor(amounts, target) >= 0;
 }
 
 /** Press minus or plus beside one target of one source. */
@@ -184,13 +153,15 @@ export function adjustDamage(
     amounts[target]! -= 1n;
   } else {
     if (!canPlus(draft, source, target)) return draft;
-    if (source.singleRecipientOnly)
-      return { ...draft, amounts: new Map(draft.amounts).set(handle, allTo(source, target)) };
+    if (source.singleRecipientOnly) {
+      return {
+        ...draft,
+        amounts: new Map(draft.amounts).set(handle, allTo(source, target)),
+      };
+    }
     if (sum(amounts) >= count(source.total)) {
-      const from = donor(source, amounts, target);
-      if (from < 0) {
-        return { ...draft, amounts: new Map(draft.amounts).set(handle, allTo(source, target)) };
-      }
+      const from = donor(amounts, target);
+      if (from < 0) return draft;
       amounts[from]! -= 1n;
     }
     amounts[target]! += 1n;
@@ -200,8 +171,7 @@ export function adjustDamage(
   return { ...draft, amounts: next };
 }
 
-/** Direct decimal entry avoids a press per point for very large totals.
- * Each edit changes one recipient. Confirmation still checks the full split. */
+/** Direct decimal entry avoids a press per point for very large totals. */
 export function setDamageAmount(
   draft: DamageDraft,
   domain: DamageDomain,
@@ -210,8 +180,16 @@ export function setDamageAmount(
   text: string,
 ): DamageDraft {
   const source = sourceOf(domain, handle);
-  if (!source || source.singleRecipientOnly || !Number.isInteger(target) ||
-      target < 0 || target >= source.targets.length || !/^[0-9]*$/.test(text)) return draft;
+  if (
+    !source ||
+    source.singleRecipientOnly ||
+    !Number.isInteger(target) ||
+    target < 0 ||
+    target >= source.targets.length ||
+    !/^[0-9]*$/.test(text)
+  ) {
+    return draft;
+  }
   const digits = text.replace(/^0+/, "") || "0";
   if (digits.length > source.total.length) return draft;
   const amount = BigInt(digits);
@@ -221,7 +199,7 @@ export function setDamageAmount(
   return { ...draft, amounts: new Map(draft.amounts).set(handle, amounts) };
 }
 
-/** One source is complete: all of its damage assigned, legally. */
+/** Basic numeric total completeness for one source (engine probe checks trample/routes). */
 export function sourceComplete(
   draft: DamageDraft,
   source: DamageSource,
@@ -229,17 +207,47 @@ export function sourceComplete(
   const amounts = amountsOf(draft, source);
   return (
     amounts.length === source.targets.length &&
-    amounts.every(amount => amount >= 0n) &&
+    amounts.every((amount) => amount >= 0n) &&
     sum(amounts) === count(source.total) &&
-    (!source.singleRecipientOnly || amounts.filter(value => value > 0n).length <= 1) &&
-    tramplesLegally(source, amounts)
+    (!source.singleRecipientOnly ||
+      amounts.filter((value) => value > 0n).length <= 1)
   );
 }
-/** Confirm can be sent: every source is complete. */
-export const canConfirmDamage = (
+
+/** Confirm readiness: local total check AND authoritative engine probe (when connected). */
+export function canConfirmDamage(
   draft: DamageDraft,
   domain: DamageDomain,
-): boolean => domain.sources.every((source) => sourceComplete(draft, source));
+  probe?: DamageProbe | null,
+): boolean {
+  if (!domain.sources.every((source) => sourceComplete(draft, source))) {
+    return false;
+  }
+  return probe ? probe.canSubmit : true;
+}
+
+/** Human-readable status directly from engine `query_combat_damage` response. */
+export function damageProbeStatus(probe: DamageProbe | null | undefined): string | null {
+  if (!probe || probe.canSubmit) return null;
+  const deficit = probe.trampleDeficits?.[0];
+  if (deficit) {
+    return `Assign at least ${deficit.required} lethal damage to blocker before trampling`;
+  }
+  const reason = probe.reasons?.[0];
+  if (!reason) return "Adjust damage assignment";
+  switch (reason.kind) {
+    case "incorrect-total":
+      return `Assign all ${reason.expected} damage (${reason.assigned} assigned)`;
+    case "single-recipient-only-violation":
+      return "Assign all damage to one target";
+    case "mixed-unblocked-and-ordinary-route":
+      return "Assign damage to blockers or unblocked defender, not both";
+    case "insufficient-trample":
+      return `Assign at least ${reason.required} lethal damage to blocker before trampling`;
+    default:
+      return "Adjust damage assignment";
+  }
+}
 
 /** What Confirm sends: one row for each target that receives damage. */
 export function damageAssignments(
@@ -257,21 +265,19 @@ export function damageAssignments(
 }
 
 const shape = (source: DamageSource): string =>
-  `${JSON.stringify(source.alternative ?? null)}|${source.defendingObject ?? ""}|${!!source.singleRecipientOnly}|${source.total}|${source.targets.map(targetKey).join(",")}|${(
-    source.trampleLethal ?? []
-  )
-    .map((row) => `${row.blocker}:${row.amount}`)
-    .join(",")}`;
+  `${JSON.stringify(source.alternative ?? null)}|${source.defendingObject ?? ""}|${!!source.singleRecipientOnly}|${source.total}|${source.targets.map(targetKey).join(",")}`;
 
 /**
  * After the game changes under the same decision: a source offered exactly as
- * before keeps its split; any other starts again from its suggestion.
+ * before keeps its split; any other starts again.
  */
 export function reconcileDamage(
   draft: DamageDraft,
   previous: DamageDomain | null,
   domain: DamageDomain,
+  suggested?: DamageProbe["suggestedAssignments"],
 ): { draft: DamageDraft; changed: boolean } {
+  const fallback = startDamage(domain, suggested);
   let changed = false;
   const amounts = new Map<string, readonly bigint[]>();
   for (const source of domain.sources) {
@@ -280,7 +286,7 @@ export function reconcileDamage(
     if (kept && before && shape(before) === shape(source)) {
       amounts.set(source.source, kept);
     } else {
-      amounts.set(source.source, suggestDamage(source));
+      amounts.set(source.source, fallback.amounts.get(source.source) ?? defaultSourceSplit(source));
       changed = true;
     }
   }
