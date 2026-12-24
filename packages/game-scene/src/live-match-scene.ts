@@ -7325,7 +7325,7 @@ export function mountLiveMatchScene(
         actor.posVel.set(0, 0, 0);
         applyCardScale(actor);
         actor.initialized = true;
-      } else if (reducedMotion || forceImmediateReconcile || slot.dragged) {
+      } else if (reducedMotion || forceImmediateReconcile) {
         actor.posVel.set(0, 0, 0);
         actor.emergeDelaySec = 0;
         actor.group.position.copy(actor.targetPosition);
@@ -7333,6 +7333,8 @@ export function mountLiveMatchScene(
         actor.currentScale = actor.targetScale;
         applyCardScale(actor);
         actor.initialized = true;
+      } else if (slot.dragged) {
+        actor.emergeDelaySec = 0;
       }
     }
 
@@ -9613,6 +9615,7 @@ export function mountLiveMatchScene(
     const inspectEnterOmega = springOmegaForProfile(CARD_MOTION_PROFILES.inspectEnter, fastMode);
     const inspectReturnOmega = springOmegaForProfile(CARD_MOTION_PROFILES.inspectReturn, fastMode);
     const pileExpandOmega = springOmegaForProfile(CARD_MOTION_PROFILES.pileExpand, fastMode);
+    const pileCollapseOmega = springOmegaForProfile(CARD_MOTION_PROFILES.pileCollapse, fastMode);
     const castingEnterOmega = springOmegaForProfile(CARD_MOTION_PROFILES.releaseToCasting, fastMode);
     const stackCommitOmega = springOmegaForProfile(CARD_MOTION_PROFILES.castingToStack, fastMode);
     const zoneTravelOmega = springOmegaForProfile(CARD_MOTION_PROFILES.zoneTravel, fastMode);
@@ -10260,7 +10263,14 @@ export function mountLiveMatchScene(
           collapseFinishedAny = true;
           continue;
         }
-        actor.group.position.lerp(actor.targetPosition, pileCollapseAlpha);
+        const collapseSpring = stepCriticallyDampedSpringVec3(
+          actor.group.position,
+          actor.targetPosition,
+          actor.posVel,
+          pileCollapseOmega,
+          dt,
+          { snap: reducedMotion },
+        );
         actor.group.quaternion.slerp(actor.targetQuaternion, pileCollapseAlpha);
         actor.currentScale = THREE.MathUtils.lerp(
           actor.currentScale,
@@ -10270,7 +10280,7 @@ export function mountLiveMatchScene(
         applyCardScale(actor);
         hasForegroundActivity = true;
         const settled =
-          actor.group.position.distanceToSquared(actor.targetPosition) <= 4e-4 &&
+          collapseSpring.settled &&
           actor.group.quaternion.angleTo(actor.targetQuaternion) <= 0.03 &&
           Math.abs(actor.targetScale - actor.currentScale) <= 0.005;
         if (settled) {

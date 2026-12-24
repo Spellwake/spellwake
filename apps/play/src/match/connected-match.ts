@@ -330,8 +330,15 @@ export function useConnectedMatch(
   const [movementFrame, setMovementFrame] = useState<ReconciledMovementFrame | null>(null);
   const submitting = useRef(false);
   const awaitingView = useRef<AwaitingViewHandle | null>(null);
+  const unmountController = useRef<AbortController | null>(null);
   useEffect(() => {
+    const controller = new AbortController();
+    unmountController.current = controller;
     return () => {
+      controller.abort();
+      if (unmountController.current === controller) {
+        unmountController.current = null;
+      }
       awaitingView.current?.controller.abort();
       awaitingView.current = null;
     };
@@ -1400,6 +1407,7 @@ export function useConnectedMatch(
               awaitingView.current = handle;
             },
             getAwaitingView: () => awaitingView.current,
+            signal: unmountController.current?.signal,
           });
           current = result.snapshot;
           return result.synced;
