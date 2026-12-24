@@ -125,7 +125,7 @@ impl EffectWindow {
             .chain(self.window.checking_targets())
             .filter(|entry| {
                 self.stack_body(entry.id())
-                    .is_some_and(|body| body.target == same_name_ability_target())
+                    .is_some_and(|body| *body.target == same_name_ability_target())
             })
             .filter_map(|entry| match entry.kind() {
                 StackKind::ActivatedAbility { source } => Some(source.id()),
@@ -139,7 +139,7 @@ impl EffectWindow {
             .chain(self.window.checking_targets())
             .filter(|entry| {
                 self.stack_body(entry.id()).is_some_and(|body| {
-                    body.target == BodyTarget::OPPONENT_OR_PLANESWALKER_THEN_CREATURE
+                    *body.target == BodyTarget::OPPONENT_OR_PLANESWALKER_THEN_CREATURE
                 })
             })
             .filter_map(
@@ -239,7 +239,11 @@ impl EffectWindow {
         let id = waiting.source.object.id();
         let current = self.current_characteristics(id)?;
         let (text, keywords, roster) = match &current {
-            Some(actual) => (&actual.printed_text, &actual.keywords, &actual.abilities),
+            Some(actual) => (
+                actual.printed_text.as_ref(),
+                &actual.keywords,
+                &actual.abilities,
+            ),
             None => {
                 let departure = self.growth_last_known.get(&id).unwrap_or(&waiting.source);
                 (

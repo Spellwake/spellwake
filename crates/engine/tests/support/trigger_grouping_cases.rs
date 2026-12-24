@@ -220,7 +220,7 @@ fn simultaneous_deaths_keep_complete_before_causes_after_watcher_itself_dies() {
         spellwake_engine::program::ObjectFilter::creature(),
     );
     let mut shrinker = Program::enchantment(Some(ManaCost::free()));
-    shrinker.continuous = Some(StaticContinuousAbility::Battlefield {
+    shrinker.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(1),
         selector: PermanentSelector {
             controller: ControllerSelector::Any,
@@ -228,7 +228,7 @@ fn simultaneous_deaths_keep_complete_before_causes_after_watcher_itself_dies() {
             ..Default::default()
         },
         parts: StaticParts(vec![trajectories::static_set(0, 0)]),
-    });
+    }));
     let mut cards = vec![
         card(1, shrinker, false),
         card(2, watcher, true),

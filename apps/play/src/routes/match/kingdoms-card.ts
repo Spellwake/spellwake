@@ -3,7 +3,7 @@ import { inlineStaticAssetUrl, renderCardFrameToPreviewBlob } from "@spellwake/c
 import type { PlayerSnapshot } from "@spellwake/application-contracts";
 import { participantRole } from "../../match/kingdoms";
 import { scryfallImage } from "../../data/scryfall-images";
-import { buildFrameInput, type CompositedTriggerCardSpec } from "./CompositedTriggerCard";
+import { buildFrameInput, type CompositedTriggerCardSpec } from "./trigger-card-spec";
 
 type Role = NonNullable<PlayerSnapshot["players"][number]["kingdomsRole"]>;
 

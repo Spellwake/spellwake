@@ -86,7 +86,7 @@ impl EffectWindow {
                     if !choice.extra_targets.is_empty() {
                         return Err(EffectError::UnexpectedTarget);
                     }
-                    match (spell.body.target.clone(), choice.target) {
+                    match (spell.body.target.as_ref().clone(), choice.target) {
                         (BodyTarget::None, None) => Vec::new(),
                         (BodyTarget::None, Some(_)) => return Err(EffectError::UnexpectedTarget),
                         (_, None) => return Err(EffectError::TargetRequired),
@@ -147,7 +147,7 @@ pub(super) fn append_splice_text(
             payload.body.instructions.len(),
             targets
                 .iter()
-                .map(|choice| (choice.id, payload.body.target.clone())),
+                .map(|choice| (choice.id, payload.body.target.as_ref().clone())),
         ));
     }
     for addition in text {
@@ -184,7 +184,7 @@ pub(super) fn append_splice_text(
                 payload
                     .splice_target_bodies
                     .insert(id, addition.body.clone());
-                clause_targets.push((id, addition.body.target.clone()));
+                clause_targets.push((id, addition.body.target.as_ref().clone()));
             }
         }
         payload.modes.push(modes::SelectedMode::splice(

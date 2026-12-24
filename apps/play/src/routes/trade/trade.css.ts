@@ -334,6 +334,19 @@ export const offerArtButton = style({
   textAlign: "left",
   selectors: {
     "&:focus-visible": focus,
+    '&[data-lifted="true"]': {
+      pointerEvents: "none",
+    },
+  },
+});
+
+export const offerArtLiftedTarget = style({
+  selectors: {
+    '&[data-lifted="true"]': {
+      opacity: 0,
+      visibility: "hidden",
+      pointerEvents: "none",
+    },
   },
 });
 

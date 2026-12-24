@@ -23,7 +23,8 @@ pub(super) fn compile(
         let mut result = super::compile(&reduced, vocabulary, Profile::Current).ok()?;
         let id = result
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(&result.additional_battlefield_abilities)
             .map(|rule| rule.id().0)
             .max()
@@ -33,7 +34,7 @@ pub(super) fn compile(
             rule: spellwake_engine::characteristics::StaticDrawRule::SkipControllerDrawStep,
         };
         if result.continuous.is_none() {
-            result.continuous = Some(rule);
+            result.continuous = Some(Box::new(rule));
         } else {
             result.additional_battlefield_abilities.push(rule);
         }
@@ -127,7 +128,8 @@ pub(super) fn compile(
     }
     let next = program
         .continuous
-        .iter()
+        .as_deref()
+        .into_iter()
         .chain(&program.additional_battlefield_abilities)
         .map(|ability| ability.id().0)
         .max()
@@ -219,7 +221,7 @@ fn draw_replacement(
     if result.continuous.is_some() {
         return None;
     }
-    result.continuous = Some(ability);
+    result.continuous = Some(Box::new(ability));
     result.validate(vocabulary).ok()?;
     Some(result)
 }
@@ -329,7 +331,7 @@ pub(super) fn impulse(
         }
         let subtype = vocabulary.resolve_label(kind)?;
         program = ordinary_creature(card, vocabulary, Profile::Current, Some("")).ok()?;
-        program.continuous = Some(StaticContinuousAbility::Battlefield {
+        program.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
             id: StaticAbilityId(1),
             selector: PermanentSelector {
                 controller: ControllerSelector::SourceController,
@@ -357,7 +359,7 @@ pub(super) fn impulse(
                     ),
                 ],
             )))]),
-        });
+        }));
     } else {
         return None;
     }

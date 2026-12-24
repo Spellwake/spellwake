@@ -12,7 +12,7 @@ import {
   type LivePhysicalInspectionState,
   type ProjectedCardRect,
 } from "@spellwake/game-scene";
-import type { PlayerObject } from "@spellwake/application-contracts";
+import type { PlayerObject, PlayerSnapshot } from "@spellwake/application-contracts";
 import type { SpecialActionItem } from "../../match/action-wiring";
 import { inspectionFacts } from "../../match/battlefield-stats";
 import type { ReconstructedCardDescriptor } from "../../match/reconstructed-card";
@@ -111,12 +111,28 @@ export function buildPhysicalInspectionState(options: {
   };
 }
 
-function cardTitle(object: PlayerObject | null, roleCard?: KingdomFace): string {
+export type PhysicalHistoryCard = {
+  id: string;
+  name: string;
+  subtitle?: string | undefined;
+  revealedFace?: NonNullable<PlayerSnapshot["players"][number]["searchReveal"]> | undefined;
+};
+
+function cardTitle(
+  object: PlayerObject | null,
+  roleCard?: KingdomFace,
+  stackCard?: { entry: PlayerSnapshot["stack"][number]; controller?: string | undefined; lines: readonly string[] },
+  historyCard?: PhysicalHistoryCard,
+): string {
   if (roleCard) return roleCard.name;
-  if (!object) return "Card";
-  return object.identity.kind === "known"
-    ? object.identity.characteristics.name
-    : faceDownLabel(object.faceDown);
+  if (object) {
+    return object.identity.kind === "known"
+      ? object.identity.characteristics.name
+      : faceDownLabel(object.faceDown);
+  }
+  if (historyCard) return historyCard.name;
+  if (stackCard) return stackCard.entry.label;
+  return "Card";
 }
 
 /**
@@ -131,6 +147,8 @@ export function PhysicalInspectChrome({
   inspectKey,
   object,
   roleCard,
+  stackCard,
+  historyCard,
   seatNames,
   onBattlefield,
   reconstructedDescriptor,
@@ -154,6 +172,14 @@ export function PhysicalInspectChrome({
   inspectKey: string;
   object: PlayerObject | null;
   roleCard?: KingdomFace | undefined;
+  stackCard?:
+    | {
+        entry: PlayerSnapshot["stack"][number];
+        controller?: string | undefined;
+        lines: readonly string[];
+      }
+    | undefined;
+  historyCard?: PhysicalHistoryCard | undefined;
   seatNames?: ReadonlyMap<string, string> | undefined;
   onBattlefield: boolean;
   reconstructedDescriptor?: ReconstructedCardDescriptor | undefined;
@@ -195,6 +221,18 @@ export function PhysicalInspectChrome({
         event.preventDefault();
         event.stopPropagation();
         onClose();
+        return;
+      }
+      if (
+        canFlip &&
+        !event.metaKey &&
+        !event.ctrlKey &&
+        !event.altKey &&
+        (event.key === "f" || event.key === "F")
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+        onToggleFlip();
       }
     };
     window.addEventListener("keydown", onKeyDown, true);
@@ -202,25 +240,65 @@ export function PhysicalInspectChrome({
       window.removeEventListener("keydown", onKeyDown, true);
       onPointerTilt(0, 0);
     };
-  }, [onClose, onPointerTilt]);
+  }, [canFlip, onClose, onPointerTilt, onToggleFlip]);
 
-  const title = cardTitle(object, roleCard);
+  const title = cardTitle(object, roleCard, stackCard, historyCard);
   const facts = useMemo(
-    () => (object ? inspectionFacts(object, onBattlefield, seatNames) : []),
-    [object, onBattlefield, seatNames],
+    () => (object && !stackCard ? inspectionFacts(object, onBattlefield, seatNames) : []),
+    [object, stackCard, onBattlefield, seatNames],
   );
-  const details = useMemo(
-    () =>
-      object
-        ? cardDetails(object, onBattlefield, reconstructedDescriptor, facts)
-        : null,
-    [object, onBattlefield, reconstructedDescriptor, facts],
-  );
+  const details = useMemo(() => {
+    if (historyCard) {
+      const face = historyCard.revealedFace;
+      const lines = [
+        historyCard.subtitle,
+        face?.manaCost,
+        face?.rulesText,
+        face && face.printedPower !== null && face.printedToughness !== null
+          ? `${face.printedPower}/${face.printedToughness}`
+          : undefined,
+        face?.printedLoyalty !== null && face?.printedLoyalty !== undefined
+          ? `Loyalty ${face.printedLoyalty}`
+          : undefined,
+        face?.printedDefense !== undefined ? `Defense ${face.printedDefense}` : undefined,
+      ].filter((line): line is string => Boolean(line));
+      if (!lines.length) return null;
+      return (
+        <div className={s.cardDetails}>
+          {lines.map((line, i) => (
+            <div key={i} className={s.inspectFacts}>
+              {line}
+            </div>
+          ))}
+        </div>
+      );
+    }
+    if (stackCard) {
+      const info = [
+        stackCard.controller ? `Controlled by ${stackCard.controller}` : undefined,
+        ...stackCard.lines,
+        stackCard.entry.oracleText?.trim() || undefined,
+      ].filter((line): line is string => Boolean(line));
+      if (!info.length) return null;
+      return (
+        <div className={s.cardDetails}>
+          {info.map((line, i) => (
+            <div key={i} className={s.inspectFacts}>
+              {line}
+            </div>
+          ))}
+        </div>
+      );
+    }
+    return object
+      ? cardDetails(object, onBattlefield, reconstructedDescriptor, facts)
+      : null;
+  }, [historyCard, stackCard, object, onBattlefield, reconstructedDescriptor, facts]);
 
-  const showAbilities = hasPriority && abilities.length > 0;
-  const showCastOrPlay = hasPriority && canCastOrPlay && Boolean(onCastOrPlay);
+  const showAbilities = !stackCard && hasPriority && abilities.length > 0;
+  const showCastOrPlay = !stackCard && hasPriority && canCastOrPlay && Boolean(onCastOrPlay);
   const showSpecialActions =
-    hasPriority && specialActions.length > 0 && Boolean(onSpecialAction);
+    !stackCard && hasPriority && specialActions.length > 0 && Boolean(onSpecialAction);
 
   const currentCardDomRect = (): DOMRect | undefined => {
     const tableEl = document.querySelector("[data-match-table]");

@@ -21,7 +21,7 @@ pub(super) fn compile(
         return None;
     }
     let mut program = ordinary_creature(card, vocabulary, Profile::Current, Some(keywords)).ok()?;
-    program.continuous = Some(
+    program.continuous = Some(Box::new(
         spellwake_engine::characteristics::StaticContinuousAbility::CostModifier {
             id: StaticAbilityId(1),
             modifier:
@@ -30,6 +30,6 @@ pub(super) fn compile(
                     reduction: NonZeroU8::new(1)?,
                 },
         },
-    );
+    ));
     Some(program)
 }

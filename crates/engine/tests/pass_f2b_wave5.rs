@@ -218,7 +218,7 @@ fn ignore_opponents_hexproof_bypasses_hexproof_and_hexproof_from() {
         )));
 
     let mut spotlight = Program::artifact(Some(ManaCost::free()), vec![]);
-    spotlight.continuous = Some(StaticContinuousAbility::Restriction {
+    spotlight.continuous = Some(Box::new(StaticContinuousAbility::Restriction {
         id: StaticAbilityId(1),
         rule: StaticRestriction::IgnoreOpponentsHexproof {
             selector: Box::new(PermanentSelector {
@@ -229,7 +229,7 @@ fn ignore_opponents_hexproof_bypasses_hexproof_and_hexproof_from() {
             include_shroud: false,
             all_players: false,
         },
-    });
+    }));
 
     let game = world(
         vocab,
@@ -344,10 +344,10 @@ fn prevent_graveyard_targeting_rejects_graveyard_card_and_creature_targets() {
     );
 
     let mut ground_seal = Program::enchantment(Some(ManaCost::free()));
-    ground_seal.continuous = Some(StaticContinuousAbility::Restriction {
+    ground_seal.continuous = Some(Box::new(StaticContinuousAbility::Restriction {
         id: StaticAbilityId(1),
         rule: StaticRestriction::PreventGraveyardTargeting,
-    });
+    }));
 
     let game = world(
         vocab,
@@ -422,13 +422,13 @@ fn cannot_be_sacrificed_protects_noncreature_permanent_from_effect_and_cost() {
     let bear = Program::creature(None, 2.into(), 2.into(), BTreeSet::new());
 
     let mut ward = Program::enchantment(None);
-    ward.continuous = Some(StaticContinuousAbility::Restriction {
+    ward.continuous = Some(Box::new(StaticContinuousAbility::Restriction {
         id: StaticAbilityId(1),
         rule: StaticRestriction::CannotBeSacrificed(Box::new(PermanentSelector {
             required_types: BTreeSet::from([CardType::Artifact]),
             ..PermanentSelector::default()
         })),
-    });
+    }));
 
     let force_sac_artifact = spell(
         4,
@@ -449,7 +449,7 @@ fn cannot_be_sacrificed_protects_noncreature_permanent_from_effect_and_cost() {
 
     let mut sac_cost_spell = gain_life_instant(3);
     sac_cost_spell.sacrifice_creature_cast_cost = true;
-    sac_cost_spell.sacrifice_cast_cost_filter = Some(ObjectFilter::artifact());
+    sac_cost_spell.sacrifice_cast_cost_filter = Some(Box::new(ObjectFilter::artifact()));
 
     let game = world(
         vocab,
@@ -515,7 +515,7 @@ fn cant_be_targeted_by_enforces_aura_only_and_color_mask_restrictions() {
 
     // Case A: auras_only = true blocks Aura spells, permits non-Aura spells.
     let mut anti_aura = Program::enchantment(None);
-    anti_aura.continuous = Some(StaticContinuousAbility::Restriction {
+    anti_aura.continuous = Some(Box::new(StaticContinuousAbility::Restriction {
         id: StaticAbilityId(1),
         rule: StaticRestriction::CantBeTargetedBy {
             selector: Box::new(creature_selector.clone()),
@@ -523,7 +523,7 @@ fn cant_be_targeted_by_enforces_aura_only_and_color_mask_restrictions() {
             colors: ColorMask::EMPTY,
             spells_only: false,
         },
-    });
+    }));
     let aura = Program::aura(Some(ManaCost::free()), EnchantRestriction::Creature);
     let destroy = spell(
         4,
@@ -578,7 +578,7 @@ fn cant_be_targeted_by_enforces_aura_only_and_color_mask_restrictions() {
 
     // Case B: colors = ColorMask::WHITE blocks white spells, permits red spells.
     let mut anti_white = Program::enchantment(None);
-    anti_white.continuous = Some(StaticContinuousAbility::Restriction {
+    anti_white.continuous = Some(Box::new(StaticContinuousAbility::Restriction {
         id: StaticAbilityId(1),
         rule: StaticRestriction::CantBeTargetedBy {
             selector: Box::new(creature_selector),
@@ -586,7 +586,7 @@ fn cant_be_targeted_by_enforces_aura_only_and_color_mask_restrictions() {
             colors: ColorMask::WHITE,
             spells_only: false,
         },
-    });
+    }));
 
     let game_color = world(
         vocab,
@@ -631,10 +631,10 @@ fn controller_one_spell_per_turn_and_opponents_cant_cast_during_combat() {
 
     // Part A: ControllerOneSpellPerTurn caps controller at 1 spell while opponent can cast 2.
     let mut moderation = Program::enchantment(None);
-    moderation.continuous = Some(StaticContinuousAbility::Restriction {
+    moderation.continuous = Some(Box::new(StaticContinuousAbility::Restriction {
         id: StaticAbilityId(1),
         rule: StaticRestriction::ControllerOneSpellPerTurn,
-    });
+    }));
     let game_one = world(
         vocab.clone(),
         vec![
@@ -693,10 +693,10 @@ fn controller_one_spell_per_turn_and_opponents_cant_cast_during_combat() {
 
     // Part B: OpponentsCantCastDuringCombat blocks opponent in DeclareAttackers while controller can cast.
     let mut marisi = Program::enchantment(None);
-    marisi.continuous = Some(StaticContinuousAbility::Restriction {
+    marisi.continuous = Some(Box::new(StaticContinuousAbility::Restriction {
         id: StaticAbilityId(1),
         rule: StaticRestriction::OpponentsCantCastDuringCombat,
-    });
+    }));
     let game_combat = world(
         vocab,
         vec![
@@ -745,16 +745,16 @@ fn max_hand_size_enforces_cleanup_discard_and_is_overridden_by_no_max_hand_size(
     let vocab = vocabulary();
 
     let mut recycle = Program::enchantment(None);
-    recycle.continuous = Some(StaticContinuousAbility::DrawRule {
+    recycle.continuous = Some(Box::new(StaticContinuousAbility::DrawRule {
         id: StaticAbilityId(1),
         rule: StaticDrawRule::MaxHandSize(2),
-    });
+    }));
 
     let mut reliquary = Program::artifact(None, vec![]);
-    reliquary.continuous = Some(StaticContinuousAbility::DrawRule {
+    reliquary.continuous = Some(Box::new(StaticContinuousAbility::DrawRule {
         id: StaticAbilityId(1),
         rule: StaticDrawRule::NoMaximumHandSize,
-    });
+    }));
 
     let hand_cards = || -> Vec<SeedCard> {
         (1..=5)
@@ -834,10 +834,10 @@ fn cast_permission_reveal_library_top_and_hands() {
 
     // Part A: AllPlayersRevealLibraryTop reveals both players' library tops to both viewers.
     let mut lantern = Program::artifact(Some(ManaCost::free()), vec![]);
-    lantern.continuous = Some(StaticContinuousAbility::CastPermission {
+    lantern.continuous = Some(Box::new(StaticContinuousAbility::CastPermission {
         id: StaticAbilityId(1),
         permission: CastPermissionRule::AllPlayersRevealLibraryTop,
-    });
+    }));
 
     let game_top = world(
         vocab.clone(),
@@ -882,12 +882,12 @@ fn cast_permission_reveal_library_top_and_hands() {
 
     // Part B: RevealHands with Opponent vs AnyParticipant scope.
     let mut telepathy = Program::enchantment(None);
-    telepathy.continuous = Some(StaticContinuousAbility::CastPermission {
+    telepathy.continuous = Some(Box::new(StaticContinuousAbility::CastPermission {
         id: StaticAbilityId(1),
         permission: CastPermissionRule::RevealHands {
             scope: spellwake_engine::program::PlayerRelation::Opponent,
         },
-    });
+    }));
     let game_opp_hands = world(
         vocab.clone(),
         vec![card(1, telepathy, true)],
@@ -919,12 +919,12 @@ fn cast_permission_reveal_library_top_and_hands() {
     );
 
     let mut revelation = Program::enchantment(None);
-    revelation.continuous = Some(StaticContinuousAbility::CastPermission {
+    revelation.continuous = Some(Box::new(StaticContinuousAbility::CastPermission {
         id: StaticAbilityId(1),
         permission: CastPermissionRule::RevealHands {
             scope: spellwake_engine::program::PlayerRelation::AnyParticipant,
         },
-    });
+    }));
     let game_all_hands = world(vocab, vec![card(1, revelation, true)], vec![CardId(1)]);
     let eval_all = game_all_hands
         .execution()
@@ -1055,7 +1055,7 @@ fn planeswalker_subtype_filter_and_permanent_selector_match_jace_and_reject_chan
 
     // PermanentSelector.planeswalker_subtype grants Indestructible only to Jace.
     let mut jace_boon = Program::enchantment(None);
-    jace_boon.continuous = Some(StaticContinuousAbility::Battlefield {
+    jace_boon.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(1),
         selector: PermanentSelector {
             planeswalker_subtype: Some(PlaneswalkerSubtype::Jace),
@@ -1064,7 +1064,7 @@ fn planeswalker_subtype_filter_and_permanent_selector_match_jace_and_reject_chan
         parts: StaticParts(vec![StaticPart::Abilities(AbilityChange::grant_keywords(
             [KeywordAbility::Indestructible],
         ))]),
-    });
+    }));
 
     // ObjectFilter with SubtypeFilter::Planeswalker(Jace) targets only Jace.
     let exile_jace = spell(

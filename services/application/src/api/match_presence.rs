@@ -13,7 +13,7 @@ use std::{
 };
 use uuid::Uuid;
 
-const MAX_TRACKED_MATCHES: usize = 512;
+const MAX_TRACKED_MATCHES: usize = 8_192;
 /// Minimum offline duration before emitting a "disconnected" divider (avoids reload/renewal flap).
 pub(super) const DISCONNECT_GRACE: Duration = Duration::from_secs(5);
 

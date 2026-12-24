@@ -29,7 +29,7 @@ use trajectories::*;
 fn defining_numeric_count_includes_kindred_and_reacts_to_last_carrier_loss() {
     let vocabulary = vocabulary();
     let mut counter = permanent(&vocabulary, &[CardType::Creature], Some((0, 3)), &["Elf"]);
-    counter.continuous = Some(StaticContinuousAbility::CharacteristicDefining {
+    counter.continuous = Some(Box::new(StaticContinuousAbility::CharacteristicDefining {
         id: StaticAbilityId(1),
         parts: DefiningParts(vec![DefiningPart::PowerToughness {
             power: Some(Box::new(NumericExpression::count(PermanentSelector {
@@ -38,7 +38,7 @@ fn defining_numeric_count_includes_kindred_and_reacts_to_last_carrier_loss() {
             }))),
             toughness: None,
         }]),
-    });
+    }));
     let game = world(
         vocabulary.clone(),
         vec![

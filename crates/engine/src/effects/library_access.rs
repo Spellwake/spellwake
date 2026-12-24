@@ -288,7 +288,8 @@ impl EffectWindow {
             for ability in source
                 .printed_text
                 .continuous
-                .iter()
+                .as_deref()
+                .into_iter()
                 .chain(&source.printed_text.additional_battlefield_abilities)
             {
                 if source.abilities.continuous != Some(ability.id())
@@ -379,7 +380,8 @@ impl EffectWindow {
             for ability in source
                 .printed_text
                 .continuous
-                .iter()
+                .as_deref()
+                .into_iter()
                 .chain(&source.printed_text.additional_battlefield_abilities)
             {
                 if source.abilities.continuous != Some(ability.id())
@@ -945,8 +947,7 @@ impl EffectWindow {
                 && active.resolved_players.contains(&actor)
             {
                 let zone_ok = match zone {
-                    crate::program::SourceZoneFilter::TargetPlayerHand => matches!(
-                        active.target,
+                    crate::program::SourceZoneFilter::TargetPlayerHand => matches!(active.target,
                         Some(TargetRef::Player(seat)) if card.zone() == ObjectZone::Hand(seat)
                     ),
                     crate::program::SourceZoneFilter::OpponentHand => {
@@ -987,7 +988,8 @@ impl EffectWindow {
             for ability in source
                 .printed_text
                 .continuous
-                .iter()
+                .as_deref()
+                .into_iter()
                 .chain(&source.printed_text.additional_battlefield_abilities)
             {
                 if source.abilities.continuous != Some(ability.id())
@@ -1311,7 +1313,8 @@ impl EffectWindow {
             for ab in permanent
                 .printed_text
                 .continuous
-                .iter()
+                .as_deref()
+                .into_iter()
                 .chain(&permanent.printed_text.additional_battlefield_abilities)
             {
                 let active = permanent.abilities.continuous == Some(ab.id())

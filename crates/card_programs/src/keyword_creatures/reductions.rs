@@ -89,7 +89,7 @@ pub(super) fn raff_capashen(
         return None;
     }
     let mut program = ordinary_creature(card, vocabulary, profile, Some("Flash\nFlying")).ok()?;
-    program.continuous = Some(
+    program.continuous = Some(Box::new(
         spellwake_engine::characteristics::StaticContinuousAbility::CastPermission {
             id: StaticAbilityId(0),
             permission: spellwake_engine::characteristics::CastPermissionRule::Flash {
@@ -97,7 +97,7 @@ pub(super) fn raff_capashen(
                 matching: spellwake_engine::program::SpellFilter::historic(),
             },
         },
-    );
+    ));
     Some(program)
 }
 
@@ -122,7 +122,7 @@ pub(super) fn skittering_cicada(
         return None;
     }
     let mut program = ordinary_creature(card, vocabulary, profile, Some("Flash")).ok()?;
-    program.continuous = Some(
+    program.continuous = Some(Box::new(
         spellwake_engine::characteristics::StaticContinuousAbility::CastPermission {
             id: StaticAbilityId(0),
             permission: spellwake_engine::characteristics::CastPermissionRule::Flash {
@@ -130,7 +130,7 @@ pub(super) fn skittering_cicada(
                 matching: spellwake_engine::program::SpellFilter::colorless(),
             },
         },
-    );
+    ));
     program.triggered.push(TriggeredAbility {
         id: TriggeredAbilityId(0),
         condition: spellwake_engine::program::TriggerSpec::spell_cast(
@@ -185,14 +185,14 @@ pub(super) fn dryad_of_elysian_grove(
         return None;
     }
     let mut program = ordinary_creature(card, vocabulary, profile, Some("")).ok()?;
-    program.continuous = Some(
+    program.continuous = Some(Box::new(
         spellwake_engine::characteristics::StaticContinuousAbility::CastPermission {
             id: StaticAbilityId(0),
             permission: spellwake_engine::characteristics::CastPermissionRule::AdditionalLandPlays(
                 std::num::NonZeroU8::new(1)?,
             ),
         },
-    );
+    ));
     army_grants::add_battlefield_ability(
         &mut program,
         PermanentSelector {
@@ -240,7 +240,7 @@ pub(super) fn immortal_sun(card: &InventoryCard, profile: Profile) -> Option<Pro
     }
     let mut program = Program::artifact(Some(fixed_cost("{6}")?), vec![]);
     program.supertypes.insert(Supertype::Legendary);
-    program.continuous = Some(
+    program.continuous = Some(Box::new(
         spellwake_engine::characteristics::StaticContinuousAbility::CostModifier {
             id: StaticAbilityId(0),
             modifier: spellwake_engine::characteristics::SpellCostModifier::Discount {
@@ -250,7 +250,7 @@ pub(super) fn immortal_sun(card: &InventoryCard, profile: Profile) -> Option<Pro
                 amount: SpellDiscount::Fixed(std::num::NonZeroU8::new(1)?),
             },
         },
-    );
+    ));
     program.additional_battlefield_abilities.push(
         spellwake_engine::characteristics::StaticContinuousAbility::Restriction {
             id: StaticAbilityId(1),
@@ -307,7 +307,7 @@ pub(super) fn starfield_mystic(
         return None;
     }
     let mut program = ordinary_creature(card, vocabulary, profile, Some("")).ok()?;
-    program.continuous = Some(
+    program.continuous = Some(Box::new(
         spellwake_engine::characteristics::StaticContinuousAbility::CostModifier {
             id: StaticAbilityId(0),
             modifier: spellwake_engine::characteristics::SpellCostModifier::Discount {
@@ -317,7 +317,7 @@ pub(super) fn starfield_mystic(
                 amount: SpellDiscount::Fixed(std::num::NonZeroU8::new(1)?),
             },
         },
-    );
+    ));
     program.triggered.push(TriggeredAbility {
         id: TriggeredAbilityId(0),
         condition: spellwake_engine::program::TriggerSpec::new(
@@ -569,7 +569,7 @@ pub(super) fn battlefield(
     if program.continuous.is_some() {
         return None;
     }
-    program.continuous = Some(
+    program.continuous = Some(Box::new(
         spellwake_engine::characteristics::StaticContinuousAbility::CostModifier {
             id: StaticAbilityId(1),
             modifier: spellwake_engine::characteristics::SpellCostModifier::Discount {
@@ -579,7 +579,7 @@ pub(super) fn battlefield(
                 amount,
             },
         },
-    );
+    ));
     Some(program)
 }
 
@@ -610,14 +610,14 @@ pub(super) fn additional_land_plays(
     if program.continuous.is_some() {
         return None;
     }
-    program.continuous = Some(
+    program.continuous = Some(Box::new(
         spellwake_engine::characteristics::StaticContinuousAbility::CastPermission {
             id: StaticAbilityId(1),
             permission: spellwake_engine::characteristics::CastPermissionRule::AdditionalLandPlays(
                 std::num::NonZeroU8::new(count)?,
             ),
         },
-    );
+    ));
     Some(program)
 }
 
@@ -627,11 +627,11 @@ pub(super) fn no_maximum_hand_size(program: &mut Program) -> Option<()> {
     if program.continuous.is_some() {
         return None;
     }
-    program.continuous = Some(
+    program.continuous = Some(Box::new(
         spellwake_engine::characteristics::StaticContinuousAbility::DrawRule {
             id: StaticAbilityId(1),
             rule: spellwake_engine::characteristics::StaticDrawRule::NoMaximumHandSize,
         },
-    );
+    ));
     Some(())
 }

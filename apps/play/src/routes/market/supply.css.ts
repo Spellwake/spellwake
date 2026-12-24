@@ -370,8 +370,6 @@ export const stageMedia = style({
   display: "flex",
   alignItems: "center",
   justifyContent: "center",
-  transform:
-    "rotateX(var(--sw-tilt-x, 0deg)) rotateY(var(--sw-tilt-y, 0deg)) scale(var(--sw-tilt-scale, 1))",
   transition: "transform 160ms cubic-bezier(0.22, 1, 0.36, 1)",
   selectors: {
     "&:hover": { willChange: "transform" },

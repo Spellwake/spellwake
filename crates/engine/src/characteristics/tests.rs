@@ -294,7 +294,7 @@ fn permanent(
         mana: vec![],
         activated: vec![],
         triggered: vec![],
-        continuous,
+        continuous: continuous.map(Box::new),
         additional_battlefield_abilities: vec![],
         static_conditions: Default::default(),
         continues_until_eot_if_leaves: Default::default(),
@@ -1608,7 +1608,7 @@ fn wave14_selector_conjunctive_disjunctive_and_forbidden_subtypes_are_exact() {
 
     // Conjunctive: Eldrazi AND Spawn get +2/+1.
     let mut lord_conj = w14_creature(&vocab, 2, 2, &[]);
-    lord_conj.continuous = Some(StaticContinuousAbility::Battlefield {
+    lord_conj.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(1),
         selector: PermanentSelector {
             controller: ControllerSelector::SourceController,
@@ -1622,11 +1622,11 @@ fn wave14_selector_conjunctive_disjunctive_and_forbidden_subtypes_are_exact() {
             power: NumericExpression::Literal(2.into()),
             toughness: NumericExpression::Literal(1.into()),
         })]),
-    });
+    }));
 
     // Disjunctive cross-category: Mount OR Vehicle get hexproof.
     let mut lord_disj = w14_creature(&vocab, 2, 2, &[]);
-    lord_disj.continuous = Some(StaticContinuousAbility::Battlefield {
+    lord_disj.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(2),
         selector: PermanentSelector {
             controller: ControllerSelector::SourceController,
@@ -1639,11 +1639,11 @@ fn wave14_selector_conjunctive_disjunctive_and_forbidden_subtypes_are_exact() {
         parts: StaticParts(vec![StaticPart::Abilities(AbilityChange::grant_keywords(
             [KeywordAbility::Hexproof],
         ))]),
-    });
+    }));
 
     // Multi-forbidden: creatures that are neither Human nor Elf get +1/+0.
     let mut lord_forb = w14_creature(&vocab, 2, 2, &[]);
-    lord_forb.continuous = Some(StaticContinuousAbility::Battlefield {
+    lord_forb.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(3),
         selector: PermanentSelector {
             controller: ControllerSelector::SourceController,
@@ -1659,7 +1659,7 @@ fn wave14_selector_conjunctive_disjunctive_and_forbidden_subtypes_are_exact() {
             power: NumericExpression::Literal(1.into()),
             toughness: NumericExpression::Literal(0.into()),
         })]),
-    });
+    }));
 
     let mut vehicle = Program::artifact(None, vec![]);
     vehicle
@@ -1859,7 +1859,7 @@ fn wave14_selector_background_owner_and_modified_cr700_9_are_exact() {
 
     // Background: Commander creatures you own get +3/+3.
     let mut background = Program::enchantment(None);
-    background.continuous = Some(StaticContinuousAbility::Battlefield {
+    background.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(1),
         selector: PermanentSelector {
             required_types: BTreeSet::from([CardType::Creature]),
@@ -1871,11 +1871,11 @@ fn wave14_selector_background_owner_and_modified_cr700_9_are_exact() {
             power: NumericExpression::Literal(3.into()),
             toughness: NumericExpression::Literal(3.into()),
         })]),
-    });
+    }));
 
     // Modified lord: Modified creatures you control have trample.
     let mut mod_lord = w14_creature(&vocab, 2, 2, &[]);
-    mod_lord.continuous = Some(StaticContinuousAbility::Battlefield {
+    mod_lord.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(2),
         selector: PermanentSelector {
             required_types: BTreeSet::from([CardType::Creature]),
@@ -1886,11 +1886,11 @@ fn wave14_selector_background_owner_and_modified_cr700_9_are_exact() {
         parts: StaticParts(vec![StaticPart::Abilities(AbilityChange::grant_keywords(
             [KeywordAbility::Trample],
         ))]),
-    });
+    }));
 
     let mut aura = Program::enchantment(None);
     if let ProgramKind::Permanent(def) = &mut aura.kind {
-        def.attachment = Some(crate::attachment::AttachmentKind::Aura(
+        def.attachment = Some(crate::attachment::AttachmentKind::aura(
             crate::attachment::EnchantRestriction::Creature,
         ));
     }

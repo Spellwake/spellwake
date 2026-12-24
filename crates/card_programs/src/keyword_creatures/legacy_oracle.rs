@@ -34,7 +34,8 @@ pub(super) fn bind(program: &mut Program, face: &CatalogFace, vocab: &CreatureTy
         .chain(
             program
                 .continuous
-                .iter()
+                .as_deref()
+                .into_iter()
                 .chain(&program.additional_battlefield_abilities)
                 .map(|a| Id::Continuous(a.id())),
         );

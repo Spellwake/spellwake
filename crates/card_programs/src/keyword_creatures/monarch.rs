@@ -23,7 +23,7 @@ pub(super) fn fall_from_favor(card: &InventoryCard, profile: Profile) -> Option<
         Some(fixed_cost("{2}{U}")?),
         spellwake_engine::attachment::EnchantRestriction::Creature,
     );
-    program.continuous = Some(spellwake_engine::characteristics::StaticContinuousAbility::UntapRule { id: spellwake_engine::characteristics::StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticUntapRule::EnchantedCreatureUntapsOnlyForMonarch });
+    program.continuous = Some(Box::new(spellwake_engine::characteristics::StaticContinuousAbility::UntapRule { id: spellwake_engine::characteristics::StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticUntapRule::EnchantedCreatureUntapsOnlyForMonarch }));
     program.triggered.push(TriggeredAbility {
         id: TriggeredAbilityId(0),
         condition: spellwake_engine::program::TriggerSpec::enters(
@@ -70,13 +70,13 @@ pub(super) fn entourage(
         return None;
     }
     let mut program = ordinary_creature(card, vocabulary, profile, Some("")).ok()?;
-    program.continuous = Some(
+    program.continuous = Some(Box::new(
         spellwake_engine::characteristics::StaticContinuousAbility::Modifier {
             id: spellwake_engine::characteristics::StaticAbilityId(0),
             rule:
                 spellwake_engine::characteristics::StaticModifierRule::AdditionalBlockWhileMonarch,
         },
-    );
+    ));
     program.triggered.push(TriggeredAbility {
         id: TriggeredAbilityId(0),
         condition: spellwake_engine::program::TriggerSpec::enters(
@@ -324,7 +324,7 @@ pub(super) fn regal_sliver(
             ),
         ],
     );
-    program.continuous = Some(StaticContinuousAbility::Battlefield {
+    program.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(1),
         selector: PermanentSelector {
             controller: ControllerSelector::SourceController,
@@ -340,7 +340,7 @@ pub(super) fn regal_sliver(
             grouping: TriggerGrouping::EachOccurrence,
             body,
         }))]),
-    });
+    }));
     Some(program)
 }
 

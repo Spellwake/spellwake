@@ -59,7 +59,7 @@ fn copy_origin_and_lki_composition_are_admitted_explicitly() {
         assert_eq!(spell.validate(&v), Err(DefinitionError::InvalidInstruction));
     }
     let mut invalid = source(vec![copy()]);
-    invalid.activated[0].body.target = BodyTarget::SINGLE_PLAYER;
+    *invalid.activated[0].body.target = BodyTarget::SINGLE_PLAYER;
     assert_eq!(invalid.validate(&v), Err(DefinitionError::OperandFamily));
 }
 #[test]

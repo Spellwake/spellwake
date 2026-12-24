@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { DEPARTURE_ACCENT, departureSchedule, strikeSchedule } from "@spellwake/game-scene";
 import {
   createMatchAudioEngine,
+  lifecycleCueToMatchSoundCue,
   matchCueVoices,
   MATCH_SAMPLE_URLS,
   SWISH_LEAD_SECONDS,
@@ -17,10 +18,20 @@ describe("createMatchAudioEngine", () => {
     const cues: MatchSoundCue[] = [
       { kind: "shuffle" },
       { kind: "draw" },
+      { kind: "draw-settle" },
       { kind: "play", tier: "heavy" },
+      { kind: "play", isLand: true, tier: "subtle" },
       { kind: "tap", isMana: true },
+      { kind: "untap" },
+      { kind: "cast-release" },
       { kind: "spell-cast", colorHex: 0x6bc4ff },
+      { kind: "combat-swish", power: 4, delay: 0.05 },
       { kind: "combat-strike", power: 6, delay: 0.15 },
+      { kind: "combat-return" },
+      { kind: "pile-expand" },
+      { kind: "pile-collapse" },
+      { kind: "inspect-enter" },
+      { kind: "inspect-return" },
       { kind: "board-wipe", variant: "destroy" },
       { kind: "game-end", outcome: "victory" },
     ];
@@ -41,6 +52,15 @@ describe("matchCueVoices", () => {
     // The lift-whip rushes in ahead and peaks on the hit.
     const swish = voices.find((v) => v.sample === "swish")!;
     expect(swish.delay).toBeCloseTo(entry!.contact - SWISH_LEAD_SECONDS);
+  });
+
+  test("impactOnly combat-strike emits only the contact hit while combat-swish plays the lead", () => {
+    const swish = matchCueVoices({ kind: "combat-swish", power: 5, index: 0, delay: 0.12 }, fixed);
+    expect(swish).toHaveLength(1);
+    expect(swish[0]!.sample).toBe("swish");
+    const hit = matchCueVoices({ kind: "combat-strike", power: 5, index: 0, delay: 0, impactOnly: true }, fixed);
+    expect(hit).toHaveLength(1);
+    expect(hit[0]!.sample).toBe("strike-heavy-1");
   });
 
   test("power picks a light, medium or heavy take", () => {
@@ -68,11 +88,47 @@ describe("matchCueVoices", () => {
     expect(seat.gain).toBeGreaterThan(creature.gain);
   });
 
+  test("preserves softer physical card feel for lands, untaps, draw settle, pile fan, and inspection", () => {
+    const [land] = matchCueVoices({ kind: "play", isLand: true, tier: "subtle" }, fixed);
+    const [creature] = matchCueVoices({ kind: "play", isLand: false, tier: "standard" }, fixed);
+    const [heavy] = matchCueVoices({ kind: "play", isLand: false, tier: "heavy" }, fixed);
+    expect(land!.gain).toBeLessThan(creature!.gain);
+    expect(creature!.gain).toBeLessThan(heavy!.gain);
+
+    const [tap] = matchCueVoices({ kind: "tap", isMana: true }, fixed);
+    const [untap] = matchCueVoices({ kind: "untap" }, fixed);
+    expect(untap!.gain).toBeLessThan(tap!.gain);
+    expect(untap!.rate).toBeGreaterThan(tap!.rate);
+
+    // Multi-land tap attenuates gain and varies pitch so 5+ lands never clip.
+    const [singleTap] = matchCueVoices({ kind: "tap", isMana: true, batchIndex: 0, batchSize: 1 }, fixed);
+    const [batchTap] = matchCueVoices({ kind: "tap", isMana: true, batchIndex: 2, batchSize: 6 }, fixed);
+    expect(batchTap!.gain).toBeLessThan(singleTap!.gain);
+    expect(batchTap!.rate).not.toBe(singleTap!.rate);
+
+    // Subtle tactile cues stay quieter than primary card actions.
+    const [drawLeave] = matchCueVoices({ kind: "draw" }, fixed);
+    const [drawSettle] = matchCueVoices({ kind: "draw-settle" }, fixed);
+    const [pileOpen] = matchCueVoices({ kind: "pile-expand" }, fixed);
+    const [pileClose] = matchCueVoices({ kind: "pile-collapse" }, fixed);
+    const [inspectIn] = matchCueVoices({ kind: "inspect-enter" }, fixed);
+    const [inspectOut] = matchCueVoices({ kind: "inspect-return" }, fixed);
+    const [castRel] = matchCueVoices({ kind: "cast-release" }, fixed);
+    expect(drawSettle!.gain).toBeLessThan(drawLeave!.gain * 0.5);
+    expect(pileOpen!.gain).toBeLessThan(drawLeave!.gain * 0.6);
+    expect(pileClose!.gain).toBeLessThan(pileOpen!.gain);
+    expect(inspectIn!.gain).toBeLessThan(pileOpen!.gain);
+    expect(inspectOut!.gain).toBeLessThan(land!.gain * 0.5);
+    expect(castRel!.sample).toBe("bounce");
+  });
+
   test("every gameplay cue maps to its dedicated grounded sample with no silent gaps", () => {
     expect(matchCueVoices({ kind: "spell-cast" }, fixed).map((v) => v.sample)).toEqual(["spell-cast"]);
     expect(matchCueVoices({ kind: "stack-resolve" }, fixed).map((v) => v.sample)).toEqual(["stack-resolve"]);
     expect(matchCueVoices({ kind: "counterspell" }, fixed).map((v) => v.sample)).toEqual(["counterspell"]);
     expect(matchCueVoices({ kind: "attack-declare" }, fixed).map((v) => v.sample)).toEqual(["attack-declare"]);
+    expect(matchCueVoices({ kind: "block-declare" }, fixed).map((v) => v.sample)).toEqual(["tap"]);
+    expect(matchCueVoices({ kind: "combat-return" }, fixed).map((v) => v.sample)).toEqual(["play"]);
     expect(matchCueVoices({ kind: "damage-hit", amount: 6 }, fixed).map((v) => v.sample)).toEqual(["damage-hit"]);
     expect(matchCueVoices({ kind: "life-gain", amount: 3 }, fixed).map((v) => v.sample)).toEqual(["life-gain"]);
     expect(matchCueVoices({ kind: "turn-start", isViewer: true }, fixed).map((v) => v.sample)).toEqual(["turn-start"]);
@@ -141,5 +197,46 @@ describe("matchCueVoices", () => {
     const [normal] = matchCueVoices({ kind: "card-destroy", count: 1 }, fixed);
     const [fast] = matchCueVoices({ kind: "card-destroy", count: 1, speed: 0.55 }, fixed);
     expect(fast!.delay).toBeCloseTo(normal!.delay * 0.55);
+  });
+
+  test("lifecycleCueToMatchSoundCue maps coordinated board-wipe and physical lifecycle cues accurately", () => {
+    const wipeCue = lifecycleCueToMatchSoundCue({
+      kind: "departure",
+      departureKind: "rip",
+      isBoardWipe: true,
+      variant: "destroy",
+      tier: "standard",
+      batchIndex: 3,
+      batchSize: 10,
+      accentDelaySec: 0.16,
+      speedScale: 1,
+    });
+    expect(wipeCue.kind).toBe("board-wipe");
+    const voices = matchCueVoices(wipeCue, fixed);
+    expect(voices).toHaveLength(1);
+    expect(voices[0]!.sample).toMatch(/^rip-[12]$/);
+
+    // Voice index >= 6 is safely suppressed by the departure polyphony cap.
+    const cappedCue = lifecycleCueToMatchSoundCue({
+      kind: "departure",
+      departureKind: "rip",
+      isBoardWipe: true,
+      variant: "destroy",
+      tier: "standard",
+      batchIndex: 7,
+      batchSize: 10,
+      accentDelaySec: 0.16,
+      speedScale: 1,
+    });
+    expect(matchCueVoices(cappedCue, fixed)).toEqual([]);
+
+    const strikeCue = lifecycleCueToMatchSoundCue({
+      kind: "combat-strike",
+      power: 4,
+      index: 1,
+      seat: true,
+      delaySec: 0,
+    });
+    expect(strikeCue).toMatchObject({ kind: "combat-strike", impactOnly: true, seat: true });
   });
 });

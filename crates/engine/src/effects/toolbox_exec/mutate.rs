@@ -5185,7 +5185,8 @@ impl EffectWindow {
                         .and_then(|obj| obj.base_program(&self.programs))
                         .and_then(|prog| {
                             prog.continuous
-                                .iter()
+                                .as_deref()
+                                .into_iter()
                                 .chain(&prog.additional_battlefield_abilities)
                                 .find_map(|ab| match ab {
                                     crate::characteristics::StaticContinuousAbility::Modifier {

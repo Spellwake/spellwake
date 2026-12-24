@@ -352,4 +352,46 @@ describe("tournament-hub-data", () => {
     expect(deck.sideboard).toHaveLength(1);
     expect(deck.sideboard[0]?.name).toBe("Pyroblast");
   });
+
+  test("preserves full finish, DFC back face, set, collector number, and border metadata on registered deck cards", () => {
+    const deck = parseHubDeckCards([
+      {
+        id: "foil-dfc",
+        section: "main",
+        quantity: 1,
+        definition: {
+          name: "Fable of the Mirror-Breaker // Reflection of Kiki-Jiki",
+          mana_cost: "{2}{R}",
+          mana_value: 3,
+          colors: ["R"],
+          type_line: "Enchantment — Saga // Enchantment Creature — Goblin Shaman",
+          oracle_text: "I — Create a 2/2 red Goblin Shaman creature token.",
+        },
+        printing: {
+          external_printing_ref: "24c0d87b-0049-4beb-b9cb-6f813b7aa7dc",
+          rarity: "rare",
+          finish: "foil",
+          layout: "transform",
+          set: { code: "neo" },
+          collector_number: "141",
+          promo_types: ["boosterfun"],
+          border_color: "borderless",
+          square_corners: true,
+        },
+      },
+    ]);
+
+    expect(deck.main).toHaveLength(1);
+    expect(deck.main[0]).toMatchObject({
+      name: "Fable of the Mirror-Breaker // Reflection of Kiki-Jiki",
+      setCode: "NEO",
+      collectorNumber: "141",
+      layout: "transform",
+      promoTypes: ["boosterfun"],
+      borderColor: "borderless",
+      squareCorners: true,
+    });
+    expect(deck.main[0]?.finish).toContain("Foil");
+    expect(deck.main[0]?.backUrl).toContain("/back/");
+  });
 });

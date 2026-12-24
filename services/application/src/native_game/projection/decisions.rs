@@ -2921,7 +2921,8 @@ impl Projection<'_, '_> {
                                 object
                                         .printed_text
                                         .continuous
-                                        .iter()
+                                        .as_deref()
+                                        .into_iter()
                                         .chain(
                                             &object.printed_text.additional_battlefield_abilities,
                                         )

@@ -312,7 +312,7 @@ fn steel_squirrel_triggers_on_5_and_6_not_1_through_4() {
 
     assert!(
         squirrel.triggered.iter().any(|t| matches!(
-            t.condition.event,
+            *t.condition.event,
             TriggerEvent::PlayerAction {
                 action: PlayerTriggerAction::RolledDie {
                     filter: Some(DieRollTriggerFilter::AtLeast(5))
@@ -426,7 +426,7 @@ fn willing_test_subject_triggers_on_4_5_and_6() {
 
     assert!(
         subject.triggered.iter().any(|t| matches!(
-            t.condition.event,
+            *t.condition.event,
             TriggerEvent::PlayerAction {
                 action: PlayerTriggerAction::RolledDie {
                     filter: Some(DieRollTriggerFilter::AtLeast(4))

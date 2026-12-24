@@ -174,7 +174,8 @@ impl BenchmarkSession {
                     && perm
                         .printed_text
                         .continuous
-                        .iter()
+                        .as_deref()
+                        .into_iter()
                         .chain(&perm.printed_text.additional_battlefield_abilities)
                         .any(|ab| {
                             (perm.abilities.continuous == Some(ab.id())
@@ -476,7 +477,8 @@ impl BenchmarkSession {
                     && let Some(cid) = o.card_id()
                     && let Some(p) = self.programs.get(&cid)
                     && p.continuous
-                        .iter()
+                        .as_deref()
+                        .into_iter()
                         .chain(&p.additional_battlefield_abilities)
                         .any(|s| {
                             matches!(
@@ -939,7 +941,8 @@ impl BenchmarkSession {
                     && o.controller == Some(actor)
                     && o.printed_text
                         .continuous
-                        .iter()
+                        .as_deref()
+                        .into_iter()
                         .chain(&o.printed_text.additional_battlefield_abilities)
                         .any(|ab| {
                             (o.abilities.continuous == Some(ab.id())
@@ -986,7 +989,7 @@ impl BenchmarkSession {
                 .collect();
             let spell_is_untargeted = match &eff_prog.kind {
                 ProgramKind::Permanent(_) => true,
-                ProgramKind::Spell(s) => s.body.target == BodyTarget::None,
+                ProgramKind::Spell(s) => *s.body.target == BodyTarget::None,
             };
             let explicit_target_creatures: Vec<ObjectId> = if spell_is_untargeted {
                 action
@@ -1096,7 +1099,7 @@ impl BenchmarkSession {
                     .and_then(GameObject::card_id)
                     .and_then(|cid| self.programs.get(&cid))
                     .is_some_and(|p| {
-                        matches!(&p.kind, ProgramKind::Spell(s) if s.body.target != BodyTarget::None)
+                        matches!(&p.kind, ProgramKind::Spell(s) if *s.body.target != BodyTarget::None)
                     });
                 let splice_target = if splice_needs_target {
                     let target_idx = 1 + splice_consumed_tail;
@@ -1126,7 +1129,7 @@ impl BenchmarkSession {
             };
 
         let spell_bt = match &eff_prog.kind {
-            ProgramKind::Spell(s) => Some(&s.body.target),
+            ProgramKind::Spell(s) => Some(s.body.target.as_ref()),
             ProgramKind::Permanent(_) => None,
         };
         let has_perm_bounds = matches!(
@@ -1299,7 +1302,7 @@ impl BenchmarkSession {
                         if Self::mode_body_matches_hint(body, &combined_hint) {
                             score += 4;
                         }
-                        if body.target != BodyTarget::None && !base_targets.is_empty() {
+                        if *body.target != BodyTarget::None && !base_targets.is_empty() {
                             if base_targets
                                 .iter()
                                 .any(|&tr| self.target_matches_body_target(actor, tr, &body.target))
@@ -1308,7 +1311,7 @@ impl BenchmarkSession {
                             } else {
                                 score += 1;
                             }
-                        } else if body.target != BodyTarget::None && base_targets.is_empty() {
+                        } else if *body.target != BodyTarget::None && base_targets.is_empty() {
                             let has_legal_bf = self
                                 .game
                                 .execution()
@@ -1328,7 +1331,7 @@ impl BenchmarkSession {
                             } else {
                                 score -= 2;
                             }
-                        } else if body.target == BodyTarget::None && base_targets.is_empty() {
+                        } else if *body.target == BodyTarget::None && base_targets.is_empty() {
                             score += 2;
                         }
                         (score, idx)
@@ -1355,7 +1358,7 @@ impl BenchmarkSession {
                     .permanent_target_bounds()
                     .map(|(_, max_t)| max_t)
                     .or_else(|| {
-                        if let BodyTarget::MultiTarget(_) = &body.target {
+                        if let BodyTarget::MultiTarget(_) = &*body.target {
                             Some(base_targets.len().max(1))
                         } else if body.target_division_total().is_some()
                             || body.target_division_expr().is_some()
@@ -1395,7 +1398,7 @@ impl BenchmarkSession {
                         targets: mode_targets,
                     });
                 } else {
-                    let t = if body.target != BodyTarget::None {
+                    let t = if *body.target != BodyTarget::None {
                         // First try to pick an unused target matching this mode's target domain.
                         let domain_pos = base_targets.iter().enumerate().position(|(ti, &tr)| {
                             !used_targets[ti]
@@ -2425,7 +2428,8 @@ impl BenchmarkSession {
                 for ab in perm
                     .printed_text
                     .continuous
-                    .iter()
+                    .as_deref()
+                    .into_iter()
                     .chain(&perm.printed_text.additional_battlefield_abilities)
                 {
                     if let spellwake_engine::characteristics::StaticContinuousAbility::CastPermission {
@@ -2475,7 +2479,8 @@ impl BenchmarkSession {
                     for ab in perm
                         .printed_text
                         .continuous
-                        .iter()
+                        .as_deref()
+                        .into_iter()
                         .chain(&perm.printed_text.additional_battlefield_abilities)
                     {
                         if let StaticContinuousAbility::CastPermission {
@@ -2519,7 +2524,8 @@ impl BenchmarkSession {
                         .and_then(|cid| self.programs.get(&cid))
                         .is_some_and(|p| {
                             p.continuous
-                                .iter()
+                                .as_deref()
+                                .into_iter()
                                 .chain(&p.additional_battlefield_abilities)
                                 .any(|s| matches!(s, StaticContinuousAbility::CostModifier { .. }))
                         })
@@ -2710,7 +2716,7 @@ impl BenchmarkSession {
         } else if !self.strict_mode
             && matches!(
                 &prog.kind,
-                ProgramKind::Spell(s) if s.body.target != BodyTarget::None
+                ProgramKind::Spell(s) if *s.body.target != BodyTarget::None
             )
         {
             for cand_alias in self.aliases.keys() {
@@ -4743,7 +4749,7 @@ impl BenchmarkSession {
                     .and_then(GameObject::tapped)
                     == Some(true);
                 let printed_matches_target_shape = live_printed_activated.iter().any(|ab| {
-                    let wants_target = ab.body.target != BodyTarget::None;
+                    let wants_target = *ab.body.target != BodyTarget::None;
                     let tap_ok = !src_is_tapped
                         || !matches!(ab.source_cost, SourceCost::Tap | SourceCost::TapSacrifice);
                     let loyalty_ok = want_loyalty_field.is_none_or(|wl| {
@@ -4784,7 +4790,7 @@ impl BenchmarkSession {
                         })
                         .or_else(|| {
                             view.granted_activated.iter().find(|(_, gab)| {
-                                let wants_target = gab.body.target != BodyTarget::None;
+                                let wants_target = *gab.body.target != BodyTarget::None;
                                 let tap_ok = !src_is_tapped
                                     || !matches!(
                                         gab.source_cost,
@@ -4807,7 +4813,7 @@ impl BenchmarkSession {
                         })
                         .or_else(|| {
                             view.granted_activated.iter().find(|(_, gab)| {
-                                (gab.body.target != BodyTarget::None) == target_opt.is_some()
+                                (*gab.body.target != BodyTarget::None) == target_opt.is_some()
                             })
                         })
                         .or_else(|| {
@@ -4869,7 +4875,7 @@ impl BenchmarkSession {
                             }
                         }
                     };
-                    let granted_target = if granted_ab.body.target == BodyTarget::None {
+                    let granted_target = if *granted_ab.body.target == BodyTarget::None {
                         None
                     } else {
                         target_opt
@@ -5133,7 +5139,7 @@ impl BenchmarkSession {
                         .enumerate()
                         .max_by_key(|(idx, ab)| {
                             let mut score: i32 = 0;
-                            let wants_target = ab.body.target != BodyTarget::None;
+                            let wants_target = *ab.body.target != BodyTarget::None;
                             if wants_target == target_opt.is_some() {
                                 score += 20;
                             }
@@ -5576,7 +5582,7 @@ impl BenchmarkSession {
                 // collect explicit object aliases from `action.targets` or `action.target`.
                 if needs_selected_cost
                     && cost_objs.is_empty()
-                    && chosen_ab.body.target == BodyTarget::None
+                    && *chosen_ab.body.target == BodyTarget::None
                 {
                     if let Some(arr) = action.get("targets").and_then(Value::as_array) {
                         for item in arr {
@@ -5965,7 +5971,7 @@ impl BenchmarkSession {
                 // (keep `hint` in `last_step_hint` for resolution choices such as Panoptic Mirror).
                 let modal_spec_opt = live_modes_map.get(&chosen_ab.id);
                 if modal_spec_opt.is_none()
-                    && chosen_ab.body.target == BodyTarget::None
+                    && *chosen_ab.body.target == BodyTarget::None
                     && chosen_ab.body.permanent_target_bounds().is_none()
                 {
                     target_opt = None;
@@ -5993,7 +5999,7 @@ impl BenchmarkSession {
                                         } else {
                                             score -= 60;
                                         }
-                                    } else if b.target == BodyTarget::None {
+                                    } else if *b.target == BodyTarget::None {
                                         score += 20;
                                     }
                                     let dbg = format!("{b:?}").to_ascii_lowercase();
@@ -6009,7 +6015,7 @@ impl BenchmarkSession {
                                 .unwrap_or(0)
                         };
                         let mode_body = bodies.get(picked_idx).copied().unwrap_or(&chosen_ab.body);
-                        let mode_target = if mode_body.target != BodyTarget::None {
+                        let mode_target = if *mode_body.target != BodyTarget::None {
                             target_opt
                         } else {
                             None
@@ -6200,7 +6206,7 @@ impl BenchmarkSession {
                         objects: cost_objs,
                         payment: pay_opt,
                     },
-                    _ if matches!(chosen_ab.body.target, BodyTarget::MultiTarget(_)) => {
+                    _ if matches!(*chosen_ab.body.target, BodyTarget::MultiTarget(_)) => {
                         let mut flat_targets: Vec<TargetRef> = Vec::new();
                         if let Some(arr) = action.get("targets").and_then(Value::as_array) {
                             for item in arr {
@@ -6216,7 +6222,7 @@ impl BenchmarkSession {
                         {
                             flat_targets.push(tr);
                         }
-                        let slot_count = match &chosen_ab.body.target {
+                        let slot_count = match &*chosen_ab.body.target {
                             BodyTarget::MultiTarget(spec) => spec.slots.len(),
                             _ => 1,
                         };
@@ -6787,7 +6793,8 @@ impl BenchmarkSession {
                     .and_then(|view| {
                         view.printed_text
                             .continuous
-                            .iter()
+                            .as_deref()
+                            .into_iter()
                             .chain(&view.printed_text.additional_battlefield_abilities)
                             .find_map(|rule| match rule {
                                 StaticContinuousAbility::IgnorableStatic { id, cost, .. } => {

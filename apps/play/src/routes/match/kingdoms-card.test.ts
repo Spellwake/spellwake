@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { renderCardFrameSvg, resolveCardFrameSpec } from "@spellwake/card-renderer";
-import { buildFrameInput } from "./CompositedTriggerCard";
+import { buildFrameInput } from "./trigger-card-spec";
 import { kingdomFace, kingdomFrameInput } from "./kingdoms-card";
 
 test("Kingdoms credits the exact print on private and revealed faces without collector defaults", () => {

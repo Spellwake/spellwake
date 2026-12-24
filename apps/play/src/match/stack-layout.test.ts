@@ -19,16 +19,30 @@ import {
 
 describe("the right-hand card column", () => {
   const bounds = { width: 1440, height: 900, ceiling: 102, floor: 755, anchor: { center: 1318 }, availableWidth: 198 };
-  it("centers the stack face without counting the caption", () => {
+  it("positions the stack comfortably in the upper-center of the rail without counting the caption", () => {
     const { stack } = stackColumn({ ...bounds, count: 1, casting: false });
-    expect(stack.y + STACK_CARD.height * stack.scale / 2).toBeCloseTo(450);
+    expect(stack.y).toBeGreaterThanOrEqual(bounds.ceiling);
+    expect(stack.y + STACK_CARD.height * stack.scale).toBeLessThanOrEqual(bounds.floor);
     expect(stack.x + STACK_CARD.width * stack.scale / 2).toBeCloseTo(bounds.anchor.center);
   });
 
-  it("keeps the first spell in place when casting becomes the stack", () => {
+  it("separates Casting and Stack destinations even when the stack is empty across desktop, short landscape, and portrait", () => {
     const { cast } = stackColumn({ ...bounds, count: 0, casting: true });
     const { stack } = stackColumn({ ...bounds, count: 1, casting: false });
-    expect(stack).toMatchObject(cast);
+    expect(stack.x).toBeCloseTo(cast.x);
+    expect(stack.scale).toBeCloseTo(cast.scale);
+    expect(cast.y - stack.y).toBeGreaterThan(80);
+
+    // Short landscape (800x480) & compact portrait (390x844) must never collide or invert!
+    const shortLandscape = { width: 800, height: 480, ceiling: 60, floor: 300, anchor: { right: 640 }, availableWidth: 160 };
+    const slCast = stackColumn({ ...shortLandscape, count: 0, casting: true }).cast;
+    const slStack = stackColumn({ ...shortLandscape, count: 1, casting: false }).stack;
+    expect(slCast.y).toBeGreaterThan(slStack.y + 18);
+
+    const portrait = { width: 390, height: 844, ceiling: 156, floor: 520, anchor: { right: 378 }, availableWidth: 111, compact: true };
+    const pCast = stackColumn({ ...portrait, count: 0, casting: true }).cast;
+    const pStack = stackColumn({ ...portrait, count: 1, casting: false }).stack;
+    expect(pCast.y).toBeGreaterThan(pStack.y + 40);
   });
 
   it("anchors responses to the control row and fits every title above them", () => {

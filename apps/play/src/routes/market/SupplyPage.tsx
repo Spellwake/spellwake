@@ -20,9 +20,9 @@ import {
   InspectorStage,
   SealedPreviewStage,
   SplitStageSkeleton,
-  tiltHoverHandlers,
   useSignalFoldReady,
 } from "../../components/stage";
+import { unifiedTileTilt } from "../cards/card-tilt";
 import { ProductTypeSelector } from "../../components/ProductTypeSelector";
 import { SetBadge } from "../../components/SetBadge";
 import { stripLeadingSetName } from "../../data/sealed-product-name";
@@ -167,6 +167,7 @@ function Tile({
   onSelect: () => void;
   onStillReady?: (() => void) | undefined;
 }): ReactElement {
+  const mediaRef = useRef<HTMLSpanElement>(null);
   const availability = tileAvailability(tile);
   const isSoldOut = availability === "sold-out";
 
@@ -211,22 +212,23 @@ function Tile({
         data-selected={selected ? "true" : undefined}
         aria-pressed={selected}
         onClick={onSelect}
-        {...tiltHoverHandlers({ maxX: 10, maxY: 12, scale: 1.04 })}
+        {...unifiedTileTilt(mediaRef, { scale: 1.04 })}
       >
         <span className={s.stageBox} aria-hidden="true">
-          <SealedProductStill
-            className={s.stageMedia}
-            setCode={tile.setCode ?? "MTG"}
-            setName={tile.setName}
-            title={tile.fullName}
-            productLine={tile.productLine ?? "play_booster"}
-            modelKind={tile.physicalModelKind ?? "booster_pack"}
-            artUrl={tile.keyArtUrl ?? null}
-            packCount={tile.packEquivalentUnits ?? null}
-            soldOut={isSoldOut}
-            eager={eager}
-            onReady={onStillReady}
-          />
+          <span ref={mediaRef} className={s.stageMedia}>
+            <SealedProductStill
+              setCode={tile.setCode ?? "MTG"}
+              setName={tile.setName}
+              title={tile.fullName}
+              productLine={tile.productLine ?? "play_booster"}
+              modelKind={tile.physicalModelKind ?? "booster_pack"}
+              artUrl={tile.keyArtUrl ?? null}
+              packCount={tile.packEquivalentUnits ?? null}
+              soldOut={isSoldOut}
+              eager={eager}
+              onReady={onStillReady}
+            />
+          </span>
         </span>
         <span className={s.copy}>
           <span className={s.name}>

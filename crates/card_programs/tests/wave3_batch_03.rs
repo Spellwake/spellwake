@@ -794,7 +794,7 @@ fn goblin_marshal_etb_timestamp_order_resume_does_not_overflow() {
         program
             .triggered
             .iter()
-            .any(|t| matches!(t.condition.event, TriggerEvent::AnyOf(_))),
+            .any(|t| matches!(&*t.condition.event, TriggerEvent::AnyOf(_))),
         "expected Goblin Marshal to lower with TriggerEvent::AnyOf, got {:?}",
         program.triggered
     );
@@ -877,7 +877,7 @@ fn quantum_entanglement_etb_resolution_payment_resume_pay_and_decline() {
         program
             .triggered
             .iter()
-            .any(|t| matches!(t.condition.event, TriggerEvent::AnyOf(_))),
+            .any(|t| matches!(&*t.condition.event, TriggerEvent::AnyOf(_))),
         "expected Quantum Entanglement to lower with TriggerEvent::AnyOf, got {:?}",
         program.triggered
     );

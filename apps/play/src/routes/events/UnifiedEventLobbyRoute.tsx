@@ -21,7 +21,10 @@ import { ownerBearer, useAccountSummary, useDeckLibrary } from "../../data/accou
 import { readTableInvite } from "../../data/table-invite";
 import { filterFormatsByScope } from "../../data/formats";
 import { scryfallImage, toArtCropUrl } from "../../data/scryfall-images";
-import { formatPrintingTreatmentTags } from "../../cosmetics/card-foils";
+import {
+  formatPrintingTreatmentTags,
+  resolveBackFaceUrl,
+} from "../../cosmetics/card-foils";
 import type {
   FormatOption,
   HostPrizeAssetOption,
@@ -421,6 +424,12 @@ export function UnifiedEventLobbyRoute({
             const faceUrl = p.externalPrintingRef
               ? scryfallImage(p.externalPrintingRef, "normal")
               : null;
+            const backUrl = resolveBackFaceUrl({
+              backImageRef: p.backImageRef ?? null,
+              externalPrintingRef: p.externalPrintingRef ?? null,
+              layout: p.layout ?? null,
+              imageUrl: faceUrl,
+            });
             hostAssets.push({
               assetDefinitionId: c.assetDefinitionId,
               label: name,
@@ -429,11 +438,15 @@ export function UnifiedEventLobbyRoute({
               setCode,
               assetKind: "card",
               faceUrl,
+              backUrl,
               finish: p.finish,
+              collectorNumber: p.collectorNumber ?? null,
               layout: p.layout ?? null,
               typeLine: defTypeLineById.get(p.definitionId) ?? null,
               promoTypes: p.promoTypes ?? null,
+              frameEffects: p.frameEffects ?? null,
               borderColor: p.borderColor ?? null,
+              fullArt: Boolean(p.fullArt),
               squareCorners: Boolean(p.squareCorners),
             });
           }

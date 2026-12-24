@@ -64,18 +64,11 @@ import { CountdownPill } from "../../components/CountdownPill";
 import { SetBadge } from "../../components/SetBadge";
 import { StageEmpty } from "../../components/StageEmpty";
 import { TreatmentTagList } from "../../components/TreatmentTagList";
-import { SealedPreviewStage } from "../../components/stage/SealedPreviewStage";
 import { formatPrintingTreatmentTags } from "../../cosmetics/card-foils";
 import { scryfallImage } from "../../data/scryfall-images";
 import { COIN_ICON_SRC } from "../../lib/coin-asset";
-import {
-  CardZoomOverlay,
-  computeCardZoomOrigin,
-  computeZoomOrigin,
-  StageZoomOverlay,
-  type CardZoomCard,
-  type CardZoomOrigin,
-} from "../cards/CardZoomOverlay";
+import { toEventCardZoomCard } from "./event-card-inspection";
+import { EventMediaZoomOverlay, useOriginZoom } from "./EventMediaZoom";
 import {
   ChatAvatarTooltip,
   MessageConversation,
@@ -382,24 +375,7 @@ export function TableLobbyView({
   const [lendTarget, setLendTarget] = useState<TableParticipantPreview | null>(
     null,
   );
-  const openSealedZoom = (
-    el: HTMLElement,
-    pack: {
-      setCode: string;
-      setName: string;
-      title: string;
-      productLine: SealedProductLine;
-      modelKind: SealedProductModelKind;
-    },
-  ) => {
-    setZoomedSealed({
-      ...pack,
-      origin: computeZoomOrigin(el.getBoundingClientRect(), {
-        aspectRatio: 1,
-        maxWidth: 500,
-      }),
-    });
-  };
+  const zoom = useOriginZoom({ resetKey: table.id });
 
   const renderPackTile = (pack: (typeof packBreakdown.guaranteed)[number]) => (
     <div key={pack.key} className={s.lobbyPackCard}>
@@ -409,13 +385,17 @@ export function TableLobbyView({
         className={s.packStillButton}
         aria-label={`Inspect ${pack.title}`}
         onClick={(e) =>
-          openSealedZoom(e.currentTarget, {
-            setCode: pack.setCode,
-            setName: pack.setName,
-            title: pack.title,
-            productLine: pack.productLine,
-            modelKind: pack.modelKind,
-          })
+          zoom.openSealed(
+            {
+              setCode: pack.setCode,
+              setName: pack.setName,
+              title: pack.title,
+              productLine: pack.productLine,
+              modelKind: pack.modelKind,
+            },
+            e.currentTarget,
+            { sourceKey: `rules-pack:${pack.key}` },
+          )
         }
       >
         <SealedProductStill
@@ -433,22 +413,10 @@ export function TableLobbyView({
     </div>
   );
 
-  const [zoomedCard, setZoomedCard] = useState<{
-    card: CardZoomCard;
-    origin: CardZoomOrigin;
-  } | null>(null);
   const [reportTarget, setReportTarget] = useState<{
     accountId: string;
     username: string;
     surface: "lobby_seat" | "lobby_chat";
-  } | null>(null);
-  const [zoomedSealed, setZoomedSealed] = useState<{
-    setCode: string;
-    setName: string;
-    title: string;
-    productLine: SealedProductLine;
-    modelKind: SealedProductModelKind;
-    origin: CardZoomOrigin;
   } | null>(null);
   const autoStartedForEndMsRef = useRef<number | null>(null);
   const onStartRef = useRef(onStart);
@@ -536,14 +504,13 @@ export function TableLobbyView({
         !document.querySelector(
           'dialog[open],[role="menu"],[role="listbox"],[role="dialog"]',
         ) &&
-        !zoomedCard &&
-        !zoomedSealed
+        !zoom.isOpen
       )
         closePanel();
     };
     window.addEventListener("keydown", dismiss);
     return () => window.removeEventListener("keydown", dismiss);
-  }, [sideTab, zoomedCard, zoomedSealed]);
+  }, [sideTab, zoom.isOpen]);
   const fallback = useRef<string | null>(null);
   useEffect(() => {
     const bot = participants.find(
@@ -1361,17 +1328,17 @@ export function TableLobbyView({
                       aria-label={`Inspect ${pack.title}`}
                       title={`${pack.quantity}× ${pack.title} guaranteed per player`}
                       onClick={(e) => {
-                        setZoomedSealed({
-                          setCode: pack.setCode,
-                          setName: pack.setName,
-                          title: pack.title,
-                          productLine: pack.productLine,
-                          modelKind: pack.modelKind,
-                          origin: computeZoomOrigin(
-                            e.currentTarget.getBoundingClientRect(),
-                            { aspectRatio: 1, maxWidth: 500 },
-                          ),
-                        });
+                        zoom.openSealed(
+                          {
+                            setCode: pack.setCode,
+                            setName: pack.setName,
+                            title: pack.title,
+                            productLine: pack.productLine,
+                            modelKind: pack.modelKind,
+                          },
+                          e.currentTarget,
+                          { sourceKey: `dock-guaranteed:${pack.key}` },
+                        );
                       }}
                     >
                       <SealedProductStill
@@ -1399,17 +1366,17 @@ export function TableLobbyView({
                       aria-label={`Inspect ${pack.title}`}
                       title={`${pack.quantity}× ${pack.title} in shuffled pool`}
                       onClick={(e) => {
-                        setZoomedSealed({
-                          setCode: pack.setCode,
-                          setName: pack.setName,
-                          title: pack.title,
-                          productLine: pack.productLine,
-                          modelKind: pack.modelKind,
-                          origin: computeZoomOrigin(
-                            e.currentTarget.getBoundingClientRect(),
-                            { aspectRatio: 1, maxWidth: 500 },
-                          ),
-                        });
+                        zoom.openSealed(
+                          {
+                            setCode: pack.setCode,
+                            setName: pack.setName,
+                            title: pack.title,
+                            productLine: pack.productLine,
+                            modelKind: pack.modelKind,
+                          },
+                          e.currentTarget,
+                          { sourceKey: `dock-random:${pack.key}` },
+                        );
                       }}
                     >
                       <SealedProductStill
@@ -1676,7 +1643,19 @@ export function TableLobbyView({
                 type="button"
                 className={c.product}
                 aria-label={"Zoom " + singlePack.title}
-                onClick={(e) => openSealedZoom(e.currentTarget, singlePack)}
+                onClick={(e) =>
+                  zoom.openSealed(
+                    {
+                      setCode: singlePack.setCode,
+                      setName: singlePack.setName,
+                      title: singlePack.title,
+                      productLine: singlePack.productLine,
+                      modelKind: singlePack.modelKind,
+                    },
+                    e.currentTarget,
+                    { sourceKey: `panel-pack:${singlePack.key}` },
+                  )
+                }
               >
                 <SealedProductStill
                   setCode={singlePack.setCode}
@@ -1991,21 +1970,30 @@ export function TableLobbyView({
                                   className={s.lobbyPrizeThumbBtn}
                                   aria-label={`Inspect ${slot.label}`}
                                   onClick={(e) => {
-                                    setZoomedCard({
-                                      card: {
-                                        url: faceUrl,
+                                    zoom.openCard(
+                                      toEventCardZoomCard({
                                         name: slot.label,
+                                        faceUrl,
+                                        backUrl: slot.backImageRef ?? null,
+                                        externalPrintingRef:
+                                          slot.externalPrintingRef ?? null,
                                         finish: slot.finish,
                                         setCode: slot.setCode,
+                                        collectorNumber:
+                                          slot.collectorNumber ?? null,
+                                        layout: slot.layout ?? null,
+                                        typeLine: slot.typeLine ?? null,
+                                        oracleText: slot.oracleText ?? null,
+                                        serialNumber: slot.serialNumber ?? null,
                                         promoTypes: slot.promoTypes,
-                                        borderColor:
-                                          slot.borderColor as CardZoomCard["borderColor"],
+                                        frameEffects: slot.frameEffects,
+                                        borderColor: slot.borderColor,
+                                        fullArt: slot.fullArt,
                                         squareCorners: slot.squareCorners,
-                                      },
-                                      origin: computeCardZoomOrigin(
-                                        e.currentTarget.getBoundingClientRect(),
-                                      ),
-                                    });
+                                      }),
+                                      e.currentTarget,
+                                      { sourceKey: `prize-card:${slot.id}` },
+                                    );
                                   }}
                                 >
                                   <img
@@ -2023,13 +2011,17 @@ export function TableLobbyView({
                                   className={s.lobbyPrizeThumbBtn}
                                   aria-label={`Inspect ${slot.label}`}
                                   onClick={(e) =>
-                                    openSealedZoom(e.currentTarget, {
-                                      setCode: slot.setCode!,
-                                      setName: slot.setName ?? slot.label,
-                                      title: slot.label,
-                                      productLine: sealedLine,
-                                      modelKind: sealedModel,
-                                    })
+                                    zoom.openSealed(
+                                      {
+                                        setCode: slot.setCode!,
+                                        setName: slot.setName ?? slot.label,
+                                        title: slot.label,
+                                        productLine: sealedLine,
+                                        modelKind: sealedModel,
+                                      },
+                                      e.currentTarget,
+                                      { sourceKey: `prize-sealed:${slot.id}` },
+                                    )
                                   }
                                 >
                                   <SealedProductStill
@@ -2216,29 +2208,7 @@ export function TableLobbyView({
         />
       )}
 
-      <CardZoomOverlay
-        card={zoomedCard?.card ?? null}
-        origin={zoomedCard?.origin ?? null}
-        onClose={() => setZoomedCard(null)}
-      />
-
-      {zoomedSealed && (
-        <StageZoomOverlay
-          isOpen
-          onClose={() => setZoomedSealed(null)}
-          ariaLabel={zoomedSealed.title}
-          origin={zoomedSealed.origin}
-        >
-          <SealedPreviewStage
-            setCode={zoomedSealed.setCode}
-            setName={zoomedSealed.setName}
-            title={zoomedSealed.title}
-            productLine={zoomedSealed.productLine}
-            modelKind={zoomedSealed.modelKind}
-            interactive
-          />
-        </StageZoomOverlay>
-      )}
+      <EventMediaZoomOverlay zoom={zoom} />
     </section>
   );
 }

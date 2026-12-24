@@ -70,14 +70,14 @@ fn lord(v: &CreatureTypeVocabulary) -> Program {
         3.into(),
         subtypes(v, &["Elf"]),
     );
-    p.continuous = Some(StaticContinuousAbility::Battlefield {
+    p.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(1),
         selector: selector(v, "Elf"),
         parts: StaticParts(vec![StaticPart::ModifyPT(NumericPair {
             power: NumericExpression::Literal(1.into()),
             toughness: NumericExpression::Literal(1.into()),
         })]),
-    });
+    }));
     p
 }
 fn peers(v: &CreatureTypeVocabulary) -> Vec<SeedCard> {
@@ -132,7 +132,7 @@ fn type_line_and_printed_selector_change_together_then_restore_on_expiry() {
     );
     assert_eq!(current.defined.creature_subtypes, subtypes(&v, &["Elf"]));
     let Some(StaticContinuousAbility::Battlefield { selector, .. }) =
-        current.printed_text.continuous
+        current.printed_text.continuous.as_deref()
     else {
         panic!("ordinary static fixture");
     };
@@ -450,7 +450,7 @@ fn rewritten_static_type_and_count_operands_feed_the_existing_later_layers() {
     );
     let mut counted = selector(&v, "Elf");
     counted.exclude_source = false;
-    source.continuous = Some(StaticContinuousAbility::Battlefield {
+    source.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(1),
         selector: PermanentSelector {
             required_supertypes: std::collections::BTreeSet::new(),
@@ -473,7 +473,7 @@ fn rewritten_static_type_and_count_operands_feed_the_existing_later_layers() {
                 toughness: NumericExpression::count(counted),
             }),
         ]),
-    });
+    }));
     let game = world(
         v.clone(),
         vec![
@@ -520,16 +520,16 @@ fn rewritten_static_type_and_count_operands_feed_the_existing_later_layers() {
 fn same_layer_dependencies_use_rewritten_static_selectors_and_substitution_operands() {
     let v = vocabulary();
     let mut rewritten = Program::artifact(None, vec![]);
-    rewritten.continuous = Some(StaticContinuousAbility::Battlefield {
+    rewritten.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(1),
         selector: selector(&v, "Elf"),
         parts: StaticParts(vec![StaticPart::Text(CreatureTypeTextChange {
             from: kind(&v, "Elf"),
             to: kind(&v, "Goblin"),
         })]),
-    });
+    }));
     let mut rewriter = Program::artifact(None, vec![]);
-    rewriter.continuous = Some(StaticContinuousAbility::Battlefield {
+    rewriter.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(1),
         selector: PermanentSelector {
             required_supertypes: std::collections::BTreeSet::new(),
@@ -542,7 +542,7 @@ fn same_layer_dependencies_use_rewritten_static_selectors_and_substitution_opera
             from: kind(&v, "Elf"),
             to: kind(&v, "Vampire"),
         })]),
-    });
+    }));
     let game = world(
         v.clone(),
         vec![
@@ -571,7 +571,7 @@ fn same_layer_dependencies_use_rewritten_static_selectors_and_substitution_opera
     );
     let StaticContinuousAbility::Battlefield {
         selector, parts, ..
-    } = current(&game, object(&game, 1))
+    } = *current(&game, object(&game, 1))
         .printed_text
         .continuous
         .unwrap()
@@ -594,7 +594,7 @@ fn text_changes_update_later_operands_without_reselecting_an_earlier_started_eff
     let mut p = Program::artifact(None, vec![]);
     let mut counted = selector(&v, "Elf");
     counted.exclude_source = false;
-    p.continuous = Some(StaticContinuousAbility::Battlefield {
+    p.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(1),
         selector: counted.clone(),
         parts: StaticParts(vec![
@@ -604,7 +604,7 @@ fn text_changes_update_later_operands_without_reselecting_an_earlier_started_eff
                 toughness: NumericExpression::count(counted),
             }),
         ]),
-    });
+    }));
     let game = world(
         v.clone(),
         vec![

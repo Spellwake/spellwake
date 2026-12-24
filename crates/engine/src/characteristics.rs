@@ -2649,7 +2649,7 @@ impl CharacteristicState {
                                     || card
                                         .base_program(programs)
                                         .and_then(crate::program::Program::permanent)
-                                        .and_then(|perm| perm.attachment)
+                                        .and_then(|perm| perm.attachment.as_ref())
                                         .is_some_and(|kind| {
                                             matches!(
                                                 kind,

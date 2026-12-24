@@ -185,22 +185,6 @@ export const packQtyBadge = style({
   textAlign: "center",
   whiteSpace: "nowrap",
 });
-export const wrapperSlot = style({
-  position: "relative",
-  width: "212px",
-  height: "240px",
-  maxWidth: "100%",
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "center",
-  transform:
-    "perspective(780px) rotateX(var(--sw-tilt-x, 0deg)) rotateY(var(--sw-tilt-y, 0deg)) scale(var(--sw-tilt-scale, 1))",
-  transition: "transform 160ms cubic-bezier(0.22, 1, 0.36, 1)",
-  selectors: {
-    [phone]: { height: "200px" },
-    "&:hover": { willChange: "transform" },
-  },
-});
 export const setName = style({
   margin: "14px 0 0",
   font: `22px/1.2 ${shellTokens.serif}`,

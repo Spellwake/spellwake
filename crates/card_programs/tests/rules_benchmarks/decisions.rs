@@ -846,7 +846,7 @@ impl BenchmarkSession {
                                             .triggered
                                             .iter()
                                             .find(|t| t.id == wi.definition)
-                                            .and_then(|t| match &t.condition.event {
+                                            .and_then(|t| match &*t.condition.event {
                                                 spellwake_engine::program::TriggerEvent::CountersChanged {
                                                     kind:
                                                         spellwake_engine::program::CounterTriggerKind::SagaChapter(
@@ -871,7 +871,7 @@ impl BenchmarkSession {
                                                     .flat_map(|b| b.triggered.iter()),
                                             )
                                             .find(|t| t.id == wi.definition)
-                                            .and_then(|t| match &t.condition.event {
+                                            .and_then(|t| match &*t.condition.event {
                                                 spellwake_engine::program::TriggerEvent::CountersChanged {
                                                     kind:
                                                         spellwake_engine::program::CounterTriggerKind::SagaChapter(
@@ -2803,7 +2803,8 @@ impl BenchmarkSession {
                         for rule in view
                             .printed_text
                             .continuous
-                            .iter()
+                            .as_deref()
+                            .into_iter()
                             .chain(view.printed_text.additional_battlefield_abilities.iter())
                         {
                             match rule {
@@ -2983,7 +2984,7 @@ impl BenchmarkSession {
                         .and_then(|oid| self.game.execution().copiable_program(oid))
                         .is_some_and(|p| match &p.kind {
                             ProgramKind::Spell(s) => matches!(
-                                s.body.target,
+                                *s.body.target,
                                 BodyTarget::SpellOrPermanent { .. }
                                     | BodyTarget::Object { .. }
                                     | BodyTarget::AnyTarget(_)

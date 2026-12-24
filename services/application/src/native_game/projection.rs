@@ -14,7 +14,7 @@ use spellwake_engine::{
     mana::ManaType,
     object_identity::{GameObject, ObjectId, ObjectZone},
     occurrence::{ExecutionBindings, WaitingInstance},
-    priority::PriorityPhase,
+    priority::{PriorityPhase, SeatId},
     program::ExecutableBody,
     stack_window::{StackEntry, StackKind, WindowPhase},
     token::TokenEntryPreview,
@@ -563,6 +563,7 @@ impl NativeScope<'_> {
             display,
             objects: vec![],
             visible: BTreeSet::new(),
+            commander_exposed: BTreeSet::new(),
             known: vec![],
             ordered: vec![],
             abilities: vec![],
@@ -870,6 +871,7 @@ struct Projection<'a, 's> {
     display: &'a dyn NativeDisplaySource,
     objects: Vec<PlayerObject>,
     visible: BTreeSet<ObjectId>,
+    commander_exposed: BTreeSet<ObjectId>,
     known: Vec<PlayerHandle>,
     ordered: Vec<PlayerHandle>,
     abilities: Vec<PlayerAbilityBinding>,
@@ -1049,10 +1051,9 @@ impl Projection<'_, '_> {
             });
             let mut other_commander_damage = Vec::new();
             let mut counted = BTreeSet::new();
-            for card in cards
-                .physical_objects()
-                .filter(|card| card.owner() == native && !self.visible.contains(&card.id()))
-            {
+            for card in cards.physical_objects().filter(|card| {
+                card.owner() == native && !self.commander_exposed.contains(&card.id())
+            }) {
                 let Some(id) = card.card_id() else { continue };
                 let Some(record) = source.execution().commander_record(id) else {
                     continue;
@@ -1800,6 +1801,11 @@ impl Projection<'_, '_> {
         };
         let handle = self.issue(NativeReference::Object(id))?;
         let mut abilities = vec![];
+        let emit_ability_stable_key = allow_ability_stable_key(
+            physical.zone(),
+            self.scope.binding.actor,
+            self.spectator.is_some(),
+        );
         if foretold.is_none() && exiled_face_down_viewer.is_none() {
             let effective_list = source.execution().effective_abilities(
                 &self.evaluated,
@@ -1855,11 +1861,13 @@ impl Projection<'_, '_> {
                     cast_mana: Vec::new(),
                     power_up_cost,
                     exhausted: effective.exhausted,
-                    stable_key: Some(ability_stable_key(
-                        self.scope.binding.public_basis.game_id,
-                        self.scope.binding.viewer,
-                        reference,
-                    )),
+                    stable_key: emit_ability_stable_key.then(|| {
+                        ability_stable_key(
+                            self.scope.binding.public_basis.game_id,
+                            self.scope.binding.viewer,
+                            reference,
+                        )
+                    }),
                     handle: issued,
                     kind,
                     label,
@@ -2176,31 +2184,36 @@ impl Projection<'_, '_> {
                 .as_ref()
                 .map(|value| value.base.toughness.clone()),
         };
-        let commander = physical
-            .card_id()
-            .and_then(|id| source.execution().commander_record(id))
-            .map(|record| {
-                let combat_damage = record
-                    .combat_damage()
-                    .iter()
-                    .map(|(&seat, amount)| {
-                        Ok(PlayerCommanderDamage {
-                            loss_threshold: source
-                                .execution()
-                                .commander_damage_threshold()
-                                .map(quantity)
-                                .transpose()?,
-                            seat_id: self.app_seat(seat)?,
-                            amount: quantity(amount)?,
+        let commander = if allow_commander_metadata(may_look, physical.zone()) {
+            self.commander_exposed.insert(id);
+            physical
+                .card_id()
+                .and_then(|id| source.execution().commander_record(id))
+                .map(|record| {
+                    let combat_damage = record
+                        .combat_damage()
+                        .iter()
+                        .map(|(&seat, amount)| {
+                            Ok(PlayerCommanderDamage {
+                                loss_threshold: source
+                                    .execution()
+                                    .commander_damage_threshold()
+                                    .map(quantity)
+                                    .transpose()?,
+                                seat_id: self.app_seat(seat)?,
+                                amount: quantity(amount)?,
+                            })
                         })
+                        .collect::<Result<_, NativeProjectionError>>()?;
+                    Ok::<_, NativeProjectionError>(PlayerCommanderView {
+                        command_zone_casts: quantity(record.command_zone_casts())?,
+                        combat_damage,
                     })
-                    .collect::<Result<_, NativeProjectionError>>()?;
-                Ok::<_, NativeProjectionError>(PlayerCommanderView {
-                    command_zone_casts: quantity(record.command_zone_casts())?,
-                    combat_damage,
                 })
-            })
-            .transpose()?;
+                .transpose()?
+        } else {
+            None
+        };
         let adventure_face = if may_look {
             source
                 .execution()
@@ -2391,10 +2404,17 @@ impl Projection<'_, '_> {
                         if snap.face_down().is_none() =>
                     {
                         if let Some(card_id) = snap.card_id() {
-                            let cards = source.execution().window().cards();
+                            let execution = source.execution();
+                            let cards = execution.window().cards();
                             let current_id = self.visible.iter().copied().find(|&vid| {
                                 cards.get(vid).is_some_and(|obj| {
-                                    obj.face_down().is_none() && obj.card_id() == Some(card_id)
+                                    obj.card_id() == Some(card_id)
+                                        && allow_stack_source_card_id_fallback(
+                                            obj.zone(),
+                                            obj.face_down().is_some(),
+                                            execution.foretold_on(vid).is_some(),
+                                            execution.face_down_exile_viewer(vid).is_some(),
+                                        )
                                 })
                             });
                             current_id.map(|id| self.visible_object(id)).transpose()?
@@ -3257,6 +3277,54 @@ pub(super) fn project_mana_predicate(
     })
 }
 
+/// Only link a stack ability's `source_object` fallback across zones when the
+/// destination is a public non-shuffled zone and not concealed face-down.
+fn allow_stack_source_card_id_fallback(
+    zone: ObjectZone,
+    face_down: bool,
+    foretold: bool,
+    exiled_face_down: bool,
+) -> bool {
+    !face_down
+        && !foretold
+        && !exiled_face_down
+        && matches!(
+            zone,
+            ObjectZone::Battlefield
+                | ObjectZone::Stack
+                | ObjectZone::Graveyard(_)
+                | ObjectZone::Exile
+                | ObjectZone::Command
+        )
+}
+
+/// Only emit an `ObjectId`-derived ability stable key when the object is in a
+/// zone where `ObjectId` cannot survive a shuffle or concealment boundary.
+fn allow_ability_stable_key(zone: ObjectZone, viewer_actor: SeatId, spectator: bool) -> bool {
+    match zone {
+        ObjectZone::Battlefield
+        | ObjectZone::Stack
+        | ObjectZone::Graveyard(_)
+        | ObjectZone::Exile
+        | ObjectZone::Command => true,
+        ObjectZone::Hand(owner) => !spectator && owner == viewer_actor,
+        ObjectZone::Library(_)
+        | ObjectZone::Ante
+        | ObjectZone::OutsideTheGame(_)
+        | ObjectZone::AbsolutelyRemovedFromTheFreakingGameForever => false,
+    }
+}
+
+/// Only expose commander metadata when the viewer may look at the card or the
+/// card is on a public commander-status zone (Battlefield, Stack, Command).
+fn allow_commander_metadata(may_look: bool, zone: ObjectZone) -> bool {
+    may_look
+        || matches!(
+            zone,
+            ObjectZone::Battlefield | ObjectZone::Stack | ObjectZone::Command
+        )
+}
+
 fn ability_stable_key(game_id: Uuid, viewer: Uuid, reference: NativeReference) -> String {
     use sha2::{Digest, Sha256};
     let mut hasher = Sha256::new();
@@ -3359,5 +3427,103 @@ mod counter_tests {
         for (row, expected) in rows.iter().zip(&amounts[1..]) {
             assert_eq!(row.count.as_rules_integer(), expected);
         }
+    }
+
+    #[test]
+    fn hidden_information_projection_guards_prevent_cross_shuffle_and_concealed_exile_leaks() {
+        use super::{
+            allow_ability_stable_key, allow_commander_metadata, allow_stack_source_card_id_fallback,
+        };
+        use spellwake_engine::object_identity::ObjectZone;
+        use spellwake_engine::priority::SeatId;
+
+        let seat_a = SeatId(0);
+        let seat_b = SeatId(1);
+
+        // 1. Stack ability source fallback must never match concealed face-down exile,
+        // foretold cards, face-down permanents, libraries, or hands.
+        assert!(!allow_stack_source_card_id_fallback(
+            ObjectZone::Exile,
+            false,
+            true,
+            false
+        ));
+        assert!(!allow_stack_source_card_id_fallback(
+            ObjectZone::Exile,
+            false,
+            false,
+            true
+        ));
+        assert!(!allow_stack_source_card_id_fallback(
+            ObjectZone::Battlefield,
+            true,
+            false,
+            false
+        ));
+        assert!(!allow_stack_source_card_id_fallback(
+            ObjectZone::Library(seat_a),
+            false,
+            false,
+            false
+        ));
+        assert!(!allow_stack_source_card_id_fallback(
+            ObjectZone::Hand(seat_a),
+            false,
+            false,
+            false
+        ));
+        assert!(allow_stack_source_card_id_fallback(
+            ObjectZone::Graveyard(seat_a),
+            false,
+            false,
+            false
+        ));
+        assert!(allow_stack_source_card_id_fallback(
+            ObjectZone::Exile,
+            false,
+            false,
+            false
+        ));
+
+        // 2. ObjectId-derived ability stable keys must never be emitted for libraries
+        // (shuffle keeps ObjectId) or concealed/opponent hands or spectator hands.
+        assert!(!allow_ability_stable_key(
+            ObjectZone::Library(seat_a),
+            seat_a,
+            false
+        ));
+        assert!(!allow_ability_stable_key(
+            ObjectZone::Hand(seat_b),
+            seat_a,
+            false
+        ));
+        assert!(!allow_ability_stable_key(
+            ObjectZone::Hand(seat_a),
+            seat_a,
+            true
+        ));
+        assert!(allow_ability_stable_key(
+            ObjectZone::Hand(seat_a),
+            seat_a,
+            false
+        ));
+        assert!(allow_ability_stable_key(
+            ObjectZone::Battlefield,
+            seat_a,
+            true
+        ));
+
+        // 3. Commander metadata must never leak on concealed face-down exiled cards,
+        // while remaining public on Battlefield, Stack, and Command (CR 903.3).
+        assert!(!allow_commander_metadata(false, ObjectZone::Exile));
+        assert!(!allow_commander_metadata(
+            false,
+            ObjectZone::Library(seat_a)
+        ));
+        assert!(!allow_commander_metadata(false, ObjectZone::Hand(seat_b)));
+        assert!(allow_commander_metadata(true, ObjectZone::Exile));
+        assert!(allow_commander_metadata(false, ObjectZone::Battlefield));
+        assert!(allow_commander_metadata(false, ObjectZone::Stack));
+        assert!(allow_commander_metadata(false, ObjectZone::Command));
     }
 }

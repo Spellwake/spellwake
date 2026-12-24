@@ -12465,9 +12465,9 @@ pub(crate) fn lower_filter_to_permanent_selector(
                 kind: Some(kind),
             } if matches!(by, None | Some(v2::PlayerRef::You)) && *kind != v2::CounterKind::Any => {
                 let ck = lower_counter_kind(kind)?;
-                let mut extra = match sel.extra_filter {
+                let mut extra = match sel.extra_filter.as_deref() {
                     None => ObjectClause::any(),
-                    Some(EngineObjectFilter::Clause(c)) => c,
+                    Some(EngineObjectFilter::Clause(c)) => *c,
                     _ => {
                         return Err(LoweringError::Unsupported(
                             "v2:selector:unsupported-predicate",
@@ -12486,7 +12486,7 @@ pub(crate) fn lower_filter_to_permanent_selector(
                         by_controller: matches!(by, Some(v2::PlayerRef::You)),
                     },
                 );
-                sel.extra_filter = Some(EngineObjectFilter::Clause(extra));
+                sel.extra_filter = Some(Box::new(EngineObjectFilter::Clause(extra)));
             }
             v2::FilterPredicate::ManaValueOfChosenQuality => {
                 sel.extra_flags = sel
@@ -12509,9 +12509,9 @@ pub(crate) fn lower_filter_to_permanent_selector(
             v2::FilterPredicate::AttackedLastTurn(
                 None | Some(v2::PlayerRef::ItsController | v2::PlayerRef::ThatPlayer),
             ) => {
-                let mut extra = match sel.extra_filter {
+                let mut extra = match sel.extra_filter.as_deref() {
                     None => ObjectClause::any(),
-                    Some(EngineObjectFilter::Clause(c)) => c,
+                    Some(EngineObjectFilter::Clause(c)) => *c,
                     _ => {
                         return Err(LoweringError::Unsupported(
                             "v2:selector:unsupported-predicate",
@@ -12526,7 +12526,7 @@ pub(crate) fn lower_filter_to_permanent_selector(
                 extra.turn_history = Some(
                     spellwake_engine::program::ObjectTurnHistory::AttackedDuringControllersLastTurn,
                 );
-                sel.extra_filter = Some(EngineObjectFilter::Clause(extra));
+                sel.extra_filter = Some(Box::new(EngineObjectFilter::Clause(extra)));
             }
             v2::FilterPredicate::SharesPropertyWith {
                 property:
@@ -12544,9 +12544,9 @@ pub(crate) fn lower_filter_to_permanent_selector(
                 )
             ) =>
             {
-                let mut extra = match sel.extra_filter {
+                let mut extra = match sel.extra_filter.as_deref() {
                     None => ObjectClause::any(),
-                    Some(EngineObjectFilter::Clause(c)) => c,
+                    Some(EngineObjectFilter::Clause(c)) => *c,
                     _ => {
                         return Err(LoweringError::Unsupported(
                             "v2:selector:unsupported-predicate",
@@ -12577,7 +12577,7 @@ pub(crate) fn lower_filter_to_permanent_selector(
                         negated: *negated,
                         match_all: false,
                     });
-                sel.extra_filter = Some(EngineObjectFilter::Clause(extra));
+                sel.extra_filter = Some(Box::new(EngineObjectFilter::Clause(extra)));
             }
             v2::FilterPredicate::SharesPropertyWith {
                 property: v2::SharedProperty::Color,
@@ -12600,9 +12600,9 @@ pub(crate) fn lower_filter_to_permanent_selector(
                     }) | v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatCard)
                 )) =>
             {
-                let mut extra = match sel.extra_filter {
+                let mut extra = match sel.extra_filter.as_deref() {
                     None => ObjectClause::any(),
-                    Some(EngineObjectFilter::Clause(c)) => c,
+                    Some(EngineObjectFilter::Clause(c)) => *c,
                     _ => {
                         return Err(LoweringError::Unsupported(
                             "v2:selector:unsupported-predicate",
@@ -12622,15 +12622,15 @@ pub(crate) fn lower_filter_to_permanent_selector(
                         negated: false,
                         match_all: false,
                     });
-                sel.extra_filter = Some(EngineObjectFilter::Clause(extra));
+                sel.extra_filter = Some(Box::new(EngineObjectFilter::Clause(extra)));
             }
             v2::FilterPredicate::GreatestStat {
                 stat: ast::StatKind::ManaValue,
                 scope,
             } if scope.is_empty() => {
-                let mut extra = match sel.extra_filter {
+                let mut extra = match sel.extra_filter.as_deref() {
                     None => ObjectClause::any(),
-                    Some(EngineObjectFilter::Clause(c)) => c,
+                    Some(EngineObjectFilter::Clause(c)) => *c,
                     _ => {
                         return Err(LoweringError::Unsupported(
                             "v2:selector:unsupported-predicate",
@@ -12654,7 +12654,7 @@ pub(crate) fn lower_filter_to_permanent_selector(
                     } else {
                         ObjectFilterFlags::GREATEST_STAT_GLOBAL
                     });
-                sel.extra_filter = Some(EngineObjectFilter::Clause(extra));
+                sel.extra_filter = Some(Box::new(EngineObjectFilter::Clause(extra)));
             }
             v2::FilterPredicate::ManaValueParity { odd: false } => {
                 sel.extra_flags = sel.extra_flags.union(ObjectFilterFlags::EVEN_MANA_VALUE);

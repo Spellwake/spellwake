@@ -1416,13 +1416,13 @@ fn projected_current_control_counters_damage_tap_and_copy_use_actual_native_owne
     target.land_subtypes.insert(LandType::Forest);
     target.supertypes = BTreeSet::from([Supertype::Basic, Supertype::Legendary]);
     target.color_indicator = Some(BTreeSet::from([Color::Blue]));
-    target.continuous = Some(StaticContinuousAbility::Battlefield {
+    target.continuous = Some(Box::new(StaticContinuousAbility::Battlefield {
         id: StaticAbilityId(9),
         selector: PermanentSelector::default(),
         parts: StaticParts(vec![StaticPart::Abilities(AbilityChange::grant_keywords(
             [KeywordAbility::Haste, KeywordAbility::Vigilance],
         ))]),
-    });
+    }));
     target.triggered = vec![TriggeredAbility {
         id: TriggeredAbilityId(8),
         condition: spellwake_engine::program::TriggerSpec::becomes_tapped(

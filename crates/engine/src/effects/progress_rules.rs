@@ -1202,6 +1202,7 @@ impl EffectWindow {
                     let view = evaluated.get(card.id())?;
                     let is_aura = matches!(
                         view.attachment_kind
+                            .clone()
                             .or_else(|| self.attachment_kind(card.id())),
                         Some(crate::attachment::AttachmentKind::Aura(_))
                     );
@@ -1746,7 +1747,7 @@ impl EffectWindow {
                 // battlefield creature), the Aura token isn't created at all.
                 let aura_blocked = if let Some((program, _)) = &donor_program
                     && let Some(crate::attachment::AttachmentKind::Aura(enchant)) =
-                        program.permanent().and_then(|p| p.attachment)
+                        program.permanent().and_then(|p| p.attachment.as_ref())
                     && !(copy.replace_types
                         && !copy.extra_types.is_empty()
                         && !copy.extra_types.contains(&CardType::Enchantment))
@@ -1760,7 +1761,7 @@ impl EffectWindow {
                     let evaluated = self.evaluated_characteristics()?;
                     !hosts.iter().any(|&host| {
                         self.enchant_permits(
-                            enchant,
+                            **enchant,
                             TargetRef::Object(host),
                             entry.controller(),
                             &evaluated,
@@ -1857,7 +1858,7 @@ impl EffectWindow {
                 {
                     program.triggered.retain(|t| {
                         !matches!(
-                            t.condition.event,
+                            &*t.condition.event,
                             crate::program::TriggerEvent::Keyword(
                                 crate::program::TriggerKeywordEvent::Soulbond { .. }
                             )
@@ -2022,7 +2023,7 @@ impl EffectWindow {
                             ))
                         )
                     };
-                    if program.continuous.as_ref().is_some_and(is_pt_cda) {
+                    if program.continuous.as_deref().is_some_and(is_pt_cda) {
                         program.continuous = None;
                     }
                     program
@@ -2184,7 +2185,8 @@ impl EffectWindow {
                 for extra_stat in extra_static {
                     let next = program
                         .continuous
-                        .iter()
+                        .as_deref()
+                        .into_iter()
                         .chain(&program.additional_battlefield_abilities)
                         .try_fold(0_u64, |candidate, ab| {
                             ab.id().0.checked_add(1).map(|n| n.max(candidate))
@@ -2575,7 +2577,7 @@ impl EffectWindow {
                     .chain(bound_extra.iter())
                     .any(|spec| {
                         matches!(
-                            spec.event,
+                            *spec.event,
                             crate::program::TriggerEvent::StatusChanged {
                                 kind: crate::program::StatusTriggerKind::Regenerated,
                                 ..
@@ -2891,7 +2893,7 @@ impl EffectWindow {
             // CR 608.2h: Delayed triggered abilities whose body does not declare its own target
             // cannot resolve parent-resolution values (`TargetObject` stats, `ResolutionX`, etc.)
             // once the creating spell/ability leaves the stack. Snapshot those values at creation.
-            if matches!(materialized_body.target, crate::program::BodyTarget::None) {
+            if matches!(*materialized_body.target, crate::program::BodyTarget::None) {
                 self.materialize_resolving_values_in_body(
                     entry.controller(),
                     &mut materialized_body,
@@ -4479,7 +4481,8 @@ impl EffectWindow {
         }
         program
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(program.additional_battlefield_abilities.iter())
             .any(|ab| {
                 let crate::characteristics::StaticContinuousAbility::Modifier {
@@ -4521,7 +4524,8 @@ impl EffectWindow {
     ) -> bool {
         program
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(program.additional_battlefield_abilities.iter())
             .any(|ab| {
                 let crate::characteristics::StaticContinuousAbility::Modifier {

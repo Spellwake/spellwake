@@ -804,7 +804,8 @@ impl EffectWindow {
         let has_rule = card
             .printed_text
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(&card.printed_text.additional_battlefield_abilities)
             .any(|ab| {
                 matches!(
@@ -895,7 +896,8 @@ impl EffectWindow {
             || !obj
                 .printed_text
                 .continuous
-                .iter()
+                .as_deref()
+                .into_iter()
                 .chain(&obj.printed_text.additional_battlefield_abilities)
                 .any(|ab| {
                     matches!(
@@ -966,7 +968,8 @@ impl EffectWindow {
             .ok_or(EffectError::InvalidCastResource)?;
         let constraint = prog
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(&prog.additional_battlefield_abilities)
             .find_map(|ab| match ab {
                 crate::characteristics::StaticContinuousAbility::Companion {
@@ -1122,7 +1125,8 @@ impl EffectWindow {
         let has_companion = comp
             .printed_text
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(&comp.printed_text.additional_battlefield_abilities)
             .any(|ab| {
                 matches!(

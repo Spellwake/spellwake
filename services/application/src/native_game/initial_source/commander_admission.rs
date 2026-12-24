@@ -245,7 +245,7 @@ impl CommanderRelease {
             if entry.section.as_str() == "companion" {
                 if quantity != 1 || companion.is_some() || !source.registry.resolve(&oracle).is_some_and(|p| {
                     let program = p.program();
-                    program.continuous.iter().chain(&program.additional_battlefield_abilities).any(|a| matches!(a, spellwake_engine::characteristics::StaticContinuousAbility::Companion { .. }))
+                    program.continuous.as_deref().into_iter().chain(&program.additional_battlefield_abilities).any(|a| matches!(a, spellwake_engine::characteristics::StaticContinuousAbility::Companion { .. }))
                 }) {
                     return false;
                 }

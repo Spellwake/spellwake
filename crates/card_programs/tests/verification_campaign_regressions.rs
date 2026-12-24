@@ -2315,7 +2315,7 @@ fn mythos_of_illuna_preserves_rg_granted_fight_trigger_in_instead_branch() {
         let is_multi_target = matches!(
             &mythos.kind,
             spellwake_engine::program::ProgramKind::Spell(sp)
-                if matches!(sp.body.target, spellwake_engine::program::BodyTarget::MultiTarget(_))
+                if matches!(*sp.body.target, spellwake_engine::program::BodyTarget::MultiTarget(_))
         );
         let mythos_target_dbg = match &mythos.kind {
             spellwake_engine::program::ProgramKind::Spell(sp) => format!("{:?}", sp.body.target),

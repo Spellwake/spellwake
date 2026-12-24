@@ -163,7 +163,7 @@ fn all_real_madness_cards_discard_then_pay_the_printed_price_and_resolve() {
         let target = match &bound.instruction.kind {
             ProgramKind::Spell(s)
                 if matches!(
-                    s.body.target,
+                    *s.body.target,
                     BodyTarget::Spell {
                         include_abilities: false,
                         ..
@@ -172,7 +172,7 @@ fn all_real_madness_cards_discard_then_pay_the_printed_price_and_resolve() {
             {
                 Some(TargetRef::Stack(original_entry))
             }
-            ProgramKind::Spell(s) if s.body.target == BodyTarget::SINGLE_CREATURE => {
+            ProgramKind::Spell(s) if *s.body.target == BodyTarget::SINGLE_CREATURE => {
                 Some(TargetRef::Object(obj(&pending, 4)))
             }
             _ => None,

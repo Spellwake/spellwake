@@ -475,7 +475,8 @@ impl EffectWindow {
             for ab in perm
                 .printed_text
                 .continuous
-                .iter()
+                .as_deref()
+                .into_iter()
                 .chain(&perm.printed_text.additional_battlefield_abilities)
             {
                 let id = ab.id();
@@ -874,12 +875,12 @@ impl EffectWindow {
         let program = source.base_program(&self.programs);
         let aura_or_equipment = program.is_some_and(|program| {
             (matches!(
-                program.permanent().and_then(|p| p.attachment),
+                program.permanent().and_then(|p| p.attachment.as_ref()),
                 Some(crate::attachment::AttachmentKind::Aura(_))
             ) && current_spell.has_type(CardType::Enchantment))
                 || (current_spell.has_type(CardType::Artifact)
-                    && program.permanent().and_then(|p| p.attachment)
-                        == Some(crate::attachment::AttachmentKind::Equipment))
+                    && program.permanent().and_then(|p| p.attachment.as_ref())
+                        == Some(&crate::attachment::AttachmentKind::Equipment))
         });
         let temp_zone_grant = self.temporary_zone_cast_grant(spell, actor, &current, program, None);
         let static_exile_grant = self.static_exile_cast_grant(spell, actor, &current);
@@ -1477,7 +1478,8 @@ impl EffectWindow {
             && source.owner() == actor
             && printed.is_some_and(|p| {
                 p.continuous
-                    .iter()
+                    .as_deref()
+                    .into_iter()
                     .chain(&p.additional_battlefield_abilities)
                     .any(|ab| {
                         matches!(
@@ -1915,7 +1917,8 @@ impl EffectWindow {
                 || current.get(spell).is_some_and(|card| {
                     card.printed_text
                         .continuous
-                        .iter()
+                        .as_deref()
+                        .into_iter()
                         .chain(&card.printed_text.additional_battlefield_abilities)
                         .any(|ab| {
                             let crate::characteristics::StaticContinuousAbility::CastPermission {
@@ -1970,7 +1973,8 @@ impl EffectWindow {
             ) || current.get(spell).is_some_and(|card| {
                 card.printed_text
                     .continuous
-                    .iter()
+                    .as_deref()
+                    .into_iter()
                     .chain(&card.printed_text.additional_battlefield_abilities)
                     .any(|ab| {
                         let crate::characteristics::StaticContinuousAbility::CastPermission {
@@ -2028,7 +2032,8 @@ impl EffectWindow {
                 for ab in permanent
                     .printed_text
                     .continuous
-                    .iter()
+                    .as_deref()
+                    .into_iter()
                     .chain(&permanent.printed_text.additional_battlefield_abilities)
                 {
                     let active = permanent.abilities.continuous == Some(ab.id())
@@ -2424,7 +2429,8 @@ impl EffectWindow {
                 for ab in permanent
                     .printed_text
                     .continuous
-                    .iter()
+                    .as_deref()
+                    .into_iter()
                     .chain(&permanent.printed_text.additional_battlefield_abilities)
                 {
                     let active = permanent.abilities.continuous == Some(ab.id())
@@ -2597,13 +2603,13 @@ impl EffectWindow {
         };
         let aura_or_equipment = ((cast_bestowed
             || matches!(
-                program.permanent().and_then(|p| p.attachment),
+                program.permanent().and_then(|p| p.attachment.as_ref()),
                 Some(crate::attachment::AttachmentKind::Aura(_))
             ))
             && current_spell.has_type(CardType::Enchantment))
             || (current_spell.has_type(CardType::Artifact)
-                && program.permanent().and_then(|p| p.attachment)
-                    == Some(crate::attachment::AttachmentKind::Equipment));
+                && program.permanent().and_then(|p| p.attachment.as_ref())
+                    == Some(&crate::attachment::AttachmentKind::Equipment));
         let cast_program = if source.face_down().is_some() {
             None
         } else {
@@ -2687,7 +2693,8 @@ impl EffectWindow {
                 for ability in permanent
                     .printed_text
                     .continuous
-                    .iter()
+                    .as_deref()
+                    .into_iter()
                     .chain(&permanent.printed_text.additional_battlefield_abilities)
                 {
                     let active = permanent.abilities.continuous == Some(ability.id())
@@ -3248,7 +3255,8 @@ impl EffectWindow {
                 && perm
                     .printed_text
                     .continuous
-                    .iter()
+                    .as_deref()
+                    .into_iter()
                     .chain(&perm.printed_text.additional_battlefield_abilities)
                     .any(|ab| {
                         let active = perm.abilities.continuous == Some(ab.id())
@@ -3305,7 +3313,8 @@ impl EffectWindow {
         let has_flash_sac_cleanup = current_spell
             .printed_text
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(&current_spell.printed_text.additional_battlefield_abilities)
             .any(|ab| {
                 matches!(
@@ -3573,7 +3582,7 @@ impl EffectWindow {
                         // rechecks the same bound contract after the spell is stacked.
                         if let Some(x) = payment.chosen_x.as_ref() {
                             let x = u32::try_from(x.to_usize().unwrap_or(0)).unwrap_or(u32::MAX);
-                            body.target = body.target.with_chosen_x(x);
+                            body.target = Box::new(body.target.with_chosen_x(x));
                         }
                         if payment.use_alternative
                             && !via_granted_escape
@@ -3651,7 +3660,7 @@ impl EffectWindow {
                                 .any(|op| matches!(op, Instruction::FixedTargetClause(_)));
                             if !has_fixed
                                 && !matches!(
-                                    body.target,
+                                    *body.target,
                                     BodyTarget::None | BodyTarget::MultiTarget(_)
                                 )
                             {
@@ -3758,8 +3767,8 @@ impl EffectWindow {
         } else {
             program
                 .permanent()
-                .and_then(|permanent| match permanent.attachment {
-                    Some(crate::attachment::AttachmentKind::Aura(enchant)) => Some(enchant),
+                .and_then(|permanent| match &permanent.attachment {
+                    Some(crate::attachment::AttachmentKind::Aura(enchant)) => Some(**enchant),
                     _ => None,
                 })
         };
@@ -3768,7 +3777,7 @@ impl EffectWindow {
         } else {
             payload
                 .body()
-                .map(|body| body.target.clone())
+                .map(|body| body.target.as_ref().clone())
                 .unwrap_or_else(|| enchant.map_or(BodyTarget::None, |value| value.target()))
         };
         let requires_own_combat = program.cast_during_own_combat
@@ -4143,7 +4152,8 @@ impl EffectWindow {
                     let excluded = BTreeSet::new();
                     let forbidden = program
                         .continuous
-                        .iter()
+                        .as_deref()
+                        .into_iter()
                         .chain(&program.additional_battlefield_abilities)
                         .any(|rule| {
                             let crate::characteristics::StaticContinuousAbility::CastTargetRestriction {
@@ -5507,7 +5517,8 @@ impl EffectWindow {
             for rule in permanent
                 .printed_text
                 .continuous
-                .iter()
+                .as_deref()
+                .into_iter()
                 .chain(&permanent.printed_text.additional_battlefield_abilities)
             {
                 let active_rule = |id: &crate::characteristics::StaticAbilityId| {
@@ -6350,7 +6361,8 @@ impl EffectWindow {
             for rule in source
                 .printed_text
                 .continuous
-                .iter()
+                .as_deref()
+                .into_iter()
                 .chain(&source.printed_text.additional_battlefield_abilities)
             {
                 if let crate::characteristics::StaticContinuousAbility::CostModifier { id, modifier: crate::characteristics::SpellCostModifier::SubtypeDiscountFromCommandOrBattlefield { subtype, amount } }=rule
@@ -6381,7 +6393,8 @@ impl EffectWindow {
             for rule in permanent
                 .printed_text
                 .continuous
-                .iter()
+                .as_deref()
+                .into_iter()
                 .chain(&permanent.printed_text.additional_battlefield_abilities)
             {
                 let active_rule = |id: &crate::characteristics::StaticAbilityId| {
@@ -6649,7 +6662,7 @@ impl EffectWindow {
             if permanent.active_rule_controller() != Some(actor) {
                 continue;
             }
-            if permanent.printed_text.continuous.iter().chain(&permanent.printed_text.additional_battlefield_abilities).any(|ability|
+            if permanent.printed_text.continuous.as_deref().into_iter().chain(&permanent.printed_text.additional_battlefield_abilities).any(|ability|
                 matches!(ability, StaticContinuousAbility::CostModifier { id, modifier: SpellCostModifier::ChosenTypeOneLessOfEachColor } if permanent.abilities.continuous==Some(*id) || permanent.abilities.additional_battlefield_abilities.contains(id)))
                 && permanent.entry_creature_type.is_some_and(|kind|current_spell.current_creature_subtypes.contains(&kind)) {
                 cost.required.retain(|color,amount| {
@@ -6660,7 +6673,8 @@ impl EffectWindow {
             for rule in permanent
                 .printed_text
                 .continuous
-                .iter()
+                .as_deref()
+                .into_iter()
                 .chain(&permanent.printed_text.additional_battlefield_abilities)
             {
                 let active_rule = |id: &crate::characteristics::StaticAbilityId| {
@@ -7373,7 +7387,8 @@ impl EffectWindow {
         // require spending mana from the pool and must be rejected.
         let cant_spend_mana = program
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(program.additional_battlefield_abilities.iter())
             .any(|ab| {
                 matches!(
@@ -7441,7 +7456,8 @@ impl EffectWindow {
         let target_count = i64::try_from(announced_targets.len()).unwrap_or(i64::MAX);
         for rule in program
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(program.additional_battlefield_abilities.iter())
         {
             if let crate::characteristics::StaticContinuousAbility::CostModifier {
@@ -7693,7 +7709,8 @@ impl EffectWindow {
                 && current_spell
                     .printed_text
                     .continuous
-                    .iter()
+                    .as_deref()
+                    .into_iter()
                     .chain(&current_spell.printed_text.additional_battlefield_abilities)
                     .any(|ab| {
                         matches!(
@@ -8202,7 +8219,7 @@ impl EffectWindow {
                 && permanent.printed_text.triggered.iter().any(|trigger| {
                     permanent.abilities.triggered.contains(&trigger.id)
                         && matches!(
-                            trigger.condition.event,
+                            &*trigger.condition.event,
                             crate::program::TriggerEvent::SpellCast {
                                 caster: crate::program::TriggerPlayerScope::EnchantedPlayer,
                                 ..
@@ -8530,7 +8547,8 @@ impl EffectWindow {
             for ability in permanent
                 .printed_text
                 .continuous
-                .iter()
+                .as_deref()
+                .into_iter()
                 .chain(&permanent.printed_text.additional_battlefield_abilities)
             {
                 let active = permanent.abilities.continuous == Some(ability.id())
@@ -8708,7 +8726,8 @@ impl EffectWindow {
             for ability in permanent
                 .printed_text
                 .continuous
-                .iter()
+                .as_deref()
+                .into_iter()
                 .chain(&permanent.printed_text.additional_battlefield_abilities)
             {
                 let active = permanent.abilities.continuous == Some(ability.id())
@@ -9484,7 +9503,8 @@ impl EffectWindow {
         }) || card
             .printed_text
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(&card.printed_text.additional_battlefield_abilities)
             .any(|ab| {
                 matches!(
@@ -10765,7 +10785,7 @@ impl EffectWindow {
                 .count();
             if fixed > 0 {
                 (true, fixed)
-            } else if body.target != BodyTarget::None {
+            } else if *body.target != BodyTarget::None {
                 (false, 1)
             } else {
                 (false, 0)
@@ -10887,7 +10907,7 @@ impl EffectWindow {
                         target: chosen,
                     });
                     splice_target_bodies.insert(id, half_body.clone());
-                    bound_target = Some((id, half_body.target.clone()));
+                    bound_target = Some((id, half_body.target.as_ref().clone()));
                     half_clause = Some(clause);
                 }
                 let mut segment =
@@ -10978,11 +10998,11 @@ impl EffectWindow {
             old_to_new.push(base_offset + instructions.len());
             if let Instruction::FixedTargetClause(clause) = op {
                 let mut bound_clause = (**clause).clone();
-                bound_clause.target = bound_clause.target.with_ability_source(source.object);
+                *bound_clause.target = bound_clause.target.with_ability_source(source.object);
                 if let BodyTarget::Object {
                     zone: crate::program::TargetZone::Battlefield,
                     filter,
-                } = &mut bound_clause.target
+                } = &mut *bound_clause.target
                     && filter.uses_first_target_controller()
                 {
                     let seat = first_target_controller.ok_or(EffectError::IllegalTarget)?;
@@ -11056,7 +11076,7 @@ impl EffectWindow {
                 let mut segment = modes::SelectedMode::splice(
                     start,
                     base_offset + instructions.len(),
-                    std::iter::once((id, bound_clause.target)),
+                    std::iter::once((id, *bound_clause.target)),
                 );
                 segment.clause = Some(TargetClause {
                     id: clause_id,

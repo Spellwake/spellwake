@@ -2556,7 +2556,7 @@ pub(crate) fn lower_static_into_program(
                     PlayerRelation::AnyParticipant,
                 ),
                 Some(v2::SubjectRef::Anaphora(v2::AnaphoraRef::It))
-                    if program.permanent().and_then(|p| p.attachment).is_none() =>
+                    if program.permanent().and_then(|p| p.attachment.as_ref()).is_none() =>
                 {
                     (
                         Some(ObjectFilter::self_object()),
@@ -3035,7 +3035,8 @@ pub(crate) fn lower_static_into_program(
                 }
                 let prev_ids: BTreeSet<StaticAbilityId> = program
                     .continuous
-                    .iter()
+                    .as_deref()
+                    .into_iter()
                     .chain(&program.additional_battlefield_abilities)
                     .map(StaticContinuousAbility::id)
                     .collect();
@@ -3050,7 +3051,8 @@ pub(crate) fn lower_static_into_program(
                 }
                 let added: Vec<&StaticContinuousAbility> = program
                     .continuous
-                    .iter()
+                    .as_deref()
+                    .into_iter()
                     .chain(&program.additional_battlefield_abilities)
                     .filter(|ability| !prev_ids.contains(&ability.id()))
                     .collect();
@@ -3349,7 +3351,7 @@ pub(crate) fn lower_static_into_program(
                     && let Some(ab) = program
                         .additional_battlefield_abilities
                         .last_mut()
-                        .or(program.continuous.as_mut())
+                        .or(program.continuous.as_deref_mut())
                 {
                     enable_any_color_on_exile_cast_permission(ab, true);
                 }
@@ -3440,7 +3442,8 @@ pub(crate) fn lower_static_into_program(
                     && mark_discount_mana_colored_only(program, &last_added_ids))
                     || program
                         .continuous
-                        .iter()
+                        .as_deref()
+                        .into_iter()
                         .chain(&program.additional_battlefield_abilities)
                         .any(|ab| {
                             matches!(
@@ -3712,7 +3715,7 @@ pub(crate) fn lower_static_into_program(
                 Some(spellwake_engine::land::EntryTap::ChoosePermanent { .. })
             );
             let is_attached_chosen_exile_source = matches!(source, v2::SubjectRef::LastChosenCard)
-                && program.continuous.iter().any(|ab| {
+                && program.continuous.as_deref().into_iter().any(|ab| {
                     matches!(
                         ab,
                         StaticContinuousAbility::AsBecomesAttachedChoice { choices, .. }
@@ -4562,13 +4565,13 @@ pub(crate) fn lower_static_into_program(
             if !((0..=1).contains(p) && (0..=1).contains(t) && (*p > 0 || *t > 0)) {
                 return Err(LoweringError::Unsupported("v2:static-pt-modifier-max-cap"));
             }
-            let prev_continuous_id = program.continuous.as_ref().map(StaticContinuousAbility::id);
+            let prev_continuous_id = program.continuous.as_deref().map(StaticContinuousAbility::id);
             let prev_extra_len = program.additional_battlefield_abilities.len();
             lower_static_into_program(inner, program, ctx)?;
-            let added = if program.continuous.as_ref().map(StaticContinuousAbility::id)
+            let added = if program.continuous.as_deref().map(StaticContinuousAbility::id)
                 != prev_continuous_id
             {
-                program.continuous.as_mut()
+                program.continuous.as_deref_mut()
             } else if program.additional_battlefield_abilities.len() == prev_extra_len + 1 {
                 program.additional_battlefield_abilities.last_mut()
             } else {
@@ -4647,7 +4650,8 @@ pub(crate) fn lower_static_into_program(
             let mut upgraded = false;
             for ab in program
                 .continuous
-                .iter_mut()
+                .as_deref_mut()
+                .into_iter()
                 .chain(program.additional_battlefield_abilities.iter_mut())
             {
                 if let StaticContinuousAbility::Battlefield { parts, .. } = ab {
@@ -4911,7 +4915,7 @@ pub(crate) fn lower_static_into_program(
             }
             let mut lowered_inner = Vec::new();
             if let Some(c) = sub_prog.continuous {
-                lowered_inner.push(c);
+                lowered_inner.push(*c);
             }
             lowered_inner.extend(sub_prog.additional_battlefield_abilities);
             if lowered_inner.is_empty() {
@@ -9177,6 +9181,7 @@ fn try_lower_temporary_static_via_continuous(
     let emitted: Vec<_> = scratch
         .continuous
         .take()
+        .map(|c| *c)
         .into_iter()
         .chain(std::mem::take(
             &mut scratch.additional_battlefield_abilities,
@@ -9275,18 +9280,18 @@ pub(super) fn push_static_ability(
 
     let id = ability.id();
     if program.continuous.is_none() {
-        program.continuous = Some(ability);
+        program.continuous = Some(Box::new(ability));
     } else if ability.allowed_as_additional() {
         program.additional_battlefield_abilities.push(ability);
     } else if program
         .continuous
-        .as_ref()
+        .as_deref()
         .is_some_and(StaticContinuousAbility::allowed_as_additional)
     {
         if let Some(prev) = program.continuous.take() {
-            program.additional_battlefield_abilities.push(prev);
+            program.additional_battlefield_abilities.push(*prev);
         }
-        program.continuous = Some(ability);
+        program.continuous = Some(Box::new(ability));
     } else {
         return Err(LoweringError::Unsupported(
             "v2:static-multiple-primary-abilities",
@@ -10992,7 +10997,7 @@ fn lower_grant_keywords_into_program(
             op,
             value: spellwake_engine::program::DynamicBoundValue::Const(count),
         });
-        selector.extra_filter = Some(ObjectFilter::Clause(extra));
+        selector.extra_filter = Some(Box::new(ObjectFilter::Clause(extra)));
         condition = None;
     }
 
@@ -14073,7 +14078,8 @@ fn lower_cost_modifier_into_program(
     {
         let already_paired = program
             .continuous
-            .iter()
+            .as_deref()
+            .into_iter()
             .chain(&program.additional_battlefield_abilities)
             .any(|ab| {
                 matches!(
@@ -22627,7 +22633,8 @@ fn lower_global_flag_into_program(
         v2::StaticFlagKind::CostReductionRule => {
             if program
                 .continuous
-                .iter()
+                .as_deref()
+                .into_iter()
                 .chain(&program.additional_battlefield_abilities)
                 .any(|ab| {
                     matches!(
@@ -22758,7 +22765,11 @@ fn lower_global_flag_into_program(
         }
         v2::StaticFlagKind::RetainAttachment(scope) => match scope {
             v2::RetainAttachmentScope::SelfOnly => {
-                if program.permanent().and_then(|p| p.attachment).is_none() {
+                if program
+                    .permanent()
+                    .and_then(|p| p.attachment.as_ref())
+                    .is_none()
+                {
                     return Err(LoweringError::Unsupported(
                         "v2:static-retain-attachment-non-attachment",
                     ));
@@ -22777,7 +22788,11 @@ fn lower_global_flag_into_program(
                 )
             }
             v2::RetainAttachmentScope::Auras => {
-                if program.permanent().and_then(|p| p.attachment).is_none() {
+                if program
+                    .permanent()
+                    .and_then(|p| p.attachment.as_ref())
+                    .is_none()
+                {
                     return Err(LoweringError::Unsupported(
                         "v2:static-retain-attachment-auras",
                     ));
@@ -22801,7 +22816,11 @@ fn lower_global_flag_into_program(
                 )
             }
             v2::RetainAttachmentScope::AurasAlreadyAttached => {
-                if program.permanent().and_then(|p| p.attachment).is_some() {
+                if program
+                    .permanent()
+                    .and_then(|p| p.attachment.as_ref())
+                    .is_some()
+                {
                     push_static_ability(
                         program,
                         StaticContinuousAbility::Battlefield {
@@ -22820,21 +22839,26 @@ fn lower_global_flag_into_program(
                         None,
                     )
                 } else {
-                    let matching = program.continuous.iter().rev().find_map(|ab| match ab {
-                        StaticContinuousAbility::Restriction {
-                            id,
-                            rule:
-                                StaticRestriction::CantBeTargetedByExtended {
-                                    selector,
-                                    cant_be_enchanted: true,
-                                    ..
-                                },
-                        } => Some((
-                            (**selector).clone(),
-                            program.static_conditions.get(id).cloned(),
-                        )),
-                        _ => None,
-                    });
+                    let matching = program
+                        .continuous
+                        .as_deref()
+                        .into_iter()
+                        .rev()
+                        .find_map(|ab| match ab {
+                            StaticContinuousAbility::Restriction {
+                                id,
+                                rule:
+                                    StaticRestriction::CantBeTargetedByExtended {
+                                        selector,
+                                        cant_be_enchanted: true,
+                                        ..
+                                    },
+                            } => Some((
+                                (**selector).clone(),
+                                program.static_conditions.get(id).cloned(),
+                            )),
+                            _ => None,
+                        });
                     let Some((selector, cond)) = matching else {
                         return Err(LoweringError::Unsupported(
                             "v2:static-retain-attachment-auras-already-attached",
@@ -22857,7 +22881,11 @@ fn lower_global_flag_into_program(
                 }
             }
             v2::RetainAttachmentScope::AurasAndEquipmentAlreadyAttached { you_control } => {
-                if program.permanent().and_then(|p| p.attachment).is_none() {
+                if program
+                    .permanent()
+                    .and_then(|p| p.attachment.as_ref())
+                    .is_none()
+                {
                     return Err(LoweringError::Unsupported(
                         "v2:static-retain-attachment-auras-and-equipment-already-attached",
                     ));
@@ -23146,7 +23174,8 @@ fn lower_filter_rule_into_program(
                 let mut upgraded = false;
                 for ab in program
                     .continuous
-                    .iter_mut()
+                    .as_deref_mut()
+                    .into_iter()
                     .chain(program.additional_battlefield_abilities.iter_mut())
                 {
                     if enable_any_color_on_exile_cast_permission(ab, any_type) {
@@ -28651,7 +28680,7 @@ fn extract_zone_cast_rider_flags(
         };
         let lowered = crate::v2_lowering::effect::lower_effect_body(&effs_to_lower, ctx)
             .map_err(|_| LoweringError::Unsupported("v2:static-zone-cast-permission-ext"))?;
-        if lowered.target != BodyTarget::None || lowered.references_target() {
+        if *lowered.target != BodyTarget::None || lowered.references_target() {
             return Err(LoweringError::Unsupported(
                 "v2:static-zone-cast-permission-ext",
             ));
@@ -31032,11 +31061,11 @@ fn merge_compound_same_selector_battlefield_statics(
     if let Some(ab) = program.continuous.take() {
         if !before_ids.contains(&ab.id())
             && !program.static_conditions.contains_key(&ab.id())
-            && matches!(ab, StaticContinuousAbility::Battlefield { .. })
+            && matches!(*ab, StaticContinuousAbility::Battlefield { .. })
         {
-            newly_added.push(ab);
+            newly_added.push(*ab);
         } else {
-            kept_continuous = Some(ab);
+            kept_continuous = Some(*ab);
         }
     }
     let mut kept_additional: Vec<StaticContinuousAbility> = Vec::new();
@@ -31109,11 +31138,11 @@ fn merge_compound_same_selector_battlefield_statics(
             merged.push(ab);
         }
     }
-    program.continuous = kept_continuous;
+    program.continuous = (kept_continuous).map(Box::new);
     program.additional_battlefield_abilities = kept_additional;
     for ab in merged {
         if program.continuous.is_none() {
-            program.continuous = Some(ab);
+            program.continuous = Some(Box::new(ab));
         } else {
             program.additional_battlefield_abilities.push(ab);
         }

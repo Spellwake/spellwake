@@ -18,7 +18,7 @@ export type CardActorDiagnosticSnapshot = {
   key: string;
   actorInstanceId: number;
   materialInstanceId: number;
-  zone: "hand" | "battlefield" | "pile";
+  zone: "hand" | "battlefield" | "pile" | "casting" | "stack" | "opening" | "decision" | "travel";
   visible: boolean;
   raised: boolean;
   faceDown: boolean;

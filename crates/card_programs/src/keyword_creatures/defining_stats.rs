@@ -148,25 +148,26 @@ pub(super) fn compile(
     }
     let next_id = program
         .continuous
-        .iter()
+        .as_deref()
+        .into_iter()
         .chain(&program.additional_battlefield_abilities)
         .map(|ability| ability.id().0)
         .max()
         .unwrap_or(0)
         .checked_add(1)?;
     if let Some(existing) = program.continuous.take() {
-        if !matches!(existing, StaticContinuousAbility::Battlefield { .. }) {
+        if !matches!(*existing, StaticContinuousAbility::Battlefield { .. }) {
             return None;
         }
-        program.additional_battlefield_abilities.push(existing);
+        program.additional_battlefield_abilities.push(*existing);
     }
-    program.continuous = Some(StaticContinuousAbility::CharacteristicDefining {
+    program.continuous = Some(Box::new(StaticContinuousAbility::CharacteristicDefining {
         id: StaticAbilityId(next_id),
         parts: DefiningParts(vec![DefiningPart::PowerToughness {
             power: power.then(|| Box::new(formula.clone())),
             toughness: toughness.then(|| Box::new(formula)),
         }]),
-    });
+    }));
     Some(program)
 }
 
@@ -242,7 +243,8 @@ pub(super) fn count_based_modifier(
     let mut program = super::compile(&reduced, vocabulary, Profile::Current).ok()?;
     let id = program
         .continuous
-        .iter()
+        .as_deref()
+        .into_iter()
         .chain(&program.additional_battlefield_abilities)
         .map(|ability| ability.id().0)
         .max()
@@ -256,7 +258,7 @@ pub(super) fn count_based_modifier(
         parts: StaticParts(vec![StaticPart::ModifyPT(modifier)]),
     };
     if program.continuous.is_none() {
-        program.continuous = Some(ability);
+        program.continuous = Some(Box::new(ability));
     } else {
         program.additional_battlefield_abilities.push(ability);
     }
@@ -314,7 +316,8 @@ pub(super) fn counter_threshold_keywords(
     let mut program = super::compile(&reduced, vocabulary, Profile::Current).ok()?;
     let id = program
         .continuous
-        .iter()
+        .as_deref()
+        .into_iter()
         .chain(&program.additional_battlefield_abilities)
         .map(|ability| ability.id().0)
         .max()
@@ -331,7 +334,7 @@ pub(super) fn counter_threshold_keywords(
         ))]),
     };
     if program.continuous.is_none() {
-        program.continuous = Some(rule);
+        program.continuous = Some(Box::new(rule));
     } else {
         program.additional_battlefield_abilities.push(rule);
     }

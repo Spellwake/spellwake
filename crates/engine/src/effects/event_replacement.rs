@@ -214,9 +214,9 @@ impl InlineContext {
 
     fn body(self, body: &ExecutableBody) -> bool {
         if body.instructions.is_empty()
-            || (!self.targets && body.target != BodyTarget::None)
+            || (!self.targets && *body.target != BodyTarget::None)
             || !matches!(
-                body.target,
+                *body.target,
                 BodyTarget::None
                     | BodyTarget::AnyTarget(_)
                     | BodyTarget::Player { .. }
@@ -1305,7 +1305,8 @@ impl EffectWindow {
         }) || self.programs.values().any(|program| {
             program
                 .continuous
-                .iter()
+                .as_deref()
+                .into_iter()
                 .chain(&program.additional_battlefield_abilities)
                 .any(is_draw_body)
         })
@@ -2127,7 +2128,8 @@ impl EffectWindow {
             for ab in perm
                 .printed_text
                 .continuous
-                .iter()
+                .as_deref()
+                .into_iter()
                 .chain(&perm.printed_text.additional_battlefield_abilities)
             {
                 let active = perm.abilities.continuous == Some(ab.id())
@@ -2513,7 +2515,8 @@ impl EffectWindow {
             for ab in perm
                 .printed_text
                 .continuous
-                .iter()
+                .as_deref()
+                .into_iter()
                 .chain(&perm.printed_text.additional_battlefield_abilities)
             {
                 let active = perm.abilities.continuous == Some(ab.id())
@@ -4064,7 +4067,8 @@ impl EffectWindow {
             for ab in card
                 .printed_text
                 .continuous
-                .iter()
+                .as_deref()
+                .into_iter()
                 .chain(&card.printed_text.additional_battlefield_abilities)
             {
                 if let StaticContinuousAbility::EventReplacement {
@@ -4448,7 +4452,8 @@ impl EffectWindow {
             for ab in perm
                 .printed_text
                 .continuous
-                .iter()
+                .as_deref()
+                .into_iter()
                 .chain(&perm.printed_text.additional_battlefield_abilities)
             {
                 let ab_active = perm.abilities.continuous == Some(ab.id())
@@ -9946,7 +9951,7 @@ impl EffectWindow {
                             kind: *kind,
                         };
                         base_prog.continuous =
-                            Some(StaticContinuousAbility::CharacteristicDefining {
+                            Some(Box::new(StaticContinuousAbility::CharacteristicDefining {
                                 id: StaticAbilityId(0),
                                 parts: crate::characteristics::DefiningParts(vec![
                                     crate::characteristics::DefiningPart::PowerToughness {
@@ -9954,7 +9959,7 @@ impl EffectWindow {
                                         toughness: Some(Box::new(count)),
                                     },
                                 ]),
-                            });
+                            }));
                     }
                 }
             }

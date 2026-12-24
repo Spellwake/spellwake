@@ -8,8 +8,15 @@ import {
 import { WorkbenchEmptyCard } from "../stage";
 import type { ArtState } from "../../routes/cards/CardFace";
 import { CardPreviewStage } from "../../routes/cards/CardPreviewStage";
+import { useContentWarningBlurred } from "../../routes/cards/card-preview-policy";
 import { toArtCropUrl } from "../../data/scryfall-images";
+import {
+  buildBuilderZoomCard,
+  type InspectorCardPreview,
+} from "./builder-card-preview";
 import * as s from "../../routes/builder/builder.css";
+
+export { buildBuilderZoomCard, type InspectorCardPreview };
 
 export type ShowcaseBadgeState = {
   isActive: boolean;
@@ -20,21 +27,12 @@ export type ShowcaseBadgeState = {
   onActivate: () => void;
 };
 
-export type InspectorCardPreview = {
-  url: string | null;
-  backUrl?: string | null;
-  name: string;
-  finish?: string | null;
-  setCode?: string | null;
-  layout?: string | null;
-  typeLine?: string | null;
-  collectorNumber?: string | null;
-  promoTypes?: readonly string[] | null;
-  hideFinishTag?: boolean;
-};
-
 /** Keep the last loaded face underneath the next one until the new art covers it. */
-function InspectorPreview({ card }: { card: InspectorCardPreview }): ReactElement {
+function InspectorPreview({
+  card,
+}: {
+  card: InspectorCardPreview;
+}): ReactElement {
   const allowMotion = useAllowsControlMotion();
   const [shown, setShown] = useState<InspectorCardPreview | null>(null);
   const [outgoing, setOutgoing] = useState<InspectorCardPreview | null>(null);
@@ -73,6 +71,7 @@ function InspectorPreview({ card }: { card: InspectorCardPreview }): ReactElemen
               finish={face.finish || "Nonfoil"}
               pending={!face.url}
               size="builder"
+              interactiveFoil={current && !waiting}
               showControls={current}
               {...(incoming ? { onStateChange: onIncomingState } : {})}
             />
@@ -116,12 +115,20 @@ export function BuilderInspectorPane({
   fallbackName,
   children,
 }: BuilderInspectorPaneProps): ReactElement {
+  const isContentWarningBlurred = useContentWarningBlurred(
+    preview?.name ?? fallbackName ?? "",
+    preview?.contentWarning,
+  );
   return (
     <section
       className={`${s.pane} ${s.inspectorPane}`}
       aria-label={ariaLabel}
     >
-      <SplitStageBackdrop artUrl={toArtCropUrl(backdropUrl ?? null)} />
+      <SplitStageBackdrop
+        artUrl={
+          isContentWarningBlurred ? null : toArtCropUrl(backdropUrl ?? null)
+        }
+      />
       {showcase && (
         <Tooltip
           text={
@@ -157,7 +164,11 @@ export function BuilderInspectorPane({
           <div className={s.inspectorCardMotion}>
             <InspectorPreview
               card={
-                preview ?? { url: null, name: fallbackName ?? "", hideFinishTag: true }
+                preview ?? {
+                  url: null,
+                  name: fallbackName ?? "",
+                  hideFinishTag: true,
+                }
               }
             />
             {children}

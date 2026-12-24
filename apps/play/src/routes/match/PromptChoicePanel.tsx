@@ -174,6 +174,8 @@ export function PromptChoicePanel({
             return (
               <DecisionCardChoice
                 key={handle}
+                cardKey={handle}
+                orderPosition={index}
                 hand={hand ? { slot: index, count: prompt.candidates.length } : undefined}
                 face={
                   prompt.hidden
@@ -333,9 +335,11 @@ export function PromptChoicePanel({
             title={"Pile " + (i + 1) + " · " + pile.length}
           >
             {pile.length
-              ? pile.map((handle) => (
+              ? pile.map((handle, cardIdx) => (
                   <DecisionCardChoice
                     key={handle}
+                    cardKey={handle}
+                    orderPosition={cardIdx}
                     face={cardFace?.(handle) ?? { name: nameOf(handle) }}
                     selected={false}
                     disabled={pending}

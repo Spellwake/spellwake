@@ -601,7 +601,10 @@ export function useConnectedMatch(
             current: () => latestSnapshot.current,
             cursor: cursorRef.current,
             publish: (view, cursor) => {
-              receiveSnapshot(view, cursorRef.current ? "reconnect" : "live");
+              receiveSnapshot(
+                view,
+                cursorRef.current || latestSnapshot.current ? "reconnect" : "live",
+              );
               cursorRef.current = cursor;
               confirmActivity();
             },
