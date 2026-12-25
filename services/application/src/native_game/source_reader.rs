@@ -70,7 +70,7 @@ pub(crate) use view_runtime::{
 pub(crate) use view_runtime::{
     OpenGameOutcome, open_commander_game_with_runtime, open_custom_playtest_game_with_runtime,
     open_qualified_game_with_runtime, open_reserved_game_with_runtime,
-    sweep_due_response_clocks_with_runtime,
+    sweep_anti_rope_timeouts_with_runtime, sweep_due_response_clocks_with_runtime,
 };
 
 /// Safe source-reader failure; original transport/codec causes remain private.

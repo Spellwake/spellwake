@@ -365,6 +365,21 @@ impl NativeSystemOriginal {
         )
     }
 
+    pub(super) fn prepare_anti_rope_timeout(
+        request: Uuid,
+        source: &RecoveredNativeGame,
+        next: &NativeCheckpoint,
+        expected: NativeCheckpointInput,
+    ) -> Result<Self, NativeSourceError> {
+        if !matches!(
+            expected,
+            NativeCheckpointInput::AntiRopeAutoPass | NativeCheckpointInput::AntiRopeConcede
+        ) {
+            return Err(invalid());
+        }
+        Self::prepare_host(request, source, next, expected)
+    }
+
     fn prepare_host(
         request: Uuid,
         source: &RecoveredNativeGame,
@@ -375,7 +390,9 @@ impl NativeSystemOriginal {
         let (kind, parent, input) = next.retained_input().ok_or_else(invalid)?;
         let wire = match (kind, expected) {
             (NativeCheckpointInput::Entropy, NativeCheckpointInput::Entropy) => "entropy",
-            (NativeCheckpointInput::ResponseTimeout, NativeCheckpointInput::ResponseTimeout) => {
+            (NativeCheckpointInput::ResponseTimeout, NativeCheckpointInput::ResponseTimeout)
+            | (NativeCheckpointInput::AntiRopeAutoPass, NativeCheckpointInput::AntiRopeAutoPass)
+            | (NativeCheckpointInput::AntiRopeConcede, NativeCheckpointInput::AntiRopeConcede) => {
                 "clock"
             }
             _ => return Err(invalid()),

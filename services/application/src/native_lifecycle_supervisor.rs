@@ -13,7 +13,8 @@ use crate::{
     native_game::{
         AdmissionManifest, CommanderRelease, NativeGameRuntime, NativeHostOwner,
         open_commander_game_with_runtime, open_qualified_game_with_runtime,
-        preparation_source::NativePreparationRepository, sweep_due_response_clocks_with_runtime,
+        preparation_source::NativePreparationRepository, sweep_anti_rope_timeouts_with_runtime,
+        sweep_due_response_clocks_with_runtime,
     },
     rooms::configuration::MatchStructure,
 };
@@ -136,6 +137,8 @@ pub struct NativeLifecycleTickSummary {
     pub countdowns_started: usize,
     pub games_opened: usize,
     pub response_clocks_expired: usize,
+    pub anti_rope_timeouts_applied: usize,
+    pub stale_matches_retired: usize,
     pub handoffs_delivered: usize,
     pub tournament_matches_launched: usize,
     pub scheduled_swept: bool,
@@ -146,6 +149,8 @@ impl NativeLifecycleTickSummary {
         self.countdowns_started > 0
             || self.games_opened > 0
             || self.response_clocks_expired > 0
+            || self.anti_rope_timeouts_applied > 0
+            || self.stale_matches_retired > 0
             || self.handoffs_delivered > 0
             || self.tournament_matches_launched > 0
     }
@@ -183,9 +188,11 @@ impl NativeLifecycleSupervisor {
         summary.countdowns_started = self.sweep_due_countdowns(&backend);
         summary.games_opened = self.sweep_pending_openings(&backend);
         summary.response_clocks_expired = self.sweep_due_response_clocks(&backend);
+        summary.anti_rope_timeouts_applied = self.sweep_anti_rope_timeouts(&backend);
         summary.handoffs_delivered = self.sweep_pending_handoffs(&backend);
         if run_scheduled_sweep {
             summary.scheduled_swept = self.sweep_scheduled_events(&backend);
+            summary.stale_matches_retired = self.sweep_stale_active_matches(&backend);
         } else if summary.handoffs_delivered > 0 {
             let _ = backend.rpc::<Value>("sweep_tournament_lifecycle", &json!({}));
         }
@@ -246,6 +253,71 @@ impl NativeLifecycleSupervisor {
             }
         }
         started
+    }
+
+    fn active_release_ids(&self) -> Vec<Uuid> {
+        let mut releases = Vec::with_capacity(2);
+        if let Some(commander) = &self.config.commander_admission {
+            releases.push(commander.release_id);
+        }
+        if let Some(admission) = &self.config.admission {
+            let id = admission.release_id();
+            if !releases.contains(&id) {
+                releases.push(id);
+            }
+        }
+        releases
+    }
+
+    fn sweep_anti_rope_timeouts(&self, backend: &BackendClient) -> usize {
+        let (Some(runtime), Some(owner)) = (&self.config.native_views, &self.config.host_owner)
+        else {
+            return 0;
+        };
+        let active_releases = self.active_release_ids();
+        if active_releases.is_empty() {
+            return 0;
+        }
+        sweep_anti_rope_timeouts_with_runtime(backend.clone(), runtime, &active_releases, owner)
+    }
+
+    fn sweep_stale_active_matches(&self, backend: &BackendClient) -> usize {
+        #[derive(Debug, Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct StaleSweepAck {
+            retired: usize,
+        }
+        let active_releases = self.active_release_ids();
+        if active_releases.is_empty() {
+            return 0;
+        }
+        match backend.rpc::<ApiResponse<StaleSweepAck>>(
+            "sweep_stale_active_matches",
+            &json!({
+                "p_active_releases": active_releases,
+                "p_superseded_idle_seconds": 900,
+                "p_abandoned_idle_seconds": 1800,
+                "p_limit": 16,
+            }),
+        ) {
+            Ok(ApiResponse::Success { data }) => {
+                if data.retired > 0 {
+                    tracing::info!(
+                        retired = data.retired,
+                        "retired stale or superseded active matches"
+                    );
+                }
+                data.retired
+            }
+            Ok(other) => {
+                tracing::debug!(?other, "sweep_stale_active_matches non-success");
+                0
+            }
+            Err(err) => {
+                tracing::warn!(?err, "sweep_stale_active_matches unavailable");
+                0
+            }
+        }
     }
 
     fn sweep_due_response_clocks(&self, backend: &BackendClient) -> usize {
@@ -738,6 +810,7 @@ impl NativeLifecycleSupervisor {
                         return;
                     };
                     let _ = svc.sweep_scheduled_events(&backend);
+                    let _ = svc.sweep_stale_active_matches(&backend);
                 })
                 .await;
                 tokio::select! {
