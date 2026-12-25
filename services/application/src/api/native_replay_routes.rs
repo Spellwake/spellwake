@@ -67,7 +67,7 @@ pub(super) async fn read(
                 Ok(NativeReadOutcome::Refused(reason)) => delivery::refusal(reason),
                 Err(error) => {
                     tracing::warn!(?error, "participant replay frame unavailable");
-                    unavailable()
+                    delivery::source_error(&error)
                 }
             };
             // Renew the bearer even for native refusals/errors: a live SQL

@@ -92,7 +92,7 @@ pub(super) struct ListEventsQuery {
     limit: Option<usize>,
 }
 
-/// `GET /v1/events`: list visible public/joinable lobbies and scheduled events (RLS-scoped).
+/// `GET /v1/events`: list visible unstarted lobbies by default, or filter by explicit `state` (RLS-scoped).
 pub(super) async fn list(
     State(state): State<ApiState>,
     query: Result<Query<ListEventsQuery>, axum::extract::rejection::QueryRejection>,

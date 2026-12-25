@@ -633,12 +633,15 @@ impl NativeSourceRepository {
         }
         let opening = self.opening(game)?.ok_or_else(invalid)?;
         if opening.ids() != (source.match_id(), game, source.context_ids().0)
-            || opening.runtime_id() != native_runtime_identity()
-            || opening.program_source_id() != programs.identity().hex()
             || opening.artifacts().initial() != &source.record.initial_ref
             || opening.artifacts().context_revision() != source.context_revision()
         {
             return Err(invalid());
+        }
+        if opening.runtime_id() != native_runtime_identity()
+            || opening.program_source_id() != programs.identity().hex()
+        {
+            return Err(incompatible_runtime());
         }
         // Fast path: when SQL's authoritative content-addressed `state_ref` is already
         // verified in memory (and no per-step observer is attached), skip O(N) Storage replay.

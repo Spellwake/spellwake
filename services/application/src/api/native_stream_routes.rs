@@ -440,7 +440,7 @@ fn prepare(
                 Ok((composed, fresh_actor(config, read_cache, token, &actor)))
             },
         )
-        .map_err(|_| unavailable_failure())?;
+        .map_err(|error| Box::new(delivery::source_error(&error)))?;
     match result {
         NativeReadOutcome::Refused(reason) => Err(Box::new(delivery::refusal(reason))),
         NativeReadOutcome::Ready((composed, fresh)) => {
