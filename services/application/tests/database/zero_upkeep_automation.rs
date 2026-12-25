@@ -802,21 +802,11 @@ async fn v6_five_slot_supply_ballot_and_quarterly_sweep_execute_cleanly() -> Tes
         "candidates": candidates
     });
 
-    // Verify `open_supply_ballot` accepts v6 `slotKind` candidates on the upcoming quarter.
-    let upcoming_season: Uuid = c
-        .query_one(
-            "INSERT INTO app.season(year,quarter,start_at,end_at,policy_ref,state) SELECT extract(year FROM start_value)::bigint,extract(quarter FROM start_value)::bigint,start_value AT TIME ZONE 'UTC',(start_value+interval '3 months') AT TIME ZONE 'UTC','fixture:v6-open','planned' FROM (SELECT date_trunc('quarter',clock_timestamp() AT TIME ZONE 'UTC')+interval '3 months' AS start_value) q ON CONFLICT (year,quarter) DO UPDATE SET policy_ref=EXCLUDED.policy_ref RETURNING id",
-            &[],
-        )
-        .await?
-        .get(0);
-    let opened: Value = c
-        .query_one(
-            "SELECT app.open_supply_ballot($1,$2)",
-            &[&upcoming_season, &manifest],
-        )
-        .await?
-        .get(0);
+    // Verify `open_supply_ballot` accepts v6 `slotKind` candidates on the upcoming quarter
+    // (or rejects during the final 168h post-cutoff freeze and falls back to a votable successor).
+    let (upcoming_season, opened) =
+        super::supply_ballot_integrity::open_votable_season(&c, &manifest, "fixture:v6-open", 9)
+            .await?;
     assert_eq!(opened["status"], "success", "{opened}");
 
     // Seed a closed historical season (2012 Q1) with an accepted v6 ballot opening receipt so
