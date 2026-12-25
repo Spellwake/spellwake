@@ -368,7 +368,7 @@ async fn participant(
                 Ok(NativeReadOutcome::Refused(reason)) => {
                     Err(Box::new(native_delivery_routes::refusal(reason)))
                 }
-                Err(_) => Err(Box::new(unavailable())),
+                Err(error) => Err(Box::new(native_delivery_routes::source_error(&error))),
             }
         })
         .await;
@@ -452,7 +452,7 @@ pub(super) async fn read_spectator(
                 Ok(NativeReadOutcome::Refused(reason)) => {
                     Err(Box::new(native_delivery_routes::refusal(reason)))
                 }
-                Err(_) => Err(Box::new(unavailable())),
+                Err(error) => Err(Box::new(native_delivery_routes::source_error(&error))),
             }
         })
         .await;

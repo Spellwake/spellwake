@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   computeCoinPayoutRows,
   effectivePrizePoolSeats,
+  filterDirectoryTables,
   parsePrizeSlot,
   parseTableSummary,
   resolveTablePayoutModel,
@@ -272,5 +273,29 @@ describe("totalPrizePoolCoins & parseTableSummary", () => {
       fullArt: true,
       squareCorners: true,
     });
+  });
+});
+
+describe("filterDirectoryTables", () => {
+  test("keeps open and full unstarted lobbies and excludes active or completed tables", () => {
+    const openLobby = makeTable({ id: "open", state: "lobby", filledSeats: 1, targetSeats: 4 });
+    const fullLobby = makeTable({ id: "full", state: "lobby", filledSeats: 4, targetSeats: 4 });
+    const running = makeTable({ id: "running", state: "running", filledSeats: 2, targetSeats: 2 });
+    const drafting = makeTable({ id: "drafting", state: "drafting", filledSeats: 8, targetSeats: 8 });
+    const deckbuilding = makeTable({ id: "deckbuilding", state: "deckbuilding", filledSeats: 8, targetSeats: 8 });
+    const scheduled = makeTable({ id: "scheduled", state: "scheduled", filledSeats: 0, targetSeats: 16 });
+    const completed = makeTable({ id: "completed", state: "completed", filledSeats: 2, targetSeats: 2 });
+
+    const visible = filterDirectoryTables([
+      openLobby,
+      running,
+      fullLobby,
+      drafting,
+      deckbuilding,
+      scheduled,
+      completed,
+    ]);
+
+    expect(visible.map((t) => t.id)).toEqual(["open", "full"]);
   });
 });

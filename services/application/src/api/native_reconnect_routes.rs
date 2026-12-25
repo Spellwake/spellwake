@@ -234,7 +234,7 @@ pub(super) async fn read(
                     Ok(guarded)
                 }
                 Ok(NativeReadOutcome::Refused(reason)) => Err(Box::new(delivery::refusal(reason))),
-                Err(_) => Err(Box::new(unavailable())),
+                Err(error) => Err(Box::new(delivery::source_error(&error))),
             }
         })
         .await;
