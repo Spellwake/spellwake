@@ -28,21 +28,101 @@ pub(super) async fn manifest(c: &Client) -> FixtureResult<(Value, Vec<Uuid>)> {
         sets,
     ))
 }
+pub(super) async fn open_votable_season(
+    c: &Client,
+    manifest: &Value,
+    policy_ref: &str,
+    fallback_months_ahead: i32,
+) -> FixtureResult<(Uuid, Value)> {
+    let upcoming: Uuid = c
+        .query_one(
+            "INSERT INTO app.season(year,quarter,start_at,end_at,policy_ref,state) \
+             SELECT extract(year FROM start_value)::bigint,extract(quarter FROM start_value)::bigint,\
+             start_value AT TIME ZONE 'UTC',(start_value+interval '3 months') AT TIME ZONE 'UTC',$1,'planned' \
+             FROM (SELECT date_trunc('quarter',clock_timestamp() AT TIME ZONE 'UTC')+interval '3 months' AS start_value) q \
+             ON CONFLICT (year,quarter) DO UPDATE SET policy_ref=EXCLUDED.policy_ref RETURNING id",
+            &[&policy_ref],
+        )
+        .await?
+        .get(0);
+    let inside_open_window: bool = c
+        .query_one(
+            "SELECT clock_timestamp() < start_at - interval '168 hours' FROM app.season WHERE id=$1",
+            &[&upcoming],
+        )
+        .await?
+        .get(0);
+    if inside_open_window {
+        let opened: Value = c
+            .query_one(
+                "SELECT app.open_supply_ballot($1,$2)",
+                &[&upcoming, manifest],
+            )
+            .await?
+            .get(0);
+        return Ok((upcoming, opened));
+    }
+    // During the final 168h post-cutoff freeze of a UTC quarter, live opening on the upcoming
+    // quarter must reject with CHECK_VIOLATION. Assert that fence, then seed the accepted
+    // opening receipt on a distinct successor quarter so voting/quota/tally checks execute live.
+    let err = c
+        .query_one(
+            "SELECT app.open_supply_ballot($1,$2)",
+            &[&upcoming, manifest],
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), Some(&SqlState::CHECK_VIOLATION));
+    assert_eq!(
+        err.as_db_error().map(|d| d.message()),
+        Some("outside current-quarter ballot opening window")
+    );
+    let successor: Uuid = c
+        .query_one(
+            "INSERT INTO app.season(year,quarter,start_at,end_at,policy_ref,state) \
+             SELECT extract(year FROM start_value)::bigint,extract(quarter FROM start_value)::bigint,\
+             start_value AT TIME ZONE 'UTC',(start_value+interval '3 months') AT TIME ZONE 'UTC',$1,'planned' \
+             FROM (SELECT date_trunc('quarter',clock_timestamp() AT TIME ZONE 'UTC')+make_interval(months => $2) AS start_value) q \
+             ON CONFLICT (year,quarter) DO UPDATE SET policy_ref=EXCLUDED.policy_ref RETURNING id",
+            &[&policy_ref, &fallback_months_ahead],
+        )
+        .await?
+        .get(0);
+    let receipt: Uuid = c
+        .query_one(
+            "INSERT INTO app.command_receipt(principal_key,scope,target_ref,request_ref,payload_hash,state,result_ref,normalized_source) \
+             VALUES('supply-season:'||$1::uuid::text,'supply_ballot_open_v1',$1::uuid::text,'initial',app.auth_json_hash($2),'pending','',$2::jsonb||jsonb_build_object('openedAt',to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'))) \
+             RETURNING id",
+            &[&successor, manifest],
+        )
+        .await?
+        .get(0);
+    let opened: Value = c
+        .query_one(
+            "SELECT app.finish_account_command(\
+                $1::uuid,\
+                true,\
+                jsonb_build_object(\
+                    'resourceId', s.id,\
+                    'candidates', jsonb_array_length($3::jsonb->'candidates')::text,\
+                    'cutoff', to_char((s.start_at - interval '168 hours') AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')\
+                )\
+            ) FROM app.season s WHERE s.id = $2::uuid",
+            &[&receipt, &successor, manifest],
+        )
+        .await?
+        .get(0);
+    Ok((successor, opened))
+}
+
 #[tokio::test]
 #[ignore = "requires isolated migrated Postgres"]
 async fn current_quarter_ballot_freezes_candidates_and_replaces_only_qualified_voters_approvals()
 -> TestResult {
     let c = connection().await?;
     let (manifest, sets) = manifest(&c).await?;
-    let season:Uuid=c.query_one("INSERT INTO app.season(year,quarter,start_at,end_at,policy_ref,state) SELECT extract(year FROM start_value)::bigint,extract(quarter FROM start_value)::bigint,start_value AT TIME ZONE 'UTC',(start_value+interval '3 months') AT TIME ZONE 'UTC','fixture','planned' FROM(SELECT date_trunc('quarter',clock_timestamp() AT TIME ZONE 'UTC')+interval '3 months' start_value) q RETURNING id", &[]).await?.get(0);
+    let (season, opened) = open_votable_season(&c, &manifest, "fixture", 6).await?;
     assert_eq!(c.execute("INSERT INTO app.supply_drop(season_id,set_id,population_snapshot_ref,quantity,policy_ref) VALUES($1,$2,'fixture',1,'bypass')", &[&season,&sets[0]]).await.unwrap_err().code(),Some(&SqlState::CHECK_VIOLATION));
-    let opened: Value = c
-        .query_one(
-            "SELECT app.open_supply_ballot($1,$2)",
-            &[&season, &manifest],
-        )
-        .await?
-        .get(0);
     SupplyBallot::from_bytes(season, &serde_json::to_vec(&manifest)?)?
         .decode_response(&serde_json::to_vec(&opened)?, None)?;
     assert_eq!(opened["status"], "success");
