@@ -127,6 +127,60 @@ fn anti_rope_request_id(checkpoint_id: Uuid, seat_id: Uuid, tag: &str) -> Uuid {
     Uuid::from_bytes(bytes)
 }
 
+/// Detect whether transitioning from `prior` to `next` started a new turn,
+/// returning the `Uuid` of the seat whose turn just began.
+pub(super) fn detect_turn_started_seat(
+    prior: &NativeCheckpoint,
+    next: &NativeCheckpoint,
+    viewer_seat_id: Uuid,
+) -> Option<Uuid> {
+    let prior_turn = prior.state().turn().map_or(0, |t| t.position().number);
+    let next_turn = next.state().turn().map_or(0, |t| t.position().number);
+    if next_turn <= prior_turn {
+        return None;
+    }
+    let active_native = next.state().execution().window().active_player();
+    let binding = next.binding(viewer_seat_id).ok()?;
+    binding
+        .seats
+        .iter()
+        .find(|seat| seat.native_seat == active_native)
+        .map(|seat| seat.seat_id)
+}
+
+/// Best-effort accounting after a human command commits: drains micro-rope bank overages,
+/// resets consecutive zero-action timeout strikes, and applies BO1 `+15s/turn` bank regen
+/// when a new turn begins. Never fails or delays legal gameplay.
+pub(super) fn account_human_action_turn_clock_best_effort(
+    repository: &NativeSourceRepository,
+    game_id: Uuid,
+    acting_seat: Uuid,
+    prior: &NativeCheckpoint,
+    next: &NativeCheckpoint,
+) {
+    if next.state().outcome().is_some() {
+        return;
+    }
+    let turn_started_seat = detect_turn_started_seat(prior, next, acting_seat);
+    let res: Result<serde_json::Value, _> = repository.native_record(
+        "account_turn_clock_action",
+        &json!({
+            "p_game": game_id,
+            "p_acting_seat": acting_seat,
+            "p_turn_started_seat": turn_started_seat,
+        }),
+        None,
+    );
+    if let Err(err) = res {
+        tracing::debug!(
+            %game_id,
+            %acting_seat,
+            error = ?err,
+            "best-effort account_turn_clock_action skipped"
+        );
+    }
+}
+
 /// Sweep idle active games owned by this host across all active releases, applying
 /// anti-rope priority auto-passes and auto-concedes deterministically.
 pub(crate) fn sweep_anti_rope_timeouts_with_runtime(

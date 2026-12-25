@@ -138,6 +138,7 @@ pub struct NativeLifecycleTickSummary {
     pub games_opened: usize,
     pub response_clocks_expired: usize,
     pub anti_rope_timeouts_applied: usize,
+    pub between_game_deadlines_swept: usize,
     pub stale_matches_retired: usize,
     pub handoffs_delivered: usize,
     pub tournament_matches_launched: usize,
@@ -150,6 +151,7 @@ impl NativeLifecycleTickSummary {
             || self.games_opened > 0
             || self.response_clocks_expired > 0
             || self.anti_rope_timeouts_applied > 0
+            || self.between_game_deadlines_swept > 0
             || self.stale_matches_retired > 0
             || self.handoffs_delivered > 0
             || self.tournament_matches_launched > 0
@@ -189,6 +191,7 @@ impl NativeLifecycleSupervisor {
         summary.games_opened = self.sweep_pending_openings(&backend);
         summary.response_clocks_expired = self.sweep_due_response_clocks(&backend);
         summary.anti_rope_timeouts_applied = self.sweep_anti_rope_timeouts(&backend);
+        summary.between_game_deadlines_swept = self.sweep_between_game_deadlines(&backend);
         summary.handoffs_delivered = self.sweep_pending_handoffs(&backend);
         if run_scheduled_sweep {
             summary.scheduled_swept = self.sweep_scheduled_events(&backend);
@@ -279,6 +282,41 @@ impl NativeLifecycleSupervisor {
             return 0;
         }
         sweep_anti_rope_timeouts_with_runtime(backend.clone(), runtime, &active_releases, owner)
+    }
+
+    fn sweep_between_game_deadlines(&self, backend: &BackendClient) -> usize {
+        #[derive(Debug, Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct BetweenSweepAck {
+            scheduled: usize,
+            expired: usize,
+        }
+        match backend.rpc::<ApiResponse<BetweenSweepAck>>(
+            "sweep_between_game_deadlines",
+            &json!({
+                "p_seconds": 180,
+                "p_limit": 32,
+            }),
+        ) {
+            Ok(ApiResponse::Success { data }) => {
+                if data.scheduled > 0 || data.expired > 0 {
+                    tracing::info!(
+                        scheduled = data.scheduled,
+                        expired = data.expired,
+                        "swept BO3 between-game sideboard deadlines"
+                    );
+                }
+                data.scheduled.saturating_add(data.expired)
+            }
+            Ok(other) => {
+                tracing::debug!(?other, "sweep_between_game_deadlines non-success");
+                0
+            }
+            Err(err) => {
+                tracing::debug!(?err, "sweep_between_game_deadlines unavailable");
+                0
+            }
+        }
     }
 
     fn sweep_stale_active_matches(&self, backend: &BackendClient) -> usize {

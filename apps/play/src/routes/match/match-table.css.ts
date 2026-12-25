@@ -360,6 +360,7 @@ export const seatCrestLifeBadge = style({
   left: "50%",
   top: "92%",
   transform: "translate(-50%, -50%)",
+  zIndex: 2,
   ...readout,
   minWidth: "56%",
   // The WebGL hitbox uses CSS pixels, independent of the shell's display density.
@@ -411,6 +412,25 @@ export const seatCrestCounters = style({
   flexDirection: "column",
   alignItems: "flex-start",
   gap: "4PX",
+  pointerEvents: "none",
+});
+
+export const seatSealFuseLayer = style({
+  position: "absolute",
+  inset: 0,
+  zIndex: 1,
+  pointerEvents: "none",
+});
+
+export const seatSealFuseSvg = style({
+  position: "absolute",
+  left: "-24%",
+  top: "-24%",
+  width: "148%",
+  height: "148%",
+  transform: "scaleY(0.955)",
+  transformOrigin: "50% 52%",
+  overflow: "visible",
   pointerEvents: "none",
 });
 export const seatCrestResourceGroup = style({
