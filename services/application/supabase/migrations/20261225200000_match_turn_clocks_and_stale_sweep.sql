@@ -14,7 +14,7 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
 BEGIN
-  IF NEW.state = 'active' THEN
+  IF NEW.state = 'active' AND NEW.accepted_release_id IS NOT NULL THEN
     PERFORM app.init_match_turn_clocks(NEW.id);
   END IF;
   RETURN NEW;
@@ -27,7 +27,7 @@ DROP TRIGGER IF EXISTS match_init_turn_clocks_trg ON app.match;
 CREATE TRIGGER match_init_turn_clocks_trg
   AFTER INSERT OR UPDATE OF state ON app.match
   FOR EACH ROW
-  WHEN (NEW.state = 'active')
+  WHEN (NEW.state = 'active' AND NEW.accepted_release_id IS NOT NULL)
   EXECUTE FUNCTION app.sync_match_turn_clocks_on_active();
 
 CREATE OR REPLACE FUNCTION app.sync_match_seat_turn_clock_on_insert()
@@ -38,7 +38,11 @@ SET search_path = ''
 AS $$
 BEGIN
   IF EXISTS (
-    SELECT 1 FROM app.match m WHERE m.id = NEW.match_id AND m.state = 'active'
+    SELECT 1
+    FROM app.match m
+    WHERE m.id = NEW.match_id
+      AND m.state = 'active'
+      AND m.accepted_release_id IS NOT NULL
   ) THEN
     PERFORM app.init_match_turn_clocks(NEW.match_id);
   END IF;
@@ -54,7 +58,7 @@ CREATE TRIGGER match_seat_init_turn_clock_trg
   FOR EACH ROW
   EXECUTE FUNCTION app.sync_match_seat_turn_clock_on_insert();
 
--- Backfill any currently active matches that were opened before this trigger existed.
+-- Backfill any currently active admitted matches opened before this trigger existed.
 DO $$
 DECLARE
   v_match_id uuid;
@@ -63,6 +67,7 @@ BEGIN
     SELECT m.id
     FROM app.match m
     WHERE m.state = 'active'
+      AND m.accepted_release_id IS NOT NULL
       AND EXISTS (
         SELECT 1
         FROM app.match_seat s
