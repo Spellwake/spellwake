@@ -100,14 +100,14 @@ pub(super) async fn open_votable_season(
     let opened: Value = c
         .query_one(
             "SELECT app.finish_account_command(\
-                $1,\
+                $1::uuid,\
                 true,\
                 jsonb_build_object(\
                     'resourceId', s.id,\
-                    'candidates', jsonb_array_length($3->'candidates')::text,\
+                    'candidates', jsonb_array_length($3::jsonb->'candidates')::text,\
                     'cutoff', to_char((s.start_at - interval '168 hours') AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')\
                 )\
-            ) FROM app.season s WHERE s.id = $2",
+            ) FROM app.season s WHERE s.id = $2::uuid",
             &[&receipt, &successor, manifest],
         )
         .await?
