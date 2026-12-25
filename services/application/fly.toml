@@ -13,7 +13,7 @@ kill_timeout = "60s"
   [http_service.concurrency]
     type = "connections"
     hard_limit = 12000
-    soft_limit = 1200
+    soft_limit = 3000
 
   [[http_service.checks]]
     method = "GET"
