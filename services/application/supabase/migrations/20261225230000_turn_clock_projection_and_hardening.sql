@@ -202,7 +202,7 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
 DECLARE
-  v_match app.match;
+  v_started_at timestamptz;
   v_context_id uuid;
   v_latest_at timestamptz;
   v_prev_at timestamptz;
@@ -218,8 +218,8 @@ BEGIN
     RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'invalid turn clock action inputs';
   END IF;
 
-  SELECT m.*, cp.context_id
-  INTO v_match, v_context_id
+  SELECT m.started_at, cp.context_id
+  INTO v_started_at, v_context_id
   FROM app.game g
   JOIN app.match m ON m.id = g.match_id
   JOIN app.game_checkpoint cp
@@ -252,7 +252,7 @@ BEGIN
   LIMIT 1;
 
   v_latest_at := coalesce(v_latest_at, clock_timestamp());
-  v_prev_at := coalesce(v_prev_at, v_match.started_at, v_latest_at);
+  v_prev_at := coalesce(v_prev_at, v_started_at, v_latest_at);
 
   -- Account for acting seat's elapsed thinking time (micro-rope bank drain + strike reset).
   SELECT *
