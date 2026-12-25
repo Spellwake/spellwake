@@ -1601,11 +1601,7 @@ fn router_with_state(state: ApiState) -> Router {
                 async move {
                     let method = request.method().clone();
                     let path = request.uri().path().to_owned();
-                    let accepts_gzip = request
-                        .headers()
-                        .get(header::ACCEPT_ENCODING)
-                        .and_then(|v| v.to_str().ok())
-                        .is_some_and(|v| v.contains("gzip"));
+                    let accepts_gzip = request_accepts_gzip(request.headers());
                     // Transparent multi-machine sticky routing for RAM-authoritative games.
                     // Fly's edge proxy intercepts `Fly-Replay: instance=<id>` and replays the
                     // original HTTP/SSE request to the owning VM before the client sees a response.
@@ -1730,16 +1726,48 @@ fn router_with_state(state: ApiState) -> Router {
         .with_state(state)
 }
 
+const MIN_GZIP_BYTES: usize = 512;
+
+fn request_accepts_gzip(headers: &HeaderMap) -> bool {
+    headers.get_all(header::ACCEPT_ENCODING).iter().any(|val| {
+        val.to_str().ok().is_some_and(|raw| {
+            raw.split(',').any(|item| {
+                let mut parts = item.split(';');
+                let coding = parts.next().map(str::trim).unwrap_or("");
+                if !coding.eq_ignore_ascii_case("gzip") {
+                    return false;
+                }
+                for param in parts {
+                    if let Some((k, v)) = param.split_once('=')
+                        && k.trim().eq_ignore_ascii_case("q")
+                    {
+                        return v.trim().parse::<f32>().map(|q| q > 0.0).unwrap_or(false);
+                    }
+                }
+                true
+            })
+        })
+    })
+}
+
+fn is_compressible_content_type(content_type: &str) -> bool {
+    let media = content_type
+        .split(';')
+        .next()
+        .map(str::trim)
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if media == "text/event-stream" {
+        return false;
+    }
+    media == "application/json"
+        || (media.starts_with("application/") && media.ends_with("+json"))
+        || media.starts_with("text/")
+}
+
 async fn maybe_gzip_response(response: Response) -> Response {
     use std::io::Write as _;
-    let is_sse = response
-        .headers()
-        .get(header::CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok())
-        .is_some_and(|ct| ct.starts_with("text/event-stream"));
-    if is_sse
-        || response.headers().contains_key(header::CONTENT_ENCODING)
-        || !response.status().is_success()
+    if response.headers().contains_key(header::CONTENT_ENCODING) || !response.status().is_success()
     {
         return response;
     }
@@ -1747,7 +1775,7 @@ async fn maybe_gzip_response(response: Response) -> Response {
         .headers()
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
-        .is_some_and(|ct| ct.starts_with("application/json") || ct.starts_with("text/"));
+        .is_some_and(is_compressible_content_type);
     if !is_compressible {
         return response;
     }
@@ -1755,7 +1783,7 @@ async fn maybe_gzip_response(response: Response) -> Response {
     let Ok(bytes) = to_bytes(body, 16 * 1024 * 1024).await else {
         return unavailable();
     };
-    if bytes.len() < 1024 {
+    if bytes.len() < MIN_GZIP_BYTES {
         return Response::from_parts(parts, axum::body::Body::from(bytes));
     }
     let mut encoder = flate2::write::GzEncoder::new(
@@ -2402,5 +2430,84 @@ impl NativeStreamProbe {
     pub(crate) async fn request(&self, request: Request) -> Response {
         use tower::ServiceExt;
         self.router.clone().oneshot(request).await.unwrap()
+    }
+}
+
+#[cfg(test)]
+mod compression_tests {
+    use super::*;
+    use std::io::Read as _;
+
+    #[test]
+    fn accept_encoding_parsing_respects_case_and_q_values() {
+        let mut h = HeaderMap::new();
+        assert!(!request_accepts_gzip(&h));
+
+        h.insert(
+            header::ACCEPT_ENCODING,
+            HeaderValue::from_static("br, GZIP"),
+        );
+        assert!(request_accepts_gzip(&h));
+
+        h.insert(
+            header::ACCEPT_ENCODING,
+            HeaderValue::from_static("gzip;q=0, br"),
+        );
+        assert!(!request_accepts_gzip(&h));
+
+        h.insert(
+            header::ACCEPT_ENCODING,
+            HeaderValue::from_static("gzip;q=0.5"),
+        );
+        assert!(request_accepts_gzip(&h));
+    }
+
+    #[test]
+    fn compressible_content_types_include_vendor_json_and_exclude_sse() {
+        assert!(is_compressible_content_type("application/json"));
+        assert!(is_compressible_content_type(
+            "application/json; charset=utf-8"
+        ));
+        assert!(is_compressible_content_type(
+            "application/vnd.spellwake.command-view+json"
+        ));
+        assert!(is_compressible_content_type("text/plain; charset=utf-8"));
+        assert!(!is_compressible_content_type("text/event-stream"));
+        assert!(!is_compressible_content_type(
+            "text/event-stream; charset=utf-8"
+        ));
+        assert!(!is_compressible_content_type("image/webp"));
+    }
+
+    #[tokio::test]
+    async fn maybe_gzip_response_compresses_vendor_json_and_skips_sse() {
+        let payload = format!(
+            r#"{{"status":"success","data":{{"blob":"{}"}}}}"#,
+            "a".repeat(800)
+        );
+        let mut vendor_resp = Response::new(axum::body::Body::from(payload.clone()));
+        vendor_resp.headers_mut().insert(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/vnd.spellwake.command-view+json"),
+        );
+        let compressed = maybe_gzip_response(vendor_resp).await;
+        assert_eq!(
+            compressed.headers().get(header::CONTENT_ENCODING),
+            Some(&HeaderValue::from_static("gzip"))
+        );
+        let body = to_bytes(compressed.into_body(), 1024 * 1024).await.unwrap();
+        assert!(body.len() < payload.len());
+        let mut decoder = flate2::read::GzDecoder::new(&body[..]);
+        let mut roundtrip = String::new();
+        decoder.read_to_string(&mut roundtrip).unwrap();
+        assert_eq!(roundtrip, payload);
+
+        let mut sse_resp = Response::new(axum::body::Body::from(payload));
+        sse_resp.headers_mut().insert(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("text/event-stream"),
+        );
+        let untouched = maybe_gzip_response(sse_resp).await;
+        assert!(untouched.headers().get(header::CONTENT_ENCODING).is_none());
     }
 }
