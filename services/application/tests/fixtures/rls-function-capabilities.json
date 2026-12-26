@@ -14,6 +14,13 @@
     ]
   },
   {
+    "name": "account_turn_clock_action",
+    "arguments": "p_game uuid, p_acting_seat uuid, p_turn_started_seat uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "ack_kofi_mail",
     "arguments": "p_ref text",
     "roles": [
@@ -3705,6 +3712,13 @@
     "arguments": "p_event_id uuid, p_round integer, p_expected uuid, p_main uuid[], p_basics jsonb, p_side_basics jsonb",
     "roles": [
       "authenticated"
+    ]
+  },
+  {
+    "name": "sweep_between_game_deadlines",
+    "arguments": "p_seconds integer, p_limit integer",
+    "roles": [
+      "service_role"
     ]
   },
   {

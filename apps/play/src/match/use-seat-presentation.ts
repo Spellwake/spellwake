@@ -11,6 +11,7 @@ import {
   type RankBadgeInput,
 } from "@spellwake/rank-emblem/spec";
 import type { Portrait } from "../account/account-sources";
+import { defaultPortraitForSeed } from "../account/default-portrait";
 import { useAccount } from "../auth/AccountProvider";
 import { ownerBearer } from "../data/account";
 import { scryfallImage } from "../data/scryfall-images";
@@ -111,11 +112,20 @@ export function useSeatBadges(
         continue;
       }
       if (raw["controllerKind"] !== "human") continue;
+      const person = raw["person"] as { id?: unknown; username?: unknown } | null;
+      const accountSeed =
+        typeof person?.id === "string"
+          ? person.id
+          : typeof raw["accountId"] === "string"
+            ? raw["accountId"]
+            : typeof person?.username === "string"
+              ? person.username
+              : seatId;
       const art = cardArtProfileSchema.safeParse(raw["cardArtProfile"]);
       const artUrl = art.success
         ? (seatPortraitUrls.data?.get(art.data.printingId) ?? null)
         : null;
-      const portrait: Portrait | null =
+      const portrait: Portrait =
         art.success && artUrl
           ? {
               artUrl,
@@ -125,7 +135,7 @@ export function useSeatBadges(
                 scale: art.data.scale,
               },
             }
-          : null;
+          : defaultPortraitForSeed(accountSeed);
       const sealId = resolvePortraitSealId({
         context: isCompetitive ? "competitive" : "casual",
         selectedBadge:
