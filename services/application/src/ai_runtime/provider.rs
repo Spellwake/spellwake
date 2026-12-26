@@ -829,6 +829,8 @@ impl AiDecisionProvider for CodexCliProvider {
 
         let mut cmd = Command::new(&self.cli_path);
         cmd.current_dir(&self.fixed_cwd)
+            .env_remove("LD_PRELOAD")
+            .env_remove("MALLOC_CONF")
             .arg("exec")
             .arg("--skip-git-repo-check")
             .arg("--json")
@@ -1297,7 +1299,9 @@ impl AiDecisionProvider for AntigravityCliProvider {
         // strictly uses the signed-in Google AI Ultra OAuth session rather than API billing.
         cmd.env_remove("GEMINI_API_KEY")
             .env_remove("GOOGLE_API_KEY")
-            .env_remove("GOOGLE_GENAI_USE_VERTEXAI");
+            .env_remove("GOOGLE_GENAI_USE_VERTEXAI")
+            .env_remove("LD_PRELOAD")
+            .env_remove("MALLOC_CONF");
         let preserve_env = matches!(
             std::env::var("SPELLWAKE_AI_AGY_PRESERVE_ENV")
                 .ok()

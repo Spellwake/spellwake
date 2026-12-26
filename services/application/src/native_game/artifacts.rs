@@ -263,7 +263,7 @@ impl NativeArtifact {
 }
 /// Server-only private Store. Distributed browser/Tauri clients must not own it.
 /// The caller supplies independently authorized expected refs and scoped identity.
-const DEFAULT_ARTIFACT_CACHE_BYTES: usize = 256 * 1024 * 1024;
+const DEFAULT_ARTIFACT_CACHE_BYTES: usize = 128 * 1024 * 1024;
 
 struct ArtifactByteCache {
     entries: lru::LruCache<String, std::sync::Arc<[u8]>>,
@@ -300,6 +300,11 @@ impl ArtifactByteCache {
             self.total_bytes = self.total_bytes.saturating_sub(evicted.len());
         }
     }
+
+    fn clear(&mut self) {
+        self.entries.clear();
+        self.total_bytes = 0;
+    }
 }
 
 pub struct NativeArtifactStore {
@@ -323,6 +328,12 @@ impl NativeArtifactStore {
             cache: std::sync::Arc::new(std::sync::Mutex::new(ArtifactByteCache::new(max_bytes))),
             r2: None,
         })
+    }
+
+    pub(crate) fn clear_cache(&self) {
+        if let Ok(mut guard) = self.cache.lock() {
+            guard.clear();
+        }
     }
 
     /// Attach an optional Cloudflare R2 / S3 backend from `SPELLWAKE_R2_*` env

@@ -1944,10 +1944,10 @@ pub(crate) struct MovementContinuityTracker {
     >,
 }
 
-const MAX_TRACKED_GAMES: usize = 512;
-const MAX_TRACKED_VIEWERS: usize = 2048;
-const MAX_STEPS_PER_GAME: usize = 12;
-const MAX_HISTORY_PER_VIEWER: usize = 8;
+const MAX_TRACKED_GAMES: usize = 128;
+const MAX_TRACKED_VIEWERS: usize = 512;
+const MAX_STEPS_PER_GAME: usize = 6;
+const MAX_HISTORY_PER_VIEWER: usize = 4;
 
 impl MovementContinuityTracker {
     pub(crate) fn new() -> Self {
@@ -1996,6 +1996,16 @@ impl MovementContinuityTracker {
             for key in keys {
                 guard.pop(&key);
             }
+        }
+    }
+
+    /// Evict all retained movement steps and viewer baselines under memory pressure.
+    pub(crate) fn clear(&self) {
+        if let Ok(mut guard) = self.steps.lock() {
+            guard.clear();
+        }
+        if let Ok(mut guard) = self.viewer_handles.lock() {
+            guard.clear();
         }
     }
 
