@@ -884,6 +884,7 @@ impl ApiState {
         let stream_permits = Arc::clone(&self.stream_permits);
         let max_streams = self.max_streams;
         let native_views = self.config.native_views.clone();
+        let backend_cfg = self.config.backend_config().ok();
         crate::overload_monitor::OverloadWatchdog::new(Arc::new(move || {
             let active_requests = max_requests.saturating_sub(permits.available_permits());
             let active_streams = max_streams.saturating_sub(stream_permits.available_permits());
@@ -899,6 +900,7 @@ impl ApiState {
                 pending_ram_steps,
             }
         }))
+        .with_backend(backend_cfg)
     }
     /// The permit belongs to the actual blocking closure, including after caller cancellation.
     async fn blocking_value<T, F>(&self, work: F) -> Result<T, ()>
