@@ -45,7 +45,7 @@ import {
 import {
   DEFAULT_UNBADGED_SEAL_ID,
 } from "@spellwake/rank-emblem";
-import { useDefaultPortraitArt } from "../../account/default-portrait";
+import { defaultPortraitForSeed } from "../../account/default-portrait";
 import { useTableRenderer, type TableRenderer } from "./use-table-renderer";
 import { usePhysicalDecisionHost } from "./PhysicalDecisionHost";
 import { visiblePrint, type MatchPrints } from "../../match/match-prints";
@@ -80,6 +80,7 @@ import { objectColorHex, permanentImpactTier } from "../../match/match-events";
 import { useMatchFeedback } from "./use-match-feedback";
 import { useTableGestures } from "./use-table-gestures";
 import { BoardSeatCrest } from "./BoardSeatCrest";
+import type { SeatTurnClock } from "../../match/seat-turn-clock";
 import type { CardMark } from "./combat";
 import type { MatchSeatBadge } from "./MatchLoadingScreen";
 import { grip } from "../cards/card-interaction.css";
@@ -314,6 +315,7 @@ export function MatchTable({
   seatBadges,
   seatPets,
   seatAppearances,
+  seatTurnClocks,
   faceOf,
   prints,
   reconstructedDescriptors,
@@ -389,6 +391,7 @@ export function MatchTable({
   seatPets?: ReadonlyMap<string, string> | undefined;
   seatAppearances?: ReadonlyMap<string, AppearanceSelection> | undefined;
   seatBadges?: ReadonlyMap<string, MatchSeatBadge> | undefined;
+  seatTurnClocks?: ReadonlyMap<string, SeatTurnClock> | undefined;
   faceOf: (object: PlayerObject) => string | undefined;
   prints: MatchPrints;
   reconstructedDescriptors?: ReadonlyMap<string, ReconstructedCardDescriptor>;
@@ -1273,23 +1276,19 @@ export function MatchTable({
     onLanding,
   });
 
-  // Use the same account artwork as the player bar for uncustomized portraits.
-  const defaultPortrait = useDefaultPortraitArt(
-    snapshot.players.some(
-      (player) => !player.eliminated && !seatBadges?.get(player.seatId)?.portrait?.artUrl,
-    ),
-  );
   const seatSeals = useMemo((): readonly LiveSceneSeatSeal[] => {
     return snapshot.players
       .filter((player) => !player.eliminated)
       .map((player) => {
         const badge = seatBadges?.get(player.seatId);
-        const portrait = badge?.portrait?.artUrl ? badge.portrait : defaultPortrait;
+        const portrait = badge?.portrait?.artUrl
+          ? badge.portrait
+          : defaultPortraitForSeed(player.seatId);
         return {
           seatId: player.seatId,
           sealId: badge?.sealId ?? DEFAULT_UNBADGED_SEAL_ID,
-          portraitUrl: portrait?.artUrl ?? null,
-          portraitCrop: portrait?.crop ?? null,
+          portraitUrl: portrait.artUrl,
+          portraitCrop: portrait.crop,
           isViewer: player.seatId === snapshot.viewerSeatId,
           targetable: Boolean(
             targetingActive &&
@@ -1303,7 +1302,6 @@ export function MatchTable({
     snapshot.players,
     snapshot.viewerSeatId,
     seatBadges,
-    defaultPortrait,
     targetingActive,
     onTargetSeat,
     targetableSeats,
@@ -2052,6 +2050,7 @@ export function MatchTable({
                 visibleObjects={snapshot.visibleObjects}
                 focusedSeatId={view.kind === "seat" ? view.seatId : snapshot.viewerSeatId}
                 seatNames={seatNames}
+                turnClock={seatTurnClocks?.get(player.seatId)}
                 diameter={proj.width}
                 size={
                   view.kind === "overview" || proj.width < 84

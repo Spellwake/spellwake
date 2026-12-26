@@ -265,6 +265,20 @@ pub struct ClockSummary {
     pub paused: bool,
     pub last_accounted_at: DateTime<Utc>,
 }
+/// Live anti-rope turn-clock projection for an active human seat.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TurnClockSummary {
+    pub policy_ref: String,
+    pub priority_window_ms: i32,
+    pub time_bank_ms: i32,
+    pub max_time_bank_ms: i32,
+    pub timeout_strikes: i16,
+    pub max_strikes: i16,
+    pub status: String,
+    pub window_started_at: DateTime<Utc>,
+    pub acted_since_clock_tick: bool,
+}
 /// Human display identity or explicit AI absence, without sponsor or copied deck.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -287,6 +301,12 @@ pub struct SeatSummary {
     pub person: Option<PublicAccountIdentity>,
     #[serde(deserialize_with = "crate::provider_json::optional_object")]
     pub clock: Option<ClockSummary>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::provider_json::optional_object"
+    )]
+    pub turn_clock: Option<TurnClockSummary>,
     #[serde(default, deserialize_with = "crate::provider_json::optional_object")]
     pub card_art_profile: Option<crate::profile_art::CardArtProfile>,
     #[serde(default)]

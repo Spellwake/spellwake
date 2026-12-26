@@ -637,7 +637,10 @@ export function AccountSettingsDialog({
 
   const rawDisplayPortrait: PortraitData | null =
     previewPortrait ?? ready?.portrait ?? null;
-  const defaultPortrait = useDefaultPortraitArt(!rawDisplayPortrait?.artUrl);
+  const defaultPortrait = useDefaultPortraitArt(
+    !rawDisplayPortrait?.artUrl,
+    ready?.username,
+  );
   const displayPortrait: PortraitData | null = rawDisplayPortrait?.artUrl
     ? rawDisplayPortrait
     : defaultPortrait;

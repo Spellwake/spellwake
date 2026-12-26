@@ -314,6 +314,15 @@ impl NativeGameRuntime {
                     "best-effort mid-game entropy refill failed"
                 );
             }
+            if matches!(authority, NativePlayerAuthority::Human(..)) {
+                anti_rope::account_human_action_turn_clock_best_effort(
+                    repository,
+                    first.basis.game_id,
+                    authority.viewer(),
+                    recovered.checkpoint(),
+                    &prior_checkpoint,
+                );
+            }
             self.archive_after_commit(
                 repository,
                 authority,
@@ -491,6 +500,15 @@ impl NativeGameRuntime {
                     game_id = %original.basis.game_id,
                     error = %err,
                     "best-effort mid-game entropy refill failed"
+                );
+            }
+            if matches!(authority, NativePlayerAuthority::Human(..)) {
+                anti_rope::account_human_action_turn_clock_best_effort(
+                    repository,
+                    original.basis.game_id,
+                    authority.viewer(),
+                    recovered.checkpoint(),
+                    &next,
                 );
             }
             self.archive_after_commit(repository, authority, next.state().outcome().is_some());
@@ -738,6 +756,15 @@ impl NativeGameRuntime {
                     game_id = %original.basis.game_id,
                     error = %err,
                     "best-effort mid-game entropy refill failed"
+                );
+            }
+            if matches!(authority, NativePlayerAuthority::Human(..)) {
+                anti_rope::account_human_action_turn_clock_best_effort(
+                    repository,
+                    original.basis.game_id,
+                    authority.viewer(),
+                    recovered.checkpoint(),
+                    &next,
                 );
             }
             self.archive_after_commit(repository, authority, next.state().outcome().is_some());

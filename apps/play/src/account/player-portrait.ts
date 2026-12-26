@@ -11,6 +11,7 @@ import { useAccount } from "../auth/AccountProvider";
 import { ownerBearer } from "../data/account";
 import { scryfallImage } from "../data/scryfall-images";
 import type { Portrait } from "./account-sources";
+import { defaultPortraitForSeed } from "./default-portrait";
 import { seal2dUrl } from "./seal-assets";
 
 type AccountServices = NonNullable<ReturnType<typeof useAccount>["services"]>;
@@ -50,10 +51,12 @@ async function fetchPublicPlayerIdentity(
     signal,
   );
   if (profileRes.status !== "success") {
+    const fallbackPortrait = defaultPortraitForSeed(playerId);
     const fallback: ResolvedPublicPlayerIdentity = {
-      portrait: null,
+      portrait: fallbackPortrait,
       sealId: DEFAULT_UNBADGED_SEAL_ID,
     };
+    preloadImageUrl(fallbackPortrait.artUrl);
     preloadImageUrl(seal2dUrl(fallback.sealId));
     return fallback;
   }
@@ -69,7 +72,9 @@ async function fetchPublicPlayerIdentity(
   preloadImageUrl(seal2dUrl(sealId));
   const art = parseCardArtProfile(summary.cardArtProfile);
   if (!art) {
-    return { portrait: null, sealId };
+    const fallbackPortrait = defaultPortraitForSeed(playerId);
+    preloadImageUrl(fallbackPortrait.artUrl);
+    return { portrait: fallbackPortrait, sealId };
   }
   const catRes = await services.api.catalogue(
     bearer,

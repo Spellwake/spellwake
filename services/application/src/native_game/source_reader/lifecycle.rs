@@ -92,7 +92,15 @@ pub(super) fn proposal_input<'a>(
             )
             | (
                 NativeCheckpointInput::ResponseTimeout,
-                NativeCheckpointInput::ResponseTimeout
+                NativeCheckpointInput::ResponseTimeout,
+            )
+            | (
+                NativeCheckpointInput::AntiRopeAutoPass,
+                NativeCheckpointInput::AntiRopeAutoPass,
+            )
+            | (
+                NativeCheckpointInput::AntiRopeConcede,
+                NativeCheckpointInput::AntiRopeConcede,
             )
     ) || parent != prior.reference()
         || next.initial_reference() != prior.initial_reference()
@@ -236,6 +244,35 @@ impl NativeSourceRepository {
             NativeCheckpointInput::ResponseTimeout,
         )?;
         self.send_host_candidate(source, request_id, original, &frame, revision)
+    }
+
+    /// Commit an authoritative anti-rope timeout transition (priority auto-pass or seat auto-concede).
+    pub(super) fn commit_anti_rope_timeout(
+        &self,
+        store: &NativeArtifactStore,
+        source: &RecoveredNativeGame,
+        request_id: Uuid,
+        next: &NativeCheckpoint,
+        expected_kind: NativeCheckpointInput,
+        original: &NativeSystemOriginal,
+    ) -> Result<crate::admission_ports::CandidateAck, NativeSourceError> {
+        let expected = NativeSystemOriginal::prepare_anti_rope_timeout(
+            request_id,
+            source,
+            next,
+            expected_kind,
+        )?;
+        if original.request_id() != request_id || !original.matches_original(&expected)? {
+            return Err(invalid());
+        }
+        match self.read_system_disposition(original)? {
+            NativeSystemDisposition::Accepted(NativeSystemAck::Host(ack)) => return Ok(ack),
+            NativeSystemDisposition::Unknown => {}
+            _ => return Err(invalid()),
+        }
+        let candidate = source.prepare_candidate(next)?;
+        let (_, revision) = proposal_input(store, source, next, &candidate, expected_kind)?;
+        self.send_host_candidate(source, request_id, original, &candidate, revision)
     }
     fn send_host_candidate(
         &self,
@@ -633,12 +670,15 @@ impl NativeSourceRepository {
         }
         let opening = self.opening(game)?.ok_or_else(invalid)?;
         if opening.ids() != (source.match_id(), game, source.context_ids().0)
-            || opening.runtime_id() != native_runtime_identity()
-            || opening.program_source_id() != programs.identity().hex()
             || opening.artifacts().initial() != &source.record.initial_ref
             || opening.artifacts().context_revision() != source.context_revision()
         {
             return Err(invalid());
+        }
+        if opening.runtime_id() != native_runtime_identity()
+            || opening.program_source_id() != programs.identity().hex()
+        {
+            return Err(incompatible_runtime());
         }
         // Fast path: when SQL's authoritative content-addressed `state_ref` is already
         // verified in memory (and no per-step observer is attached), skip O(N) Storage replay.

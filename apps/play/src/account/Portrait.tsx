@@ -103,6 +103,7 @@ export function Portrait({
   interactive3D = false,
   hoverTilt = null,
   label,
+  seed,
 }: {
   portrait: PortraitData | null;
   /** Resolved 27-seal identifier (defaults to the slim weathered pewter ring). */
@@ -117,8 +118,10 @@ export function Portrait({
   /** Optional normalized cursor hover vector `(-1..1)` from a parent card for crisp 3D tilt. */
   hoverTilt?: { readonly x: number; readonly y: number } | null | undefined;
   label?: string | undefined;
+  /** Stable identifier (`accountId`, `seatId`, or username) for deterministic default art. */
+  seed?: string | null | undefined;
 }): ReactElement {
-  const defaultPortrait = useDefaultPortraitArt(!portrait?.artUrl);
+  const defaultPortrait = useDefaultPortraitArt(!portrait?.artUrl, seed ?? label);
   const resolvedPortrait = portrait?.artUrl ? portrait : defaultPortrait;
   const isCompact = diameter < 52;
   const is3D = interactive3D === true || interactive3D === "preview";

@@ -252,6 +252,48 @@ impl NativeGameRuntime {
         self.movements.evict_game(game_id);
     }
 
+    /// Evict any cached RAM live-game session after an out-of-band host commit
+    /// (such as an anti-rope timeout) advances the authoritative SQL frontier.
+    pub(super) fn evict_live_session(&self, game_id: Uuid) {
+        self.remove_live_session(game_id);
+    }
+
+    /// Flush every dirty RAM session that has been idle for at least `min_idle`
+    /// so Postgres sees the latest accepted frontier before anti-rope timeout checks.
+    pub(super) fn flush_idle_live_games(
+        &self,
+        repository: &NativeSourceRepository,
+        min_idle: Duration,
+    ) {
+        if !self.ram_mode {
+            return;
+        }
+        let candidates: Vec<(Uuid, Arc<Mutex<LiveGameSession>>)> = {
+            let Ok(guard) = self.live_games.lock() else {
+                return;
+            };
+            guard
+                .iter()
+                .map(|(id, arc)| (*id, Arc::clone(arc)))
+                .collect()
+        };
+        for (game_id, session_arc) in candidates {
+            let Ok(mut session) = session_arc.lock() else {
+                continue;
+            };
+            if session.pending.is_empty() || session.last_activity_at.elapsed() < min_idle {
+                continue;
+            }
+            if let Err(err) = self.flush_locked_session(repository, &mut session) {
+                tracing::warn!(
+                    game_id = %game_id,
+                    error = %err,
+                    "idle RAM live-game flush failed before anti-rope sweep"
+                );
+            }
+        }
+    }
+
     /// Snapshot live RAM session metrics for overload monitoring and diagnostics.
     pub(crate) fn ram_live_metrics(&self) -> (usize, usize) {
         let Ok(guard) = self.live_games.lock() else {

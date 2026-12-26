@@ -289,7 +289,7 @@ type Props = Pick<
 > & {
   source: Pick<
     ReadyMatch,
-    "seatNames" | "seatBadges" | "seatPets" | "seatAppearances" | "prints"
+    "seatNames" | "seatBadges" | "seatPets" | "seatAppearances" | "seatTurnClocks" | "prints"
   >;
   snapshot: PlayerSnapshot;
   room: TableRoom;
@@ -411,7 +411,7 @@ export function GameExperience({
   children,
 }: Props) {
   const { preferences, request } = room;
-  const { prints, seatNames, seatBadges, seatPets, seatAppearances } = source;
+  const { prints, seatNames, seatBadges, seatPets, seatAppearances, seatTurnClocks } = source;
   const {
     inspection,
     pile,
@@ -1345,6 +1345,7 @@ export function GameExperience({
           seatBadges={seatBadges}
           seatPets={seatPets}
           seatAppearances={seatAppearances}
+          seatTurnClocks={seatTurnClocks}
           faceOf={effectiveFaceOf}
           prints={prints}
           reconstructedDescriptors={reconstructed.activeDescriptors}

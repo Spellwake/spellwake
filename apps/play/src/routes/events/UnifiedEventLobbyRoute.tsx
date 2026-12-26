@@ -63,6 +63,7 @@ const LazyTableLobbyView = lazy(
   ),
 );
 import {
+  filterDirectoryTables,
   gameModeErrorMessage,
   parseChatMessage,
   parseLentDeck,
@@ -551,20 +552,11 @@ export function UnifiedEventLobbyRoute({
       const token = await ownerBearer(services, owner);
       const res = await services.api.listEvents(
         token,
-        { playMode: activeMode, limit: 75 },
+        { playMode: activeMode, state: "lobby", limit: 75 },
         signal,
       );
       if (res.status !== "success") return [];
-      const parsed = res.data.events.map(parseTableSummary);
-      const lobbyTables = parsed.filter((t) => t.state === "lobby");
-      const runningTables = parsed
-        .filter((t) => t.state === "running")
-        .slice(0, 25);
-      const seen = new Set(lobbyTables.map((t) => t.id));
-      return [
-        ...lobbyTables,
-        ...runningTables.filter((t) => !seen.has(t.id)),
-      ];
+      return filterDirectoryTables(res.data.events.map(parseTableSummary));
     },
   });
 
@@ -1699,13 +1691,6 @@ export function UnifiedEventLobbyRoute({
         }}
         onReturnToLobby={(table) => navigate(`/events/${table.id}`)}
         onLeaveLobby={(table) => setLeaveConfirmTarget(table)}
-        onSpectateTable={(table) => {
-          void navigate(
-            table.activeMatchId
-              ? `/spectate/${encodeURIComponent(table.activeMatchId)}`
-              : `/events/${encodeURIComponent(table.id)}`,
-          );
-        }}
       />
 
       <ConfirmationDialog
