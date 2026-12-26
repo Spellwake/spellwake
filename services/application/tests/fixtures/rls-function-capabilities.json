@@ -14,6 +14,13 @@
     ]
   },
   {
+    "name": "account_turn_clock_action",
+    "arguments": "p_game uuid, p_acting_seat uuid, p_turn_started_seat uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "ack_kofi_mail",
     "arguments": "p_ref text",
     "roles": [
@@ -1968,6 +1975,13 @@
     ]
   },
   {
+    "name": "read_idle_active_games",
+    "arguments": "p_active_releases uuid[], p_owner text, p_idle_seconds integer, p_limit integer",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "read_league_leaderboard",
     "arguments": "p_format uuid, p_season uuid, p_offset integer, p_limit integer",
     "roles": [
@@ -3701,6 +3715,13 @@
     ]
   },
   {
+    "name": "sweep_between_game_deadlines",
+    "arguments": "p_seconds integer, p_limit integer",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "sweep_due_crucible_releases",
     "arguments": "",
     "roles": [
@@ -3710,6 +3731,13 @@
   {
     "name": "sweep_scheduled_events_service",
     "arguments": "p_commander_release uuid, p_commander_legality uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "sweep_stale_active_matches",
+    "arguments": "p_active_releases uuid[], p_superseded_idle_seconds integer, p_abandoned_idle_seconds integer, p_limit integer",
     "roles": [
       "service_role"
     ]

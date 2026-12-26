@@ -117,7 +117,7 @@ pub(super) async fn execute(
                     Ok(RamCommandOutcome::NotRamEligible) => {}
                     Err(error) => {
                         tracing::warn!(game = %game, error = ?error, "ram_command_current failed");
-                        return unavailable();
+                        return native_delivery_routes::source_error(&error);
                     }
                 }
             }
@@ -189,7 +189,7 @@ pub(super) async fn execute(
                 ),
                 Err(error) => {
                     tracing::warn!(game = %game, error = ?error, "command_current_checked failed");
-                    unavailable()
+                    native_delivery_routes::source_error(&error)
                 }
             }
         })
@@ -260,7 +260,7 @@ pub(super) async fn execute_batch(
                     Ok(RamCommandOutcome::NotRamEligible) => {}
                     Err(error) => {
                         tracing::warn!(game = %game, error = ?error, "ram_cast_batch failed");
-                        return unavailable();
+                        return native_delivery_routes::source_error(&error);
                     }
                 }
             }
@@ -331,7 +331,7 @@ pub(super) async fn execute_batch(
                 ),
                 Err(error) => {
                     tracing::warn!(game = %game, error = ?error, "cast-batch human_cast_batch_checked failed");
-                    unavailable()
+                    native_delivery_routes::source_error(&error)
                 }
             }
         })

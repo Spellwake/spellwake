@@ -50,7 +50,7 @@ pub(super) async fn read(
                     fail(StatusCode::CONFLICT, "cursor", "unavailable")
                 }
                 Ok(NativeReadOutcome::Refused(reason)) => delivery::refusal(reason),
-                Err(_) => unavailable(),
+                Err(error) => delivery::source_error(&error),
             };
             // Renew the original bearer for every native outcome, including
             // failures. SQL session liveness does not prove this JWT's deadline.

@@ -21,6 +21,7 @@ import type { CastOffer } from "./cast-draft";
 import type { MatchPrints } from "./match-prints";
 import type { ReconciledMovementFrame } from "./movement-reconciler";
 import type { PrintedModes } from "./printed-modes";
+import type { SeatTurnClock } from "./seat-turn-clock";
 import type { SideboardCard } from "./sideboard";
 
 export type SeatBadgeDisplay = {
@@ -150,6 +151,8 @@ export type MatchSource =
       humanOpponents?: ReadonlyArray<{ accountId: string; username: string }>;
       /** Human seat portraits and resolved portrait seals (format-specific rank in competitive matches). */
       seatBadges?: ReadonlyMap<string, SeatBadgeDisplay>;
+      /** Active turn clocks keyed by seatId for the Portrait Seal Arc Fuse HUD. */
+      seatTurnClocks?: ReadonlyMap<string, SeatTurnClock>;
       prints: MatchPrints;
       /** Rendered 300-DPI card face blob URLs for revealed Open Play custom cards, keyed by revision ID. */
       customFaceByRevisionId?: ReadonlyMap<string, string>;

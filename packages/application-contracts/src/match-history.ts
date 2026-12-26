@@ -117,6 +117,17 @@ export const clockSummarySchema = z.strictObject({
   paused: z.boolean(),
   lastAccountedAt: instantSchema,
 });
+export const turnClockSummarySchema = z.strictObject({
+  policyRef: nonblank,
+  priorityWindowMs: z.number().int().nonnegative(),
+  timeBankMs: z.number().int().nonnegative(),
+  maxTimeBankMs: z.number().int().positive(),
+  timeoutStrikes: z.number().int().nonnegative(),
+  maxStrikes: z.number().int().positive(),
+  status: nonblank,
+  windowStartedAt: instantSchema,
+  actedSinceClockTick: z.boolean(),
+});
 export const matchSeatSchema = z
   .strictObject({
     id: identifierSchema,
@@ -126,6 +137,7 @@ export const matchSeatSchema = z
     aiTier: z.enum(["normal", "advanced"]).nullish(),
     person: publicAccountIdentitySchema.nullable(),
     clock: clockSummarySchema.nullable(),
+    turnClock: turnClockSummarySchema.nullable().optional(),
     cardArtProfile: z.unknown().nullable().optional(),
     selectedBadge: z.string().nullable().optional(),
     supporter: z.boolean().optional(),

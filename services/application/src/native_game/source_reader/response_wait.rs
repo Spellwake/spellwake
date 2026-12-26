@@ -89,7 +89,7 @@ impl NativeCheckpoint {
         let Some(choice) = self.state().pending_decision() else {
             return Ok(None);
         };
-        if self.roster.len() != 3
+        if !(3..=6).contains(&self.roster.len())
             || !matches!(
                 choice.frame(),
                 spellwake_engine::game::RuleFrame::Opening(_)
