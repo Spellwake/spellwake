@@ -1,5 +1,7 @@
 //! Private linked reconstruction manifests, never database acceptance or saved states.
-use super::input_codec::restore_response_timeout;
+use super::input_codec::{
+    restore_anti_rope_auto_pass, restore_anti_rope_concede, restore_response_timeout,
+};
 use super::*;
 use crate::player_wire::NativeRevision;
 use serde::{Deserialize, Serialize};
@@ -78,6 +80,10 @@ pub enum NativeCheckpointInput {
     Entropy,
     /// Trusted timeout input. Exact expiry is checked separately on acceptance and replay.
     ResponseTimeout,
+    /// Authoritative anti-rope clock priority auto-pass.
+    AntiRopeAutoPass,
+    /// Authoritative anti-rope clock seat auto-concede.
+    AntiRopeConcede,
 }
 #[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
@@ -86,11 +92,14 @@ enum Kind {
     Player,
     Entropy,
     ResponseTimeout,
+    AntiRopeAutoPass,
+    AntiRopeConcede,
 }
 impl Kind {
     fn version(self) -> &'static str {
         match self {
             Self::ResponseTimeout => "native-response-timeout-checkpoint-v1",
+            Self::AntiRopeAutoPass | Self::AntiRopeConcede => "native-anti-rope-checkpoint-v1",
             Self::Initial | Self::Player | Self::Entropy => "native-checkpoint-v1",
         }
     }
@@ -126,7 +135,11 @@ impl Manifest {
                         && self.input_ref.is_none()
                         && self.viewer_seat_id.is_none()
                 }
-                Kind::Player | Kind::Entropy | Kind::ResponseTimeout => {
+                Kind::Player
+                | Kind::Entropy
+                | Kind::ResponseTimeout
+                | Kind::AntiRopeAutoPass
+                | Kind::AntiRopeConcede => {
                     self.basis.revision.get() > 0
                         && self
                             .parent_ref
@@ -361,6 +374,8 @@ impl NativeCheckpoint {
             Kind::Player => NativeCheckpointInput::Player,
             Kind::Entropy => NativeCheckpointInput::Entropy,
             Kind::ResponseTimeout => NativeCheckpointInput::ResponseTimeout,
+            Kind::AntiRopeAutoPass => NativeCheckpointInput::AntiRopeAutoPass,
+            Kind::AntiRopeConcede => NativeCheckpointInput::AntiRopeConcede,
         };
         Some((
             kind,
@@ -528,6 +543,14 @@ impl NativeCheckpoint {
                 Kind::ResponseTimeout,
                 restore_response_timeout(self.state(), binding, input_bytes)?,
             ),
+            NativeCheckpointInput::AntiRopeAutoPass => (
+                Kind::AntiRopeAutoPass,
+                restore_anti_rope_auto_pass(self.state(), binding, input_bytes)?,
+            ),
+            NativeCheckpointInput::AntiRopeConcede => (
+                Kind::AntiRopeConcede,
+                restore_anti_rope_concede(self.state(), binding, input_bytes)?,
+            ),
         };
         let binding = NativeBinding::new(
             self.manifest.basis.context_id,
@@ -602,6 +625,14 @@ fn apply(
         NativeCheckpointInput::ResponseTimeout => Ok((
             Kind::ResponseTimeout,
             restore_response_timeout(prior.state(), binding, artifact.bytes())?,
+        )),
+        NativeCheckpointInput::AntiRopeAutoPass => Ok((
+            Kind::AntiRopeAutoPass,
+            restore_anti_rope_auto_pass(prior.state(), binding, artifact.bytes())?,
+        )),
+        NativeCheckpointInput::AntiRopeConcede => Ok((
+            Kind::AntiRopeConcede,
+            restore_anti_rope_concede(prior.state(), binding, artifact.bytes())?,
         )),
     }
 }
@@ -736,6 +767,8 @@ where
             Kind::Player => NativeCheckpointInput::Player,
             Kind::Entropy => NativeCheckpointInput::Entropy,
             Kind::ResponseTimeout => NativeCheckpointInput::ResponseTimeout,
+            Kind::AntiRopeAutoPass => NativeCheckpointInput::AntiRopeAutoPass,
+            Kind::AntiRopeConcede => NativeCheckpointInput::AntiRopeConcede,
             Kind::Initial => return Err(NativeCheckpointError::Invalid),
         };
         let viewer = manifest

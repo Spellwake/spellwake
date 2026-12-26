@@ -5,6 +5,8 @@ use crate::{
     actor::RequestActor,
     player_wire::{PlayerSnapshot, PlayerViewRequest},
 };
+mod anti_rope;
+pub(crate) use anti_rope::sweep_anti_rope_timeouts_with_runtime;
 mod commander_opening;
 mod commands;
 pub use commander_opening::{CommanderWorker, ReleaseOpeningWorker, open_commander_game_from_env};

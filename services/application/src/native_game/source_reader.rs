@@ -70,13 +70,14 @@ pub(crate) use view_runtime::{
 pub(crate) use view_runtime::{
     OpenGameOutcome, open_commander_game_with_runtime, open_custom_playtest_game_with_runtime,
     open_qualified_game_with_runtime, open_reserved_game_with_runtime,
-    sweep_due_response_clocks_with_runtime,
+    sweep_anti_rope_timeouts_with_runtime, sweep_due_response_clocks_with_runtime,
 };
 
 /// Safe source-reader failure; original transport/codec causes remain private.
 pub struct NativeSourceError(Failure);
 enum Failure {
     Invalid,
+    IncompatibleRuntime,
     Backend(BackendError),
     Initial(NativeInitialError),
     Checkpoint(NativeCheckpointError),
@@ -95,6 +96,7 @@ impl fmt::Debug for NativeSourceError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let kind = match &self.0 {
             Failure::Invalid => "invalid",
+            Failure::IncompatibleRuntime => "incompatible-runtime",
             Failure::Backend(_) => "backend",
             Failure::Initial(_) => "initial",
             Failure::Checkpoint(NativeCheckpointError::Budget) => "checkpoint-budget",
@@ -136,7 +138,7 @@ impl fmt::Debug for NativeSourceError {
 impl Error for NativeSourceError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match &self.0 {
-            Failure::Invalid => None,
+            Failure::Invalid | Failure::IncompatibleRuntime => None,
             Failure::Backend(e) => Some(e),
             Failure::Initial(e) => Some(e),
             Failure::Checkpoint(e) => Some(e),
@@ -150,6 +152,21 @@ impl Error for NativeSourceError {
 }
 fn invalid() -> NativeSourceError {
     NativeSourceError(Failure::Invalid)
+}
+pub(super) fn incompatible_runtime() -> NativeSourceError {
+    NativeSourceError(Failure::IncompatibleRuntime)
+}
+impl NativeSourceError {
+    /// Returns true when the game was opened under a superseded native runtime
+    /// or card-program release that this binary cannot replay.
+    pub(crate) fn is_incompatible_runtime(&self) -> bool {
+        matches!(self.0, Failure::IncompatibleRuntime)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn incompatible_runtime_for_test() -> Self {
+        incompatible_runtime()
+    }
 }
 
 #[derive(Deserialize)]

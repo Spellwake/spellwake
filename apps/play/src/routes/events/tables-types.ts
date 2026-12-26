@@ -480,6 +480,17 @@ export function parseTableSummary(raw: Record<string, unknown>): TableSummary {
   };
 }
 
+/**
+ * Keep only unstarted lobby tables (open or full) for the Tables directory.
+ * Started games (running, drafting, deckbuilding), completed events, and
+ * un-opened scheduled entries do not belong in the live Tables directory.
+ */
+export function filterDirectoryTables(
+  tables: readonly TableSummary[],
+): TableSummary[] {
+  return tables.filter((table) => table.state === "lobby");
+}
+
 export function cardSourceLabel(source: EventCardSource): string {
   switch (source) {
     case "constructed":

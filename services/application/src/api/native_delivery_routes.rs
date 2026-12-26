@@ -1,7 +1,7 @@
 //! Shared bounded human read boundary; no native projector, writer or public framework.
 use super::*;
 use crate::{
-    native_game::{NativeReadRefusal, NativeSourceRepository},
+    native_game::{NativeReadRefusal, NativeSourceError, NativeSourceRepository},
     player_wire::MAX_PLAYER_WIRE_BYTES,
 };
 /// Parse the common native read envelope; operation-specific scope stays at its caller.
@@ -75,6 +75,18 @@ pub(super) fn refusal(reason: NativeReadRefusal) -> Response {
         NativeReadRefusal::Stale => fail(StatusCode::CONFLICT, "basis", "stale"),
     }
 }
+/// Map a native source-reader failure onto its canonical HTTP response.
+/// Games opened under a superseded runtime or card-program release cannot be
+/// replayed by this binary; return `410 Gone` (`fail { game: "superseded" }`)
+/// instead of `503 Service Unavailable` so clients stop retrying and server
+/// error alerts are not triggered by historical matches.
+pub(super) fn source_error(error: &NativeSourceError) -> Response {
+    if error.is_incompatible_runtime() {
+        fail(StatusCode::GONE, "game", "superseded")
+    } else {
+        unavailable()
+    }
+}
 /// Sealed JSON response plus the actually renewed caller, carried across worker handoff.
 /// Fields stay private: no response/request copies can manufacture renewed authority.
 pub(super) struct GuardedResponse {
@@ -130,5 +142,11 @@ mod tests {
             bounded_success(&over).status(),
             StatusCode::SERVICE_UNAVAILABLE
         );
+    }
+
+    #[test]
+    fn incompatible_runtime_source_error_maps_to_gone_fail() {
+        let resp = source_error(&NativeSourceError::incompatible_runtime_for_test());
+        assert_eq!(resp.status(), StatusCode::GONE);
     }
 }
