@@ -5,9 +5,12 @@
 //! HTTP 5xx/503/429 spikes, slow requests, concurrency permit saturation, and RAM-authoritative
 //! live-game flush / state anomalies. Sustains zero per-request heap allocation on the hot path.
 
-use crate::alerts::{
-    AlertDispatcherConfig, AlertSeverity, build_system_overload_alert, dispatch_email_alert,
-    sanitize_public_error_summary,
+use crate::{
+    alerts::{
+        AlertDispatcherConfig, AlertSeverity, build_system_overload_alert, dispatch_email_alert,
+        sanitize_public_error_summary,
+    },
+    backend::{BackendClient, BackendConfig},
 };
 use std::{
     collections::{HashMap, VecDeque},
@@ -329,6 +332,7 @@ fn evaluate_overload(
 /// deduplicated Resend overload alerts when sustained saturation or anomalies occur.
 pub struct OverloadWatchdog {
     sampler: Arc<dyn Fn() -> CapacitySnapshot + Send + Sync>,
+    backend: Option<BackendConfig>,
     machine_id: String,
     region: String,
     cooldown: Duration,
@@ -357,11 +361,20 @@ impl OverloadWatchdog {
             .is_some_and(|v| matches!(v.trim(), "1" | "true" | "TRUE"));
         Self {
             sampler,
+            backend: None,
             machine_id,
             region,
             cooldown: Duration::from_secs(cooldown_secs),
             alerts_disabled,
         }
+    }
+
+    /// Attach a Supabase backend config so fired overload alerts are persisted to
+    /// `app.automation_alert_log` and visible in `app.read_ops_log_feed`.
+    #[must_use]
+    pub fn with_backend(mut self, backend: Option<BackendConfig>) -> Self {
+        self.backend = backend;
+        self
     }
 
     /// Run the periodic 15-second overload watchdog until `shutdown_rx` signals `true`.
@@ -444,7 +457,7 @@ impl OverloadWatchdog {
                             continue;
                         }
                         let alert_cfg = AlertDispatcherConfig::from_env();
-                        if !alert_cfg.resend_configured() {
+                        if !alert_cfg.resend_configured() && self.backend.is_none() {
                             continue;
                         }
                         last_sent.insert(cond.category, now);
@@ -471,11 +484,16 @@ impl OverloadWatchdog {
                             win.ram_flush_failures,
                             win.game_state_errors
                         );
-                        if !win.recent_anomalies.is_empty() {
+                        let sanitized_anomalies: Vec<String> = win
+                            .recent_anomalies
+                            .iter()
+                            .map(|item| sanitize_public_error_summary(item))
+                            .collect();
+                        if !sanitized_anomalies.is_empty() {
                             diag.push_str("\n### Recent Anomalies\n");
-                            for item in &win.recent_anomalies {
+                            for item in &sanitized_anomalies {
                                 diag.push_str("- `");
-                                diag.push_str(&sanitize_public_error_summary(item));
+                                diag.push_str(item);
                                 diag.push_str("`\n");
                             }
                         }
@@ -489,24 +507,88 @@ impl OverloadWatchdog {
                             &cond.headline,
                             &diag,
                         );
+                        let severity_str = match cond.severity {
+                            AlertSeverity::Critical => "critical",
+                            AlertSeverity::Warning => "warning",
+                            AlertSeverity::Info => "info",
+                        };
+                        let details = serde_json::json!({
+                            "summary": alert.summary,
+                            "category": cond.category,
+                            "machineId": self.machine_id,
+                            "region": self.region,
+                            "rssMib": rss_mib,
+                            "memUsedPct": mem_used_pct,
+                            "memAvailableMib": mem_avail_mib,
+                            "activeRequests": cap.active_requests,
+                            "maxRequests": cap.max_requests,
+                            "activeStreams": cap.active_streams,
+                            "maxStreams": cap.max_streams,
+                            "activeRamGames": cap.active_ram_games,
+                            "pendingRamSteps": cap.pending_ram_steps,
+                            "httpTotal": win.http_total,
+                            "http5xx": win.http_5xx,
+                            "http503": win.http_503,
+                            "http429": win.http_429,
+                            "httpSlow": win.http_slow,
+                            "permitTimeouts": win.permit_timeouts,
+                            "ramFlushFailures": win.ram_flush_failures,
+                            "gameStateErrors": win.game_state_errors,
+                            "recentAnomalies": sanitized_anomalies,
+                        });
                         let category = cond.category;
                         let machine_id = self.machine_id.clone();
-                        tokio::task::spawn_blocking(move || match dispatch_email_alert(&alert_cfg, &alert) {
-                            Ok(Some(email_id)) => {
-                                tracing::info!(
-                                    overload.category = category,
-                                    fly.machine_id = %machine_id,
-                                    resend_email_id = %email_id,
-                                    "dispatched Spellwake overload alert email"
-                                );
-                            }
-                            Ok(None) => {}
-                            Err(err) => {
+                        let backend_cfg = self.backend.clone();
+                        tokio::task::spawn_blocking(move || {
+                            let resend_email_id = if alert_cfg.resend_configured() {
+                                match dispatch_email_alert(&alert_cfg, &alert) {
+                                    Ok(Some(email_id)) => {
+                                        tracing::info!(
+                                            overload.category = category,
+                                            fly.machine_id = %machine_id,
+                                            resend_email_id = %email_id,
+                                            "dispatched Spellwake overload alert email"
+                                        );
+                                        Some(email_id)
+                                    }
+                                    Ok(None) => None,
+                                    Err(err) => {
+                                        tracing::warn!(
+                                            overload.category = category,
+                                            fly.machine_id = %machine_id,
+                                            error = %err,
+                                            "failed to dispatch Spellwake overload alert email"
+                                        );
+                                        None
+                                    }
+                                }
+                            } else {
+                                None
+                            };
+                            if let Some(cfg) = backend_cfg
+                                && let Ok(client) = BackendClient::new(
+                                    cfg,
+                                    "spellwake-overload-monitor",
+                                    Duration::from_secs(10),
+                                )
+                                && let Err(err) = client.rpc::<bool>(
+                                    "record_automation_alert",
+                                    &serde_json::json!({
+                                        "p_fingerprint": alert.fingerprint,
+                                        "p_alert_kind": "system_overload",
+                                        "p_severity": severity_str,
+                                        "p_title": alert.title,
+                                        "p_details": details,
+                                        "p_github_issue_number": serde_json::Value::Null,
+                                        "p_resend_email_id": resend_email_id,
+                                    }),
+                                )
+                            {
                                 tracing::warn!(
                                     overload.category = category,
                                     fly.machine_id = %machine_id,
                                     error = %err,
-                                    "failed to dispatch Spellwake overload alert email"
+                                    "failed to persist Spellwake overload alert to automation_alert_log"
                                 );
                             }
                         });
