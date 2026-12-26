@@ -28,6 +28,7 @@ import { useCosmeticCatalogue, usePurchaseHistory } from "../data/cosmetics";
 import { useDeckFormats } from "../data/deck-commands";
 import { useConfirmedDeletion } from "../data/deletion";
 import { scryfallImage } from "../data/scryfall-images";
+import { defaultPortraitForSeed } from "./default-portrait";
 import { useSocialStatus } from "../data/social";
 import { useSocialSlotCommand } from "../data/social-commands";
 import type { SocialIntent } from "../data/social-journal";
@@ -151,7 +152,10 @@ export function useConnectedIdentity(): OwnIdentity {
   const artProfile =
     profile.data?.cardArtProfile ??
     parseCardArt(publicSummary.data?.cardArtProfile);
-  const portrait = useResolvedPortrait(owner, services, artProfile);
+  const resolvedPortrait = useResolvedPortrait(owner, services, artProfile);
+  const portrait =
+    resolvedPortrait ??
+    (artProfile || !owner ? null : defaultPortraitForSeed(owner.accountId));
   const activePatreonTier =
     parsePatreonTier(profile.data?.supporterTier) ??
     parsePatreonTier(publicSummary.data?.supporterTier) ??
@@ -234,7 +238,10 @@ export function useConnectedAccountSettings(
     services,
     currentArtProfile,
   );
-  const activePortrait = savedPortrait ?? resolvedPortrait;
+  const activePortrait =
+    savedPortrait ??
+    resolvedPortrait ??
+    (currentArtProfile ? null : defaultPortraitForSeed(owner.accountId));
 
   // Card artwork search for the portrait editor (Scryfall infinite scroll).
   const [artQuery, setArtQuery] = useState("");
@@ -499,7 +506,9 @@ export function useConnectedPublicProfile(
     status: "ready",
     accountId: playerId,
     username: summary.data.person.username,
-    portrait: portrait ?? (artProfile ? { artUrl: "", crop: CENTRED } : null),
+    portrait:
+      portrait ??
+      (artProfile ? { artUrl: "", crop: CENTRED } : defaultPortraitForSeed(playerId)),
     badge,
     sealId,
     season: null,

@@ -33,6 +33,10 @@ import {
   type RoomGameHandoff,
 } from "@spellwake/application-contracts";
 import { seatAppearanceMap, seatPetIds, useSeatBadges } from "./use-seat-presentation";
+import {
+  parseSeatTurnClocks,
+  resolveMatchSeatTurnClocks,
+} from "./seat-turn-clock";
 import { useAccount } from "../auth/AccountProvider";
 import { ownerBearer, useAccountSummary } from "../data/account";
 import { useDeckFormats } from "../data/deck-commands";
@@ -822,11 +826,16 @@ export function useConnectedMatch(
     },
   });
 
-  // Resolve seat usernames, portraits, and portrait seals from match seats.
-  const seatsQuery = useQuery({
+  // Resolve seat usernames, portraits, portrait seals, and live turn clocks from match seats.
+  const seatsQuery = useQuery<Array<Record<string, unknown>>>({
     queryKey: ["match-seats", owner?.accountId, sessionMatch],
     enabled: !!owner && !!services && !!sessionMatch,
-    staleTime: 60_000,
+    staleTime: 2_000,
+    refetchInterval: (query) => {
+      if (connectionState !== "live") return false;
+      const parsed = parseSeatTurnClocks(query.state.data);
+      return parsed.size > 0 ? 1_000 : 2_000;
+    },
     retry: 3,
     queryFn: async ({ signal }) => {
       if (!owner || !services || !sessionMatch) return [];
@@ -1757,6 +1766,25 @@ export function useConnectedMatch(
     matchMetaQuery.data?.formatId,
   ]);
 
+  const serverTurnClocks = useMemo(
+    () => parseSeatTurnClocks(seatsQuery.data),
+    [seatsQuery.data],
+  );
+  const isSingleGame = matchMetaQuery.data
+    ? matchMetaQuery.data.structure === "bo1"
+    : undefined;
+  const seatTurnClocks = useMemo(
+    () =>
+      snapshot
+        ? resolveMatchSeatTurnClocks(
+            snapshot,
+            serverTurnClocks,
+            isSingleGame !== false,
+          )
+        : new Map(),
+    [snapshot, serverTurnClocks, isSingleGame],
+  );
+
   if (state.status === "signed_out") return { status: "signed-out" };
   if (state.status === "loading") return { status: "loading" };
   if (state.status !== "ready") return { status: "unavailable" };
@@ -1820,10 +1848,6 @@ export function useConnectedMatch(
   if (connectionState === "ended" && !result) return { status: "unavailable" };
   if (!snapshot) return { status: "loading" };
 
-  const isSingleGame = matchMetaQuery.data
-    ? matchMetaQuery.data.structure === "bo1"
-    : undefined;
-
   return {
     status: "ready",
     matchId: target.matchId ?? resolvedMatchId,
@@ -1845,6 +1869,7 @@ export function useConnectedMatch(
     seatNames,
     ...(humanOpponents.length > 0 ? { humanOpponents } : {}),
     ...(seatBadges.size > 0 ? { seatBadges } : {}),
+    ...(seatTurnClocks.size > 0 ? { seatTurnClocks } : {}),
     prints,
     ...(customFaceByRevisionId.size > 0 ? { customFaceByRevisionId } : {}),
     ...(castOffers !== undefined ? { castOffers } : {}),

@@ -26,6 +26,7 @@ pub use stored_view::{
 pub(super) const MAX_RECORD_BYTES: usize = 1_048_576;
 const VERSION: &str = "native-input-v1";
 const RESPONSE_VERSION: &str = "native-response-timeout-input-v1";
+const ANTI_ROPE_VERSION: &str = "native-anti-rope-input-v1";
 
 /// Safe reconstruction failure. Underlying details remain private typed causes.
 pub enum NativeCodecError {
@@ -161,6 +162,12 @@ enum Transition {
     ResponseTimeout {
         seat_id: Uuid,
     },
+    AntiRopeAutoPass {
+        seat_id: Uuid,
+    },
+    AntiRopeConcede {
+        seat_id: Uuid,
+    },
 }
 // Internally tagged Serde deserialization buffers Content and loses RawValue's
 // original byte span. Inspect the discriminator from retained bytes, then decode
@@ -228,6 +235,26 @@ impl<'de> Deserialize<'de> for Transition {
                     seat_id: value.seat_id,
                 })
             }
+            "anti-rope-auto-pass" => {
+                let value: ResponseTimeout = crate::decode_wire_object(raw.get().as_bytes())
+                    .map_err(serde::de::Error::custom)?;
+                if value.kind != "anti-rope-auto-pass" {
+                    return Err(serde::de::Error::custom("invalid native transition kind"));
+                }
+                Ok(Self::AntiRopeAutoPass {
+                    seat_id: value.seat_id,
+                })
+            }
+            "anti-rope-concede" => {
+                let value: ResponseTimeout = crate::decode_wire_object(raw.get().as_bytes())
+                    .map_err(serde::de::Error::custom)?;
+                if value.kind != "anti-rope-concede" {
+                    return Err(serde::de::Error::custom("invalid native transition kind"));
+                }
+                Ok(Self::AntiRopeConcede {
+                    seat_id: value.seat_id,
+                })
+            }
             _ => Err(serde::de::Error::custom("invalid native transition kind")),
         }
     }
@@ -255,6 +282,9 @@ fn decode(bytes: &[u8], scope: &NativeScope<'_>) -> Result<Record, NativeCodecEr
     let version = match &record.transition {
         Transition::Player { .. } | Transition::Entropy { .. } => VERSION,
         Transition::ResponseTimeout { .. } => RESPONSE_VERSION,
+        Transition::AntiRopeAutoPass { .. } | Transition::AntiRopeConcede { .. } => {
+            ANTI_ROPE_VERSION
+        }
     };
     if record.version != version {
         return Err(NativeCodecError::InvalidRecord);
@@ -493,4 +523,113 @@ pub(super) fn restore_response_timeout(
         return Err(NativeCodecError::InvalidRecord);
     };
     Ok(scope.prepare_response_timeout(seat_id)?.candidate)
+}
+
+/// Deterministic anti-rope clock action (auto-pass priority or auto-concede seat).
+pub(super) struct PreparedNativeAntiRopeInput {
+    record: Vec<u8>,
+    candidate: NativeCandidate,
+}
+impl PreparedNativeAntiRopeInput {
+    pub(super) fn record(&self) -> &[u8] {
+        &self.record
+    }
+    pub(super) fn candidate(&self) -> &NativeCandidate {
+        &self.candidate
+    }
+}
+impl NativeScope<'_> {
+    /// Prepare a deterministic server anti-rope priority auto-pass for a stalling seat.
+    pub(super) fn prepare_anti_rope_auto_pass(
+        &self,
+        seat_id: Uuid,
+    ) -> Result<PreparedNativeAntiRopeInput, NativeCodecError> {
+        let player = self
+            .binding
+            .seats
+            .iter()
+            .find(|seat| seat.seat_id == seat_id)
+            .ok_or(NativeCodecError::WrongSource)?
+            .native_seat;
+        if self.binding.viewer != seat_id || self.binding.actor != player {
+            return Err(NativeCodecError::WrongSource);
+        }
+        let candidate = self
+            .source
+            .advance(spellwake_engine::game::GameInput {
+                basis: self.source.basis().clone(),
+                actor: player,
+                command: spellwake_engine::game::GameCommand::Pass,
+            })
+            .map_err(|cause| {
+                NativeCodecError::Bridge(NativeBridgeError::Native(Box::new(cause)))
+            })?;
+        let record = encode(&Record {
+            version: ANTI_ROPE_VERSION.into(),
+            source: Source::from_scope(self),
+            transition: Transition::AntiRopeAutoPass { seat_id },
+        })?;
+        Ok(PreparedNativeAntiRopeInput { record, candidate })
+    }
+
+    /// Prepare a deterministic server anti-rope auto-concede for a stalling seat.
+    pub(super) fn prepare_anti_rope_concede(
+        &self,
+        seat_id: Uuid,
+    ) -> Result<PreparedNativeAntiRopeInput, NativeCodecError> {
+        let player = self
+            .binding
+            .seats
+            .iter()
+            .find(|seat| seat.seat_id == seat_id)
+            .ok_or(NativeCodecError::WrongSource)?
+            .native_seat;
+        if self.binding.viewer != seat_id || self.binding.actor != player {
+            return Err(NativeCodecError::WrongSource);
+        }
+        let candidate = self
+            .source
+            .advance(spellwake_engine::game::GameInput {
+                basis: self.source.basis().clone(),
+                actor: player,
+                command: spellwake_engine::game::GameCommand::Concede,
+            })
+            .map_err(|cause| {
+                NativeCodecError::Bridge(NativeBridgeError::Native(Box::new(cause)))
+            })?;
+        let record = encode(&Record {
+            version: ANTI_ROPE_VERSION.into(),
+            source: Source::from_scope(self),
+            transition: Transition::AntiRopeConcede { seat_id },
+        })?;
+        Ok(PreparedNativeAntiRopeInput { record, candidate })
+    }
+}
+
+/// Replay a retained anti-rope priority auto-pass without granting authority to accept it.
+pub(super) fn restore_anti_rope_auto_pass(
+    source: &GameState,
+    binding: NativeBinding,
+    bytes: &[u8],
+) -> Result<NativeCandidate, NativeCodecError> {
+    let scope = NativeScope::new(source, binding)?;
+    let record = decode(bytes, &scope)?;
+    let Transition::AntiRopeAutoPass { seat_id } = record.transition else {
+        return Err(NativeCodecError::InvalidRecord);
+    };
+    Ok(scope.prepare_anti_rope_auto_pass(seat_id)?.candidate)
+}
+
+/// Replay a retained anti-rope auto-concede without granting authority to accept it.
+pub(super) fn restore_anti_rope_concede(
+    source: &GameState,
+    binding: NativeBinding,
+    bytes: &[u8],
+) -> Result<NativeCandidate, NativeCodecError> {
+    let scope = NativeScope::new(source, binding)?;
+    let record = decode(bytes, &scope)?;
+    let Transition::AntiRopeConcede { seat_id } = record.transition else {
+        return Err(NativeCodecError::InvalidRecord);
+    };
+    Ok(scope.prepare_anti_rope_concede(seat_id)?.candidate)
 }

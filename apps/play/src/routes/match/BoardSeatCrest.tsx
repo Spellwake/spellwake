@@ -16,6 +16,8 @@ import {
   collectSeatResources,
   type DisplaySeatCounter,
 } from "../../match/seat-counters";
+import type { SeatTurnClock } from "../../match/seat-turn-clock";
+import { SeatSealArcFuse } from "./SeatSealArcFuse";
 import { seatManaImg, seatMicroIcon } from "./match-hud.css";
 import * as s from "./match-table.css";
 
@@ -55,6 +57,7 @@ export interface BoardSeatCrestProps {
   diameter: number;
   size?: "regular" | "compact";
   anchorRef: RefCallback<HTMLElement>;
+  turnClock?: SeatTurnClock | undefined;
   canTarget?: boolean;
   isTargeted?: boolean;
   ariaLabel?: string | undefined;
@@ -77,6 +80,7 @@ export function BoardSeatCrest({
   diameter,
   size = "regular",
   anchorRef,
+  turnClock,
   canTarget = false,
   isTargeted = false,
   ariaLabel,
@@ -102,6 +106,7 @@ export function BoardSeatCrest({
     <>
       {/* Transparent circular hitbox aligned directly over the native 3D seal */}
       <span className={s.seatCrestHitbox} />
+      {turnClock && <SeatSealArcFuse clock={turnClock} />}
       {showDetails && showLife && player && (
         <span
           className={s.seatCrestLifeBadge}

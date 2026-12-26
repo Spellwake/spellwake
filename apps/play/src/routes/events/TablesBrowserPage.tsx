@@ -267,7 +267,6 @@ function TableInspectorContent({
   onJoin,
   onReturn,
   onLeave,
-  onSpectate,
 }: {
   table: TableSummary;
   formatName: string | null;
@@ -277,7 +276,6 @@ function TableInspectorContent({
   onJoin: (table: TableSummary) => void;
   onReturn: (table: TableSummary) => void;
   onLeave: (table: TableSummary) => void;
-  onSpectate: (table: TableSummary) => void;
 }): ReactElement {
   const expiresMs = lobbyExpiryMs(table);
   const entryCoins = totalEntryCoins(table);
@@ -362,10 +360,6 @@ function TableInspectorContent({
             ? "Open Play"
             : "Collection Play";
 
-  const canSpectate = Boolean(
-    (table.activeMatchId || table.state === "running") &&
-      table.state !== "lobby",
-  );
   const canJoin = !blockedByOtherLobby && !isFull && table.state === "lobby";
 
   return (
@@ -495,16 +489,6 @@ function TableInspectorContent({
               {table.isHost ? "Cancel lobby" : "Leave lobby"}
             </ActionButton>
           </>
-        ) : canSpectate ? (
-          <ActionButton
-            emphasis="primary"
-            treatment="form"
-            className={`${stageStyles.primaryPillAction} ${s.ctaButton}`}
-            onClick={() => onSpectate(table)}
-          >
-            <span>Spectate match</span>
-            <ArrowRight className={s.ctaArrow} aria-hidden="true" />
-          </ActionButton>
         ) : (
           <ActionButton
             emphasis="primary"
@@ -543,7 +527,6 @@ export function TablesBrowserPage({
   onJoinTable,
   onReturnToLobby,
   onLeaveLobby,
-  onSpectateTable,
 }: {
   mode: EventPlayMode;
   tables: readonly TableSummary[];
@@ -556,7 +539,6 @@ export function TablesBrowserPage({
   onJoinTable: (table: TableSummary) => void;
   onReturnToLobby: (table: TableSummary) => void;
   onLeaveLobby: (table: TableSummary) => void;
-  onSpectateTable: (table: TableSummary) => void;
 }): ReactElement {
   const layout = useShellLayout();
   const [query, setQuery] = useQueryStates(TABLE_QUERY_PARSERS, {
@@ -893,7 +875,6 @@ export function TablesBrowserPage({
                   onJoin={onJoinTable}
                   onReturn={onReturnToLobby}
                   onLeave={onLeaveLobby}
-                  onSpectate={onSpectateTable}
                 />
               </InspectorStage>
             )}
@@ -955,10 +936,6 @@ export function TablesBrowserPage({
             onLeave={(t) => {
               setMobileInspectOpen(false);
               onLeaveLobby(t);
-            }}
-            onSpectate={(t) => {
-              setMobileInspectOpen(false);
-              onSpectateTable(t);
             }}
           />
         </Dialog>
