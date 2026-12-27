@@ -23,6 +23,8 @@ use std::{
 use uuid::Uuid;
 
 const WATCHDOG_INTERVAL: Duration = Duration::from_secs(15);
+const PERIODIC_TTL_PURGE_INTERVAL: Duration = Duration::from_secs(300);
+const MEMORY_RELIEF_COOLDOWN: Duration = Duration::from_secs(60);
 const DEFAULT_ALERT_COOLDOWN_SECS: u64 = 900;
 const MAX_RECENT_ANOMALIES: usize = 16;
 const SLOW_REQUEST_THRESHOLD_MS: u64 = 2_500;
@@ -99,6 +101,10 @@ fn global_telemetry() -> &'static TelemetryState {
     STATE.get_or_init(TelemetryState::new)
 }
 
+fn is_expected_long_running_internal_route(path: &str) -> bool {
+    path == "/v1/internal/reconcile" || path == "/v1/internal/ops-health"
+}
+
 /// Record one completed HTTP request for overload telemetry.
 pub fn record_http_outcome(method: &str, path: &str, status: u16, latency_ms: u64) {
     let t = global_telemetry();
@@ -113,7 +119,9 @@ pub fn record_http_outcome(method: &str, path: &str, status: u16, latency_ms: u6
         t.http_5xx.fetch_add(1, Ordering::Relaxed);
         t.push_anomaly(format!("HTTP {status} {method} {path} ({latency_ms}ms)"));
     }
-    if latency_ms >= SLOW_REQUEST_THRESHOLD_MS {
+    if latency_ms >= SLOW_REQUEST_THRESHOLD_MS
+        && !(status < 500 && is_expected_long_running_internal_route(path))
+    {
         t.http_slow.fetch_add(1, Ordering::Relaxed);
         if status < 500 {
             t.push_anomaly(format!("SLOW {status} {method} {path} ({latency_ms}ms)"));
@@ -332,6 +340,7 @@ fn evaluate_overload(
 /// deduplicated Resend overload alerts when sustained saturation or anomalies occur.
 pub struct OverloadWatchdog {
     sampler: Arc<dyn Fn() -> CapacitySnapshot + Send + Sync>,
+    memory_relief: Option<Arc<dyn Fn(bool) + Send + Sync>>,
     backend: Option<BackendConfig>,
     machine_id: String,
     region: String,
@@ -361,12 +370,22 @@ impl OverloadWatchdog {
             .is_some_and(|v| matches!(v.trim(), "1" | "true" | "TRUE"));
         Self {
             sampler,
+            memory_relief: None,
             backend: None,
             machine_id,
             region,
             cooldown: Duration::from_secs(cooldown_secs),
             alerts_disabled,
         }
+    }
+
+    /// Attach a cache-relief callback invoked with `aggressive = false` on periodic
+    /// maintenance ticks (expired TTL purge) and `aggressive = true` when memory
+    /// crosses `MEM_WARN_PCT` (full shedding of evictable caches).
+    #[must_use]
+    pub fn with_memory_relief(mut self, relief: Arc<dyn Fn(bool) + Send + Sync>) -> Self {
+        self.memory_relief = Some(relief);
+        self
     }
 
     /// Attach a Supabase backend config so fired overload alerts are persisted to
@@ -383,10 +402,37 @@ impl OverloadWatchdog {
         ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let mut consecutive_hits: HashMap<&'static str, u32> = HashMap::new();
         let mut last_sent: HashMap<&'static str, Instant> = HashMap::new();
+        let mut last_ttl_purge = Instant::now();
+        let mut last_aggressive_relief: Option<Instant> = None;
         loop {
             tokio::select! {
                 _ = ticker.tick() => {
-                    let mem = read_linux_memory_sample();
+                    let mut mem = read_linux_memory_sample();
+                    if let Some(relief) = &self.memory_relief {
+                        let now = Instant::now();
+                        if mem.is_some_and(|m| m.mem_used_pct >= MEM_WARN_PCT)
+                            && last_aggressive_relief
+                                .is_none_or(|prev| now.saturating_duration_since(prev) >= MEMORY_RELIEF_COOLDOWN)
+                        {
+                            last_aggressive_relief = Some(now);
+                            last_ttl_purge = now;
+                            let before_rss = mem.map_or(0, |m| m.rss_mib);
+                            let before_pct = mem.map_or(0, |m| m.mem_used_pct);
+                            relief(true);
+                            mem = read_linux_memory_sample();
+                            tracing::info!(
+                                fly.machine_id = %self.machine_id,
+                                mem.before_rss_mib = before_rss,
+                                mem.before_used_pct = before_pct,
+                                mem.after_rss_mib = mem.map_or(0, |m| m.rss_mib),
+                                mem.after_used_pct = mem.map_or(0, |m| m.mem_used_pct),
+                                "shed evictable in-process caches under memory pressure"
+                            );
+                        } else if now.saturating_duration_since(last_ttl_purge) >= PERIODIC_TTL_PURGE_INTERVAL {
+                            last_ttl_purge = now;
+                            relief(false);
+                        }
+                    }
                     let cap = (self.sampler)();
                     let win = global_telemetry().drain_window();
                     let triggered = evaluate_overload(mem, cap, &win);
@@ -682,5 +728,18 @@ mod tests {
             recent_anomalies: Vec::new(),
         };
         assert!(evaluate_overload(mem, cap, &win).is_empty());
+    }
+
+    #[test]
+    fn internal_cron_routes_are_exempt_from_slow_anomalies_but_not_5xx() {
+        assert!(is_expected_long_running_internal_route(
+            "/v1/internal/reconcile"
+        ));
+        assert!(is_expected_long_running_internal_route(
+            "/v1/internal/ops-health"
+        ));
+        assert!(!is_expected_long_running_internal_route(
+            "/v1/games/abc/commands"
+        ));
     }
 }

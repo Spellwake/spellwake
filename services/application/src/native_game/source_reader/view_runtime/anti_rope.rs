@@ -448,6 +448,7 @@ fn commit_anti_rope_transition(
         .checked_add(&Amount::from(1))
         .ok()
         .map(|seq| (source.history_evidence(), seq));
+    runtime.evict_live_session(game_id);
     runtime.checkpoints.record(
         game_id,
         checkpoint.initial_reference().as_str(),
@@ -455,7 +456,6 @@ fn commit_anti_rope_transition(
         next.clone(),
         next_seq,
     );
-    runtime.evict_live_session(game_id);
     runtime.notify_game(game_id, next.basis().revision.get());
     Ok(())
 }
