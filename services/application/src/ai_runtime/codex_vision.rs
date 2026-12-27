@@ -815,6 +815,8 @@ impl VisionSession {
     ) -> Result<Self, AiProviderError> {
         let mut cmd = Command::new(cli_path);
         cmd.current_dir(fixed_cwd)
+            .env_remove("LD_PRELOAD")
+            .env_remove("MALLOC_CONF")
             .arg("app-server")
             .arg("--listen")
             .arg("stdio://")

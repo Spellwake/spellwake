@@ -431,33 +431,32 @@ impl NativeSourceRepository {
 }
 
 /// Thread-safe bounded LRU cache of cryptographically verified native checkpoints.
+/// Retains at most one latest verified frontier per `game_id` so advancing turns
+/// immediately release superseded checkpoints rather than pinning historical `GameState`s.
 /// Every lookup still verifies live SQL `NativeGameSource` authority and matches the exact
 /// content-addressed `state_ref`, `initial_ref`, and `program_source_id`.
 #[derive(Clone)]
 pub(super) struct CheckpointCache {
-    entries:
-        std::sync::Arc<std::sync::Mutex<lru::LruCache<CheckpointCacheKey, CachedCheckpointEntry>>>,
-}
-
-#[derive(Clone, PartialEq, Eq, Hash)]
-struct CheckpointCacheKey {
-    game_id: Uuid,
-    state_ref: String,
-    initial_ref: String,
-    program_source_id: String,
+    entries: std::sync::Arc<std::sync::Mutex<lru::LruCache<Uuid, CachedCheckpointEntry>>>,
 }
 
 #[derive(Clone)]
 struct CachedCheckpointEntry {
+    state_ref: String,
+    initial_ref: String,
+    program_source_id: String,
     checkpoint: NativeCheckpoint,
     history_verified: Option<(NativeHistoryEvidence, crate::amount::Amount)>,
 }
+
+const CHECKPOINT_CACHE_CAPACITY: usize = 256;
 
 impl CheckpointCache {
     pub(super) fn new() -> Self {
         Self {
             entries: std::sync::Arc::new(std::sync::Mutex::new(lru::LruCache::new(
-                std::num::NonZeroUsize::new(1024).expect("non-zero checkpoint cache capacity"),
+                std::num::NonZeroUsize::new(CHECKPOINT_CACHE_CAPACITY)
+                    .expect("non-zero checkpoint cache capacity"),
             ))),
         }
     }
@@ -470,20 +469,15 @@ impl CheckpointCache {
         checkpoint: NativeCheckpoint,
         history_verified: Option<(NativeHistoryEvidence, crate::amount::Amount)>,
     ) {
-        let key = CheckpointCacheKey {
-            game_id,
+        let entry = CachedCheckpointEntry {
             state_ref: checkpoint.reference().as_str().to_owned(),
             initial_ref: initial_ref.to_owned(),
             program_source_id: program_source_id.to_owned(),
+            checkpoint,
+            history_verified,
         };
         if let Ok(mut guard) = self.entries.lock() {
-            guard.put(
-                key,
-                CachedCheckpointEntry {
-                    checkpoint,
-                    history_verified,
-                },
-            );
+            guard.put(game_id, entry);
         }
     }
 
@@ -494,16 +488,28 @@ impl CheckpointCache {
         initial_ref: &str,
         program_source_id: &str,
     ) -> Option<CachedCheckpointEntry> {
-        let key = CheckpointCacheKey {
-            game_id,
-            state_ref: state_ref.to_owned(),
-            initial_ref: initial_ref.to_owned(),
-            program_source_id: program_source_id.to_owned(),
-        };
-        self.entries
-            .lock()
-            .ok()
-            .and_then(|mut guard| guard.get(&key).cloned())
+        let mut guard = self.entries.lock().ok()?;
+        let entry = guard.get(&game_id)?;
+        if entry.state_ref == state_ref
+            && entry.initial_ref == initial_ref
+            && entry.program_source_id == program_source_id
+        {
+            Some(entry.clone())
+        } else {
+            None
+        }
+    }
+
+    pub(super) fn evict_game(&self, game_id: Uuid) {
+        if let Ok(mut guard) = self.entries.lock() {
+            guard.pop(&game_id);
+        }
+    }
+
+    pub(super) fn clear(&self) {
+        if let Ok(mut guard) = self.entries.lock() {
+            guard.clear();
+        }
     }
 }
 
