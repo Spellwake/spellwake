@@ -249,7 +249,7 @@ impl NativeGameRuntime {
         if let Ok(mut guard) = self.live_games.lock() {
             guard.remove(&game_id);
         }
-        self.movements.evict_game(game_id);
+        self.evict_game_caches(game_id);
     }
 
     /// Evict any cached RAM live-game session after an out-of-band host commit
@@ -1107,7 +1107,7 @@ impl NativeGameRuntime {
                 }
             }
             for game_id in evict_list {
-                self.movements.evict_game(game_id);
+                self.evict_game_caches(game_id);
             }
         }
     }

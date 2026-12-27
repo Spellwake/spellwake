@@ -7,17 +7,17 @@ use std::num::NonZeroUsize;
 
 const SUPPLY_SHOP_FRESH_TTL: Duration = Duration::from_secs(60);
 const SUPPLY_SHOP_STALE_TTL: Duration = Duration::from_secs(600);
-const CARD_ITEM_CAPACITY: usize = 32_768;
+const CARD_ITEM_CAPACITY: usize = 8_192;
 const CARD_ITEM_TTL: Duration = Duration::from_secs(600);
 const SHARED_JSON_CAPACITY: usize = 512;
-const ACCOUNT_JSON_CAPACITY: usize = 65_536;
+const ACCOUNT_JSON_CAPACITY: usize = 8_192;
 const ACCOUNT_JSON_STALE_GRACE: Duration = Duration::from_secs(300);
 const LOBBY_READ_MAX_CONCURRENT: usize = 4;
 const LOBBY_READ_ACQUIRE_TIMEOUT: Duration = Duration::from_secs(12);
-const PRESENCE_DEDUP_CAPACITY: usize = 32_768;
+const PRESENCE_DEDUP_CAPACITY: usize = 8_192;
 const PRESENCE_DEDUP_TTL: Duration = Duration::from_secs(60);
 const PRESENCE_MAX_CONCURRENT_WRITES: usize = 4;
-const PRESENTATION_CACHE_CAPACITY: usize = 8_192;
+const PRESENTATION_CACHE_CAPACITY: usize = 2_048;
 const PRESENTATION_CACHE_TTL: Duration = Duration::from_secs(120);
 
 type JsonItemCache = Arc<Mutex<lru::LruCache<Uuid, (Instant, Value)>>>;
@@ -500,6 +500,76 @@ impl SharedReadCache {
             );
         }
     }
+
+    /// Remove expired TTL entries across all bounded read caches so idle memory
+    /// returns promptly instead of sitting until evicted by future traffic.
+    pub(super) fn purge_expired(&self) {
+        if !self.enabled {
+            return;
+        }
+        let now = Instant::now();
+        if let Ok(mut guard) = self.supply_shop.lock()
+            && guard.as_ref().is_some_and(|entry| entry.stale_until <= now)
+        {
+            *guard = None;
+        }
+        purge_expired_map(&self.metadata_printings, now, |(exp, _)| *exp <= now);
+        purge_expired_map(&self.metadata_definitions, now, |(exp, _)| *exp <= now);
+        purge_expired_map(&self.catalogue_cards, now, |(exp, _)| *exp <= now);
+        purge_expired_map(&self.catalogue_printings, now, |(exp, _)| *exp <= now);
+        purge_expired_map(&self.shared_json, now, |(exp, _)| *exp <= now);
+        purge_expired_map(&self.account_json, now, |(_, stale, _)| *stale <= now);
+        purge_expired_map(&self.presence_writes, now, |(exp, _)| *exp <= now);
+        purge_expired_map(&self.match_presentations, now, |(exp, _, _)| *exp <= now);
+    }
+
+    /// Drop all evictable read-cache payloads immediately under memory pressure.
+    /// Verified active tokens remain bounded by their short TTL.
+    pub(super) fn shed_under_pressure(&self) {
+        if !self.enabled {
+            return;
+        }
+        if let Ok(mut guard) = self.supply_shop.lock() {
+            *guard = None;
+        }
+        clear_map(&self.metadata_printings);
+        clear_map(&self.metadata_definitions);
+        clear_map(&self.catalogue_cards);
+        clear_map(&self.catalogue_printings);
+        clear_map(&self.shared_json);
+        clear_map(&self.account_json);
+        clear_map(&self.presence_writes);
+        clear_map(&self.match_presentations);
+    }
+}
+
+fn clear_map<K, V>(cache: &Arc<Mutex<lru::LruCache<K, V>>>)
+where
+    K: Eq + std::hash::Hash,
+{
+    if let Ok(mut guard) = cache.lock() {
+        guard.clear();
+    }
+}
+
+fn purge_expired_map<K, V>(
+    cache: &Arc<Mutex<lru::LruCache<K, V>>>,
+    _now: Instant,
+    is_expired: impl Fn(&V) -> bool,
+) where
+    K: Eq + std::hash::Hash + Clone,
+{
+    let Ok(mut guard) = cache.lock() else {
+        return;
+    };
+    let expired: Vec<K> = guard
+        .iter()
+        .filter(|(_, v)| is_expired(v))
+        .map(|(k, _)| k.clone())
+        .collect();
+    for key in expired {
+        guard.pop(&key);
+    }
 }
 
 fn get_many<V: Clone>(
@@ -613,5 +683,37 @@ mod tests {
 
         let disabled = SharedReadCache::disabled();
         assert_eq!(disabled.cached_account_id("tok-valid"), None);
+    }
+
+    #[test]
+    fn purge_expired_and_shed_under_pressure_release_cached_entries() {
+        let cache = SharedReadCache::new(true, None);
+        let account_id = Uuid::new_v4();
+        cache.put_shared_json(
+            "short".to_owned(),
+            json!({ "ok": true }),
+            Duration::from_millis(1),
+        );
+        cache.put_shared_json(
+            "long".to_owned(),
+            json!({ "ok": true }),
+            Duration::from_secs(60),
+        );
+        cache.put_account_json(
+            account_id,
+            "decks".to_owned(),
+            json!({ "decks": [] }),
+            Duration::from_secs(60),
+        );
+        std::thread::sleep(Duration::from_millis(10));
+
+        cache.purge_expired();
+        assert!(cache.shared_json.lock().unwrap().peek("short").is_none());
+        assert!(cache.shared_json.lock().unwrap().peek("long").is_some());
+        assert_eq!(cache.account_json.lock().unwrap().len(), 1);
+
+        cache.shed_under_pressure();
+        assert!(cache.shared_json.lock().unwrap().is_empty());
+        assert!(cache.account_json.lock().unwrap().is_empty());
     }
 }
