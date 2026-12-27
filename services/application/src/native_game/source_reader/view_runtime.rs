@@ -103,9 +103,15 @@ struct VerifiedHistoryCache {
 
 impl VerifiedHistoryCache {
     fn new() -> Self {
-        let capacity = std::num::NonZeroUsize::new(16).expect("non-zero history cache capacity");
+        let capacity = std::num::NonZeroUsize::new(4).expect("non-zero history cache capacity");
         Self {
             entries: std::sync::Mutex::new(lru::LruCache::new(capacity)),
+        }
+    }
+
+    fn clear(&self) {
+        if let Ok(mut guard) = self.entries.lock() {
+            guard.clear();
         }
     }
 
@@ -164,6 +170,27 @@ pub struct NativeGameRuntime {
 impl NativeGameRuntime {
     pub(crate) fn admission_programs(&self) -> &NativeProgramSource {
         &self.programs
+    }
+
+    /// Evict per-game cached checkpoints, views, and movement history once a game
+    /// reaches a terminal state or leaves active RAM residency.
+    pub(crate) fn evict_game_caches(&self, game_id: Uuid) {
+        self.checkpoints.evict_game(game_id);
+        self.views.evict_game(game_id);
+        self.movements.evict_game(game_id);
+    }
+
+    /// Release all evictable in-process caches under memory pressure while leaving
+    /// dirty RAM-authoritative live games intact.
+    pub(crate) fn shed_caches(&self) {
+        self.checkpoints.clear();
+        self.views.clear();
+        self.histories.clear();
+        self.movements.clear();
+        self.store.clear_cache();
+        if let Ok(mut guard) = self.revisions.lock() {
+            guard.retain(|_, tx| tx.receiver_count() > 0);
+        }
     }
 
     /// Subscribe to live revision advancement notifications for one game.

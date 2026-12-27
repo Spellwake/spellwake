@@ -826,6 +826,12 @@ impl SealedStillCache {
             guard.put(key, value);
         }
     }
+
+    pub(crate) fn clear(&self) {
+        if let Ok(mut guard) = self.entries.lock() {
+            guard.clear();
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -884,6 +890,10 @@ impl ApiState {
         let stream_permits = Arc::clone(&self.stream_permits);
         let max_streams = self.max_streams;
         let native_views = self.config.native_views.clone();
+        let native_views_relief = self.config.native_views.clone();
+        let read_cache_relief = self.read_cache.clone();
+        let sealed_stills_relief = self.sealed_stills.clone();
+        let backend_cfg = self.config.backend_config().ok();
         crate::overload_monitor::OverloadWatchdog::new(Arc::new(move || {
             let active_requests = max_requests.saturating_sub(permits.available_permits());
             let active_streams = max_streams.saturating_sub(stream_permits.available_permits());
@@ -899,6 +909,18 @@ impl ApiState {
                 pending_ram_steps,
             }
         }))
+        .with_memory_relief(Arc::new(move |aggressive| {
+            if aggressive {
+                if let Some(rt) = &native_views_relief {
+                    rt.shed_caches();
+                }
+                read_cache_relief.shed_under_pressure();
+                sealed_stills_relief.clear();
+            } else {
+                read_cache_relief.purge_expired();
+            }
+        }))
+        .with_backend(backend_cfg)
     }
     /// The permit belongs to the actual blocking closure, including after caller cancellation.
     async fn blocking_value<T, F>(&self, work: F) -> Result<T, ()>

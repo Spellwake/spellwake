@@ -296,6 +296,9 @@ impl NativeGameRuntime {
                     Some((next_evidence, next_seq)),
                 );
             }
+            if prior_checkpoint.state().outcome().is_some() {
+                self.views.evict_game(first.basis.game_id);
+            }
             if prior_checkpoint.state().outcome().is_none()
                 && prior_checkpoint
                     .state()
@@ -483,6 +486,9 @@ impl NativeGameRuntime {
                     next.clone(),
                     Some((next_evidence, next_seq)),
                 );
+                if next.state().outcome().is_some() {
+                    self.views.evict_game(original.basis.game_id);
+                }
             }
             if next.state().outcome().is_none()
                 && next
@@ -736,6 +742,9 @@ impl NativeGameRuntime {
                     next.clone(),
                     Some((next_evidence, next_seq)),
                 );
+                if next.state().outcome().is_some() {
+                    self.views.evict_game(original.basis.game_id);
+                }
             }
             // A refill is a separate revision. Never insert it between a tap
             // and the cast that already passed validation for that revision.

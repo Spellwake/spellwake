@@ -11,6 +11,7 @@ type IssuanceLock = Arc<Mutex<()>>;
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 struct VerifiedViewCacheKey {
+    game_id: Uuid,
     view_ref: String,
     state_ref: String,
     initial_ref: String,
@@ -22,6 +23,7 @@ struct VerifiedViewCacheKey {
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 struct VerifiedCutKey {
+    game_id: Uuid,
     checkpoint_id: Uuid,
     opening_receipt_id: Uuid,
     state_ref: String,
@@ -36,22 +38,25 @@ struct VerifiedCutKey {
 struct CachedIssuedView {
     receipt_id: Uuid,
     view_ref: NativeArtifactRef,
-    verified: CachedVerifiedView,
+    verified: Arc<CachedVerifiedView>,
 }
+
+const VERIFIED_VIEW_CACHE_CAPACITY: usize = 1_024;
 
 /// Bounded in-process cache of verified `(view_ref, state_ref, program_source_id)`
 /// projections and immutable SQL-winning live cuts. SQL still authorizes every
 /// request and selects the winning `view_ref`; once a checkpoint's view is issued
 /// by SQL, its `(receipt_id, view_ref)` is immutable for that exact cut.
 pub(super) struct VerifiedViewCache {
-    entries: Mutex<lru::LruCache<VerifiedViewCacheKey, CachedVerifiedView>>,
+    entries: Mutex<lru::LruCache<VerifiedViewCacheKey, Arc<CachedVerifiedView>>>,
     by_cut: Mutex<lru::LruCache<VerifiedCutKey, CachedIssuedView>>,
     issuing: Mutex<lru::LruCache<ViewIssuance, IssuanceLock>>,
 }
 
 impl VerifiedViewCache {
     pub(super) fn new() -> Self {
-        let capacity = std::num::NonZeroUsize::new(16_384).expect("non-zero view cache capacity");
+        let capacity = std::num::NonZeroUsize::new(VERIFIED_VIEW_CACHE_CAPACITY)
+            .expect("non-zero view cache capacity");
         Self {
             entries: Mutex::new(lru::LruCache::new(capacity)),
             by_cut: Mutex::new(lru::LruCache::new(capacity)),
@@ -67,7 +72,7 @@ impl VerifiedViewCache {
         Arc::clone(locks.get_or_insert(key, IssuanceLock::default))
     }
 
-    fn get(&self, key: &VerifiedViewCacheKey) -> Option<CachedVerifiedView> {
+    fn get(&self, key: &VerifiedViewCacheKey) -> Option<Arc<CachedVerifiedView>> {
         self.entries
             .lock()
             .ok()
@@ -81,7 +86,7 @@ impl VerifiedViewCache {
             .and_then(|mut guard| guard.get(key).cloned())
     }
 
-    fn record(&self, key: VerifiedViewCacheKey, value: CachedVerifiedView) {
+    fn record(&self, key: VerifiedViewCacheKey, value: Arc<CachedVerifiedView>) {
         if let Ok(mut guard) = self.entries.lock() {
             guard.put(key, value);
         }
@@ -90,6 +95,38 @@ impl VerifiedViewCache {
     fn record_cut(&self, key: VerifiedCutKey, value: CachedIssuedView) {
         if let Ok(mut guard) = self.by_cut.lock() {
             guard.put(key, value);
+        }
+    }
+
+    pub(super) fn evict_game(&self, game_id: Uuid) {
+        if let Ok(mut guard) = self.entries.lock() {
+            let keys: Vec<VerifiedViewCacheKey> = guard
+                .iter()
+                .filter(|(k, _)| k.game_id == game_id)
+                .map(|(k, _)| k.clone())
+                .collect();
+            for key in keys {
+                guard.pop(&key);
+            }
+        }
+        if let Ok(mut guard) = self.by_cut.lock() {
+            let keys: Vec<VerifiedCutKey> = guard
+                .iter()
+                .filter(|(k, _)| k.game_id == game_id)
+                .map(|(k, _)| k.clone())
+                .collect();
+            for key in keys {
+                guard.pop(&key);
+            }
+        }
+    }
+
+    pub(super) fn clear(&self) {
+        if let Ok(mut guard) = self.entries.lock() {
+            guard.clear();
+        }
+        if let Ok(mut guard) = self.by_cut.lock() {
+            guard.clear();
         }
     }
 }
@@ -347,6 +384,7 @@ impl NativeSourceRepository {
         let cut_key = (frame.permit.is_none() && matches!(budget, RecordBudget::Unmetered))
             .then(|| {
                 cache.map(|(_, program_source_id)| VerifiedCutKey {
+                    game_id: basis.game_id,
                     checkpoint_id: frame.checkpoint_id,
                     opening_receipt_id: frame.opening_receipt_id,
                     state_ref: frame.checkpoint.reference().as_str().to_owned(),
@@ -365,7 +403,7 @@ impl NativeSourceRepository {
                 frame.checkpoint.state(),
                 frame.binding,
                 issued.view_ref,
-                issued.verified,
+                (*issued.verified).clone(),
             )
             .map_err(|error| NativeSourceError(Failure::View(error)))?;
             return Ok((issued.receipt_id, view));
@@ -395,7 +433,7 @@ impl NativeSourceRepository {
                 frame.checkpoint.state(),
                 frame.binding,
                 issued.view_ref,
-                issued.verified,
+                (*issued.verified).clone(),
             )
             .map_err(|error| NativeSourceError(Failure::View(error)))?;
             return Ok((issued.receipt_id, view));
@@ -456,6 +494,7 @@ impl NativeSourceRepository {
         let cache =
             cache.filter(|_| live_cache_eligible(metadata.disclosure, frame.permit.is_some()));
         let cache_key = cache.map(|(_, program_source_id)| VerifiedViewCacheKey {
+            game_id: frame.checkpoint.basis().game_id,
             view_ref: expected.reference().as_str().to_owned(),
             state_ref: frame.checkpoint.reference().as_str().to_owned(),
             initial_ref: frame.checkpoint.initial_reference().as_str().to_owned(),
@@ -475,30 +514,36 @@ impl NativeSourceRepository {
                 RestoredNativeView::from_verified(source, frame.binding, &expected, verified)
                     .map_err(|error| NativeSourceError(Failure::View(error)))?;
             if !frame.archive
-                && let (Some((view_cache, _)), Some(key)) = (cache, cache_key)
+                && let Some((view_cache, _)) = cache
+                && (cache_key.is_some() || cut_key.is_some())
             {
-                view_cache.record(key, view.to_cached());
-            }
-            if !frame.archive
-                && let (Some((view_cache, _)), Some(key)) = (cache, cut_key)
-            {
-                view_cache.record_cut(
-                    key,
-                    CachedIssuedView {
-                        receipt_id: record.receipt_id,
-                        view_ref: expected.reference().clone(),
-                        verified: view.to_cached(),
-                    },
-                );
+                let shared = Arc::new(view.to_cached());
+                if let Some(key) = cache_key {
+                    view_cache.record(key, Arc::clone(&shared));
+                }
+                if let Some(key) = cut_key {
+                    view_cache.record_cut(
+                        key,
+                        CachedIssuedView {
+                            receipt_id: record.receipt_id,
+                            view_ref: expected.reference().clone(),
+                            verified: shared,
+                        },
+                    );
+                }
             }
             return Ok((record.receipt_id, view));
         }
         if let (Some((view_cache, _)), Some(key)) = (cache, cache_key.as_ref())
             && let Some(cached) = view_cache.get(key)
         {
-            let view =
-                RestoredNativeView::from_verified(source, frame.binding, &expected, cached.clone())
-                    .map_err(|error| NativeSourceError(Failure::View(error)))?;
+            let view = RestoredNativeView::from_verified(
+                source,
+                frame.binding,
+                &expected,
+                (*cached).clone(),
+            )
+            .map_err(|error| NativeSourceError(Failure::View(error)))?;
             if let (Some((view_cache, _)), Some(cut)) = (cache, cut_key) {
                 view_cache.record_cut(
                     cut,
@@ -538,8 +583,8 @@ impl NativeSourceRepository {
         if !frame.archive
             && let (Some((view_cache, _)), Some(key)) = (cache, cache_key)
         {
-            let cached = view.to_cached();
-            view_cache.record(key, cached.clone());
+            let cached = Arc::new(view.to_cached());
+            view_cache.record(key, Arc::clone(&cached));
             if let Some(cut) = cut_key {
                 view_cache.record_cut(
                     cut,
