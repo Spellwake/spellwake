@@ -14,7 +14,9 @@ FROM scratch AS prebuilt-release
 # Pulled via mirror.gcr.io with the pinned digest to avoid Docker Hub anonymous pull limits on CI runners.
 FROM mirror.gcr.io/library/ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391 AS runtime-base
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends ca-certificates curl \
+  && apt-get install -y --no-install-recommends ca-certificates curl libjemalloc2 \
+  && ln -sf "/usr/lib/$(uname -m)-linux-gnu/libjemalloc.so.2" /usr/lib/libjemalloc.so.2 \
+  && test -f /usr/lib/libjemalloc.so.2 \
   && curl -fsSL "https://registry.npmjs.org/@openai/codex/-/codex-0.171.0-linux-x64.tgz" -o /tmp/codex.tgz \
   && echo "97ae8d664420764d82de96dc7d42c3cf8db2114079f3531503a23e638dd6a78388a84cbbdc709d999d064e37801d8db272e1f8374d1df55b0baf04f58f1b214f  /tmp/codex.tgz" | sha512sum -c - \
   && mkdir -p /opt/spellwake-codex /opt/spellwake-agy /opt/spellwake/runtime \
@@ -32,7 +34,8 @@ RUN apt-get update \
 LABEL org.opencontainers.image.source="https://github.com/Spellwake/spellwake"
 USER 65532:65532
 ENV SPELLWAKE_DYNAMIC_COMMANDER_REFRESH=1 \
-    MALLOC_ARENA_MAX=2
+    LD_PRELOAD=/usr/lib/libjemalloc.so.2 \
+    MALLOC_CONF=background_thread:true,dirty_decay_ms:5000,muzzy_decay_ms:5000,narenas:4
 EXPOSE 8080
 CMD ["/opt/spellwake/application_api"]
 

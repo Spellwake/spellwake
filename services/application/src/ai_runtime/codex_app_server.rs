@@ -307,6 +307,8 @@ impl AppServerSession {
         let mut cmd = Command::new(cli_path);
         cmd.current_dir(fixed_cwd)
             .env_remove("OPENAI_API_KEY")
+            .env_remove("LD_PRELOAD")
+            .env_remove("MALLOC_CONF")
             .arg("app-server")
             .arg("--listen")
             .arg("stdio://")
