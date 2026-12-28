@@ -25,7 +25,7 @@ fn prepare(
     let Some(expected) = creature_rules::successor(active)? else {
         return Ok(None);
     };
-    // The registration RPC refuses activation when an older match is still in use.
+    // BootRules::select keeps the active creature-type vocabulary while Commander games are active.
     let config = ApiConfig::from_env().map_err(|_| "catalog_configuration_rejected")?;
     let rules = config
         .dynamic_table_rules()
