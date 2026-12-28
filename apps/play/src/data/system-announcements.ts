@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { identifierSchema } from "@spellwake/application-contracts";
 import { z } from "zod";
+import type { ApplicationApi } from "./application-api";
 
 const instant = z.iso.datetime({ offset: true });
 const subjectSchema = z.strictObject({
@@ -52,21 +53,40 @@ const announcementSchema = z.strictObject({
 });
 export type Announcement = z.infer<typeof announcementSchema>;
 
-export function announcementClient(client: SupabaseClient) {
+export function announcementClient(
+  client: SupabaseClient,
+  applicationApi?: ApplicationApi,
+) {
   const app = client.schema("app");
   return {
     async pending(accountId: string, signal: AbortSignal) {
-      const { data, error } = await app
-        .rpc("read_my_system_announcements")
-        .abortSignal(signal);
-      if (error) throw new Error("Announcements unavailable.");
+      let raw: unknown;
+      if (applicationApi) {
+        const { data: sessionData } = await client.auth.getSession();
+        const bearer = sessionData.session?.access_token;
+        if (!bearer) throw new Error("Announcements unavailable.");
+        const res = await applicationApi.readMySystemAnnouncements(
+          bearer,
+          signal,
+        );
+        if (res.status !== "success") {
+          throw new Error("Announcements unavailable.");
+        }
+        raw = res.data;
+      } else {
+        const { data, error } = await app
+          .rpc("read_my_system_announcements")
+          .abortSignal(signal);
+        if (error) throw new Error("Announcements unavailable.");
+        raw = data;
+      }
       return z
         .strictObject({
           accountId: z.literal(accountId),
           items: z.array(announcementSchema).max(10),
           olderIds: z.array(identifierSchema).default([]),
         })
-        .parse(data);
+        .parse(raw);
     },
     async dismissBatch(accountId: string, ids: string[]) {
       const { data, error } = await app.rpc(

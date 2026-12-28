@@ -28,7 +28,7 @@ export function useSocialStatus(personId: string | null, enabled: boolean) {
     ],
     enabled: enabled && owner !== null && services !== null,
     placeholderData: keepPreviousData,
-    retry: false,
+    retry: 1,
     queryFn: async ({ signal }) => {
       if (!owner || !services) throw new Error("Sign in to load Messages.");
       const result = await readForOwner(
@@ -75,7 +75,7 @@ export function useSocialPeople(
         socialDirectoryQuerySchema.safeParse(query).success),
     initialPageParam: null as string | null,
     placeholderData: keepPreviousData,
-    retry: false,
+    retry: 1,
     queryFn: async ({ signal, pageParam }) => {
       if (!owner || !services) throw new Error("Sign in to load Messages.");
       const result = await readForOwner(

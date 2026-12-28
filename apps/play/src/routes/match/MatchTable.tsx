@@ -969,7 +969,7 @@ export function MatchTable({
             (placement) =>
               !(
                 (presentingHand &&
-                  placement.zone === "hand" &&
+                  (placement.zone === "hand" || placement.inHandFan) &&
                   placement.seatId === snapshot.viewerSeatId) ||
                 (placement.zone !== "pile" &&
                   placement.object?.handle === hiddenHandHandle)

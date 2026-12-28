@@ -956,8 +956,10 @@ pub(super) async fn join(
                     }),
                 )
             });
-            if matches!(res, Ok(ApiResponse::Success { .. }))
-                && let Some(account_id) = cache.cached_account_id(&token)
+            if matches!(
+                res,
+                Ok(ApiResponse::Success { .. } | ApiResponse::Fail { .. })
+            ) && let Some(account_id) = cache.cached_account_id(&token)
             {
                 cache.invalidate_account_prefix(account_id, "events:");
             }
@@ -997,8 +999,10 @@ pub(super) async fn leave(
                     &json!({ "p_event_id": event_id }),
                 )
             });
-            if matches!(res, Ok(ApiResponse::Success { .. }))
-                && let Some(account_id) = cache.cached_account_id(&token)
+            if matches!(
+                res,
+                Ok(ApiResponse::Success { .. } | ApiResponse::Fail { .. })
+            ) && let Some(account_id) = cache.cached_account_id(&token)
             {
                 cache.invalidate_account_prefix(account_id, "events:");
             }
@@ -1034,8 +1038,10 @@ pub(super) async fn cancel(
                     &json!({ "p_event_id": event_id }),
                 )
             });
-            if matches!(res, Ok(ApiResponse::Success { .. }))
-                && let Some(account_id) = cache.cached_account_id(&token)
+            if matches!(
+                res,
+                Ok(ApiResponse::Success { .. } | ApiResponse::Fail { .. })
+            ) && let Some(account_id) = cache.cached_account_id(&token)
             {
                 cache.invalidate_account_prefix(account_id, "events:");
             }
@@ -1864,6 +1870,59 @@ pub(super) async fn drop_participant(
                 &["event"],
                 StatusCode::OK,
             )
+        })
+        .await
+}
+
+/// `GET /v1/me/system-announcements`: read unread system announcements for the authenticated account.
+pub(super) async fn system_announcements(
+    State(state): State<ApiState>,
+    request: Request,
+) -> Response {
+    if request.uri().query().is_some() {
+        return fail(StatusCode::BAD_REQUEST, "query", "unsupported");
+    }
+    let token = match bearer(request.headers()) {
+        Ok(v) => v,
+        Err(e) => return actor_error(e),
+    };
+    state
+        .blocking(move |config| {
+            let result = config.actor().and_then(|c| {
+                c.authenticated_rpc(&token, "read_my_system_announcements", &json!({}))
+            });
+            relay_event_rpc(result, &["account"], StatusCode::OK)
+        })
+        .await
+}
+
+/// `GET /v1/social/event-invitations/{friend}`: list table invitations shared with a friend.
+pub(super) async fn friend_event_invitations(
+    State(state): State<ApiState>,
+    path: IdentifierPath,
+    request: Request,
+) -> Response {
+    if request.uri().query().is_some() {
+        return fail(StatusCode::BAD_REQUEST, "query", "unsupported");
+    }
+    let friend_id = match identifier(path) {
+        Ok(id) => id,
+        Err(_) => return fail(StatusCode::BAD_REQUEST, "friend", "invalid"),
+    };
+    let token = match bearer(request.headers()) {
+        Ok(v) => v,
+        Err(e) => return actor_error(e),
+    };
+    state
+        .blocking(move |config| {
+            let result = config.actor().and_then(|c| {
+                c.authenticated_rpc(
+                    &token,
+                    "list_friend_event_invitations",
+                    &json!({ "p_friend_id": friend_id }),
+                )
+            });
+            relay_event_rpc(result, &["friend"], StatusCode::OK)
         })
         .await
 }

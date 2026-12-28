@@ -418,6 +418,8 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
       };
     }, [deck.mode, collectionCards, ownedByPrinting]);
 
+  const [hasAutoTrimmed, setHasAutoTrimmed] = useState(false);
+
   useEffect(() => {
     if (
       deck.mode !== "collection" ||
@@ -448,6 +450,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
       heldByPrinting,
     );
     if (removedCopies > 0) {
+      setHasAutoTrimmed(true);
       reconcile((current) => ({ ...current, lines: nextLines }));
       const noun = (n: number) => (n === 1 ? "card" : "cards");
       if (removedHeldCopies > 0 && removedUnownedCopies === 0) {
@@ -604,7 +607,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
 
   const setIssuesCache = useSetAtom(deckIssuesCacheAtom);
   useEffect(() => {
-    if (deck.id === "new" || isDirty) return;
+    if (deck.id === "new" || (isDirty && !hasAutoTrimmed)) return;
     setIssuesCache((prev) => {
       const nextIssues = [...legalityReport.issues];
       const existing = prev[deck.id];
@@ -621,7 +624,14 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
         [deck.id]: { formatId: format.id, issues: nextIssues },
       };
     });
-  }, [deck.id, isDirty, format.id, legalityReport.issues, setIssuesCache]);
+  }, [
+    deck.id,
+    isDirty,
+    hasAutoTrimmed,
+    format.id,
+    legalityReport.issues,
+    setIssuesCache,
+  ]);
 
   useEffect(() => {
     if (notice === null) return;

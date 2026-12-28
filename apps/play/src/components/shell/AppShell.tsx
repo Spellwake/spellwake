@@ -17,6 +17,7 @@ import { FocusTask, useFrameHandle } from "../../routes/frame-mode";
 import {
   NativeAuthReturn,
   useIsAccountRestricted,
+  useIsAccountUnavailable,
   useIsEnteringAccount,
 } from "../../routes/entry/EntryRoutes";
 import { destinationFor, formatPageTitle, pageTitleFor } from "../../routes/navigation";
@@ -71,6 +72,7 @@ export function AppShell(): ReactElement {
   const routeFrame = routeHandle.frame;
   // Until the account has settled, the screen is an entry step and shows no navigation.
   const isEntering = useIsEnteringAccount();
+  const isUnavailable = useIsAccountUnavailable();
   // An account awaiting deletion is held outside the app, with no navigation.
   const isRestricted = useIsAccountRestricted();
   const [taskActive, setTaskActive] = useState(false);
@@ -127,8 +129,8 @@ export function AppShell(): ReactElement {
     document.title =
       !isEntering && pageTitleOverride?.title
         ? formatPageTitle(pageTitleOverride.title)
-        : pageTitleFor(location.pathname, isEntering);
-  }, [location.pathname, isEntering, pageTitleOverride]);
+        : pageTitleFor(location.pathname, isEntering, isUnavailable);
+  }, [location.pathname, isEntering, isUnavailable, pageTitleOverride]);
 
   // On phones each shelf warms its own models. Keep the sign-in flow and a
   // returning player's table clear of speculative texture downloads.
