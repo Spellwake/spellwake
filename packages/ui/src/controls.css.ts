@@ -34,7 +34,7 @@ export const controlTokens = createGlobalTheme(":root", {
     field: "rgba(10, 12, 18, 0.76)",
     surface: "rgba(255, 255, 255, 0.05)",
     emphasis: "rgba(239, 233, 216, 0.12)",
-    menu: "rgba(12, 13, 18, 0.84)",
+    menu: "rgba(12, 13, 18, 0.96)",
     highlight: "rgba(255, 255, 255, 0.07)",
     hover: "rgba(255, 255, 255, 0.10)",
     focus: "rgba(239, 233, 216, 0.72)",

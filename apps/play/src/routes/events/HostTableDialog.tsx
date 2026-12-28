@@ -1807,7 +1807,16 @@ export function HostTableDialog({
                   <EmptyState
                     size="compact"
                     illustration="packs"
-                    title={`Add ${totalEventPacks} booster packs`}
+                    title={
+                      (mode === "collection"
+                        ? packOptions.length === 0 &&
+                          collectionPackOptions.length === 0
+                        : packOptions.length === 0)
+                        ? mode === "collection"
+                          ? "No owned or Supply packs available"
+                          : "No Supply packs available"
+                        : `Add ${totalEventPacks} booster packs`
+                    }
                   />
                 </div>
               ) : (

@@ -213,11 +213,12 @@ export function JoinTableDialog({
 
   const missingValidDeck =
     table?.playMode === "collection" && isConstructed && !deckRevisionId;
+  const isFull = Boolean(table && table.filledSeats >= table.targetSeats);
   const insufficientCoins =
     typeof coinBalance === "number" &&
     netCoinsDue > 0 &&
     coinBalance < netCoinsDue;
-  const canConfirm = !missingValidDeck && !insufficientCoins;
+  const canConfirm = !missingValidDeck && !insufficientCoins && !isFull;
 
   const ownership =
     table && !isConstructed
@@ -331,7 +332,13 @@ export function JoinTableDialog({
                 disabled={!canConfirm}
                 onClick={handleConfirm}
               >
-                <span>{netCoinsDue > 0 ? "Pay & Join" : "Join table"}</span>
+                <span>
+                  {isFull
+                    ? "Table full"
+                    : netCoinsDue > 0
+                      ? "Pay & Join"
+                      : "Join table"}
+                </span>
                 {canConfirm && <ArrowRight size={15} aria-hidden="true" />}
               </ActionButton>
             )}

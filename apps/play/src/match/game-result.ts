@@ -109,6 +109,7 @@ function reasonFor(
       : "Your opponent is out.";
   }
   if (cause === "native_won_by_effect") return "A card won the game.";
+  if (cause === "native_response_timeout") return "Response timed out.";
   const viewer = snapshot.players.find(
     (player) => player.seatId === snapshot.viewerSeatId,
   );

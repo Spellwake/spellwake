@@ -535,6 +535,7 @@ export type SupplySource =
       isUnread: boolean;
       failure: string | null;
       dismissFailure: () => void;
+      retry?: () => void;
       balance: number | null;
       canBuy: boolean;
       /** The quote for the open purchase dialog's product and quantity. */

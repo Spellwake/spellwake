@@ -542,6 +542,8 @@ export const hostModalDialog = style({
     "&&": {
       backgroundColor: stage.shellBg,
       background: stage.shellBg,
+      backdropFilter: "none",
+      WebkitBackdropFilter: "none",
       border: `1px solid ${stage.shellBorder}`,
       borderRadius: stage.shellRadius,
       boxShadow: stage.shellShadow,
