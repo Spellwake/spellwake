@@ -367,7 +367,16 @@ impl AdmissionManifest {
                     "p_manifest": std::str::from_utf8(&bytes).map_err(|_| "invalid_manifest")?,
                 }),
             )
-            .map_err(|_| "constructed_registration_failed")?;
+            .map_err(|err| {
+                tracing::error!(
+                    error = ?err,
+                    cause = ?std::error::Error::source(&err).map(ToString::to_string),
+                    parent = %parent,
+                    successor = %successor,
+                    "register_dynamic_constructed_release RPC failed"
+                );
+                "constructed_registration_failed"
+            })?;
         if result != pin.as_str() {
             return Err("constructed_evidence_mismatch");
         }
