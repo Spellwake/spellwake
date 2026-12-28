@@ -23,6 +23,16 @@ const IDLE_FLUSH_THRESHOLD: Duration = Duration::from_secs(15);
 const IDLE_SWEEP_SECONDS: i32 = 15;
 const IDLE_SWEEP_LIMIT: i32 = 32;
 
+/// True while the match is still in Turn-0 opening flow (play/draw choice or
+/// opening mulligans) before Turn 1 begins. Opening decisions are governed by
+/// the dedicated opening-response deadline rather than the BO1 priority rope.
+fn is_opening_phase(state: &spellwake_engine::game::GameState) -> bool {
+    matches!(
+        state.execution().window().phase(),
+        spellwake_engine::stack_window::WindowPhase::Opening
+    ) || state.turn().is_none()
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct IdleGamePage {
@@ -252,7 +262,7 @@ fn process_idle_game(
         return Ok(false);
     };
     let checkpoint = source.checkpoint();
-    if checkpoint.state().outcome().is_some() {
+    if checkpoint.state().outcome().is_some() || is_opening_phase(checkpoint.state()) {
         return Ok(false);
     }
     let Some((first_seat, _, _)) = source.source().controllers().next() else {

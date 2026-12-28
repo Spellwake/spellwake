@@ -330,7 +330,7 @@ export function useConnectedDeckShelf(mode: PlayMode): DeckShelfSource {
         ? succeeded({ deckId: result.value })
         : result;
     },
-    importDeck: async (formatId, text, name) => {
+    importDeck: async (formatId, text, name, options) => {
       const owner =
         state.status === "ready" && state.session.accountId
           ? state.session
@@ -378,6 +378,7 @@ export function useConnectedDeckShelf(mode: PlayMode): DeckShelfSource {
         let importedCount = found.importedCount;
         let totalCount = found.totalCount;
         let missingCount = found.missingCount;
+        let missingNames: string[] = [...(found.missingNames ?? [])];
         if (
           mode === "collection" &&
           collectionCardsForImport.status === "ready"
@@ -414,22 +415,30 @@ export function useConnectedDeckShelf(mode: PlayMode): DeckShelfSource {
             { ownedPrintingsByDef, unlimitedBasicPrintingByDef },
             found.totalCount,
             found.flexibleFlavorPrintings,
+            found.nameByDef,
           );
           entriesToImport = reconciled.entries;
           importedCount = reconciled.importedCount;
           totalCount = reconciled.totalCount;
           missingCount = reconciled.missingCount;
+          for (const label of reconciled.missingNames) {
+            if (!missingNames.includes(label)) {
+              missingNames.push(label);
+            }
+          }
         }
         const deckMeta = parseDeckMetadataHeader(text);
-        // Prefer explicit Spellwake export format metadata; otherwise auto-detect from cards.
+        // Honor an explicitly chosen format; otherwise prefer export metadata or auto-detect.
         let resolvedFormatId = formatId;
-        const formatFromMeta = deckMeta?.formatId
-          ? formats.find((f) => f.id === deckMeta.formatId)
-          : deckMeta?.format
-            ? formats.find(
-                (f) => f.name.toLowerCase() === deckMeta.format!.toLowerCase(),
-              )
-            : undefined;
+        const formatFromMeta = options?.explicitFormat
+          ? undefined
+          : deckMeta?.formatId
+            ? formats.find((f) => f.id === deckMeta.formatId)
+            : deckMeta?.format
+              ? formats.find(
+                  (f) => f.name.toLowerCase() === deckMeta.format!.toLowerCase(),
+                )
+              : undefined;
         if (formatFromMeta) {
           resolvedFormatId = formatFromMeta.id;
         }
@@ -446,7 +455,7 @@ export function useConnectedDeckShelf(mode: PlayMode): DeckShelfSource {
               for (const meta of metaRes.data.definitions) {
                 metaByDef.set(meta.definitionId, builderCardFromMetadata(meta));
               }
-              if (!formatFromMeta) {
+              if (!options?.explicitFormat && !formatFromMeta) {
                 const inferred = inferDeckFormat({
                   entries: entriesToImport,
                   formats,
@@ -621,6 +630,7 @@ export function useConnectedDeckShelf(mode: PlayMode): DeckShelfSource {
             ...(importedCount !== undefined ? { importedCount } : {}),
             ...(totalCount !== undefined ? { totalCount } : {}),
             ...(missingCount !== undefined ? { missingCount } : {}),
+            ...(missingNames.length > 0 ? { missingNames } : {}),
           });
         }
         return failed(

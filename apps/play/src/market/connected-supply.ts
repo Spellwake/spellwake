@@ -954,6 +954,11 @@ export function useConnectedSupply(): SupplySource {
     isUnread: readFailed && tiles.length === 0,
     failure: readFailed && !isFailureDismissed ? LOAD_FAILED : null,
     dismissFailure: () => setIsFailureDismissed(true),
+    retry: () => {
+      setIsFailureDismissed(false);
+      void sets.refetch();
+      void supplyShop.refetch();
+    },
     balance: Number.isSafeInteger(balance) ? balance : null,
     canBuy: session?.state === "active",
     quote: target
