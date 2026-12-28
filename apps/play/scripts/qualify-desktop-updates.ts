@@ -87,6 +87,8 @@ await withPlayE2eRuntime(
           case "/v1/decks":
           case "/v1/queue":
             return apiSuccess({ accountId, items: [], nextCursor: null });
+          case "/v1/me/system-announcements":
+            return apiSuccess({ accountId, items: [], olderIds: [] });
           case "/v1/me/active-session":
             return apiSuccess({
               activeSyncEvent: inTournament

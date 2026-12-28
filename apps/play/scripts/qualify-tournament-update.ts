@@ -246,6 +246,12 @@ export async function verifyTournamentUpdate(
         const frame = frames
           ? frames[complete ? 6 : (round - 1) * 2 + Number(won)]!
           : eventFrame(round, won, complete);
+        if (path === "/v1/me/system-announcements") {
+          return apiSuccess({ accountId, items: [], olderIds: [] });
+        }
+        if (path.startsWith("/v1/social/event-invitations/")) {
+          return apiSuccess([]);
+        }
         if (path === "/v1/me/active-session") {
           if (interruptSeatRead) {
             interruptSeatRead = false;
