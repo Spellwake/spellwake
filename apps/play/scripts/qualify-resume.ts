@@ -49,6 +49,8 @@ export async function verifyInstalledResume() {
                   howHeard: null,
                   howHeardDetail: null,
                 });
+              case "/v1/me/system-announcements":
+                return apiSuccess({ accountId, items: [], olderIds: [] });
               case "/v1/me/active-session":
                 if (interruptNextRead) {
                   interruptNextRead = false;
