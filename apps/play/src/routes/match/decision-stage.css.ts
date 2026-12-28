@@ -357,8 +357,8 @@ export const peek = style({
     "&&": {
       pointerEvents: "auto",
       position: "absolute",
-      top: "max(16px, env(safe-area-inset-top))",
-      right: "calc(max(2vw, env(safe-area-inset-right)) + 152px)",
+      top: "calc(max(16px, env(safe-area-inset-top)) + 68px)",
+      right: "max(2vw, env(safe-area-inset-right))",
       background: t.glass.elevated,
       fontFamily: t.font.display,
       fontSize: t.type.lg,

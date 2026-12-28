@@ -74,12 +74,14 @@ export type DeckShelfSource =
         formatId: string,
         text: string,
         name?: string,
+        options?: { explicitFormat?: boolean },
       ) => Promise<
         Outcome<{
           deckId: string;
           importedCount?: number;
           totalCount?: number;
           missingCount?: number;
+          missingNames?: readonly string[];
         }>
       >;
       /**

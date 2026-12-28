@@ -30,6 +30,7 @@ describe("pageTitleFor & formatPageTitle", () => {
     expect(pageTitleFor("/sign-in")).toBe("Sign In \u2013 Spellwake");
     expect(pageTitleFor("/sign-up")).toBe("Sign Up \u2013 Spellwake");
     expect(pageTitleFor("/collection/decks", true)).toBe("Sign In \u2013 Spellwake");
+    expect(pageTitleFor("/collection/decks", true, true)).toBe("Reconnecting \u2013 Spellwake");
     expect(pageTitleFor("/crucible")).toBe("Crucible \u2013 Where worlds collide");
     expect(pageTitleFor("/privacy")).toBe("Privacy Policy \u2013 Spellwake");
   });

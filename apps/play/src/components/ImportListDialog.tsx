@@ -1,4 +1,10 @@
-import { useRef, useState, type DragEvent, type ReactElement } from "react";
+import {
+  useRef,
+  useState,
+  type DragEvent,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 import {
   ActionButton,
   Dialog,
@@ -67,6 +73,8 @@ export type ImportListDialogProps = {
   workingText?: string;
   /** Optional Link tab configuration. When omitted, only Paste list and File tabs appear. */
   link?: ImportLinkResolver;
+  /** Optional extra form controls rendered above the source tabs (e.g. format picker). */
+  extraFields?: ReactNode;
   /** Submits the imported text and optional derived name. */
   onImport: (
     text: string,
@@ -92,6 +100,7 @@ export function ImportListDialog({
   parseFile,
   workingText,
   link: linkConfig,
+  extraFields,
   onImport,
   onClose,
 }: ImportListDialogProps): ReactElement {
@@ -267,6 +276,7 @@ export function ImportListDialog({
       }
     >
       <div className={s.body} data-import-source={tab}>
+        {extraFields}
         <TabBar
           label={sourceLabel}
           layout="inline"

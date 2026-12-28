@@ -94,6 +94,12 @@ export function useIsEnteringAccount(): boolean {
   );
 }
 
+/** True while the signed-in account check cannot reach the backend and is reconnecting. */
+export function useIsAccountUnavailable(): boolean {
+  const { state } = useAccount();
+  return state.status === "unavailable";
+}
+
 /**
  * True for an account whose deletion is requested. It is held outside the app,
  * with no navigation, until the deletion finishes.

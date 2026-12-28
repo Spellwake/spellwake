@@ -77,9 +77,15 @@ export function TableInviteDialog({
     gcTime: 0,
     retry: 1,
     queryFn: async ({ signal }) => {
+      const timeoutSignal =
+        typeof AbortSignal !== "undefined" &&
+        typeof AbortSignal.timeout === "function" &&
+        typeof AbortSignal.any === "function"
+          ? AbortSignal.any([signal, AbortSignal.timeout(10_000)])
+          : signal;
       const result = await services?.tableInvites.preview(
         { eventId: table.id, inviteCode: null },
-        signal,
+        timeoutSignal,
       );
       if (
         result?.state !== "seated" ||
@@ -90,12 +96,18 @@ export function TableInviteDialog({
       return result;
     },
   });
+  const requiresInviteCode = table.visibility === "invite_only";
   const link = info.data
     ? tableInviteAddress(window.location.origin, import.meta.env.BASE_URL, {
         eventId: table.id,
         inviteCode: info.data.inviteCode,
       })
-    : "";
+    : !requiresInviteCode
+      ? tableInviteAddress(window.location.origin, import.meta.env.BASE_URL, {
+          eventId: table.id,
+          inviteCode: null,
+        })
+      : "";
   const friends = (people.data?.pages ?? [])
     .flatMap((page) => page.items)
     .filter(
@@ -237,7 +249,9 @@ export function TableInviteDialog({
                   ) : (
                     <ActionButton
                       treatment="compact-form"
-                      disabled={Boolean(sending) || !info.data}
+                      disabled={
+                        Boolean(sending) || (requiresInviteCode && !info.data)
+                      }
                       pending={sending === person.id}
                       aria-label={`Invite ${person.username}`}
                       onClick={() => void invite(person.id)}

@@ -19,6 +19,8 @@ export type ImportEntries =
       importedCount?: number;
       totalCount?: number;
       missingCount?: number;
+      missingNames?: readonly string[];
+      nameByDef?: ReadonlyMap<string, string>;
       /**
        * Map of `printingId -> flavorName` for printings that were inferred from
        * a bare/parenthetical alternate name (no explicit `(SET) CN` or finish hint),
@@ -126,6 +128,30 @@ export async function importEntries(
       flexibleFlavorPrintings.delete(line.identity.printingId);
     }
   }
+  const missingNames: string[] = [];
+  const nameByDef = new Map<string, string>();
+  const resolvedNames = new Set<string>();
+  for (const line of allResolved) {
+    if (line.state === "resolved") {
+      const trimmed = line.line.name.trim();
+      if (trimmed) resolvedNames.add(trimmed.toLowerCase());
+      if (!nameByDef.has(line.identity.definitionId)) {
+        nameByDef.set(line.identity.definitionId, line.line.name);
+      }
+    }
+  }
+  for (const line of allResolved) {
+    if (line.state !== "resolved") {
+      const trimmed = line.line.name.trim();
+      if (
+        trimmed &&
+        !resolvedNames.has(trimmed.toLowerCase()) &&
+        !missingNames.includes(trimmed)
+      ) {
+        missingNames.push(trimmed);
+      }
+    }
+  }
   const found = allResolved.flatMap((line) =>
     line.state === "resolved"
       ? [
@@ -153,6 +179,8 @@ export async function importEntries(
     importedCount,
     totalCount,
     missingCount: Math.max(0, totalCount - importedCount),
+    ...(missingNames.length > 0 ? { missingNames } : {}),
+    ...(nameByDef.size > 0 ? { nameByDef } : {}),
     ...(flexibleFlavorPrintings.size > 0 ? { flexibleFlavorPrintings } : {}),
   };
 }
@@ -176,11 +204,13 @@ export function reconcileCollectionImportEntries(
   ownership: CollectionImportOwnership,
   originalTotalCount?: number,
   flexibleFlavorPrintings?: ReadonlyMap<string, string>,
+  nameByDef?: ReadonlyMap<string, string>,
 ): {
   entries: Entry[];
   importedCount: number;
   totalCount: number;
   missingCount: number;
+  missingNames: string[];
 } {
   const remainingByPrinting = new Map<string, number>();
   for (const printings of ownership.ownedPrintingsByDef.values()) {
@@ -211,6 +241,14 @@ export function reconcileCollectionImportEntries(
   ];
 
   const kept: Entry[] = [];
+  const missingNames: string[] = [];
+  const recordMissing = (definitionId: string, shortfall: number) => {
+    if (shortfall <= 0) return;
+    const label = nameByDef?.get(definitionId);
+    if (label && !missingNames.includes(label)) {
+      missingNames.push(label);
+    }
+  };
   for (const entry of ordered) {
     const wanted = Number.parseInt(entry.quantity, 10) || 0;
     if (wanted <= 0) continue;
@@ -228,6 +266,7 @@ export function reconcileCollectionImportEntries(
           remainingByPrinting.set(entry.printingId, avail - take);
           kept.push({ ...entry, quantity: String(take) });
         }
+        recordMissing(entry.definitionId, wanted - take);
         continue;
       }
       // Bare alternate-name line (e.g. "1 Eleven, the Mage" without "(SLD) 343"):
@@ -267,6 +306,7 @@ export function reconcileCollectionImportEntries(
         });
         needed -= take;
       }
+      recordMissing(entry.definitionId, needed);
       continue;
     }
 
@@ -303,6 +343,7 @@ export function reconcileCollectionImportEntries(
         needed = 0;
       }
     }
+    recordMissing(entry.definitionId, needed);
   }
 
   const merged = mergeDeckEntries(kept);
@@ -322,5 +363,6 @@ export function reconcileCollectionImportEntries(
     importedCount,
     totalCount,
     missingCount: Math.max(0, totalCount - importedCount),
+    missingNames,
   };
 }

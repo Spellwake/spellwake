@@ -1048,8 +1048,21 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
               {source.status === "signed-out" ||
                 source.status === "unregistered" ? (
                 <EmptyState {...GAP_COPY[source.status]} />
-              ) : source.status === "unavailable" ||
-                ready?.isUnread ? null : ready && ready.tiles.length === 0 ? (
+              ) : source.status === "unavailable" ? null : ready?.isUnread ? (
+                <EmptyState
+                  title="Couldn’t load sets"
+                  action={
+                    ready.retry ? (
+                      <ActionButton
+                        treatment="compact-form"
+                        onClick={ready.retry}
+                      >
+                        Retry
+                      </ActionButton>
+                    ) : undefined
+                  }
+                />
+              ) : ready && ready.tiles.length === 0 ? (
                 <EmptyState
                   title="No products available"
                 />

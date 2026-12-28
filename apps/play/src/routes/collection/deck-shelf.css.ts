@@ -114,7 +114,8 @@ export const scroll = style({
       WebkitMaskImage:
         "linear-gradient(180deg,transparent 0,#000 34px,#000 100%)",
       maskImage: "linear-gradient(180deg,transparent 0,#000 34px,#000 100%)",
-      paddingBottom: "210px",
+      paddingBottom: "320px",
+      scrollPaddingBottom: "320px",
     },
     "&:focus-visible": {
       outline: `2px solid ${t.color.focus}`,
