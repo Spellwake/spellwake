@@ -376,6 +376,17 @@ export const offerTreatmentText = style({
   minWidth: 0,
 });
 
+export const deliveryStatusBar = style({
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: "12px",
+  padding: "8px 14px",
+  borderTop: `1px solid ${t.color.edge}`,
+  font: `500 ${t.type.xs}/1.3 ${t.font.face}`,
+  color: t.ink.muted,
+});
+
 export const offerQuantityWrap = style({
   marginTop: "auto",
   paddingTop: "8px",

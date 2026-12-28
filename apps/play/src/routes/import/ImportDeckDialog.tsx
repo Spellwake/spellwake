@@ -1,4 +1,5 @@
-import type { ReactElement } from "react";
+import { useState, type ReactElement } from "react";
+import { SelectMenu, type SelectOption } from "@spellwake/ui";
 import {
   ImportListDialog,
   type ImportListOutcome,
@@ -25,16 +26,29 @@ const PASTE_PLACEHOLDER = [
  * pasted lists, Moxfield/Archidekt links, and .txt/.dek/.cod files.
  */
 export function ImportDeckDialog({
+  formats,
+  initialFormatId,
   onImport,
   onResolveLink,
   onClose,
 }: {
-  onImport: (text: string, name?: string) => Promise<Outcome>;
+  formats?: readonly SelectOption[];
+  initialFormatId?: string | undefined;
+  onImport: (
+    text: string,
+    name?: string,
+    formatId?: string,
+  ) => Promise<Outcome>;
   onResolveLink: (
     url: string,
   ) => Promise<Outcome<{ name: string | null; text: string }>>;
   onClose: () => void;
 }): ReactElement {
+  const [selectedFormatId, setSelectedFormatId] = useState<string>(
+    initialFormatId ?? formats?.[0]?.value ?? "",
+  );
+  const [hasPickedFormat, setHasPickedFormat] = useState(false);
+
   return (
     <ImportListDialog
       title="Import deck"
@@ -46,6 +60,20 @@ export function ImportDeckDialog({
       fileExtensions={DECK_FILE_TYPES}
       maxFileBytes={MAX_DECK_FILE_BYTES}
       invalidFileMessage="Choose a .txt, .dek, .cod, .dec, .dck, .mwdeck, or .csv file."
+      extraFields={
+        formats && formats.length > 0 ? (
+          <SelectMenu
+            label="Format"
+            placeholder="Select format…"
+            value={selectedFormatId}
+            options={formats}
+            onValueChange={(next) => {
+              setSelectedFormatId(next);
+              setHasPickedFormat(true);
+            }}
+          />
+        ) : undefined
+      }
       parseFile={(filename, contents) => {
         const read = deckTextFromFile(filename, contents);
         return read.status === "read"
@@ -70,7 +98,11 @@ export function ImportDeckDialog({
         },
       }}
       onImport={async (text, name): Promise<ImportListOutcome> => {
-        const outcome = await onImport(text, name);
+        const outcome = await onImport(
+          text,
+          name,
+          hasPickedFormat && selectedFormatId ? selectedFormatId : undefined,
+        );
         return outcome.status === "fail" ? outcome : { status: "ok" };
       }}
       onClose={onClose}

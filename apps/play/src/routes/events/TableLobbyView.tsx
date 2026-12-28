@@ -1685,7 +1685,16 @@ export function TableLobbyView({
                       }
                     : undefined
                 }
-                messages={messages.map((msg): ConversationMessage => {
+                messages={messages
+                  .filter(
+                    (msg) =>
+                      !(
+                        !isCountingDown &&
+                        msg.kind === "system" &&
+                        msg.body.startsWith("All players ready")
+                      ),
+                  )
+                  .map((msg): ConversationMessage => {
                   const senderName =
                     (msg.senderAccountId
                       ? senderNameByAccountId.get(msg.senderAccountId)

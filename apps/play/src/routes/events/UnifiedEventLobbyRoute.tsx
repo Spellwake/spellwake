@@ -555,7 +555,9 @@ export function UnifiedEventLobbyRoute({
         { playMode: activeMode, state: "lobby", limit: 75 },
         signal,
       );
-      if (res.status !== "success") return [];
+      if (res.status !== "success") {
+        throw new Error(extractFailMessage(res, "Couldn’t load tables."));
+      }
       return filterDirectoryTables(res.data.events.map(parseTableSummary));
     },
   });
@@ -1631,6 +1633,15 @@ export function UnifiedEventLobbyRoute({
         navigate(`/events/${table.id}`, { replace: Boolean(invitation) });
       } else {
         toast.error(extractFailMessage(res, "Could not join table."));
+        invalidateTables();
+        if (
+          res.status === "fail" &&
+          typeof res.data === "object" &&
+          res.data !== null &&
+          "seats" in res.data
+        ) {
+          setJoinTarget(null);
+        }
         if (activeInvite) void previewQuery.refetch();
       }
     } catch {
@@ -1669,8 +1680,10 @@ export function UnifiedEventLobbyRoute({
         formatNameById={formatNameById}
         activeLobbyId={activeLobbyId}
         loading={tablesListQuery.isLoading}
+        loadError={tablesListQuery.isError && tables.length === 0}
         joiningId={joiningId}
         leavingId={leavingId}
+        onRetryLoad={() => void tablesListQuery.refetch()}
         onOpenHostDialog={() => {
           setHostDeckId(null);
           setHostInitialFormat(null);
@@ -1718,7 +1731,11 @@ export function UnifiedEventLobbyRoute({
         }}
       />
 
-      {joinTarget && joinDialog(joinTarget, () => setJoinTarget(null))}
+      {joinTarget &&
+        joinDialog(
+          tables.find((t) => t.id === joinTarget.id) ?? joinTarget,
+          () => setJoinTarget(null),
+        )}
 
       {hostDialogOpen && (
         <Suspense fallback={null}>

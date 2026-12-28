@@ -31,6 +31,7 @@ import type {
 } from "../../cosmetics/cosmetic-sources";
 import type { CardBorderColor } from "../../cosmetics/card-foils";
 import { useWholeInventory } from "../../collection/connected-inventory";
+import { useConnectedCards } from "../../collection/connected-cards";
 import { usePageTitle } from "../../atoms/page-title";
 import { CardSearchPane } from "../../components/CardSearchPane";
 import type { MtgColorFilterValue } from "../../components/ColorSelector";
@@ -429,11 +430,17 @@ function ReadyCubeBuilder({
   );
 
   const collectionInventory = useWholeInventory(cube.mode === "collection");
-  const { ownedByPrinting, heldByPrinting } = useMemo(() => {
+  const collectionCards = useConnectedCards(cube.mode === "collection");
+  const { ownedByPrinting, heldByPrinting, ownedByDefinition } = useMemo(() => {
     const owned = new Map<string, number>();
     const held = new Map<string, number>();
+    const byDef = new Map<string, { printingId: string; available: number }[]>();
     if (cube.mode !== "collection") {
-      return { ownedByPrinting: owned, heldByPrinting: held };
+      return {
+        ownedByPrinting: owned,
+        heldByPrinting: held,
+        ownedByDefinition: byDef,
+      };
     }
     for (const page of collectionInventory.pages) {
       for (const item of page) {
@@ -454,16 +461,41 @@ function ReadyCubeBuilder({
         }
       }
     }
-    return { ownedByPrinting: owned, heldByPrinting: held };
-  }, [cube.mode, collectionInventory.pages]);
+    if (collectionCards.status === "ready") {
+      for (const card of collectionCards.cards) {
+        const list: { printingId: string; available: number }[] = [];
+        for (const p of card.printings) {
+          const avail = owned.get(p.id) ?? 0;
+          if (avail > 0) {
+            list.push({ printingId: p.id, available: avail });
+          }
+        }
+        if (list.length > 0) {
+          byDef.set(card.id, list);
+        }
+      }
+    }
+    return {
+      ownedByPrinting: owned,
+      heldByPrinting: held,
+      ownedByDefinition: byDef,
+    };
+  }, [cube.mode, collectionInventory.pages, collectionCards]);
 
   // Automatically trim cards no longer owned (or listed on the marketplace) in Collection Cubes.
   useEffect(() => {
+    const hasUnboundEntry = draft.entries.some(
+      (entry) =>
+        !isConsideringEntry(entry) &&
+        !isUnlimitedBasicEntry(entry) &&
+        !entry.printingId,
+    );
     if (
       cube.mode !== "collection" ||
       collectionInventory.isPending ||
       collectionInventory.isAppending ||
-      collectionInventory.isExhausted
+      collectionInventory.isExhausted ||
+      (hasUnboundEntry && collectionCards.status === "loading")
     ) {
       return;
     }
@@ -471,6 +503,7 @@ function ReadyCubeBuilder({
     let removedCopies = 0;
     let removedHeldCopies = 0;
     let removedUnownedCopies = 0;
+    let reboundAny = false;
     const nextEntries: CubeEntry[] = [];
     for (const entry of draft.entries) {
       if (isConsideringEntry(entry) || isUnlimitedBasicEntry(entry)) {
@@ -479,8 +512,29 @@ function ReadyCubeBuilder({
       }
       const printingId = entry.printingId ?? null;
       if (!printingId) {
-        removedCopies += entry.quantity;
-        removedUnownedCopies += entry.quantity;
+        // Plain-name imports arrive without a printingId; bind them to any owned
+        // printing of the same definition before dropping unowned copies.
+        const candidates = ownedByDefinition.get(entry.definitionId) ?? [];
+        let needed = entry.quantity;
+        for (const candidate of candidates) {
+          if (needed <= 0) break;
+          const avail = remaining.get(candidate.printingId) ?? 0;
+          const take = Math.min(needed, avail);
+          if (take > 0) {
+            remaining.set(candidate.printingId, avail - take);
+            needed -= take;
+            reboundAny = true;
+            nextEntries.push({
+              ...entry,
+              printingId: candidate.printingId,
+              quantity: take,
+            });
+          }
+        }
+        if (needed > 0) {
+          removedCopies += needed;
+          removedUnownedCopies += needed;
+        }
         continue;
       }
       const avail = remaining.get(printingId) ?? 0;
@@ -500,8 +554,9 @@ function ReadyCubeBuilder({
         );
       }
     }
-    if (removedCopies > 0) {
+    if (removedCopies > 0 || reboundAny) {
       setDraft((prev) => ({ ...prev, entries: nextEntries }));
+      if (removedCopies === 0) return;
       const noun = (n: number) => (n === 1 ? "card" : "cards");
       if (removedHeldCopies > 0 && removedUnownedCopies === 0) {
         toast(
@@ -524,6 +579,8 @@ function ReadyCubeBuilder({
     collectionInventory.isExhausted,
     ownedByPrinting,
     heldByPrinting,
+    ownedByDefinition,
+    collectionCards.status,
     draft.entries,
   ]);
 
@@ -1371,7 +1428,10 @@ function ReadyCubeBuilder({
       name={draft.name}
       onRename={(next) => setDraft((prev) => ({ ...prev, name: next }))}
       isDirty={isDirty}
-      isEmpty={draft.entries.length === 0}
+      isEmpty={
+        draft.entries.length === 0 &&
+        (cube.id === "new" || saved.entries.length === 0)
+      }
       isSaving={isSaving}
       onSave={handleSave}
       onRemove={source.archive}

@@ -4476,6 +4476,32 @@ export class ApplicationApi {
     );
   }
 
+  /** Read pending system announcements via ApplicationApi (avoids browser Supabase RPC CORS errors). */
+  readMySystemAnnouncements(bearer: string, signal?: AbortSignal) {
+    return this.request(
+      "/v1/me/system-announcements",
+      bearer,
+      z.unknown(),
+      undefined,
+      signal,
+    );
+  }
+
+  /** List table invitations shared with a friend via ApplicationApi (avoids browser Supabase RPC CORS errors). */
+  listFriendEventInvitations(
+    bearer: string,
+    friendId: string,
+    signal?: AbortSignal,
+  ) {
+    return this.request(
+      `/v1/social/event-invitations/${encodeURIComponent(friendId)}`,
+      bearer,
+      z.unknown(),
+      undefined,
+      signal,
+    );
+  }
+
   /** Submit a private player report (never routed to public bug reports or GitHub). */
   submitPlayerReport(
     bearer: string,

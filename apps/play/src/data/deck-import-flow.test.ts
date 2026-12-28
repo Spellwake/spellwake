@@ -86,6 +86,11 @@ test("found cards are kept, unknown and unreadable lines are left out", async ()
     status: "found",
     importedCount: 7,
     missingCount: 2,
+    missingNames: ["Not A Real Card"],
+    nameByDef: new Map([
+      [id(1), "Lightning Bolt"],
+      [id(3), "Shock"],
+    ]),
     totalCount: 9,
     entries: [
       {
@@ -114,6 +119,7 @@ test("a card whose named printing is unknown is kept without a printing", async 
     status: "found",
     importedCount: 1,
     missingCount: 0,
+    nameByDef: new Map([[id(2), "Goblin Guide"]]),
     totalCount: 1,
     entries: [
       { definitionId: id(2), printingId: null, quantity: "1", section: "main" },

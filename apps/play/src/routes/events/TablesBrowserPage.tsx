@@ -231,7 +231,7 @@ function InspectorCountdown({
             {hours > 0 && (
               <>
                 <NumberFlow value={hours} trend={-1} suffix="h" />
-                <span aria-hidden="true">:</span>
+                <span aria-hidden="true">{"\u00A0"}</span>
               </>
             )}
             <NumberFlow
@@ -242,7 +242,7 @@ function InspectorCountdown({
             />
             {hours === 0 && (
               <>
-                <span aria-hidden="true">:</span>
+                <span aria-hidden="true">{"\u00A0"}</span>
                 <NumberFlow
                   value={seconds}
                   trend={-1}
@@ -521,8 +521,10 @@ export function TablesBrowserPage({
   formatNameById,
   activeLobbyId,
   loading,
+  loadError = false,
   joiningId,
   leavingId,
+  onRetryLoad,
   onOpenHostDialog,
   onJoinTable,
   onReturnToLobby,
@@ -533,8 +535,10 @@ export function TablesBrowserPage({
   formatNameById: ReadonlyMap<string, string>;
   activeLobbyId: string | null;
   loading: boolean;
+  loadError?: boolean;
   joiningId: string | null;
   leavingId: string | null;
+  onRetryLoad?: () => void;
   onOpenHostDialog: () => void;
   onJoinTable: (table: TableSummary) => void;
   onReturnToLobby: (table: TableSummary) => void;
@@ -546,6 +550,7 @@ export function TablesBrowserPage({
   });
   const deferredSearch = useDeferredValue(query.q);
   const [mobileInspectOpen, setMobileInspectOpen] = useState(false);
+  const [pinnedTableId, setPinnedTableId] = useState<string | null>(null);
 
   const formatOptions = useMemo<SelectOption[]>(() => {
     const seen = new Map<string, string>();
@@ -651,8 +656,18 @@ export function TablesBrowserPage({
       const match = orderedTables.find((t) => t.id === query.table);
       if (match) return match;
     }
+    if (pinnedTableId) {
+      const pinned = orderedTables.find((t) => t.id === pinnedTableId);
+      if (pinned) return pinned;
+    }
     return orderedTables[0] ?? null;
-  }, [orderedTables, query.table]);
+  }, [orderedTables, query.table, pinnedTableId]);
+
+  useEffect(() => {
+    if (selectedTable && pinnedTableId !== selectedTable.id) {
+      setPinnedTableId(selectedTable.id);
+    }
+  }, [selectedTable, pinnedTableId]);
 
   const selectedFormatName =
     selectedTable?.formatId
@@ -665,6 +680,7 @@ export function TablesBrowserPage({
 
   const handleSelect = useCallback(
     (table: TableSummary) => {
+      setPinnedTableId(table.id);
       void setQuery({ table: table.id });
       if (layout === "compact") {
         setMobileInspectOpen(true);
@@ -886,24 +902,38 @@ export function TablesBrowserPage({
               title={
                 loading
                   ? "Loading tables…"
-                  : hasActiveFilter
-                    ? "No matching tables"
-                    : "No open tables yet"
+                  : loadError
+                    ? "Couldn’t load tables"
+                    : hasActiveFilter
+                      ? "No matching tables"
+                      : "No open tables yet"
               }
-              {...(!loading && !hostDisabled
+              {...(!loading && loadError && onRetryLoad
                 ? {
                     action: (
                       <ActionButton
                         emphasis="primary"
                         treatment="toolbar"
-                        icon={<Plus size={16} />}
-                        onClick={onOpenHostDialog}
+                        onClick={onRetryLoad}
                       >
-                        Create table
+                        Retry
                       </ActionButton>
                     ),
                   }
-                : {})}
+                : !loading && !loadError && !hostDisabled
+                  ? {
+                      action: (
+                        <ActionButton
+                          emphasis="primary"
+                          treatment="toolbar"
+                          icon={<Plus size={16} />}
+                          onClick={onOpenHostDialog}
+                        >
+                          Create table
+                        </ActionButton>
+                      ),
+                    }
+                  : {})}
             />
           </StageEmpty>
         )}
