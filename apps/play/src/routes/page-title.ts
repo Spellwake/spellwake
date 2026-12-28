@@ -35,7 +35,11 @@ export function formatPageTitle(title: string | null | undefined): string {
 }
 
 /** Public pages keep their own titles while protected routes show the entry screen. */
-export function pageTitleFor(pathname: string, isEntering = false): string {
+export function pageTitleFor(
+  pathname: string,
+  isEntering = false,
+  isUnavailable = false,
+): string {
   const segments = pathname.split("/").filter(Boolean);
   const [first, second, third] = segments;
 
@@ -56,7 +60,9 @@ export function pageTitleFor(pathname: string, isEntering = false): string {
   }
 
   let section: string | null = null;
-  if (first === "sign-up") {
+  if (isUnavailable) {
+    section = "Reconnecting";
+  } else if (first === "sign-up") {
     section = "Sign Up";
   } else if (first === "onboarding" || first === "username") {
     section = "Onboarding";

@@ -732,6 +732,22 @@ function Room({
           />
         </ChatAvatarTooltip>
       )}
+      statusBar={
+        messaging?.status === "ready" &&
+        messaging.delivery.state === "unconfirmed" ? (
+          <div className={s.deliveryStatusBar} role="status">
+            <span>Couldn’t confirm delivery status.</span>
+            <ActionButton
+              treatment="compact-form"
+              emphasis="primary"
+              pending={messaging.delivery.isChecking}
+              onClick={messaging.checkDelivery}
+            >
+              Check delivery
+            </ActionButton>
+          </div>
+        ) : undefined
+      }
       composer={
         messaging?.status === "ready"
           ? {

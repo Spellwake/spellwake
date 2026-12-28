@@ -143,7 +143,7 @@ export function GameEndBand({
             {title}
           </h2>
           {line && <p className={s.series}>{line}</p>}
-          {outcome === "no-result" && result.reason && (
+          {(outcome === "no-result" || outcome === "lost") && result.reason && (
             <p className={s.reason}>{result.reason}</p>
           )}
           {next?.kind === "waiting" && (

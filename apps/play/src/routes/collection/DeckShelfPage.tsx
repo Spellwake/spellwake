@@ -121,26 +121,46 @@ export function DeckShelfPage({
     );
   }
 
-  async function importList(text: string, name?: string): Promise<Outcome> {
-    const formatId = newDeckFormat();
+  async function importList(
+    text: string,
+    name?: string,
+    explicitFormatId?: string,
+  ): Promise<Outcome> {
+    const formatId = explicitFormatId ?? newDeckFormat();
     if (!shelf || formatId === undefined)
       return failed("Couldn’t import deck.");
-    const result = await shelf.importDeck(formatId, text, name);
+    const result = await shelf.importDeck(
+      formatId,
+      text,
+      name,
+      explicitFormatId ? { explicitFormat: true } : undefined,
+    );
     if (result.status !== "success") return result;
     shelf.rememberFormat(formatId);
     // Clear `?import=true` in-place before pushing the builder route so Back
     // never reopens the Import Deck modal.
     await setIsImporting(null, { history: "replace" });
-    const { deckId, importedCount, totalCount, missingCount } = result.value;
+    const { deckId, importedCount, totalCount, missingCount, missingNames } =
+      result.value;
     if (
       missingCount !== undefined &&
       missingCount > 0 &&
       importedCount !== undefined &&
       totalCount !== undefined
     ) {
+      const preview =
+        missingNames && missingNames.length > 0
+          ? missingNames.length <= 5
+            ? missingNames.join(", ")
+            : `${missingNames.slice(0, 5).join(", ")} + ${missingNames.length - 5} more`
+          : undefined;
       toast.warning(
         `Imported ${importedCount} of ${totalCount} cards (${missingCount} missing)`,
-        { duration: 15000, closeButton: true },
+        {
+          ...(preview ? { description: `Missing: ${preview}` } : {}),
+          duration: 15000,
+          closeButton: true,
+        },
       );
     }
     void navigate(`/decks/${deckId}`);
@@ -280,6 +300,11 @@ export function DeckShelfPage({
         })}
       {isImporting && shelf && (
         <ImportDeckDialog
+          formats={formats.map((choice) => ({
+            value: choice.id,
+            label: choice.name,
+          }))}
+          initialFormatId={newDeckFormat()}
           onImport={importList}
           onResolveLink={resolveDeckLink}
           onClose={() => void setIsImporting(null)}

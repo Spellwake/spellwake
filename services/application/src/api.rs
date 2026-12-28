@@ -1425,6 +1425,14 @@ fn router_with_state(state: ApiState) -> Router {
         )
         .route("/v1/me/active-session", get(event_routes::active_session))
         .route(
+            "/v1/me/system-announcements",
+            get(event_routes::system_announcements),
+        )
+        .route(
+            "/v1/social/event-invitations/{friend}",
+            get(event_routes::friend_event_invitations),
+        )
+        .route(
             "/v1/billing/portal",
             post(ui_surface_routes::billing_portal),
         )
