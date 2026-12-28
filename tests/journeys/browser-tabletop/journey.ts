@@ -271,6 +271,12 @@ await withPlayE2eRuntime(
         if (method === "GET" && path === "/v1/me/active-session") {
           return apiSuccess({ active: null });
         }
+        if (method === "GET" && path === "/v1/me/system-announcements") {
+          return apiSuccess({ accountId: ACCOUNT, items: [], olderIds: [] });
+        }
+        if (method === "GET" && path.startsWith("/v1/social/event-invitations/")) {
+          return apiSuccess([]);
+        }
         if (method === "GET" && path === "/v1/social/status") {
           return apiSuccess({
             accountId: ACCOUNT,
