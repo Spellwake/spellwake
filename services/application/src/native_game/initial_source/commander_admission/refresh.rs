@@ -122,7 +122,17 @@ impl CommanderRelease {
                     "p_manifest":std::str::from_utf8(&bytes).map_err(|_|"invalid_manifest")?
                 }),
             )
-            .map_err(|_| "commander_registration_failed")?;
+            .map_err(|err| {
+                tracing::error!(
+                    error = ?err,
+                    cause = ?std::error::Error::source(&err).map(ToString::to_string),
+                    parent = %parent,
+                    successor = %self.release_id,
+                    legality_revision_id = %self.legality_revision_id,
+                    "register_dynamic_commander_release RPC failed"
+                );
+                "commander_registration_failed"
+            })?;
         if result != pin.as_str() {
             return Err("commander_evidence_mismatch");
         }
