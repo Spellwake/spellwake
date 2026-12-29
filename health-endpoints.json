@@ -2,9 +2,9 @@
   "patreon": {
     "schemaVersion": 1,
     "label": "health-patreon",
-    "message": "pass \u00b7 152",
-    "color": "green",
-    "isError": false
+    "message": "fail \u00b7 1",
+    "color": "red",
+    "isError": true
   },
   "stripe": {
     "schemaVersion": 1,
