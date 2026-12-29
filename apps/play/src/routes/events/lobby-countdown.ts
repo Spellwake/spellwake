@@ -2,6 +2,34 @@ import type { ApiResponse } from "../../data/application-api";
 
 type StartResponse = ApiResponse<Record<string, unknown>>;
 
+// Use a stable offset per tab. Changing the interval on every render can
+// continuously reset React Query's timer during a countdown.
+const pollOffset = Math.floor(Math.random() * 1000);
+
+export function eventPollMs(
+  state: { status: string; errorUpdateCount: number; dataUpdatedAt: number; errorUpdatedAt: number },
+  normal: number | false = 3000,
+): number | false {
+  if (normal === false || state.status !== "error") return normal;
+  // fetchFailureCount resets on each poll. Use elapsed time since the last
+  // successful snapshot, or failed reads on a cold start.
+  const misses = state.dataUpdatedAt
+    ? Math.floor((state.errorUpdatedAt - state.dataUpdatedAt) / 6000)
+    : state.errorUpdateCount - 1;
+  return Math.min(15_000, 5000 * 2 ** Math.max(0, misses)) + pollOffset;
+}
+
+function eventEnded(state: unknown) {
+  return state === "canceled" || state === "cancelled" || state === "completed";
+}
+
+export function eventDetailInterval(
+  state: Parameters<typeof eventPollMs>[0],
+  event: Record<string, unknown> | undefined,
+) {
+  return eventPollMs(state, eventEnded(event?.state) ? false : 3000);
+}
+
 /** A ready player needs to see another seat's vote within the first second.
  * Keep idle, unready and scheduled tables on the ordinary refresh interval. */
 export function lobbyRefreshMs(
@@ -10,7 +38,7 @@ export function lobbyRefreshMs(
   accountId: string | undefined,
 ): number | false {
   const state = event?.state;
-  if (state === "canceled" || state === "cancelled" || state === "completed") return false;
+  if (eventEnded(state)) return false;
   if (state === "running") return 1_500;
   if (state === "lobby" && event?.origin === "player" && accountId) {
     const watching = event.host_is_spectator === true && event.host_account_id === accountId;

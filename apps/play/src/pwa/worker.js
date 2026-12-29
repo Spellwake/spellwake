@@ -2,6 +2,12 @@
 const prefix = "spellwake-shell-";
 const essentials = ["/logo.svg", "/fonts/lora.woff2"];
 
+self.addEventListener("message", (event) => {
+  if (event.data?.type === "spellwake:check-entry") {
+    event.ports[0]?.postMessage(shell.has(event.data.entry));
+  }
+});
+
 self.addEventListener("install", (event) => {
   // Let open tables finish on their existing version. Never force a reload.
   event.waitUntil(caches.open(current).then((cache) => cache.addAll(essentials)));

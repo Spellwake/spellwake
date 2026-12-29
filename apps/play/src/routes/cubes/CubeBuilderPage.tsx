@@ -406,16 +406,18 @@ function ReadyCubeBuilder({
       if (e.card) byDef.set(e.definitionId, e.card);
     }
     if (byDef.size === 0) return;
-    setDraft((prev) => ({
-      ...prev,
-      entries: prev.entries.map((entry) => {
+    setDraft((prev) => {
+      const entries = prev.entries.map((entry) => {
         const card = entry.card ?? byDef.get(entry.definitionId);
         if (!card) return entry;
         return entry.card && entry.name === card.name
           ? entry
           : { ...entry, name: card.name, card };
-      }),
-    }));
+      });
+      return entries.every((entry, index) => entry === prev.entries[index])
+        ? prev
+        : { ...prev, entries };
+    });
   }, [cube.entries]);
 
   const isDirty = useMemo(
@@ -431,158 +433,55 @@ function ReadyCubeBuilder({
 
   const collectionInventory = useWholeInventory(cube.mode === "collection");
   const collectionCards = useConnectedCards(cube.mode === "collection");
-  const { ownedByPrinting, heldByPrinting, ownedByDefinition } = useMemo(() => {
+  // PrintingPicker reports its choices to the parent when this map changes.
+  // Keep the map independent of the per-render connected cards result.
+  const ownedByPrinting = useMemo(() => {
     const owned = new Map<string, number>();
-    const held = new Map<string, number>();
-    const byDef = new Map<string, { printingId: string; available: number }[]>();
-    if (cube.mode !== "collection") {
-      return {
-        ownedByPrinting: owned,
-        heldByPrinting: held,
-        ownedByDefinition: byDef,
-      };
-    }
+    if (cube.mode !== "collection") return owned;
     for (const page of collectionInventory.pages) {
       for (const item of page) {
         if (item.asset.kind !== "card") continue;
-        const avail = Number(item.available);
-        if (Number.isSafeInteger(avail) && avail > 0) {
-          owned.set(
-            item.asset.printingId,
-            (owned.get(item.asset.printingId) ?? 0) + avail,
-          );
-        }
-        const heldCount = Number(item.held);
-        if (Number.isSafeInteger(heldCount) && heldCount > 0) {
-          held.set(
-            item.asset.printingId,
-            (held.get(item.asset.printingId) ?? 0) + heldCount,
-          );
+        const available = Number(item.available);
+        const id = item.asset.printingId;
+        if (Number.isSafeInteger(available) && available > 0) {
+          owned.set(id, (owned.get(id) ?? 0) + available);
         }
       }
     }
-    if (collectionCards.status === "ready") {
-      for (const card of collectionCards.cards) {
-        const list: { printingId: string; available: number }[] = [];
-        for (const p of card.printings) {
-          const avail = owned.get(p.id) ?? 0;
-          if (avail > 0) {
-            list.push({ printingId: p.id, available: avail });
-          }
-        }
-        if (list.length > 0) {
-          byDef.set(card.id, list);
-        }
-      }
-    }
-    return {
-      ownedByPrinting: owned,
-      heldByPrinting: held,
-      ownedByDefinition: byDef,
-    };
-  }, [cube.mode, collectionInventory.pages, collectionCards]);
+    return owned;
+  }, [cube.mode, collectionInventory.pages]);
 
-  // Automatically trim cards no longer owned (or listed on the marketplace) in Collection Cubes.
-  useEffect(() => {
-    const hasUnboundEntry = draft.entries.some(
-      (entry) =>
-        !isConsideringEntry(entry) &&
-        !isUnlimitedBasicEntry(entry) &&
-        !entry.printingId,
-    );
-    if (
-      cube.mode !== "collection" ||
-      collectionInventory.isPending ||
-      collectionInventory.isAppending ||
-      collectionInventory.isExhausted ||
-      (hasUnboundEntry && collectionCards.status === "loading")
-    ) {
-      return;
-    }
+  // Reading a cube must preserve the saved list. A hold, a sale, or a partial
+  // inventory response is not permission to delete cards or choose a printing.
+  const unavailableCopies = useMemo(() => {
+    if (cube.mode !== "collection" || collectionInventory.isPending ||
+        collectionInventory.isAppending || collectionInventory.isExhausted ||
+        collectionCards.status !== "ready" || collectionCards.isAppending ||
+        collectionCards.failure) return null;
     const remaining = new Map(ownedByPrinting);
-    let removedCopies = 0;
-    let removedHeldCopies = 0;
-    let removedUnownedCopies = 0;
-    let reboundAny = false;
-    const nextEntries: CubeEntry[] = [];
+    const unbound = new Map<string, number>();
+    let missing = 0;
+    // Reserve exact printings before allocating flexible name-only imports.
     for (const entry of draft.entries) {
-      if (isConsideringEntry(entry) || isUnlimitedBasicEntry(entry)) {
-        nextEntries.push(entry);
+      if (isConsideringEntry(entry) || isUnlimitedBasicEntry(entry)) continue;
+      if (!entry.printingId) {
+        unbound.set(entry.definitionId, (unbound.get(entry.definitionId) ?? 0) + entry.quantity);
         continue;
       }
-      const printingId = entry.printingId ?? null;
-      if (!printingId) {
-        // Plain-name imports arrive without a printingId; bind them to any owned
-        // printing of the same definition before dropping unowned copies.
-        const candidates = ownedByDefinition.get(entry.definitionId) ?? [];
-        let needed = entry.quantity;
-        for (const candidate of candidates) {
-          if (needed <= 0) break;
-          const avail = remaining.get(candidate.printingId) ?? 0;
-          const take = Math.min(needed, avail);
-          if (take > 0) {
-            remaining.set(candidate.printingId, avail - take);
-            needed -= take;
-            reboundAny = true;
-            nextEntries.push({
-              ...entry,
-              printingId: candidate.printingId,
-              quantity: take,
-            });
-          }
-        }
-        if (needed > 0) {
-          removedCopies += needed;
-          removedUnownedCopies += needed;
-        }
-        continue;
-      }
-      const avail = remaining.get(printingId) ?? 0;
-      const keep = Math.min(entry.quantity, avail);
-      remaining.set(printingId, avail - keep);
-      const removed = entry.quantity - keep;
-      if (removed > 0) {
-        removedCopies += removed;
-        const heldHere = heldByPrinting.get(printingId) ?? 0;
-        const heldAttr = Math.min(removed, heldHere);
-        removedHeldCopies += heldAttr;
-        removedUnownedCopies += removed - heldAttr;
-      }
-      if (keep > 0) {
-        nextEntries.push(
-          keep === entry.quantity ? entry : { ...entry, quantity: keep },
-        );
-      }
+      const available = remaining.get(entry.printingId) ?? 0;
+      missing += Math.max(0, entry.quantity - available);
+      remaining.set(entry.printingId, Math.max(0, available - entry.quantity));
     }
-    if (removedCopies > 0 || reboundAny) {
-      setDraft((prev) => ({ ...prev, entries: nextEntries }));
-      if (removedCopies === 0) return;
-      const noun = (n: number) => (n === 1 ? "card" : "cards");
-      if (removedHeldCopies > 0 && removedUnownedCopies === 0) {
-        toast(
-          `Removed ${removedHeldCopies} marketplace listing ${noun(removedHeldCopies)} from this cube.`,
-        );
-      } else if (removedHeldCopies > 0 && removedUnownedCopies > 0) {
-        toast(
-          `Removed ${removedCopies} ${noun(removedCopies)} from this cube (${removedHeldCopies} listed on the marketplace, ${removedUnownedCopies} unowned).`,
-        );
-      } else {
-        toast(
-          `Removed ${removedUnownedCopies} unowned ${noun(removedUnownedCopies)} from this cube.`,
-        );
-      }
+    for (const card of collectionCards.cards) {
+      const needed = unbound.get(card.id);
+      if (!needed) continue;
+      const available = card.printings.reduce((sum, p) => sum + (remaining.get(p.id) ?? 0), 0);
+      unbound.set(card.id, Math.max(0, needed - available));
     }
-  }, [
-    cube.mode,
-    collectionInventory.isPending,
-    collectionInventory.isAppending,
-    collectionInventory.isExhausted,
-    ownedByPrinting,
-    heldByPrinting,
-    ownedByDefinition,
-    collectionCards.status,
-    draft.entries,
-  ]);
+    for (const count of unbound.values()) missing += count;
+    return missing;
+  }, [cube.mode, collectionInventory.isPending, collectionInventory.isAppending,
+    collectionInventory.isExhausted, ownedByPrinting, collectionCards, draft.entries]);
 
   const [view, setView] = useState<ViewMode>("list");
   const [groupBy, setGroupBy] = useState<GroupBy>("type");
@@ -1283,6 +1182,11 @@ function ReadyCubeBuilder({
 
   const cubeIssues = useMemo(() => {
     const items: string[] = [];
+    if (unavailableCopies) {
+      items.push(
+        `Your collection is short ${unavailableCopies} ${unavailableCopies === 1 ? "copy" : "copies"} for Main. Cards listed for sale or held for trade are unavailable.`,
+      );
+    }
     if (!isPlayable) {
       items.push(
         `Cubes need at least ${MIN_PLAYABLE_CARDS} cards in Main (${mainCards}/${MIN_PLAYABLE_CARDS}).`,
@@ -1325,7 +1229,7 @@ function ReadyCubeBuilder({
       }
     }
     return items;
-  }, [isPlayable, mainCards, draft.rules, draft.entries]);
+  }, [isPlayable, mainCards, draft.rules, draft.entries, unavailableCopies]);
 
   const inspectorPreview: InspectorCardPreview | null = inspectedCard
     ? {

@@ -13,6 +13,7 @@ const SHARED_JSON_CAPACITY: usize = 512;
 const ACCOUNT_JSON_CAPACITY: usize = 8_192;
 const ACCOUNT_JSON_STALE_GRACE: Duration = Duration::from_secs(300);
 const LOBBY_READ_MAX_CONCURRENT: usize = 24;
+const EVENT_DETAIL_PEAK: u32 = 3;
 const LOBBY_READ_ACQUIRE_TIMEOUT: Duration = Duration::from_secs(12);
 const PRESENCE_DEDUP_CAPACITY: usize = 8_192;
 const PRESENCE_DEDUP_TTL: Duration = Duration::from_secs(60);
@@ -364,12 +365,12 @@ impl SharedReadCache {
         self.acquire_lobby_read_slots(1).await
     }
 
-    /// Event detail issues two reads, then up to seven in parallel. Acquire
+    /// Detail issues two pairs of reads, then at most three standings reads. Take
     /// the peak as a unit so concurrent polls cannot deadlock on partial grants.
     pub(super) async fn acquire_event_detail_permit(
         &self,
     ) -> Result<Option<tokio::sync::OwnedSemaphorePermit>, ()> {
-        self.acquire_lobby_read_slots(7).await
+        self.acquire_lobby_read_slots(EVENT_DETAIL_PEAK).await
     }
 
     async fn acquire_lobby_read_slots(
@@ -639,6 +640,26 @@ mod tests {
     use chrono::Utc;
 
     #[tokio::test]
+    async fn eight_event_details_fit_without_increasing_the_database_budget() {
+        let cache = SharedReadCache::new(true, None);
+        let mut active = Vec::new();
+        for _ in 0..8 {
+            let permit = tokio::time::timeout(
+                Duration::from_millis(100),
+                cache.acquire_event_detail_permit(),
+            )
+            .await
+            .expect("a table refresh must not reserve seven connections")
+            .unwrap()
+            .unwrap();
+            active.push(permit);
+        }
+        assert_eq!(cache.lobby_read_permits.available_permits(), 0);
+        drop(active);
+        assert_eq!(cache.lobby_read_permits.available_permits(), 24);
+    }
+
+    #[tokio::test]
     async fn one_hundred_simultaneous_detail_polls_share_the_lobby_budget() {
         use std::sync::atomic::{AtomicUsize, Ordering};
         let cache = SharedReadCache::new(true, None);
@@ -651,15 +672,15 @@ mod tests {
             let peak = peak.clone();
             polls.spawn(async move {
                 let _permit = cache.acquire_event_detail_permit().await.unwrap().unwrap();
-                peak.fetch_max(live.fetch_add(7, Ordering::SeqCst) + 7, Ordering::SeqCst);
+                peak.fetch_max(live.fetch_add(3, Ordering::SeqCst) + 3, Ordering::SeqCst);
                 tokio::task::yield_now().await;
-                live.fetch_sub(7, Ordering::SeqCst);
+                live.fetch_sub(3, Ordering::SeqCst);
             });
         }
         while let Some(result) = polls.join_next().await {
             result.unwrap();
         }
-        assert!((7..=LOBBY_READ_MAX_CONCURRENT).contains(&peak.load(Ordering::SeqCst)));
+        assert!((3..=LOBBY_READ_MAX_CONCURRENT).contains(&peak.load(Ordering::SeqCst)));
         assert_eq!(
             cache.lobby_read_permits.available_permits(),
             LOBBY_READ_MAX_CONCURRENT

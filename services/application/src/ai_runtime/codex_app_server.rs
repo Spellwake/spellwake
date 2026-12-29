@@ -47,6 +47,37 @@ const MAX_TRACKED_SEAT_THREADS: usize = 256;
 
 /// Maximum wall-clock wait for `initialize` and `account/read` on worker startup.
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(20);
+const LOGIN_REQUIRED: &str = "Codex app-server is not logged in with a ChatGPT account";
+const LOGIN_RETRY: Duration = Duration::from_secs(60);
+
+// All slots use the same account. A rejected sign-in cannot be repaired by
+// launching another process on every priority change in every game.
+#[derive(Default)]
+struct LoginBackoff(Mutex<Option<Instant>>);
+
+impl LoginBackoff {
+    fn start<T>(
+        &self,
+        spawn: impl FnOnce() -> Result<T, AiProviderError>,
+    ) -> Result<T, AiProviderError> {
+        let mut retry_at = self
+            .0
+            .lock()
+            .map_err(|_| AiProviderError::Transport("app-server login mutex poisoned".into()))?;
+        if retry_at.is_some_and(|deadline| Instant::now() < deadline) {
+            return Err(AiProviderError::Configuration(LOGIN_REQUIRED));
+        }
+        *retry_at = None;
+        drop(retry_at);
+        let result = spawn();
+        if matches!(result, Err(AiProviderError::Configuration(LOGIN_REQUIRED)))
+            && let Ok(mut retry_at) = self.0.lock()
+        {
+            *retry_at = Some(Instant::now() + LOGIN_RETRY);
+        }
+        result
+    }
+}
 
 /// Configuration for the persistent ChatGPT-login `codex app-server` provider.
 #[derive(Clone)]
@@ -110,6 +141,7 @@ pub struct CodexAppServerProvider {
     codex_home: Option<PathBuf>,
     catalog: AiTierCatalog,
     sessions: Vec<Mutex<Option<AppServerSession>>>,
+    login: LoginBackoff,
 }
 
 impl CodexAppServerProvider {
@@ -140,6 +172,7 @@ impl CodexAppServerProvider {
             codex_home,
             catalog: config.catalog,
             sessions,
+            login: LoginBackoff::default(),
         })
     }
 
@@ -160,11 +193,9 @@ impl CodexAppServerProvider {
             .lock()
             .map_err(|_| AiProviderError::Transport("app-server mutex poisoned".into()))?;
         if guard.is_none() {
-            *guard = Some(AppServerSession::spawn(
-                &self.cli_path,
-                &self.fixed_cwd,
-                self.codex_home.as_deref(),
-            )?);
+            *guard = Some(self.login.start(|| {
+                AppServerSession::spawn(&self.cli_path, &self.fixed_cwd, self.codex_home.as_deref())
+            })?);
         }
         Ok(())
     }
@@ -186,11 +217,9 @@ impl AiDecisionProvider for CodexAppServerProvider {
             .map_err(|_| AiProviderError::Transport("app-server mutex poisoned".into()))?;
 
         if guard.is_none() {
-            *guard = Some(AppServerSession::spawn(
-                &self.cli_path,
-                &self.fixed_cwd,
-                self.codex_home.as_deref(),
-            )?);
+            *guard = Some(self.login.start(|| {
+                AppServerSession::spawn(&self.cli_path, &self.fixed_cwd, self.codex_home.as_deref())
+            })?);
         }
 
         let turn_input = strip_static_guide(&request.prompt);
@@ -378,9 +407,7 @@ impl AppServerSession {
             .and_then(|a| a.get("type"))
             .and_then(Value::as_str);
         if account_type != Some("chatgpt") {
-            return Err(AiProviderError::Configuration(
-                "Codex app-server is not logged in with a ChatGPT account",
-            ));
+            return Err(AiProviderError::Configuration(LOGIN_REQUIRED));
         }
         Ok(session)
     }
@@ -781,6 +808,26 @@ fn build_turn_input_items(turn_input: &str, images: &[(PathBuf, String)]) -> Val
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn login_failure_backs_off_across_slots_and_allows_recovery() {
+        let gate = LoginBackoff::default();
+        assert!(
+            gate.start::<()>(|| Err(AiProviderError::Transport("busy".into())))
+                .is_err()
+        );
+        gate.start(|| Ok(())).unwrap();
+        assert!(
+            gate.start::<()>(|| Err(AiProviderError::Configuration(LOGIN_REQUIRED)))
+                .is_err()
+        );
+        assert!(
+            gate.start::<()>(|| panic!("should not launch a worker"))
+                .is_err()
+        );
+        *gate.0.lock().unwrap() = Some(Instant::now());
+        gate.start(|| Ok(())).unwrap();
+    }
 
     #[test]
     fn builds_multimodal_turn_input_with_local_images() {

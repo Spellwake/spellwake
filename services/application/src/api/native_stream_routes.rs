@@ -610,6 +610,38 @@ async fn wait_for_shutdown(rx: &mut tokio::sync::watch::Receiver<bool>) {
     std::future::pending::<()>().await;
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum StreamEvent {
+    Shutdown,
+    Update,
+    Keepalive,
+}
+
+async fn wait_for_stream_event(
+    updates: &mut Option<tokio::sync::broadcast::Receiver<u64>>,
+    shutdown: &mut tokio::sync::watch::Receiver<bool>,
+) -> StreamEvent {
+    // Match clients drop a silent stream after 15s (three missed heartbeats).
+    const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(5);
+    tokio::select! {
+        biased;
+        _ = wait_for_shutdown(shutdown) => StreamEvent::Shutdown,
+        received = async {
+            match updates.as_mut() {
+                Some(rx) => rx.recv().await,
+                None => std::future::pending().await,
+            }
+        } => match received {
+            Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => StreamEvent::Update,
+            Err(tokio::sync::broadcast::error::RecvError::Closed) => {
+                *updates = None;
+                StreamEvent::Keepalive
+            }
+        },
+        _ = tokio::time::sleep(KEEPALIVE_INTERVAL) => StreamEvent::Keepalive,
+    }
+}
+
 async fn next(
     state: Option<StreamState>,
 ) -> Option<(Result<Bytes, Infallible>, Option<StreamState>)> {
@@ -653,38 +685,13 @@ async fn next(
         return None;
     }
 
-    // Event-driven wait: wake immediately when a local command advances this game,
-    // close cleanly on SIGTERM so `flush_all()` can commit all RAM games before exit,
-    // emit a zero-DB SSE keepalive every 25s, and reconcile against Postgres every 120s
-    // for external worker updates (cutting idle SSE DB load ~5x at high concurrency).
-    const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(25);
+    // Keep the idle database check independent of the wire heartbeat.
     const IDLE_RECONCILE_INTERVAL: Duration = Duration::from_secs(120);
-    let pushed = match state.updates.as_mut() {
-        Some(rx) => tokio::select! {
-            biased;
-            _ = wait_for_shutdown(&mut state.shutdown) => {
-                return None;
-            }
-            res = rx.recv() => {
-                match res {
-                    Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => true,
-                    Err(tokio::sync::broadcast::error::RecvError::Closed) => {
-                        state.updates = None;
-                        false
-                    }
-                }
-            }
-            _ = tokio::time::sleep(KEEPALIVE_INTERVAL) => false,
-        },
-        None => tokio::select! {
-            biased;
-            _ = wait_for_shutdown(&mut state.shutdown) => {
-                return None;
-            }
-            _ = tokio::time::sleep(KEEPALIVE_INTERVAL) => false,
-        },
+    let pushed = match wait_for_stream_event(&mut state.updates, &mut state.shutdown).await {
+        StreamEvent::Shutdown => return None,
+        StreamEvent::Update => true,
+        StreamEvent::Keepalive => false,
     };
-
     let prior = state.previous.take()?;
     if !pushed {
         if state.api.read_cache.is_enabled()
@@ -812,6 +819,36 @@ mod tests {
         let record = terminal(fail(StatusCode::CONFLICT, "basis", "stale")).await;
         let value: Value = serde_json::from_slice(&record[6..record.len() - 2]).unwrap();
         assert_eq!(value, json!({"status":"fail","data":{"basis":"stale"}}));
+    }
+
+    #[tokio::test]
+    async fn idle_stream_keeps_both_kinds_of_waiter_ahead_of_the_player_watchdog() {
+        let (shutdown, mut first) = tokio::sync::watch::channel(false);
+        let mut second = first.clone();
+        let (updates, rx) = tokio::sync::broadcast::channel(1);
+        let mut subscribed = Some(rx);
+        let mut idle = None;
+        // Even one missed tick must leave time to recover before the 15s watchdog.
+        let ticks = tokio::time::timeout(Duration::from_millis(7500), async {
+            tokio::join!(
+                wait_for_stream_event(&mut subscribed, &mut first),
+                wait_for_stream_event(&mut idle, &mut second)
+            )
+        })
+        .await
+        .expect("live clients will abort a quiet stream before its next heartbeat");
+        assert_eq!(ticks, (StreamEvent::Keepalive, StreamEvent::Keepalive));
+        updates.send(1).unwrap();
+        assert_eq!(
+            wait_for_stream_event(&mut subscribed, &mut first).await,
+            StreamEvent::Update
+        );
+        updates.send(2).unwrap();
+        shutdown.send(true).unwrap();
+        assert_eq!(
+            wait_for_stream_event(&mut subscribed, &mut first).await,
+            StreamEvent::Shutdown
+        );
     }
 
     #[tokio::test]
