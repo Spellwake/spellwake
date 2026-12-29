@@ -2062,7 +2062,12 @@ fn land_play_allowance_is_rechecked_after_a_main_phase_land() {
         .unwrap();
     let surface = projected.legal_surface().unwrap();
     assert_eq!(surface.land_plays.len(), 2);
-    let after = propose_single(&scope, &surface.land_plays[0].action)
+    let fallback = PriorityAffordances::from_legal_surface(surface)
+        .fallback_command(projected.snapshot())
+        .unwrap();
+    assert!(matches!(fallback.action, PlayerAction::PlayLand { .. }));
+    let after = scope
+        .propose(&fallback)
         .unwrap()
         .into_parts()
         .3
@@ -2075,6 +2080,11 @@ fn land_play_allowance_is_rechecked_after_a_main_phase_land() {
     assert!(surface.land_plays.is_empty());
     assert!(!surface.mana_sources.is_empty());
     assert!(!surface.has_any_legal_non_pass);
+    let fallback = PriorityAffordances::from_legal_surface(surface)
+        .fallback_command(projected.snapshot())
+        .unwrap();
+    assert!(matches!(fallback.action, PlayerAction::Pass {}));
+    assert!(scope.propose(&fallback).is_ok());
 }
 
 #[test]

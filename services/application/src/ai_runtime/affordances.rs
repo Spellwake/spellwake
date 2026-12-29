@@ -68,6 +68,28 @@ pub(super) fn activation_quote<'a>(
 }
 
 impl PriorityAffordances {
+    /// Use the same verified offers as the model. Never reveal another card
+    /// or tap mana speculatively. Required decisions always take precedence.
+    pub(crate) fn fallback_command(&self, snapshot: &PlayerSnapshot) -> Option<PlayerCommand> {
+        if snapshot.decisions.is_empty()
+            && let Some(land) = self.basic_actions.iter().find(|action| {
+                matches!(
+                    action,
+                    PlayerAction::PlayLand { .. }
+                        | PlayerAction::PlayLandWithEntryColor { .. }
+                        | PlayerAction::PlayLandWithEntryReveal { reveal: None, .. }
+                )
+            })
+        {
+            return Some(PlayerCommand {
+                request_id: Uuid::new_v4(),
+                basis: snapshot.basis.clone(),
+                action: land.clone(),
+            });
+        }
+        fallback_command(snapshot)
+    }
+
     /// Project an authoritative `LegalActionSurface` into `PriorityAffordances` without re-probing.
     pub fn from_legal_surface(surface: &LegalActionSurface) -> Self {
         Self {
@@ -2786,8 +2808,12 @@ mod tests {
                 planechase: None,
                 archenemy: None,
             };
-            let cmd = fallback_command(&snap)
-                .unwrap_or_else(|| panic!("fallback_command returned None for {label}"));
+            let cmd = PriorityAffordances {
+                basic_actions: vec![PlayerAction::PlayLand { source: h(1111) }],
+                ..Default::default()
+            }
+            .fallback_command(&snap)
+            .unwrap_or_else(|| panic!("fallback_command returned None for {label}"));
             decision
                 .validate_response(&cmd, viewer, &roster, &[])
                 .unwrap_or_else(|err| {

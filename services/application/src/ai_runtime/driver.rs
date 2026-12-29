@@ -10,8 +10,7 @@
 //!    `CheckpointCache` (waking human SSE streams immediately).
 use super::{
     affordances::{
-        PriorityAffordances, auto_tap_plan_with_affordances, diagnose_rejection, fallback_command,
-        mana_color_name,
+        PriorityAffordances, auto_tap_plan_with_affordances, diagnose_rejection, mana_color_name,
     },
     chat_guard::{
         ChatGuard, MAX_RAW_CHAT_CHARS, MatchChatInbox, RawTableChatMessage, SanitizedChatEntry,
@@ -1860,7 +1859,7 @@ impl AiRuntimeService {
 
         // Safe fallback so a live human match never hangs if all retries exhaust.
         if self.owns_game(view_req.game_id, view_req.context_id)
-            && let Some(cmd) = fallback_command(snapshot)
+            && let Some(cmd) = affordances.fallback_command(snapshot)
         {
             tracing::warn!(
                 game = %snapshot.basis.game_id,
