@@ -600,6 +600,21 @@ export const dock = style({
   },
 });
 globalStyle(dock + " > i", { height: "44px" });
+export const admissionIssue = style({
+  ...surface,
+  position: "absolute",
+  right: 0,
+  bottom: "calc(100% + 12px)",
+  width: "min(420px, 100%)",
+  boxSizing: "border-box",
+  padding: "12px 16px",
+  color: ink.primary,
+  font: "500 " + t.type.md + "/1.4 " + font.face,
+  overflowWrap: "anywhere",
+  "@media": {
+    [small]: { position: "static", width: "100%" },
+  },
+});
 export const deck = style({
   ...row,
   position: "relative",

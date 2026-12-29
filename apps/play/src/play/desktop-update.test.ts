@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { ApplicationApi } from "../data/application-api";
+import { friendlyFailMessage } from "../lib/friendly-errors";
 import { DesktopUpdater, type DesktopPackage } from "./desktop-update";
 import {
   admissionBlock,
@@ -27,6 +28,37 @@ test("admission sends the release version and handles a server refusal without r
   });
   await api.queueState("token");
   expect(versions).toEqual([playVersion, null]);
+  expect(friendlyFailMessage({ update: "required" }, "Try again.")).toBe(
+    "Update Spellwake before joining a new table.",
+  );
+});
+
+test("a reloaded tab already running the staged entry can join while another tab is open", async () => {
+  const sent: string[] = [];
+  const api = ApplicationApi.create("https://app.example", async (_, init) => {
+    sent.push(new Headers(init?.headers).get("x-spellwake-version")!);
+    return Response.json({ status: "fail", data: { queue: "closed" } });
+  })!;
+  const entry = "/assets/app-current.js";
+  const web = {
+    active: {},
+    waiting: {
+      postMessage(message: { entry: string }, [port]: MessagePort[]) {
+        port!.postMessage(message.entry === entry);
+        port!.close();
+      },
+    },
+  } as unknown as ServiceWorkerRegistration;
+  try {
+    trackWebRelease(web, "/assets/app-older.js");
+    await api.enqueueMatchmaking("token", {});
+    expect(sent).toEqual([]);
+    trackWebRelease(web, entry);
+    await api.enqueueMatchmaking("token", {});
+    expect(sent).toEqual([playVersion]);
+  } finally {
+    trackWebRelease(undefined);
+  }
 });
 
 const tournament = {

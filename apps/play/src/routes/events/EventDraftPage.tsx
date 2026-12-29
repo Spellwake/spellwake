@@ -23,6 +23,7 @@ import { useToastFeedback } from "../../lib/use-toast-feedback";
 import { ArrowLeft, ArrowRight } from "@spellwake/ui/icons";
 import { useAccount } from "../../auth/AccountProvider";
 import { phantomSeatView } from "./phantom";
+import { eventDetailInterval } from "./lobby-countdown";
 import { ownerBearer } from "../../data/account";
 import {
   BuilderInspectorPane,
@@ -182,7 +183,6 @@ export function EventDraftPage(): ReactElement {
   const eventDetailQuery = useQuery({
     queryKey: ["event-detail", eventId, session?.accountId ?? "anon"],
     enabled: Boolean(eventId && services && session),
-    refetchInterval: 3000,
     queryFn: async ({ signal }) => {
       if (!services || !session || !eventId) return null;
       const bearer = await ownerBearer(services, session);
@@ -196,6 +196,7 @@ export function EventDraftPage(): ReactElement {
       }
       return res.data;
     },
+    refetchInterval: ({ state }) => eventDetailInterval(state, state.data?.event),
   });
 
   const rawLiveEvent = (eventDetailQuery.data?.event ?? null) as Record<

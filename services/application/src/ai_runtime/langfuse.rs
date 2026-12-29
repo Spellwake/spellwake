@@ -157,7 +157,13 @@ impl LangfuseRecorder {
         let (tx, mut rx) = mpsc::channel::<LangfuseEnvelope>(LANGFUSE_QUEUE_CAPACITY);
 
         handle.spawn(async move {
+            let mut resume = tokio::time::Instant::now();
             while let Some(envelope) = rx.recv().await {
+                // Drain best-effort telemetry while the endpoint is gone.
+                // Avoid retaining player prompts in a queue for a later burst.
+                if tokio::time::Instant::now() < resume {
+                    continue;
+                }
                 let payload = build_ingestion_payload(&envelope, &runner_label);
                 let result = client
                     .post(&endpoint)
@@ -168,6 +174,10 @@ impl LangfuseRecorder {
                     .await;
                 match result {
                     Ok(resp) if resp.status().is_success() => {}
+                    Ok(resp) if resp.status() == reqwest::StatusCode::GONE => {
+                        tracing::warn!("Langfuse ingestion returned 410 Gone, skipping observations for five minutes");
+                        resume = tokio::time::Instant::now() + Duration::from_secs(300);
+                    }
                     Ok(resp) => {
                         tracing::warn!(
                             status = resp.status().as_u16(),

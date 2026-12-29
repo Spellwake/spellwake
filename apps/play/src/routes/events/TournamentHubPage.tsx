@@ -30,6 +30,7 @@ import type {
 } from "@spellwake/application-contracts";
 import { useAccount } from "../../auth/AccountProvider";
 import { usePageTitle } from "../../atoms/page-title";
+import { eventDetailInterval } from "./lobby-countdown";
 import { ownerBearer, useDeckLibrary } from "../../data/account";
 import { toArtCropUrl } from "../../data/scryfall-images";
 import { OptionalGlobalUtilityCluster } from "../../components/shell/GlobalUtilityCluster";
@@ -139,7 +140,6 @@ export function TournamentHubPage(): ReactElement {
   const eventDetailQuery = useQuery({
     queryKey: ["event-detail", eventId, session?.accountId ?? "anon"],
     enabled: Boolean(eventId && services && session),
-    refetchInterval: 3000,
     queryFn: async ({ signal }) => {
       if (!services || !session || !eventId) return null;
       const bearer = await ownerBearer(services, session);
@@ -148,6 +148,7 @@ export function TournamentHubPage(): ReactElement {
         throw new Error("Could not load tournament.");
       return res.data;
     },
+    refetchInterval: ({ state }) => eventDetailInterval(state, state.data?.event),
   });
 
   const rawLiveEvent = (eventDetailQuery.data?.event ?? null) as Record<

@@ -47,7 +47,9 @@ export function registerWebApp() {
         registration = await navigator.serviceWorker.register("/sw.js", {
           updateViaCache: "none",
         });
-        trackWebRelease(registration);
+        const entry = document.querySelector<HTMLScriptElement>('script[type="module"][src]');
+        const url = entry && new URL(entry.src);
+        trackWebRelease(registration, url?.origin === location.origin ? url.pathname : undefined);
       }
     } catch {
       // Failed checks and disabled storage must never block sign-in or play.
