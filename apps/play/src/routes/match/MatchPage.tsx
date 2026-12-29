@@ -2939,15 +2939,19 @@ export function MatchPage({ source }: { source: MatchSource }): ReactElement {
     return (
       <section className={s.emptyShell} aria-label="Match unavailable">
         <EmptyState
-          title="Match unavailable"
-          action={source.status === "unavailable" ? (
+          title={source.status === "superseded"
+            ? "This game can’t resume after the update."
+            : "Match unavailable"}
+          action={source.status === "unavailable" || source.status === "superseded" ? (
             <div className={s.decisionRow}>
               <ActionButton
                 onClick={() => {
-                  const id = new URLSearchParams(window.location.search).get("match");
+                  const id = source.status === "superseded"
+                    ? source.matchId : new URLSearchParams(window.location.search).get("match");
                   if (id) {
                     try {
-                      window.sessionStorage.setItem(`spellwake:unavailable-match:${id}`, "1");
+                      const marker = source.status === "superseded" ? source.gameId : "1";
+                      window.sessionStorage.setItem(`spellwake:unavailable-match:${id}`, marker);
                     } catch {
                       // Ignore private-mode storage errors.
                     }

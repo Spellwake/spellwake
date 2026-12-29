@@ -138,6 +138,22 @@ test("a consistent reconnect resumes directly, while a newer concurrent read or 
   expect(published).toHaveLength(1);
 });
 
+test("only a confirmed superseded game view closes the old table after an update", async () => {
+  for (const [data, expected] of [
+    [{ game: "superseded" }, "superseded"],
+    [{ game: "unavailable" }, "ended"],
+    [{ game: "superseded", session: "unauthorized" }, "ended"],
+    [{ basis: "stale" }, "retry"],
+  ] as const) {
+    const { options, published } = connection(null, current);
+    const api = ApplicationApi.create("https://api.example", async () =>
+      Response.json({ status: "fail", data }, { status: 410 }),
+    )!;
+    expect(await recoverConnectedMatch({ ...options, api, cursor: null })).toBe(expected);
+    expect(published).toHaveLength(0);
+  }
+});
+
 test("denied reconnects stop, expired cursors require a fresh view, and neither sends a command", async () => {
   const denied = connection(
     { status: "fail", data: { session: "unauthorized" } },
