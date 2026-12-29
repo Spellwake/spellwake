@@ -239,6 +239,8 @@ export function friendlyFailMessage(
   fallback: string,
 ): string {
   if (data && typeof data === "object") {
+    if ("update" in data && data.update === "required")
+      return "Update Spellwake before joining a new table.";
     const first = Object.values(data as Record<string, unknown>).find(
       (v): v is string => typeof v === "string" && v.trim().length > 0,
     );

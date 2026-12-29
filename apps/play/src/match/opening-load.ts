@@ -30,3 +30,11 @@ export function sharedOpeningReady(
 }
 
 export const readyMotionMs = 425;
+
+/** Allow the room's bounded retry path to recover a stalled transfer or shader
+ * link within the two-minute reservation. Never report readiness on a timer. */
+export function watchOpeningProgress(progress: number, stalled: () => void, delayMs = 30_000) {
+  if (progress >= 100) return () => {};
+  const timer = setTimeout(stalled, delayMs);
+  return () => clearTimeout(timer);
+}

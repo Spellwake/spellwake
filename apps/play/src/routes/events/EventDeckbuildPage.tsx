@@ -35,6 +35,7 @@ import {
   PrintingPicker,
   type PrintingChoice,
 } from "../../components/PrintingPicker";
+import { eventDetailInterval } from "./lobby-countdown";
 import { ownerBearer } from "../../data/account";
 import { exportDeckText, type DeckLine } from "../../data/deck-draft";
 import { appearanceMetadataFromSelection } from "../../data/spellwake-list-format";
@@ -292,7 +293,6 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
   const eventDetailQuery = useQuery({
     queryKey: ["event-detail", eventId, session?.accountId ?? "anon"],
     enabled: Boolean(eventId && services && session),
-    refetchInterval: 3000,
     queryFn: async ({ signal }) => {
       if (!services || !session || !eventId) return null;
       const bearer = await ownerBearer(services, session);
@@ -300,6 +300,7 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
       if (res.status !== "success") throw new Error("Could not read event.");
       return res.data;
     },
+    refetchInterval: ({ state }) => eventDetailInterval(state, state.data?.event),
   });
 
   const rawLiveEvent = (eventDetailQuery.data?.event ?? null) as Record<

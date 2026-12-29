@@ -632,6 +632,12 @@ impl NativeProgramSource {
             NativeInitialSelection { seat_id, entry_ids },
         ))
     }
+    pub(super) fn standard_legal(&self, oracle: &OracleId) -> bool {
+        self.source_card(oracle)
+            .and_then(|card| self.card_format_legality(oracle, "standard", card))
+            == Some(Legality::Legal)
+    }
+
     fn card_format_legality(
         &self,
         oracle_ref: &OracleId,

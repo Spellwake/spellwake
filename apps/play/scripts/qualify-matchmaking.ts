@@ -270,9 +270,15 @@ await withPlayE2eRuntime(
         if (method === "POST" && path === `${eventPath}/ready`) {
           const isReady = command["ready"] === true;
           countdownEndsAt = isReady
-            ? new Date(Date.now() + 15000).toISOString()
+            ? new Date(Date.now() + 1500).toISOString()
             : null;
           return apiSuccess({ eventId, isReady, countdownEndsAt });
+        }
+        if (method === "POST" && path === `${eventPath}/start`) {
+          return apiFail({ event: "A selected deck couldn't be admitted to this table." }, 409);
+        }
+        if (method === "GET" && path === "/v1/me/active-session") {
+          return apiSuccess({ activeMatch: null, activeSyncEvent: null });
         }
         if (method === "POST" && path === `${eventPath}/cancel`) {
           return apiSuccess({ eventId });
@@ -497,6 +503,9 @@ await withPlayE2eRuntime(
           const path = `/v1/events/${makeUuid(760)}`;
           await page.waitForURL(`**/events/${makeUuid(760)}`);
           await page.getByText("Mira", { exact: true }).first().waitFor();
+          await page.getByRole("button", { name: "Ready", exact: true }).click();
+          const issue = page.getByRole("alert").filter({ hasText: /selected deck/i });
+          await issue.waitFor({ timeout: 8000 });
           await page
             .getByRole("button", { name: "Ready", exact: true })
             .click();
@@ -504,6 +513,10 @@ await withPlayE2eRuntime(
             .getByText(/^Starting in \d+/)
             .first()
             .waitFor();
+          await issue.waitFor({ state: "hidden", timeout: 5000 });
+          await issue.waitFor({ timeout: 8000 });
+          assertCondition(sent(`${path}/start`).length === 2,
+            "Each fresh countdown should start once after a rejected launch");
           const createdEvent = sent("/v1/events")[0];
           const createdParams =
             createdEvent &&

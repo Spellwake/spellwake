@@ -169,10 +169,28 @@ async function verifyWaitingUpdate(page: Page) {
   await page.context().setOffline(false);
   const next = await replacement;
   assert.equal(next.url(), new URL("/sw.js", page.url()).href);
-  await other.waitForFunction(
-    async () =>
-      (await navigator.serviceWorker.getRegistration())?.waiting?.state ===
-      "installed",
+  await expect.poll(() => other.evaluate(async () =>
+    (await navigator.serviceWorker.getRegistration())?.waiting?.state,
+  )).toBe("installed");
+  // Another open tab can keep the old worker alive across reloads. The
+  // waiting worker must distinguish this build's entry from an obsolete one.
+  assert.deepEqual(
+    await other.evaluate(async () => {
+      const staged = (await navigator.serviceWorker.getRegistration())!.waiting!;
+      const entry = document.querySelector<HTMLScriptElement>('script[type="module"][src]')!;
+      const check = (entry: string) => new Promise<boolean>((resolve) => {
+        const { port1, port2 } = new MessageChannel();
+        const timer = setTimeout(() => { port1.close(); resolve(false); }, 2000);
+        port1.onmessage = ({ data }) => {
+          clearTimeout(timer);
+          port1.close();
+          resolve(data);
+        };
+        staged.postMessage({ type: "spellwake:check-entry", entry }, [port2]);
+      });
+      return Promise.all([check(new URL(entry.src).pathname), check("/assets/old.js")]);
+    }),
+    [true, false],
   );
   assert.equal(
     await other.evaluate(

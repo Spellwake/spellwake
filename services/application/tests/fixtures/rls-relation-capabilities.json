@@ -4368,6 +4368,16 @@
     }
   },
   {
+    "relation": "release_standard_admission",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [],
+      "service_role": [],
+      "supabase_auth_admin": []
+    }
+  },
+  {
     "relation": "replay_manifest",
     "kind": "table",
     "reads": {

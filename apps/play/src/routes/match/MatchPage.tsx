@@ -83,6 +83,7 @@ import { DamagePills, DamageSources, useDamage } from "./damage";
 import { ManaFlight } from "./ManaFlight";
 import { currentObject } from "../../match/automatic-payment";
 import { evaluateConnectionHeartbeat } from "../../match/connection-heartbeat";
+import { concedeAndLeave } from "../../match/leave-table";
 import {
   applyPriorityShortcut,
   createInitialPriorityState,
@@ -742,6 +743,7 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
     "closed" | "asking" | "sending" | "failed"
   >("closed");
   const [leaveOpen, setLeaveOpen] = useState(false);
+  const [leaveStatus, setLeaveStatus] = useState<"idle" | "sending" | "failed">("idle");
   const [leavingMatch, setLeavingMatch] = useState(false);
   const [priorityShortcuts, setPriorityShortcuts] =
     useState<PriorityShortcutState>(() => createInitialPriorityState());
@@ -933,6 +935,7 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
   );
 
   const interrupted = heartbeat.isWarning || heartbeat.status === "ended";
+  const canConcede = heartbeat.status === "live" && !commandPending;
   const blockedDecision = interrupted && !result && snapshot.decisions.some(
     (d) => d.respondingSeatIds.includes(snapshot.viewerSeatId),
   );
@@ -1851,7 +1854,10 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
   const handleLeaveTable = () => {
     if (matchGoesOn) setLeavingMatch(true);
     else if (watching || result) source.onLeave();
-    else setLeaveOpen(true);
+    else {
+      setLeaveStatus("idle");
+      setLeaveOpen(true);
+    }
   };
 
   const viewingOtherSeat =
@@ -2016,7 +2022,7 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
       } else if (settingsOpen) {
         setSettingsOpen(false);
       } else if (leaveOpen) {
-        setLeaveOpen(false);
+        if (leaveStatus !== "sending") setLeaveOpen(false);
       } else if (leavingMatch) {
         setLeavingMatch(false);
       } else if (specialUi) {
@@ -2797,17 +2803,29 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
 
       {/* Leave / Concede confirmation */}
       <ConfirmationDialog
-        open={leaveOpen}
+        open={leaveOpen && !watching && !result}
         appearance="match"
         title="Leave match?"
-        description="Conceding ends the current game for your seat."
+        description={
+          leaveStatus === "sending"
+            ? "Waiting for the table to confirm your concession…"
+            : heartbeat.status !== "live"
+              ? "The table is disconnected. Reconnect before conceding."
+              : leaveStatus === "failed"
+                ? "Spellwake couldn’t confirm your concession. Check the table before trying again."
+                : "Conceding ends the current game for your seat."
+        }
+        pending={leaveStatus === "sending"}
+        confirmDisabled={!canConcede}
         confirmLabel="Concede & leave"
         tone="danger"
         cancelLabel="Stay at table"
         onCancel={() => setLeaveOpen(false)}
-        onConfirm={() => {
-          setLeaveOpen(false);
-          void source.sendAction({ kind: "concede" }, source.onLeave);
+        onConfirm={async () => {
+          if (!canConcede || leaveStatus === "sending") return;
+          setLeaveStatus("sending");
+          if (await concedeAndLeave(source)) setLeaveOpen(false);
+          else setLeaveStatus("failed");
         }}
       />
 
