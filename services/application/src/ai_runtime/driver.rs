@@ -51,13 +51,42 @@ use crate::{
 use std::{
     collections::{BTreeSet, HashMap, VecDeque},
     sync::{Arc, Mutex, OnceLock},
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tokio::sync::{Notify, watch};
 use uuid::Uuid;
 
 const MAX_RETRIES_PER_BOUNDARY: usize = 3;
 const MAX_OWN_RECENT: usize = 6;
+
+// A successful claim has at least 20 seconds remaining in Postgres. Count
+// conservatively from before the network call, never from response delivery.
+const LOCAL_DRIVER_WINDOW: Duration = Duration::from_secs(15);
+
+struct DriverLease {
+    game: ActiveAiGameRow,
+    valid_until: Instant,
+}
+
+impl DriverLease {
+    fn current(&self, context_id: Uuid, now: Instant) -> bool {
+        self.valid_until > now && self.game.context_id == Some(context_id)
+    }
+
+    // Never revive a driver after a gap. Its pending model request and queued
+    // actions belong to the old claim, even if this machine wins again later.
+    fn renew(&mut self, game: &ActiveAiGameRow, now: Instant, valid_until: Instant) -> bool {
+        if game.game_state != "active"
+            || valid_until <= now
+            || !game.context_id.is_some_and(|id| self.current(id, now))
+        {
+            return false;
+        }
+        self.game = game.clone();
+        self.valid_until = valid_until;
+        true
+    }
+}
 
 /// Runtime configuration for the in-process Rust AI platform supervisor.
 #[derive(Clone)]
@@ -86,7 +115,8 @@ pub struct AiRuntimeService {
     driver_backend: Option<BackendClient>,
     langfuse_config: Option<LangfuseConfig>,
     langfuse: OnceLock<Option<Arc<LangfuseRecorder>>>,
-    active_tasks: Mutex<HashMap<Uuid, Option<ActiveAiGameRow>>>,
+    worker_id: Uuid,
+    active_tasks: Mutex<HashMap<Uuid, Option<DriverLease>>>,
     quarantined_games: Mutex<HashMap<Uuid, std::time::Instant>>,
     wake: Arc<Notify>,
 }
@@ -136,6 +166,7 @@ impl AiRuntimeService {
             driver_backend,
             langfuse_config,
             langfuse: OnceLock::new(),
+            worker_id: Uuid::new_v4(),
             active_tasks: Mutex::new(HashMap::new()),
             quarantined_games: Mutex::new(HashMap::new()),
             wake: Arc::new(Notify::new()),
@@ -381,9 +412,30 @@ impl AiRuntimeService {
             had_work = true;
         }
 
-        let Ok(games) = lifecycle.read_active_ai_games(50) else {
+        let Ok(mut games) = lifecycle.read_active_ai_games(50) else {
             return had_work;
         };
+        if let Ok(mut quarantined) = self.quarantined_games.lock() {
+            let now = Instant::now();
+            quarantined.retain(|_, until| *until > now);
+            games.retain(|game| !quarantined.contains_key(&game.id));
+        }
+        let candidates: Vec<_> = games
+            .iter()
+            .filter(|game| !game.ai_seats.is_empty())
+            .map(|game| game.id)
+            .collect();
+        let valid_until = Instant::now() + LOCAL_DRIVER_WINDOW;
+        let mut owned = BTreeSet::new();
+        for batch in candidates.chunks(100) {
+            let Ok(claims) = lifecycle.claim_game_drivers(self.worker_id, batch) else {
+                // An outage must not silently turn every replica into a driver.
+                tracing::warn!("AI driver lease refresh unavailable");
+                return had_work;
+            };
+            owned.extend(claims);
+        }
+        games.retain(|game| owned.contains(&game.id));
         if !games.is_empty() {
             had_work = true;
         }
@@ -392,27 +444,29 @@ impl AiRuntimeService {
         if discovered && !*shutdown.borrow() {
             lifecycle.report_progress();
         }
-        // A private view cannot distinguish another player's opening decision
-        // from game end. Retire drivers only from a successful lifecycle scan.
+        // Keep the task's slot occupied until it exits, even on loss of ownership.
         if let Ok(mut tasks) = self.active_tasks.lock() {
-            for task in tasks.values_mut() {
-                *task = None;
-            }
-            for game in &games {
-                if game.game_state == "active"
-                    && !game.ai_seats.is_empty()
-                    && let Some(task) = tasks.get_mut(&game.id)
+            let current: HashMap<_, _> = games.iter().map(|game| (game.id, game)).collect();
+            let now = Instant::now();
+            for (id, task) in tasks.iter_mut() {
+                if let Some(lease) = task
+                    && !current
+                        .get(id)
+                        .is_some_and(|game| lease.renew(game, now, valid_until))
                 {
-                    *task = Some(game.clone());
+                    *task = None;
                 }
             }
         }
         for game in games {
-            if *shutdown.borrow() {
+            if *shutdown.borrow() || Instant::now() >= valid_until {
                 return had_work;
             }
             if game.game_state == "reserved" {
                 for seat in &game.ai_seats {
+                    if Instant::now() >= valid_until {
+                        return had_work;
+                    }
                     let _ = self.registry.ensure_possessed(
                         seat.grant_id,
                         seat.binding_id,
@@ -425,7 +479,7 @@ impl AiRuntimeService {
             }
             if game.game_state == "active" && game.context_id.is_some() && !game.ai_seats.is_empty()
             {
-                self.ensure_game_driver(game, shutdown.clone());
+                self.ensure_game_driver(game, valid_until, shutdown.clone());
             }
         }
         had_work
@@ -605,22 +659,22 @@ impl AiRuntimeService {
     fn ensure_game_driver(
         self: &Arc<Self>,
         game: ActiveAiGameRow,
+        valid_until: Instant,
         shutdown: watch::Receiver<bool>,
     ) {
-        if let Ok(mut quarantined) = self.quarantined_games.lock() {
-            let now = std::time::Instant::now();
-            quarantined.retain(|_, until| *until > now);
-            if quarantined.contains_key(&game.id) {
-                return;
-            }
-        }
         let Ok(mut guard) = self.active_tasks.lock() else {
             return;
         };
         if guard.contains_key(&game.id) {
             return;
         }
-        guard.insert(game.id, Some(game.clone()));
+        guard.insert(
+            game.id,
+            Some(DriverLease {
+                game: game.clone(),
+                valid_until,
+            }),
+        );
         drop(guard);
 
         let svc = self.clone();
@@ -631,6 +685,15 @@ impl AiRuntimeService {
                 guard.remove(&game_id);
             }
         });
+    }
+
+    fn owns_game(&self, game_id: Uuid, context_id: Uuid) -> bool {
+        self.active_tasks.lock().is_ok_and(|tasks| {
+            tasks
+                .get(&game_id)
+                .and_then(Option::as_ref)
+                .is_some_and(|lease| lease.current(context_id, Instant::now()))
+        })
     }
 
     async fn drive_game(
@@ -653,7 +716,9 @@ impl AiRuntimeService {
             // Late deliveries and controller rebinds may change grants in place.
             let Some(seats) = self.active_tasks.lock().ok().and_then(|tasks| {
                 let current = tasks.get(&game.id)?.as_ref()?;
-                (current.context_id == Some(context_id)).then(|| current.ai_seats.clone())
+                current
+                    .current(context_id, Instant::now())
+                    .then(|| current.game.ai_seats.clone())
             }) else {
                 break;
             };
@@ -728,6 +793,9 @@ impl AiRuntimeService {
         seats: &[ActiveAiSeatRow],
         state_map: &Mutex<HashMap<Uuid, SeatDriverState>>,
     ) -> DriverStep {
+        if !self.owns_game(game_id, context_id) {
+            return DriverStep::Finished;
+        }
         let Some(backend) = self.driver_backend.clone() else {
             return DriverStep::Finished;
         };
@@ -1011,7 +1079,14 @@ impl AiRuntimeService {
             let complexity_hint = if let Some(gate) = &self.triage_gate
                 && JevTriageGate::is_eligible(snapshot, &view.affordances)
             {
-                match gate.evaluate(snapshot, &view.affordances) {
+                if !self.owns_game(game_id, context_id) {
+                    return DriverStep::Finished;
+                }
+                let decision = gate.evaluate(snapshot, &view.affordances);
+                if !self.owns_game(game_id, context_id) {
+                    return DriverStep::Finished;
+                }
+                match decision {
                     TriageDecision::Pass => {
                         let cmd = PlayerCommand {
                             request_id: Uuid::new_v4(),
@@ -1488,7 +1563,16 @@ impl AiRuntimeService {
                 model_override: None,
                 images,
             };
-            let response = match self.provider.decide(&req) {
+            if !self.owns_game(view_req.game_id, view_req.context_id) {
+                return false;
+            }
+            let decision = self.provider.decide(&req);
+            // A provider call can outlive the worker's claim. Discard that
+            // response before any fallback, message or command is committed.
+            if !self.owns_game(view_req.game_id, view_req.context_id) {
+                return false;
+            }
+            let response = match decision {
                 Ok(resp) => resp,
                 Err(err) => {
                     tracing::warn!(
@@ -1775,7 +1859,9 @@ impl AiRuntimeService {
         }
 
         // Safe fallback so a live human match never hangs if all retries exhaust.
-        if let Some(cmd) = fallback_command(snapshot) {
+        if self.owns_game(view_req.game_id, view_req.context_id)
+            && let Some(cmd) = fallback_command(snapshot)
+        {
             tracing::warn!(
                 game = %snapshot.basis.game_id,
                 seat = %seat.seat_id,
@@ -1991,5 +2077,37 @@ fn summarize_plan(plan: &AiActionPlan) -> String {
     match plan {
         AiActionPlan::Single(cmd) => summarize_action(&cmd.action),
         AiActionPlan::CastBatch(cmds) => format!("cast-batch({} steps)", cmds.len()),
+    }
+}
+
+#[cfg(test)]
+mod lease_tests {
+    use super::*;
+
+    #[test]
+    fn slow_discovery_and_late_model_results_cannot_revive_a_lost_driver() {
+        let start = Instant::now();
+        let deadline = start + LOCAL_DRIVER_WINDOW;
+        let context = Uuid::new_v4();
+        let game = ActiveAiGameRow {
+            id: Uuid::new_v4(),
+            match_id: Uuid::new_v4(),
+            game_state: "active".into(),
+            accepted_revision: 1u64.into(),
+            context_id: Some(context),
+            ai_seats: vec![],
+        };
+        let mut lease = DriverLease {
+            game: game.clone(),
+            valid_until: deadline,
+        };
+        assert!(lease.current(context, start));
+        assert!(!lease.current(Uuid::new_v4(), start));
+        assert!(!lease.renew(&game, start, start));
+        let next = deadline + Duration::from_secs(5);
+        assert!(lease.renew(&game, start + Duration::from_secs(5), next));
+        assert!(lease.current(context, deadline));
+        assert!(!lease.current(context, next));
+        assert!(!lease.renew(&game, next, next + LOCAL_DRIVER_WINDOW));
     }
 }
