@@ -4,11 +4,12 @@
 //! Dispatches structured requests with pure-Rust player-perspective visual
 //! screenshots (`draft`, `deckbuild`, `sideboard`) through the configured
 //! `AiDecisionProvider`, validates every returned pick/deck/sideboard
-//! fail-closed against pool and deck-size invariants, and provides deterministic
-//! rules-valid fallbacks so AI seats never stall an event or match.
+//! against pool and deck-size invariants and leaves rejected decisions pending.
 
 use super::{
-    provider::{AiDecisionProvider, AiModelImage, AiModelRequest, AiScreenshotMode},
+    provider::{
+        AiDecisionProvider, AiModelImage, AiModelRequest, AiProviderError, AiScreenshotMode,
+    },
     quota::AiTier,
     screenshot::{
         render_deckbuild_screenshot, render_draft_screenshot, render_sideboard_screenshot,
@@ -271,153 +272,54 @@ pub fn build_draft_pick_request(work: &AiDraftWorkItem) -> AiModelRequest {
     }
 }
 
-/// Choose draft pick item UUIDs (plus optional distinct `burn_item_id` in
-/// `pick_and_burn` drafts) via the configured provider, with deterministic
-/// rules-valid fallback if the provider errors or returns an unavailable item.
-#[must_use]
+fn model_reply(
+    provider: &dyn AiDecisionProvider,
+    request: &AiModelRequest,
+) -> Result<Value, AiProviderError> {
+    let reply = provider.decide(request)?;
+    serde_json::from_str(&reply.raw_json)
+        .map_err(|_| AiProviderError::MalformedResponse("invalid decision JSON"))
+}
+
+/// Validate both the pick and the burn before submitting either.
+/// # Errors
+/// Returns the provider failure or a rejected draft decision.
 pub fn decide_draft_pick(
     provider: &dyn AiDecisionProvider,
     work: &AiDraftWorkItem,
-) -> ValidatedDraftPick {
+) -> Result<ValidatedDraftPick, AiProviderError> {
+    let invalid = || AiProviderError::MalformedResponse("invalid draft choice");
     let picks_needed = (work.picks_required.clamp(1, 2) as usize).min(work.pack.len());
     let needs_burn =
         (work.burn_required || work.pick_mode == "pick_and_burn") && work.pack.len() > picks_needed;
     if picks_needed == 0 {
-        return ValidatedDraftPick {
-            pick_item_ids: Vec::new(),
-            burn_item_id: None,
-        };
+        return Err(invalid());
     }
-    // 100% lossless fast-path: when the pack contains exactly as many cards as must be
-    // picked and no burn choice exists (e.g. Pick 15), skip the LLM roundtrip.
-    if !needs_burn && work.pack.len() == picks_needed {
-        return ValidatedDraftPick {
+    // No choice exists when every remaining card must be taken.
+    if work.pack.len() == picks_needed {
+        return Ok(ValidatedDraftPick {
             pick_item_ids: work.pack.iter().map(|c| c.item_id).collect(),
             burn_item_id: None,
-        };
+        });
     }
-    let available: HashSet<Uuid> = work.pack.iter().map(|c| c.item_id).collect();
-    let req = build_draft_pick_request(work);
-
-    if let Ok(resp) = provider.decide(&req)
-        && let Ok(parsed) = serde_json::from_str::<Value>(&resp.raw_json)
-        && let Some(ids) = parsed.get("pickItemIds").and_then(Value::as_array)
+    let parsed = model_reply(provider, &build_draft_pick_request(work))?;
+    let picks: Vec<Uuid> =
+        serde_json::from_value(parsed["pickItemIds"].clone()).map_err(|_| invalid())?;
+    let burn: Option<Uuid> =
+        serde_json::from_value(parsed.get("burnItemId").ok_or_else(invalid)?.clone())
+            .map_err(|_| invalid())?;
+    let mut available: HashSet<Uuid> = work.pack.iter().map(|card| card.item_id).collect();
+    if picks.len() != picks_needed
+        || picks.iter().any(|id| !available.remove(id))
+        || burn.is_some() != needs_burn
+        || burn.is_some_and(|id| !available.contains(&id))
     {
-        let mut chosen = Vec::with_capacity(picks_needed);
-        for raw in ids {
-            if let Some(s) = raw.as_str()
-                && let Ok(id) = Uuid::parse_str(s)
-                && available.contains(&id)
-                && !chosen.contains(&id)
-            {
-                chosen.push(id);
-                if chosen.len() == picks_needed {
-                    break;
-                }
-            }
-        }
-        if chosen.len() == picks_needed {
-            let burn = if needs_burn {
-                parsed
-                    .get("burnItemId")
-                    .and_then(Value::as_str)
-                    .and_then(|s| Uuid::parse_str(s).ok())
-                    .filter(|id| available.contains(id) && !chosen.contains(id))
-                    .or_else(|| fallback_burn_card(work, &chosen))
-            } else {
-                None
-            };
-            return ValidatedDraftPick {
-                pick_item_ids: chosen,
-                burn_item_id: burn,
-            };
-        }
+        return Err(invalid());
     }
-
-    let picks = fallback_draft_pick(work, picks_needed);
-    let burn = if needs_burn {
-        fallback_burn_card(work, &picks)
-    } else {
-        None
-    };
-    ValidatedDraftPick {
+    Ok(ValidatedDraftPick {
         pick_item_ids: picks,
         burn_item_id: burn,
-    }
-}
-
-/// Deterministic hate-draft burn fallback: burns the highest-threat card remaining
-/// in the pack (rarity + removal power) that was not picked.
-fn fallback_burn_card(work: &AiDraftWorkItem, picked: &[Uuid]) -> Option<Uuid> {
-    let mut candidates: Vec<(i32, Uuid)> = work
-        .pack
-        .iter()
-        .filter(|c| !picked.contains(&c.item_id))
-        .map(|card| {
-            let mut threat = match card.rarity.to_ascii_lowercase().as_str() {
-                "mythic" => 60,
-                "rare" => 50,
-                "uncommon" => 25,
-                _ => 10,
-            };
-            let oracle = card.oracle_text.to_ascii_lowercase();
-            if oracle.contains("destroy target")
-                || oracle.contains("exile target")
-                || oracle.contains("deals ")
-            {
-                threat += 20;
-            }
-            (threat, card.item_id)
-        })
-        .collect();
-    candidates.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
-    candidates.first().map(|(_, id)| *id)
-}
-
-/// Deterministic heuristic draft pick fallback (rarity + removal + color synergy).
-#[must_use]
-pub fn fallback_draft_pick(work: &AiDraftWorkItem, picks_needed: usize) -> Vec<Uuid> {
-    let mut color_counts = [0i32; 5]; // W U B R G
-    for card in &work.pool {
-        count_mana_pips(&card.mana_cost, &mut color_counts, card.quantity as i32);
-    }
-
-    let mut scored: Vec<(i32, Uuid)> = work
-        .pack
-        .iter()
-        .map(|card| {
-            let mut score = match card.rarity.to_ascii_lowercase().as_str() {
-                "mythic" => 55,
-                "rare" => 45,
-                "uncommon" => 25,
-                _ => 12,
-            };
-            let oracle = card.oracle_text.to_ascii_lowercase();
-            if oracle.contains("destroy target")
-                || oracle.contains("exile target")
-                || oracle.contains("deals ")
-            {
-                score += 18;
-            }
-            if card.type_line.to_ascii_lowercase().contains("creature") {
-                score += 8;
-            }
-            let mut pips = [0i32; 5];
-            count_mana_pips(&card.mana_cost, &mut pips, 1);
-            for i in 0..5 {
-                if pips[i] > 0 {
-                    score += color_counts[i].min(12) * 2;
-                }
-            }
-            (score, card.item_id)
-        })
-        .collect();
-    scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
-    scored
-        .into_iter()
-        .take(picks_needed)
-        .map(|(_, id)| id)
-        .collect()
+    })
 }
 
 /// Build the `AiModelRequest` for a Sealed/Limited Deckbuilding boundary.
@@ -527,25 +429,15 @@ pub fn build_limited_deckbuild_request(work: &AiDeckbuildWorkItem) -> AiModelReq
     }
 }
 
-/// Build a validated Limited/Sealed deck via the configured provider, with a
-/// deterministic 2-color mana-curve fallback if the model output is unavailable
-/// or violates pool/size invariants.
-#[must_use]
+/// # Errors
+/// Returns the provider failure or an invalid allocation without creating a replacement deck.
 pub fn decide_limited_deckbuild(
     provider: &dyn AiDecisionProvider,
     work: &AiDeckbuildWorkItem,
-) -> ValidatedLimitedDeck {
-    let min_size = work.min_deck_size.max(40);
-    let req = build_limited_deckbuild_request(work);
-
-    if let Ok(resp) = provider.decide(&req)
-        && let Ok(parsed) = serde_json::from_str::<Value>(&resp.raw_json)
-        && let Some(validated) = parse_and_validate_limited_deck(&parsed, &work.pool, min_size)
-    {
-        return validated;
-    }
-
-    fallback_limited_deckbuild(&work.pool, min_size)
+) -> Result<ValidatedLimitedDeck, AiProviderError> {
+    let parsed = model_reply(provider, &build_limited_deckbuild_request(work))?;
+    parse_and_validate_limited_deck(&parsed, &work.pool, work.min_deck_size.max(40))
+        .ok_or(AiProviderError::MalformedResponse("invalid Limited deck"))
 }
 
 fn parse_and_validate_limited_deck(
@@ -568,7 +460,7 @@ fn parse_and_validate_limited_deck(
         let def_id = Uuid::parse_str(raw.get("cardDefinitionId")?.as_str()?).ok()?;
         let qty = u32::try_from(raw.get("quantity")?.as_u64()?).ok()?;
         if qty == 0 {
-            continue;
+            return None;
         }
         let &(max_qty, print_id) = pool_limits.get(&def_id)?;
         let prev_used = used.get(&def_id).map(|(q, _)| *q).unwrap_or(0);
@@ -590,138 +482,55 @@ fn parse_and_validate_limited_deck(
         .collect();
 
     let mut basics = BTreeMap::new();
-    if let Some(obj) = value.get("basics").and_then(Value::as_object) {
-        for name in BASIC_LAND_NAMES {
-            if let Some(cnt) = obj.get(name).and_then(Value::as_u64) {
-                let qty = u32::try_from(cnt).ok()?;
-                if qty > 40 {
-                    return None;
-                }
-                if qty > 0 {
-                    basics.insert(name.to_owned(), qty);
-                    main_total = main_total.checked_add(qty)?;
-                }
-            }
+    let obj = value.get("basics")?.as_object()?;
+    if obj.len() != BASIC_LAND_NAMES.len() {
+        return None;
+    }
+    for name in BASIC_LAND_NAMES {
+        let qty = u32::try_from(obj.get(name)?.as_u64()?).ok()?;
+        if qty > 40 {
+            return None;
+        }
+        if qty > 0 {
+            basics.insert(name.to_owned(), qty);
+            main_total = main_total.checked_add(qty)?;
         }
     }
-
     if main_total < min_size {
         return None;
     }
 
-    // Place all remaining unused pool cards into the sideboard.
+    // Accept only the submitted sideboard, with the exact remaining pool quantities.
     let mut sideboard = Vec::new();
-    for (def_id, (max_qty, print_id)) in &pool_limits {
-        let rem = max_qty.saturating_sub(used.get(def_id).map(|(q, _)| *q).unwrap_or(0));
-        if rem > 0 {
-            sideboard.push(DeckAllocationEntry {
-                card_definition_id: *def_id,
-                printing_id: *print_id,
-                quantity: rem,
-            });
+    for raw in value.get("sideboard")?.as_array()? {
+        let def_id = Uuid::parse_str(raw.get("cardDefinitionId")?.as_str()?).ok()?;
+        let qty = u32::try_from(raw.get("quantity")?.as_u64()?).ok()?;
+        if qty == 0 {
+            return None;
         }
+        let &(max_qty, printing_id) = pool_limits.get(&def_id)?;
+        let total = used.entry(def_id).or_insert((0, printing_id));
+        total.0 = total.0.checked_add(qty)?;
+        if total.0 > max_qty {
+            return None;
+        }
+        sideboard.push(DeckAllocationEntry {
+            card_definition_id: def_id,
+            printing_id,
+            quantity: qty,
+        });
     }
-
+    if pool_limits
+        .iter()
+        .any(|(id, limit)| used.get(id) != Some(limit))
+    {
+        return None;
+    }
     Some(ValidatedLimitedDeck {
         mainboard,
         sideboard,
         basics,
     })
-}
-
-/// Deterministic 2-color Limited deckbuilder fallback (23 playables + 17 basics for 40-card).
-#[must_use]
-pub fn fallback_limited_deckbuild(pool: &[AiPoolCard], min_size: u32) -> ValidatedLimitedDeck {
-    let target_spells = ((min_size * 23) / 40).max(1);
-    let mut color_totals = [0i32; 5];
-    for c in pool {
-        if !c.type_line.to_ascii_lowercase().contains("land") {
-            count_mana_pips(&c.mana_cost, &mut color_totals, c.quantity as i32);
-        }
-    }
-
-    let mut ranked_colors: Vec<(usize, i32)> = color_totals.iter().copied().enumerate().collect();
-    ranked_colors.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-    let primary_c = ranked_colors[0].0;
-    let secondary_c = ranked_colors[1].0;
-
-    let mut candidates: Vec<(i32, &AiPoolCard)> = pool
-        .iter()
-        .filter(|c| c.card_definition_id.is_some() && c.quantity > 0)
-        .map(|c| {
-            let mut pips = [0i32; 5];
-            count_mana_pips(&c.mana_cost, &mut pips, 1);
-            let total_pips: i32 = pips.iter().sum();
-            let on_color = pips[primary_c] + pips[secondary_c];
-            let mut score = if total_pips == 0 {
-                20 // colorless / land
-            } else if on_color == total_pips {
-                40 + on_color * 3
-            } else {
-                5
-            };
-            if c.type_line.to_ascii_lowercase().contains("creature") {
-                score += 10;
-            }
-            (score, c)
-        })
-        .collect();
-    candidates.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.name.cmp(&b.1.name)));
-
-    let mut mainboard = Vec::new();
-    let mut sideboard = Vec::new();
-    let mut main_nonbasic = 0u32;
-    let mut used_pips = [0u32; 5];
-
-    for (_, card) in candidates {
-        let Some(def_id) = card.card_definition_id else {
-            continue;
-        };
-        let take = card
-            .quantity
-            .min(target_spells.saturating_sub(main_nonbasic));
-        if take > 0 {
-            mainboard.push(DeckAllocationEntry {
-                card_definition_id: def_id,
-                printing_id: card.printing_id,
-                quantity: take,
-            });
-            main_nonbasic += take;
-            let mut p = [0i32; 5];
-            count_mana_pips(&card.mana_cost, &mut p, take as i32);
-            for i in 0..5 {
-                used_pips[i] = used_pips[i].saturating_add(p[i].max(0) as u32);
-            }
-        }
-        let rem = card.quantity.saturating_sub(take);
-        if rem > 0 {
-            sideboard.push(DeckAllocationEntry {
-                card_definition_id: def_id,
-                printing_id: card.printing_id,
-                quantity: rem,
-            });
-        }
-    }
-
-    let lands_needed = min_size.saturating_sub(main_nonbasic);
-    let mut basics = BTreeMap::new();
-    if lands_needed > 0 {
-        let p1 = used_pips[primary_c].max(1);
-        let p2 = used_pips[secondary_c];
-        let total = p1 + p2;
-        let primary_lands = ((lands_needed * p1) / total).clamp(1, lands_needed);
-        let secondary_lands = lands_needed.saturating_sub(primary_lands);
-        basics.insert(BASIC_LAND_NAMES[primary_c].to_owned(), primary_lands);
-        if secondary_lands > 0 {
-            basics.insert(BASIC_LAND_NAMES[secondary_c].to_owned(), secondary_lands);
-        }
-    }
-
-    ValidatedLimitedDeck {
-        mainboard,
-        sideboard,
-        basics,
-    }
 }
 
 /// Build the `AiModelRequest` for a Best-of-3 Sideboarding boundary.
@@ -817,29 +626,25 @@ pub fn build_sideboard_request(work: &AiBetweenGameWorkItem) -> AiModelRequest {
     }
 }
 
-/// Decide Bo3 sideboarding via the configured provider, falling back cleanly to
-/// `keep_deck: true` if the model fails or submits an illegal swap.
-#[must_use]
+/// # Errors
+/// Keeping a deck requires an affirmative model decision. Transport and validation errors propagate.
 pub fn decide_sideboarding(
     provider: &dyn AiDecisionProvider,
     work: &AiBetweenGameWorkItem,
-) -> ValidatedSideboardPlan {
-    let keep = ValidatedSideboardPlan {
-        keep_deck: true,
-        mainboard: Vec::new(),
-        sideboard: Vec::new(),
-        basics: BTreeMap::new(),
-    };
-
-    let req = build_sideboard_request(work);
-    let Ok(resp) = provider.decide(&req) else {
-        return keep;
-    };
-    let Ok(parsed) = serde_json::from_str::<Value>(&resp.raw_json) else {
-        return keep;
-    };
-    if parsed.get("keepDeck").and_then(Value::as_bool) != Some(false) {
-        return keep;
+) -> Result<ValidatedSideboardPlan, AiProviderError> {
+    let parsed = model_reply(provider, &build_sideboard_request(work))?;
+    let invalid = || AiProviderError::MalformedResponse("invalid sideboard choice");
+    if parsed
+        .get("keepDeck")
+        .and_then(Value::as_bool)
+        .ok_or_else(invalid)?
+    {
+        return Ok(ValidatedSideboardPlan {
+            keep_deck: true,
+            mainboard: Vec::new(),
+            sideboard: Vec::new(),
+            basics: BTreeMap::new(),
+        });
     }
 
     let mut combined_pool: Vec<AiPoolCard> =
@@ -856,27 +661,20 @@ pub fn decide_sideboarding(
     let Some(validated) =
         parse_and_validate_limited_deck(&parsed, &combined_pool, work.min_deck_size.max(40))
     else {
-        return keep;
+        return Err(invalid());
     };
 
     // For Constructed Bo3, ensure no extra basics were invented beyond the registered pool.
     if !work.is_limited && !validated.basics.is_empty() {
-        return keep;
+        return Err(invalid());
     }
 
-    ValidatedSideboardPlan {
+    Ok(ValidatedSideboardPlan {
         keep_deck: false,
         mainboard: validated.mainboard,
         sideboard: validated.sideboard,
         basics: validated.basics,
-    }
-}
-
-fn count_mana_pips(mana_cost: &str, out: &mut [i32; 5], weight: i32) {
-    for (idx, sym) in ["{W}", "{U}", "{B}", "{R}", "{G}"].iter().enumerate() {
-        let count = mana_cost.matches(sym).count() as i32;
-        out[idx] = out[idx].saturating_add(count * weight);
-    }
+    })
 }
 
 #[cfg(test)]
@@ -899,7 +697,7 @@ mod tests {
     }
 
     #[test]
-    fn draft_pick_accepts_valid_worker_pick_and_falls_back_on_invalid_id() {
+    fn draft_pick_requires_valid_pick_and_distinct_burn() {
         let bolt_id = Uuid::from_u128(0xAAAA);
         let bear_id = Uuid::from_u128(0xBBBB);
         let work = AiDraftWorkItem {
@@ -948,27 +746,24 @@ mod tests {
             "{}".to_owned(),
         );
         assert_eq!(
-            decide_draft_pick(&good_provider, &work),
+            decide_draft_pick(&good_provider, &work).unwrap(),
             ValidatedDraftPick {
                 pick_item_ids: vec![bear_id],
                 burn_item_id: None,
             }
         );
 
-        // Bogus UUID triggers deterministic heuristic fallback -> picks rare Lightning Bolt
         let bad_provider = StaticScriptedProvider::new(
             vec![
                 json!({ "pickItemIds": [Uuid::from_u128(0xDEAD)], "burnItemId": null }).to_string(),
             ],
             "{}".to_owned(),
         );
-        assert_eq!(
-            decide_draft_pick(&bad_provider, &work),
-            ValidatedDraftPick {
-                pick_item_ids: vec![bolt_id],
-                burn_item_id: None,
-            }
-        );
+        assert!(decide_draft_pick(&bad_provider, &work).is_err());
+        assert!(matches!(
+            decide_draft_pick(&Offline, &work),
+            Err(AiProviderError::Timeout)
+        ));
 
         // Pick-and-burn mode: picks 1 card and burns 1 distinct threat card
         let mut burn_work = work;
@@ -979,25 +774,29 @@ mod tests {
             "{}".to_owned(),
         );
         assert_eq!(
-            decide_draft_pick(&burn_provider, &burn_work),
+            decide_draft_pick(&burn_provider, &burn_work).unwrap(),
             ValidatedDraftPick {
                 pick_item_ids: vec![bear_id],
                 burn_item_id: Some(bolt_id),
             }
         );
 
-        // If model tries to burn the same card it picked, fallback picks a distinct burn target
         let same_burn_provider = StaticScriptedProvider::new(
             vec![json!({ "pickItemIds": [bear_id], "burnItemId": bear_id }).to_string()],
             "{}".to_owned(),
         );
-        assert_eq!(
-            decide_draft_pick(&same_burn_provider, &burn_work),
-            ValidatedDraftPick {
-                pick_item_ids: vec![bear_id],
-                burn_item_id: Some(bolt_id),
-            }
-        );
+        assert!(decide_draft_pick(&same_burn_provider, &burn_work).is_err());
+        assert!(decide_draft_pick(&good_provider, &burn_work).is_err());
+    }
+
+    struct Offline;
+    impl AiDecisionProvider for Offline {
+        fn decide(
+            &self,
+            _: &AiModelRequest,
+        ) -> Result<crate::ai_runtime::AiModelResponse, AiProviderError> {
+            Err(AiProviderError::Timeout)
+        }
     }
 
     #[test]
@@ -1013,7 +812,32 @@ mod tests {
             oracle_text: String::new(),
         }));
 
-        let deck = fallback_limited_deckbuild(&pool, 40);
+        let row = |c: &AiPoolCard| json!({"cardDefinitionId":c.card_definition_id, "quantity":1});
+        let reply = json!({
+            "mainboard": pool[..23].iter().map(row).collect::<Vec<_>>(),
+            "sideboard": pool[23..].iter().map(row).collect::<Vec<_>>(),
+            "basics": {"Plains":0,"Island":0,"Swamp":0,"Mountain":9,"Forest":8}
+        });
+        let work = AiDeckbuildWorkItem {
+            event_id: Uuid::from_u128(1),
+            participant_id: Uuid::from_u128(2),
+            seat_index: 0,
+            ai_tier: AiTier::Advanced,
+            card_source: "sealed".into(),
+            format_key: "sealed".into(),
+            min_deck_size: 40,
+            pool,
+        };
+        let provider = StaticScriptedProvider::new(vec![reply.to_string()], "{}".into());
+        let deck = decide_limited_deckbuild(&provider, &work).unwrap();
+        assert!(decide_limited_deckbuild(&provider, &work).is_err());
+        assert!(matches!(
+            decide_limited_deckbuild(&Offline, &work),
+            Err(AiProviderError::Timeout)
+        ));
+        let mut invalid = reply;
+        invalid["sideboard"] = json!([]);
+        assert!(parse_and_validate_limited_deck(&invalid, &work.pool, 40).is_none());
         let spell_total: u32 = deck.mainboard.iter().map(|e| e.quantity).sum();
         let basic_total: u32 = deck.basics.values().sum();
         assert_eq!(spell_total + basic_total, 40);
@@ -1083,7 +907,15 @@ mod tests {
             "{}".to_owned(),
         );
 
-        let plan = decide_sideboarding(&provider, &work_limited);
+        let plan = decide_sideboarding(&provider, &work_limited).unwrap();
+        assert!(decide_sideboarding(&provider, &work_limited).is_err());
+        assert!(matches!(
+            decide_sideboarding(&Offline, &work_limited),
+            Err(AiProviderError::Timeout)
+        ));
+        let keep =
+            StaticScriptedProvider::new(vec![json!({"keepDeck":true}).to_string()], "{}".into());
+        assert!(decide_sideboarding(&keep, &work_limited).unwrap().keep_deck);
         assert!(!plan.keep_deck);
         assert_eq!(plan.mainboard.len(), 23);
         assert_eq!(
@@ -1111,11 +943,7 @@ mod tests {
             ],
             "{}".to_owned(),
         );
-        let constructed_plan = decide_sideboarding(&constructed_provider, &work_constructed);
-        assert!(
-            constructed_plan.keep_deck,
-            "Constructed Bo3 must reject extra basic land injection and fall back to keep_deck"
-        );
+        assert!(decide_sideboarding(&constructed_provider, &work_constructed).is_err());
     }
 
     #[test]

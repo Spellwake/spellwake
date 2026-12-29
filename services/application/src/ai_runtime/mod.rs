@@ -4,7 +4,7 @@
 //! player-perspective board/limited screenshots, read-only legality probing,
 //! and pluggable LLM providers (production hybrid dual-OAuth ChatGPT Codex
 //! app-server + Antigravity CLI, plus optional direct OpenAI/Gemini API and
-//! one-shot Codex CLI fallbacks).
+//! explicit one-shot Codex CLI configuration).
 pub mod affordances;
 pub mod chat_guard;
 pub mod codex_app_server;
@@ -25,8 +25,7 @@ pub mod triage;
 
 pub use affordances::{
     CastableSpell, ManaSourceInfo, ParsedManaCost, PriorityAffordances, auto_tap_plan,
-    diagnose_rejection, fallback_command, order_mana_sources_preserving_instants,
-    probe_priority_affordances,
+    diagnose_rejection, order_mana_sources_preserving_instants, probe_priority_affordances,
 };
 pub use chat_guard::{
     ChatGuard, ChatThreatCategory, DEFAULT_CHAT_MIN_CLEAN_CONFIDENCE, DEFAULT_CHAT_SANITIZER_MODEL,
@@ -46,9 +45,7 @@ pub use knowledge::{
     HistoricalRevealView, KnowledgeSource, KnownOpponentHandCard, RevealStatusView,
     SeatKnowledgeLedger, SeatKnowledgeView, VisibleLibraryCard, VisibleLibraryPosition,
 };
-pub use langfuse::{
-    AiFallbackRecord, AiGenerationRecord, LangfuseConfig, LangfuseLevel, LangfuseRecorder,
-};
+pub use langfuse::{AiGenerationRecord, LangfuseConfig, LangfuseLevel, LangfuseRecorder};
 pub use lifecycle::AiControllerRegistry;
 pub use limited_driver::{
     AiBetweenGameWorkItem, AiDeckbuildWorkItem, AiDraftPackCard, AiDraftWorkItem, AiPoolCard,
