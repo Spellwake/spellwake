@@ -301,6 +301,20 @@ fn normalize_benign_game_tokens(candidate: &str) -> String {
     let mut i = 0;
     while i < bytes.len() {
         let prev_is_alnum = i > 0 && bytes[i - 1].is_ascii_alphanumeric();
+        // "4P Pod" otherwise joins the two Ps into a sexual abbreviation.
+        // Expand only standalone seat counts, keeping the rest of the text intact.
+        if !prev_is_alnum
+            && matches!(bytes[i], b'2'..=b'6')
+            && bytes
+                .get(i + 1)
+                .is_some_and(|c| c.eq_ignore_ascii_case(&b'p'))
+            && (i + 2 == bytes.len() || !bytes[i + 2].is_ascii_alphanumeric())
+        {
+            out.push(bytes[i] as char);
+            out.push_str(" players");
+            i += 2;
+            continue;
+        }
         if !prev_is_alnum
             && i + 3 <= bytes.len()
             && bytes[i].eq_ignore_ascii_case(&b'b')
@@ -593,6 +607,7 @@ mod tests {
     fn pass1_moderates_public_table_titles() {
         for clean in [
             "Oathbreaker Kingdoms · Planechase",
+            "B3 Clash 4P Pod",
             "Un-Set Chaos FFA Draft",
             "Pauper 3-Round Swiss Warmup",
             "Death & Taxes Legacy Practice",
@@ -608,6 +623,7 @@ mod tests {
         }
         for bad in [
             "Fuck Commander Pod",
+            "4P Pod sh1thead",
             "sh1thead draft",
             "bitch_lord swiss",
             "boobs table",

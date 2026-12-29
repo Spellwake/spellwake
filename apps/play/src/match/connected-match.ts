@@ -618,6 +618,9 @@ export function useConnectedMatch(
             target,
             current: () => latestSnapshot.current,
             cursor: cursorRef.current,
+            discardCursor: (rejected) => {
+              if (cursorRef.current === rejected) cursorRef.current = null;
+            },
             publish: (view, cursor) => {
               receiveSnapshot(
                 view,
@@ -1182,6 +1185,7 @@ export function useConnectedMatch(
 
   // Match chat polling when matchId is available.
   const chatQuery = useQuery({
+    retry: false,
     queryKey: ["match-chat", owner?.accountId, target?.matchId],
     enabled: !!owner && !!services && !!target?.matchId,
     // A last word after the game still arrives.
@@ -1194,10 +1198,10 @@ export function useConnectedMatch(
         null,
         signal,
       );
-      if (res.status !== "success") return [];
-      const rawItems = Array.isArray(res.data["items"])
-        ? (res.data["items"] as Array<Record<string, unknown>>)
-        : [];
+      // A failed poll must not overwrite the last successful chat page.
+      if (res.status !== "success" || !Array.isArray(res.data.items))
+        throw new Error("Couldn’t refresh match chat.");
+      const rawItems = res.data.items as Array<Record<string, unknown>>;
       return rawItems
         .filter(
           (item) =>
@@ -1269,17 +1273,25 @@ export function useConnectedMatch(
     [owner, services, target?.gameId, target?.contextId],
   );
 
+  const pendingChat = useRef<{ account: string; match: string; body: string; requestId: string } | null>(null);
   const sendChat = useCallback(
     async (body: string): Promise<boolean> => {
       if (!owner || !services || !target?.matchId) return false;
       const trimmed = body.trim();
       if (!trimmed) return false;
       try {
+        const prior = pendingChat.current;
+        const attempt = prior && prior.account === owner.accountId &&
+          prior.match === target.matchId && prior.body === trimmed
+          ? prior
+          : { account: owner.accountId, match: target.matchId, body: trimmed, requestId: crypto.randomUUID() };
+        pendingChat.current = attempt;
         const res = await services.api.sendMatchChat(
           await ownerBearer(services, owner),
           target.matchId,
-          { requestId: crypto.randomUUID(), body: trimmed },
+          { requestId: attempt.requestId, body: trimmed },
         );
+        if (res.status !== "error" && pendingChat.current === attempt) pendingChat.current = null;
         if (res.status === "success") {
           void chatQuery.refetch();
           return true;

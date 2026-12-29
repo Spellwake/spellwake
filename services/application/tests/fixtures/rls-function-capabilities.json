@@ -2670,6 +2670,13 @@
     ]
   },
   {
+    "name": "read_partial_purchase_receipt",
+    "arguments": "p_subject uuid, p_session uuid, p_request uuid, p_listing uuid, p_quantity text, p_revision text",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "read_patreon_link",
     "arguments": "p_subject uuid, p_session uuid, p_request uuid, p_state_hash text, p_code_hash text",
     "roles": [

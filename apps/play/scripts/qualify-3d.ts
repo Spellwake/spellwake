@@ -426,6 +426,12 @@ await withPlayE2eRuntime(
           "3d tabletop desktop: mounts scoped WebGL2 tabletop scene with real draw calls, projected cards, and zero errors",
           async () => {
             await waitForTabletopDraw(page);
+            await page.getByRole("button", { name: "Settings", exact: true }).click({ timeout: 15000 });
+            const settings = page.getByRole("dialog", { name: "Settings" });
+            await settings.getByRole("tab", { name: "Controls" }).click({ timeout: 7000 });
+            await page.keyboard.press("Escape");
+            await settings.waitFor({ state: "hidden", timeout: 5000 });
+
             const box = await canvas.evaluate((element) => {
               const { width, height } = element.getBoundingClientRect();
               return { width, height };
