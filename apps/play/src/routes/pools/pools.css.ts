@@ -303,7 +303,31 @@ globalStyle(`img.${sky}`, {
   objectFit: "cover",
 });
 
-export const secondary = style({
-  font: `400 13px/1 ${t.font.face}`,
-  color: t.ink.muted,
+export const selector = style({
+  display: "grid",
+  gridTemplateColumns: "minmax(0,1fr) auto",
+  alignItems: "center",
+  gap: 4,
+});
+export const share = style({
+  display: "inline-flex",
+  alignItems: "center",
+  gap: 4,
+  fontSize: 16,
+  color: t.ink.secondary,
+  whiteSpace: "nowrap",
+  userSelect: "text",
+});
+export const icon = style({
+  display: "grid",
+  placeItems: "center",
+  border: 0,
+  borderRadius: 6,
+  background: "transparent",
+  color: t.ink.secondary,
+  cursor: "pointer",
+  width: 28,
+  height: 28,
+  padding: 0,
+  ":hover": { background: "rgba(255,255,255,0.08)", color: t.ink.gold },
 });

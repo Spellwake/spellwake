@@ -64,8 +64,11 @@ export function FormatSelector({
       options={
         customOptions?.length
           ? [
-              ...customOptions,
-              ...options.map((opt, i) => ({ ...opt, dividerBefore: i === 0 })),
+              ...options,
+              ...customOptions.map((opt, i) => ({
+                ...opt,
+                dividerBefore: i === 0 && options.length > 0,
+              })),
             ]
           : options
       }

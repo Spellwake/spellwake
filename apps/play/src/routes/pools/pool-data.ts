@@ -20,6 +20,7 @@ const rules = z.object({
 });
 export const poolSchema = z.object({
   id: z.string(),
+  code: z.string(),
   name: z.string(),
   count: z.number(),
   rules,
@@ -47,7 +48,7 @@ export function usePoolApi() {
       schema: z.ZodType<T>,
       signal?: AbortSignal,
     ) {
-      if (!owner || !services) throw new Error("Sign in to access card pools.");
+      if (!owner || !services) throw new Error("Sign in to access formats.");
       const response = await services.api.cardPools(
         await ownerBearer(services, owner),
         params,
@@ -58,7 +59,7 @@ export function usePoolApi() {
         throw new Error(
           response.status === "fail" && typeof response.data.pool === "string"
             ? response.data.pool
-            : "Couldn’t load card pools.",
+            : "Couldn’t load formats.",
         );
       return response.data;
     },
@@ -110,8 +111,8 @@ export function useOutsidePool(id: string | null, lines: readonly DeckLine[]) {
     const excluded = new Set<string>();
     const issues: string[] = [];
     if (id) {
-      if (result.isError) issues.push("Couldn’t verify pool eligibility.");
-      else if (cards.length && !result.data) issues.push("Checking card pool…");
+      if (result.isError) issues.push("Couldn’t verify format eligibility.");
+      else if (cards.length && !result.data) issues.push("Checking format…");
       else
         for (const line of lines) {
           if (
@@ -120,7 +121,7 @@ export function useOutsidePool(id: string | null, lines: readonly DeckLine[]) {
           )
             continue;
           excluded.add(line.id);
-          issues.push(line.name + " is outside the selected pool.");
+          issues.push(line.name + " is outside the selected format.");
         }
     }
     return { issues, excluded };

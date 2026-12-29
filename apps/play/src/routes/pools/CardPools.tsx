@@ -3,6 +3,7 @@ import { z } from "zod";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   ActionButton,
+  ActionMenu,
   TabBar,
   Dialog,
   SettingSwitch,
@@ -11,7 +12,7 @@ import {
 } from "@spellwake/ui";
 import {
   Copy,
-  Layers,
+  EllipsisVertical,
   Plus,
   Check,
   Globe,
@@ -255,23 +256,34 @@ function Summary({ pool }: { pool: Pool }) {
 }
 function Share({ pool }: { pool: Pool }) {
   return (
-    <ActionButton
-      treatment="compact-form"
-      icon={<Copy size={14} />}
-      onClick={async () => {
-        try {
-          await navigator.clipboard.writeText(pool.id);
-          toast.success("Format code copied.");
-        } catch {
-          window.prompt("Copy format code", pool.id);
-        }
-      }}
-    >
-      Copy format code
-    </ActionButton>
+    <span className={s.share}>
+      <code>{pool.code}</code>
+      <button
+        type="button"
+        className={s.icon}
+        aria-label="Copy format code"
+        title="Copy format code"
+        onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(pool.code);
+            toast.success("Format code copied.");
+          } catch {
+            window.prompt("Copy format code", pool.code);
+          }
+        }}
+      >
+        <Copy size={14} />
+      </button>
+    </span>
   );
 }
-export function PoolDetails({ id }: { id: string }) {
+export function PoolDetails({
+  id,
+  showCode = false,
+}: {
+  id: string;
+  showCode?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const { data, isError } = usePoolQuery(
     { action: "read", id },
@@ -282,26 +294,21 @@ export function PoolDetails({ id }: { id: string }) {
     <>
       <ActionButton
         treatment="compact-form"
-        icon={<Layers size={14} />}
+
         onClick={() => setOpen(true)}
       >
         <span className={s.inline}>{data?.name ?? "Custom format"}</span>
       </ActionButton>
+      {showCode && data && <Share pool={data} />}
       {open && (
         <Dialog
           open
           title="Format details"
+          headerEnd={data && <Share pool={data} />}
           size="wide"
           className={s.dialog}
           onClose={() => setOpen(false)}
-          actions={
-            data && (
-              <>
-                <Share pool={data} />
-                <Browse pool={data} />
-              </>
-            )
-          }
+          actions={data && <Browse pool={data} />}
         >
           {data ? (
             <div className={s.split}>
@@ -309,7 +316,7 @@ export function PoolDetails({ id }: { id: string }) {
               <Summary pool={data} />
             </div>
           ) : isError ? (
-            "Couldn’t load pool."
+            "Couldn’t load format."
           ) : (
             "Loading…"
           )}
@@ -341,9 +348,9 @@ export function OpenFormatSelector({
   );
   const pools = library.data?.pools ?? [];
   const saved = pools.find((p) => p.id === value);
-  const [dialog, setDialog] = useState<"create" | "edit" | "import" | null>(
-    null,
-  );
+  const [dialog, setDialog] = useState<
+    "create" | "edit" | "import" | "remove" | null
+  >(null);
   const [code, setCode] = useState("");
   const [lookup, setLookup] = useState("");
   const imported = usePoolQuery(
@@ -358,38 +365,10 @@ export function OpenFormatSelector({
   );
   const selected = saved ?? linked.data;
   const options: SelectOption[] = (
-    selected && !saved ? [selected, ...pools] : pools
-  ).map((p) => ({
-    value: p.id,
-    label: p.name,
-    leading: <Layers size={14} />,
-    secondary: (
-      <span className={s.secondary}>
-        {p.rules.baseName ?? formats.find((f) => f.id === baseId)?.name}
-      </span>
-    ),
-    keywords: p.rules.baseName ?? "",
-  }));
-  options.push({
-    value: "create",
-    action: true,
-    label: "New format",
-    leading: <Plus size={14} />,
-    dividerBefore: !!options.length,
-  });
-  if (saved)
-    options.push({
-      value: "edit",
-      action: true,
-      label: "Edit format",
-      leading: <Pencil size={14} />,
-    });
-  options.push({
-    value: "import",
-    action: true,
-    label: "Import format",
-    leading: <Copy size={14} />,
-  });
+    selected && !saved ? [selected, ...pools] : [...pools]
+  )
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map((p) => ({ value: p.id, label: p.name }));
   const choose = (pool: Pool) => {
     const base = pool.rules.baseFormatId ?? baseId;
     if (!formats.some((f) => f.id === base)) {
@@ -401,26 +380,52 @@ export function OpenFormatSelector({
   };
   return (
     <>
-      <FormatSelector
-        scope="constructed"
-        formats={formats}
-        value={value ?? baseId}
-        {...(compact ? { size: "compact" as const } : {})}
-        customOptions={options}
-        onValueChange={(id) => {
-          if (id === "create" || id === "edit" || id === "import") {
-            setDialog(id);
+      <div className={s.selector}>
+        <FormatSelector
+          scope="constructed"
+          formats={formats}
+          value={value ?? baseId}
+          {...(compact ? { size: "compact" as const } : {})}
+          customOptions={options}
+          onValueChange={(id) => {
+            const pool =
+              pools.find((p) => p.id === id) ??
+              (selected?.id === id ? selected : null);
+            if (pool) choose(pool);
+            else onChange(id, null);
+          }}
+        />
+        <ActionMenu
+          label="Format actions"
+          trigger={
+            <button
+              type="button"
+              className={s.icon}
+              aria-label="Format actions"
+              title="Format actions"
+            >
+              <EllipsisVertical size={17} />
+            </button>
+          }
+          commands={[
+            ...(saved ? [{ id: "edit", label: "Edit format" }] : []),
+            { id: "create", label: "Create format" },
+            { id: "import", label: "Use a format code" },
+            ...(saved ? [{ id: "remove", label: "Remove format" }] : []),
+          ]}
+          onCommand={(id) => {
             setCode("");
             setLookup("");
-            return;
-          }
-          const pool =
-            pools.find((p) => p.id === id) ??
-            (selected?.id === id ? selected : null);
-          if (pool) choose(pool);
-          else onChange(id, null);
-        }}
-      />
+            if (
+              id === "create" ||
+              id === "edit" ||
+              id === "import" ||
+              id === "remove"
+            )
+              setDialog(id);
+          }}
+        />
+      </div>
       {(dialog === "create" || dialog === "edit") && (
         <Editor
           formats={formats}
@@ -436,25 +441,49 @@ export function OpenFormatSelector({
             });
             choose(p);
           }}
-          remove={async () => {
-            if (!saved) return;
-            try {
-              await api.call({ action: "archive", id: saved.id }, z.object({}));
-              void cache.invalidateQueries({
-                queryKey: ["card-pools", api.key, { action: "list" }],
-              });
-              onChange(baseId, null);
-              setDialog(null);
-            } catch {
-              toast.error("Couldn’t remove format.");
-            }
-          }}
         />
+      )}
+      {dialog === "remove" && saved && (
+        <Dialog
+          open
+          title="Remove format?"
+          onClose={() => setDialog(null)}
+          actions={
+            <>
+              <ActionButton onClick={() => setDialog(null)}>
+                Cancel
+              </ActionButton>
+              <ActionButton
+                onClick={async () => {
+                  if (!saved) return;
+                  try {
+                    await api.call(
+                      { action: "archive", id: saved.id },
+                      z.object({}),
+                    );
+                    void cache.invalidateQueries({
+                      queryKey: ["card-pools", api.key, { action: "list" }],
+                    });
+                    onChange(baseId, null);
+                    setDialog(null);
+                  } catch {
+                    toast.error("Couldn’t remove format.");
+                  }
+                }}
+              >
+                Remove
+              </ActionButton>
+            </>
+          }
+        >
+          Remove {saved.name} from your formats? Existing events keep their
+          rules.
+        </Dialog>
       )}
       {dialog === "import" && (
         <Dialog
           open
-          title="Import format"
+          title="Use a format code"
           onClose={() => setDialog(null)}
           actions={
             <ActionButton
@@ -497,19 +526,18 @@ export function OpenFormatSelector({
 
 function Editor({
   formats,
-  remove,
   initial,
   close,
   saved,
 }: {
   formats: readonly Choice[];
-  remove: () => Promise<void>;
+
   initial: Partial<Pool>;
   close: () => void;
   saved: (pool: Pool) => void;
 }) {
   const api = usePoolApi();
-  const [confirmRemove, setConfirmRemove] = useState(false);
+
   const [name, setName] = useState(initial.name ?? "");
   const [draft, setDraft] = useState(initial.rules ?? empty);
   const catalog = useSets();
@@ -571,7 +599,7 @@ function Editor({
         ),
       );
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn’t save pool.");
+      setError(e instanceof Error ? e.message : "Couldn’t save format.");
       setBusy(false);
     }
   };
@@ -583,32 +611,6 @@ function Editor({
       size="wide"
       className={s.dialog}
       busy={busy}
-      stacked={
-        confirmRemove && (
-          <Dialog
-            open
-            title="Remove format?"
-            onClose={() => setConfirmRemove(false)}
-            actions={
-              <>
-                <ActionButton onClick={() => setConfirmRemove(false)}>
-                  Cancel
-                </ActionButton>
-                <ActionButton
-                  onClick={() => {
-                    setConfirmRemove(false);
-                    void remove();
-                  }}
-                >
-                  Remove
-                </ActionButton>
-              </>
-            }
-          >
-            Existing events keep their rules.
-          </Dialog>
-        )
-      }
       onClose={close}
       actions={
         <div className={s.footer}>
@@ -812,16 +814,6 @@ function Editor({
                 );
               })}
             </>
-          )}
-          {tab === "rules" && initial.id && (
-            <ActionButton
-              treatment="compact-form"
-              onClick={() => {
-                setConfirmRemove(true);
-              }}
-            >
-              Remove format
-            </ActionButton>
           )}
           {tab === "cards" && (
             <>

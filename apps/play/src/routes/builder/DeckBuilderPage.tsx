@@ -1286,8 +1286,8 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
     excluded.has(entry.id) ? (
       <Tooltip
         className={s.invalid}
-        text="Outside the selected card pool."
-        aria-label={entry.name + " is outside the selected card pool"}
+        text="Outside the selected format."
+        aria-label={entry.name + " is outside the selected format"}
       >
         !
       </Tooltip>

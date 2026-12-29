@@ -1,8 +1,9 @@
 BEGIN;
--- The UUID is a share code. A host can only attach a revision to an unranked
+-- A host can only attach a revision to an unranked
 -- Open Play constructed event. A revision is never edited in place.
 CREATE TABLE app.card_pool_revision (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  share_code text UNIQUE NOT NULL DEFAULT upper(left(gen_random_uuid()::text, 13)),
   owner_id uuid NOT NULL REFERENCES app.account(id),
   name text NOT NULL CHECK (length(name) BETWEEN 1 AND 60),
   rules jsonb NOT NULL,
@@ -54,7 +55,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE
  actor uuid := app.current_account_id();
  op text := p_params->>'action';
- pool uuid := (p_params->>'id')::uuid;
+ pool uuid;
  r jsonb := p_params->'rules';
  title text := btrim(p_params->>'name');
  sets text[]; bans text[]; allowed text[]; ids uuid[]; missing text;
@@ -64,9 +65,14 @@ BEGIN
    RETURN jsonb_build_object('status','fail','data',jsonb_build_object('account','unavailable'));
  END IF;
  IF length(p_params::text)>32000 THEN RAISE invalid_parameter_value; END IF;
+ IF op='read' AND length(btrim(p_params->>'id'))=13 THEN
+   SELECT id INTO pool FROM app.card_pool_revision WHERE share_code=upper(btrim(p_params->>'id'));
+ ELSE
+   pool := (p_params->>'id')::uuid;
+ END IF;
  IF op IN ('search','check','outside','browse') AND NOT EXISTS(SELECT FROM app.card_pool_revision WHERE id=pool) THEN RAISE invalid_parameter_value; END IF;
  IF op='list' THEN
-   SELECT jsonb_build_object('pools',coalesce(jsonb_agg(jsonb_build_object('id',id,'name',name,'count',card_count,'rules',rules) ORDER BY created_at DESC),'[]'))
+   SELECT jsonb_build_object('pools',coalesce(jsonb_agg(jsonb_build_object('id',id,'code',share_code,'name',name,'count',card_count,'rules',rules) ORDER BY created_at DESC),'[]'))
    INTO data FROM app.card_pool_revision WHERE owner_id=actor AND NOT archived;
  ELSIF op='browse' THEN
    SELECT jsonb_build_object('names',coalesce(jsonb_agg(name ORDER BY name),'[]')) INTO data
@@ -78,7 +84,7 @@ BEGIN
    IF NOT FOUND THEN RAISE invalid_parameter_value; END IF;
    data := '{}';
  ELSIF op='read' THEN
-   SELECT jsonb_build_object('id',id,'name',name,'count',card_count,'rules',rules)
+   SELECT jsonb_build_object('id',id,'code',share_code,'name',name,'count',card_count,'rules',rules)
    INTO data FROM app.card_pool_revision WHERE id=pool;
    IF NOT FOUND THEN RAISE invalid_parameter_value; END IF;
  ELSIF op='search' THEN
@@ -141,17 +147,17 @@ BEGIN
      ) THEN RETURN jsonb_build_object('status','fail','data',jsonb_build_object('pool','Format has changed. Reopen it to edit.')); END IF;
      IF (p_params->>'replaceId' IS NULL AND (SELECT count(*) FROM app.card_pool_revision WHERE owner_id=actor AND NOT archived)>=40) OR
         (SELECT count(*) FROM app.card_pool_revision WHERE owner_id=actor AND created_at>now()-interval '1 day')>=50
-     THEN RETURN jsonb_build_object('status','fail','data',jsonb_build_object('pool','Pool limit reached. Archive old pools or try again tomorrow.')); END IF;
+     THEN RETURN jsonb_build_object('status','fail','data',jsonb_build_object('pool','Format limit reached. Remove an old format or try again tomorrow.')); END IF;
      UPDATE app.card_pool_revision SET archived=true WHERE id=(p_params->>'replaceId')::uuid AND owner_id=actor;
      INSERT INTO app.card_pool_revision(owner_id,name,rules,card_count) VALUES(actor,title,r,cardinality(ids)) RETURNING id INTO pool;
      INSERT INTO app.card_pool_member SELECT pool,unnest(ids);
    END IF;
-   data := jsonb_build_object('id',pool,'name',title,'rules',r,'count',cardinality(ids));
+   data := jsonb_build_object('id',pool,'code',(SELECT share_code FROM app.card_pool_revision WHERE id=pool),'name',title,'rules',r,'count',cardinality(ids));
  ELSE RAISE invalid_parameter_value;
  END IF;
  RETURN jsonb_build_object('status','success','data',data);
 EXCEPTION WHEN data_exception THEN
- RETURN jsonb_build_object('status','fail','data',jsonb_build_object('pool','Check the pool code, dates and card list.'));
+ RETURN jsonb_build_object('status','fail','data',jsonb_build_object('pool','Check the format code, dates and card list.'));
 END $$;
 REVOKE ALL ON FUNCTION app.card_pools(jsonb) FROM PUBLIC,anon;
 GRANT EXECUTE ON FUNCTION app.card_pools(jsonb) TO authenticated;
@@ -165,7 +171,7 @@ BEGIN
  IF NEW.deck_revision_id IS NOT NULL THEN
    SELECT card_pool_revision_id INTO pool FROM app.event WHERE id=NEW.event_id;
    IF pool IS NOT NULL AND NOT app.pool_accepts(pool,NEW.deck_revision_id) THEN
-     RAISE EXCEPTION 'Deck contains cards outside this event pool' USING ERRCODE='23514';
+     RAISE EXCEPTION 'Deck contains cards outside this format' USING ERRCODE='23514';
    END IF;
  END IF;
  RETURN NEW;
@@ -188,7 +194,7 @@ BEGIN
   IF p_params->>'cardPoolId' IS NOT NULL AND (
     v_play_mode <> 'open' OR v_card_source <> 'constructed' OR v_allow_custom OR
     NOT EXISTS(SELECT FROM app.card_pool_revision WHERE id=(p_params->>'cardPoolId')::uuid AND (rules->>'baseFormatId' IS NULL OR (rules->>'baseFormatId')::uuid=v_format_id))) THEN
-    RETURN jsonb_build_object('status','fail','data',jsonb_build_object('pool','Select an available Open Play card pool.'));
+    RETURN jsonb_build_object('status','fail','data',jsonb_build_object('pool','Select an available Open Play format.'));
   END IF;
   INSERT INTO app.event ($s$);
  IF position('card_pool_revision_id' in src)=0 OR position('cardPoolId' in src)=0 THEN RAISE EXCEPTION 'create event changed'; END IF;

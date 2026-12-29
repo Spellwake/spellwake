@@ -1061,7 +1061,7 @@ export function TableLobbyView({
         <div className={c.titleGroup}>
           <div className={c.titleRow}>
             <h1 title={table.title}>{table.title}</h1>
-            {table.cardPoolId && <PoolDetails id={table.cardPoolId} />}
+            {table.cardPoolId && <PoolDetails showCode id={table.cardPoolId} />}
             {table.flightLabel && (
               <span className={s.hostTag}>{table.flightLabel}</span>
             )}

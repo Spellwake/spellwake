@@ -28,6 +28,7 @@ BEGIN
  res:=app.card_pools(jsonb_build_object('action','save','name','Historic commons','rules',cfg));
  pool:=(res#>>'{data,id}')::uuid;
  IF pool IS NULL OR (res#>>'{data,count}')::int<>1 OR NOT EXISTS(SELECT FROM app.card_pool_member WHERE revision_id=pool AND definition_id=card) THEN RAISE EXCEPTION 'wrong pool %',res; END IF;
+ IF app.card_pools(jsonb_build_object('action','read','id',lower(res#>>'{data,code}')))#>>'{data,id}' IS DISTINCT FROM pool::text THEN RAISE EXCEPTION 'share code lookup %',res; END IF;
  res:=app.card_pools(jsonb_build_object('action','preview','rules',cfg||'{"sets":["notaset"]}'));
  IF res->>'status'<>'fail' THEN RAISE EXCEPTION 'unknown set accepted'; END IF;
  res:=app.card_pools(jsonb_build_object('action','preview','rules',cfg||'{"allow":["Pool Test Two"],"bans":["Pool Test One","Pool Test Two"]}'));
@@ -62,7 +63,7 @@ BEGIN
    UPDATE app.event_participant SET deck_revision_id=rev WHERE event_id=evt;
    RAISE EXCEPTION 'seat bypass';
  EXCEPTION WHEN check_violation THEN
-   IF SQLERRM <> 'Deck contains cards outside this event pool' THEN RAISE; END IF;
+   IF SQLERRM <> 'Deck contains cards outside this format' THEN RAISE; END IF;
  END;
  res:=app.read_tables_directory('open',NULL,50);
  IF NOT (res#>'{data,events}' @> jsonb_build_array(jsonb_build_object('card_pool_revision_id',pool,'card_pool_name','Historic commons'))) THEN RAISE EXCEPTION 'directory %',res; END IF;
