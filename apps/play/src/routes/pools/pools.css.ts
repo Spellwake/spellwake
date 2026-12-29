@@ -1,4 +1,4 @@
-import { style } from "@vanilla-extract/css";
+import { globalStyle, style } from "@vanilla-extract/css";
 import { controlTokens as t } from "@spellwake/ui/tokens";
 export const stack = style({
   display: "grid",
@@ -29,11 +29,6 @@ export const line = style([
     paddingBlock: 12,
   },
 ]);
-export const title = style({
-  fontSize: t.type.md,
-  color: t.ink.gold,
-  overflowWrap: "anywhere",
-});
 export const hint = style({
   fontSize: t.type.sm,
   color: t.ink.muted,
@@ -58,13 +53,6 @@ export const field = style({
   minWidth: 0,
   color: t.ink.secondary,
 });
-export const summary = style({
-  padding: 16,
-  background: "linear-gradient(105deg,rgba(92,66,31,.32),rgba(25,26,29,.3))",
-  border: "1px solid rgba(215,183,124,.26)",
-  borderRadius: 8,
-  overflowWrap: "anywhere",
-});
 export const inline = style({
   maxWidth: 176,
   whiteSpace: "nowrap",
@@ -74,3 +62,266 @@ export const inline = style({
 export const error = style({ color: "#ffb5aa", overflowWrap: "anywhere" });
 
 export const results = style({ maxHeight: "45vh", overflowY: "auto" });
+const phone = "(max-width: 740px)";
+const rule = `1px solid ${t.color.edge}`;
+export const dialog = style({
+  selectors: { "&[data-size=wide]": { width: 960 } },
+});
+export const split = style({
+  display: "grid",
+  gridTemplateColumns: "minmax(0,1fr) minmax(0,1.08fr)",
+  gap: 26,
+  "@media": { [phone]: { gridTemplateColumns: "minmax(0,1fr)", gap: 14 } },
+});
+export const inspector = style({
+  display: "grid",
+  gap: 16,
+  minWidth: 0,
+  alignContent: "start",
+});
+export const portrait = style({
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
+  justifyContent: "center",
+  position: "relative",
+  isolation: "isolate",
+  overflow: "hidden",
+  borderRadius: 12,
+  minHeight: 370,
+  background: "#0c1017",
+  boxShadow: "inset 0 0 0 1px #ffffff12",
+  "@media": { [phone]: { minHeight: 205 } },
+});
+globalStyle(`${inspector} ${portrait}`, {
+  minHeight: 270,
+  "@media": { [phone]: { minHeight: 170 } },
+});
+export const sky = style({
+  position: "absolute",
+  inset: 0,
+  backgroundSize: "cover",
+  backgroundPosition: "center",
+  filter: "blur(8px)",
+  opacity: 0.52,
+  zIndex: -2,
+});
+globalStyle(`${portrait}::after`, {
+  content: '""',
+  position: "absolute",
+  inset: 0,
+  zIndex: -1,
+  background:
+    "linear-gradient(to top,#0c1017 0%,#0c1017dd 22%,#0c101733 75%),radial-gradient(ellipse,transparent,#080a1099)",
+});
+export const fan = style({
+  position: "relative",
+  width: "35%",
+  maxWidth: 144,
+  aspectRatio: "5/7",
+  display: "grid",
+  placeItems: "center",
+  margin: "30px auto 44px",
+  "@media": { [phone]: { width: 75, margin: "16px auto 25px" } },
+});
+globalStyle(`${inspector} ${fan}`, {
+  maxWidth: 106,
+  "@media": { [phone]: { width: 64 } },
+});
+export const card = style({
+  position: "absolute",
+  width: "100%",
+  height: "100%",
+  backgroundSize: "cover",
+  backgroundPosition: "center",
+  border: "4px solid #10141a",
+  borderRadius: "7% / 5%",
+  boxShadow:
+    "0 0 0 1px #ceae7777, 0 10px 22px #0009, inset 0 0 0 1px #e3c78aaa",
+  backgroundColor: "#222",
+  overflow: "hidden",
+  display: "grid",
+  placeItems: "center",
+  "@media": {
+    "(prefers-reduced-motion: no-preference)": {
+      transition: "transform 240ms ease-out",
+    },
+  },
+});
+globalStyle(`${card}::before`, {
+  content: '""',
+  position: "absolute",
+  inset: "3%",
+  border: "1px solid #fce9c488",
+  borderRadius: "5%",
+  background:
+    "linear-gradient(180deg,#08091011 30%,transparent 45%,#0b0c14e8 100%)",
+  boxShadow: "0 0 0 10px #090b124f",
+});
+export const seal = style({
+  position: "relative",
+  width: "42%",
+  aspectRatio: "1",
+  display: "grid",
+  placeItems: "center",
+  background: "#0c1017dc",
+  border: "1px solid #f2d295",
+  borderRadius: "50%",
+  boxShadow: "0 0 0 3px #0d1015aa,0 0 0 4px #f6da9977,0 4px 14px #0009",
+});
+globalStyle(`${seal} img`, {
+  width: "56%",
+  height: "auto",
+  maxHeight: "66%",
+  filter: "brightness(0) invert(.89) sepia(.45)",
+});
+globalStyle(`${seal} > span`, { width: "100%", height: "100%" });
+export const cardCode = style({
+  position: "absolute",
+  bottom: "9%",
+  font: `600 12px ${t.font.display}`,
+  letterSpacing: 2,
+  color: "#fbe5b5",
+  "@media": { [phone]: { fontSize: 9 } },
+});
+export const caption = style({
+  width: "90%",
+  textAlign: "center",
+  paddingBottom: 20,
+});
+export const name = style({
+  font: `500 25px/1.2 ${t.font.display}`,
+  margin: 0,
+  overflowWrap: "anywhere",
+});
+export const editName = style({
+  display: "flex",
+  alignItems: "center",
+  borderBottom: `1px solid ${t.color.goldEdge}`,
+  color: t.ink.gold,
+  ":focus-within": { borderColor: t.ink.gold },
+});
+globalStyle(`${editName} input`, {
+  font: `500 clamp(20px,2vw,26px)/1.25 ${t.font.display}`,
+  background: "none",
+  border: 0,
+  outline: "none",
+  minWidth: 0,
+  flex: 1,
+  color: t.ink.primary,
+  textAlign: "center",
+  padding: "5px 0 8px 14px",
+});
+globalStyle(`${editName} input::placeholder`, { color: t.ink.secondary });
+export const count = style({
+  marginTop: 10,
+  color: t.ink.gold,
+  font: `500 14px ${t.font.face}`,
+});
+globalStyle(`${count} span`, { padding: "0 6px" });
+export const list = style({
+  height: "clamp(252px,36vh,370px)",
+  overflowY: "auto",
+  scrollbarWidth: "thin",
+  scrollbarColor: `${t.color.edge} transparent`,
+  "@media": { [phone]: { height: 228 } },
+});
+export const item = style({
+  display: "flex",
+  alignItems: "center",
+  gap: 14,
+  width: "100%",
+  padding: "13px 12px",
+  minHeight: 50,
+  border: 0,
+  borderBottom: rule,
+  color: t.ink.primary,
+  font: `500 16px ${t.font.display}`,
+  textAlign: "left",
+  cursor: "pointer",
+  background: "none",
+  ":hover": { background: t.color.surface },
+  ":focus-visible": {
+    outline: `2px solid ${t.color.focus}`,
+    outlineOffset: -2,
+  },
+  selectors: {
+    "&[aria-pressed=true]": {
+      color: t.ink.gold,
+      boxShadow: "inset 2px 0 #d7b77c",
+      background: "linear-gradient(90deg,#ceab6c20,transparent)",
+    },
+  },
+});
+export const rarity = style([
+  item,
+  {
+    width: "auto",
+    flex: 1,
+    justifyContent: "center",
+    textTransform: "capitalize",
+    border: rule,
+    borderRadius: 6,
+    fontSize: 14,
+    minHeight: 40,
+    padding: "6px 9px",
+  },
+]);
+export const grow = style({ flex: 1, minWidth: 0, overflowWrap: "anywhere" });
+export const thumb = style({
+  width: 58,
+  height: 48,
+  backgroundSize: "cover",
+  backgroundPosition: "center",
+  borderRadius: 6,
+  boxShadow: "inset 0 0 0 1px #ffffff22",
+});
+export const sub = style({
+  display: "block",
+  color: t.ink.muted,
+  font: `400 13px ${t.font.face}`,
+  marginTop: 4,
+});
+export const details = style({
+  display: "grid",
+  alignContent: "start",
+  font: `400 15px ${t.font.face}`,
+  maxHeight: 265,
+  overflow: "auto",
+});
+export const setLabel = style([
+  row,
+  { font: `500 16px ${t.font.display}`, paddingBlock: 7 },
+]);
+export const fact = style({
+  display: "grid",
+  gridTemplateColumns: "88px 1fr",
+  gap: 8,
+  borderTop: rule,
+  paddingBlock: 9,
+  overflowWrap: "anywhere",
+});
+export const footer = style([
+  row,
+  { width: "100%", justifyContent: "space-between" },
+]);
+export const host = style([footer, { padding: "0 4px" }]);
+globalStyle(`${split} ${stack}`, { alignContent: "start" });
+
+export const settings = style([
+  stack,
+  {
+    minHeight: "calc(clamp(252px,36vh,370px) + 130px)",
+    alignContent: "start",
+    "@media": { [phone]: { minHeight: 350 } },
+  },
+]);
+export const shelf = style([
+  list,
+  {
+    height: "auto",
+    maxHeight: 355,
+    "@media": { [phone]: { height: "auto", maxHeight: 215 } },
+  },
+]);
+export const exceptions = style({ maxHeight: 265, overflowY: "auto" });

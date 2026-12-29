@@ -33,20 +33,6 @@ export const empty: Rules = {
   bans: [],
   rarities: [],
 };
-export function describe(r: Rules) {
-  return [
-    r.sets.join(" · ") || "All sets",
-    r.from && "From " + r.from,
-    r.until && "Through " + r.until,
-    r.noUB && "No Universes Beyond",
-    r.noCommander && "No Commander sets",
-    r.rarities.join(", "),
-    r.allow.length > 0 && "Added " + r.allow.join(", "),
-    r.bans.length > 0 && "Banned " + r.bans.join(", "),
-  ]
-    .filter(Boolean)
-    .join(" · ");
-}
 export function usePoolApi() {
   const { state, services } = useAccount();
   const owner = state.status === "ready" ? state.session : null;
