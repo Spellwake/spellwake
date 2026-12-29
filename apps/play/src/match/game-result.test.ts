@@ -163,6 +163,16 @@ describe("how a game came out for the viewer", () => {
     ).toBe("A card won the game.");
   });
 
+  test("explains a confirmed turn timeout without guessing who timed out in multiplayer", () => {
+    const three = table([{ seatId: ME }, { seatId: THEM }, { seatId: THIRD }]);
+    expect(resultOf("completed", won([THEM], "native_turn_timeout"), two)?.reason)
+      .toBe("You ran out of time to act.");
+    expect(resultOf("completed", won([ME], "native_turn_timeout"), two)?.reason)
+      .toBe("Your opponent ran out of time to act.");
+    expect(resultOf("completed", won([THEM], "native_turn_timeout"), three)?.reason)
+      .toBe("The game ended when a player ran out of time.");
+  });
+
   test("falls back to who is left where the record names no winner", () => {
     const left = table([{ seatId: ME, eliminated: true }, { seatId: THEM }]);
     expect(

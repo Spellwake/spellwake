@@ -178,7 +178,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--app", required=True, help="Fly.io app name")
     parser.add_argument("--config", required=True, type=Path, help="Path to fly.toml")
     parser.add_argument("--image", required=True, help="Prebuilt Docker image reference")
-    parser.add_argument("--strategy", default="rolling", help="Fly deploy strategy")
+    parser.add_argument(
+        "--strategy", help="Fly deploy strategy (default: bluegreen for spellwake-api, rolling elsewhere)"
+    )
     parser.add_argument("--wait-timeout", type=int, default=300, help="Fly deploy wait timeout (s)")
     parser.add_argument(
         "--dry-run",
@@ -211,7 +213,9 @@ def main(argv: list[str] | None = None) -> int:
             app=args.app,
             config_path=args.config,
             image_ref=args.image,
-            strategy=args.strategy,
+            # Production scales down to one live machine. A rolling deploy
+            # takes that machine offline before its replacement is healthy.
+            strategy=args.strategy or ("bluegreen" if args.app == "spellwake-api" else "rolling"),
             wait_timeout=args.wait_timeout,
             preserved_files=materialized,
         )

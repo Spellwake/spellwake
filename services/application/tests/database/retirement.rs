@@ -768,3 +768,69 @@ async fn invalid_legacy_retirement_source_stays_discoverable_without_stalling_la
     );
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires isolated migrated Postgres"]
+async fn started_room_retirement_proves_only_the_hosts_own_match() -> TestResult {
+    let c = connection().await?;
+    c.batch_execute("BEGIN").await?;
+    let (host, _) = account(&c).await?;
+    let local = super::game_scope::seed(&c).await?;
+    let _unrelated = super::game_scope::seed(&c).await?;
+    // The host has no seat. Only the started-room check can block this account.
+    c.execute(
+        "WITH created AS (
+            INSERT INTO app.room(host_id, format_id, profile_id, mode, competitive, visibility, state, revision)
+            SELECT $1, format_id, profile_id, mode, competitive, 'private', 'started', 0
+            FROM app.match WHERE id = $2 RETURNING id
+         ) UPDATE app.match SET room_id = created.id FROM created WHERE app.match.id = $2",
+        &[&host, &local.match_id],
+    ).await?;
+    assert!(
+        c.query_one("SELECT app.account_game_retirement_blocked($1)", &[&host])
+            .await?
+            .get::<_, bool>(0)
+    );
+
+    // Instrument a session-local copy so evaluation of an unrelated proof fails
+    // deterministically, without timing assertions or changing shared functions.
+    c.batch_execute(
+        "CREATE FUNCTION pg_temp.checked_match(p_match uuid) RETURNS boolean
+         LANGUAGE plpgsql STABLE AS $$
+         BEGIN
+           IF p_match IS DISTINCT FROM current_setting('fixture.allowed_match')::uuid THEN
+             RAISE EXCEPTION 'retirement checked an unrelated match';
+           END IF;
+           RETURN true;
+         END $$;
+         DO $$
+         DECLARE src text := pg_get_functiondef('app.account_game_retirement_blocked(uuid)'::regprocedure);
+         BEGIN
+           src := replace(src, 'app.account_game_retirement_blocked', 'pg_temp.checked_retirement');
+           EXECUTE replace(src, 'app.retirement_match_ready', 'pg_temp.checked_match');
+         END $$;",
+    ).await?;
+    c.query_one(
+        "SELECT set_config('fixture.allowed_match', $1, true)",
+        &[&local.match_id.to_string()],
+    )
+    .await?;
+    assert!(
+        !c.query_one("SELECT pg_temp.checked_retirement($1)", &[&host])
+            .await?
+            .get::<_, bool>(0)
+    );
+    // Losing the only proof must still block retirement of the started room.
+    c.execute(
+        "UPDATE app.match SET room_id = NULL WHERE id = $1",
+        &[&local.match_id],
+    )
+    .await?;
+    assert!(
+        c.query_one("SELECT pg_temp.checked_retirement($1)", &[&host])
+            .await?
+            .get::<_, bool>(0)
+    );
+    c.batch_execute("ROLLBACK").await?;
+    Ok(())
+}

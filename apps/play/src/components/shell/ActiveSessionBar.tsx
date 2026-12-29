@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { ActionButton, ConfirmationDialog, Dialog, toast } from "@spellwake/ui";
 import { LogOut, Play } from "@spellwake/ui/icons";
 import type { ActiveSyncEventSummary } from "@spellwake/application-contracts";
+import { rejoinState } from "../../match/rejoin-state";
 import { useActiveSession } from "../../data/active-session";
 import { activeEventPath, matchPath } from "../../routes/events/event-paths";
 import * as s from "../../routes/events/event-surfaces.css";
@@ -69,17 +70,18 @@ export function ActiveSessionBar({
 
   const unavailableDismissKey =
     activeMatch ? `spellwake:unavailable-match:${activeMatch.matchId}` : null;
-  const matchMarkedUnavailable = Boolean(
-    unavailableDismissKey &&
-      typeof window !== "undefined" &&
-      window.sessionStorage.getItem(unavailableDismissKey) === "1",
-  );
-
   if (activeMatch) {
     if (isOnMatchRoute) return null;
-    if (matchMarkedUnavailable && dismissedKey === unavailableDismissKey) {
-      return null;
+    let marker = null;
+    try {
+      if (unavailableDismissKey) marker = window.sessionStorage.getItem(unavailableDismissKey);
+    } catch {
+      // Storage can be blocked. Keep normal rejoin available in that case.
     }
+    const recovery = rejoinState(activeMatch, marker);
+    if (recovery === "superseded") return null;
+    const matchMarkedUnavailable = recovery === "dismissible";
+    if (matchMarkedUnavailable && dismissedKey === unavailableDismissKey) return null;
     const startingTable = activeMatch.state === "ready" &&
       activeMatch.opening && activeMatch.eventId && activeSyncEvent?.eventId === activeMatch.eventId &&
       activeSyncEvent.tournamentStructure === "single_match";
@@ -130,8 +132,10 @@ export function ActiveSessionBar({
               icon={<Play />}
               disabled={isSigningOut}
               onClick={() => {
-                if (unavailableDismissKey) {
-                  window.sessionStorage.removeItem(unavailableDismissKey);
+                try {
+                  if (unavailableDismissKey) window.sessionStorage.removeItem(unavailableDismissKey);
+                } catch {
+                  // Storage is optional.
                 }
                 void navigate(targetPath);
               }}
