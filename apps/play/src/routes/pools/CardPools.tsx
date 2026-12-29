@@ -1,4 +1,3 @@
-import { createPortal } from "react-dom";
 import { CopyField } from "../../components/CopyField";
 import { useEffect, useState } from "react";
 import { z } from "zod";
@@ -26,6 +25,8 @@ import {
   empty,
   poolSchema,
   usePoolApi,
+  useSavedFormats,
+  formatOptions,
   usePoolQuery,
   type Pool,
 } from "./pool-data";
@@ -279,25 +280,23 @@ type FormatProps = {
   onChange: (base: string, pool: Pool | null) => void;
 };
 
-function useOpenFormat({ formats, baseId, value, onChange }: FormatProps) {
-  const library = usePoolQuery(
-    { action: "list" },
-    z.object({ pools: z.array(poolSchema) }),
-    true,
-  );
+function useOpenFormat(
+  { formats, baseId, value, onChange }: FormatProps,
+  enabled = true,
+) {
+  const library = useSavedFormats(enabled);
   const pools = library.data?.pools ?? [];
   const saved = pools.find((p) => p.id === value);
   const linked = usePoolQuery(
     { action: "read", id: value },
     poolSchema,
-    !!value && !saved,
+    enabled && !!value && !saved,
   );
   const selected = saved ?? linked.data;
-  const options: SelectOption[] = (
-    selected && !saved ? [selected, ...pools] : [...pools]
-  )
-    .sort((a, b) => a.name.localeCompare(b.name))
-    .map((p) => ({ value: p.id, label: p.name }));
+  const options: SelectOption[] = formatOptions(
+    selected && !saved ? [selected, ...pools] : pools,
+    formats,
+  );
   const choose = (pool: Pool) => {
     const base = pool.rules.baseFormatId ?? baseId;
     if (!formats.some((f) => f.id === base)) {
@@ -333,14 +332,19 @@ export function OpenFormatSelector(props: FormatProps) {
   return useOpenFormat(props).selector(false);
 }
 
-export function DeckFormatSelector(props: FormatProps) {
+export function useDeckFormatControl(props: FormatProps, enabled: boolean) {
   const { formats, baseId, onChange } = props;
-  const { saved, selector, choose: selectFormat } = useOpenFormat(props);
+  const {
+    saved,
+    selector,
+    choose: selectFormat,
+  } = useOpenFormat(props, enabled);
   const cache = useQueryClient();
   const api = usePoolApi();
   const [dialog, setDialog] = useState<
     "create" | "edit" | "import" | "remove" | null
   >(null);
+  const [remembering, setRemembering] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [code, setCode] = useState("");
   const [lookup, setLookup] = useState("");
@@ -352,8 +356,8 @@ export function DeckFormatSelector(props: FormatProps) {
   const choose = (pool: Pool) => {
     if (selectFormat(pool)) setDialog(null);
   };
-  return (
-    <>
+  return {
+    field: (
       <div className={s.selector}>
         {selector(true)}
         <ActionMenu
@@ -369,7 +373,7 @@ export function DeckFormatSelector(props: FormatProps) {
             </button>
           }
           commands={[
-            ...(saved ? [{ id: "edit", label: "Edit format" }] : []),
+            ...(saved?.owned ? [{ id: "edit", label: "Edit format" }] : []),
             { id: "create", label: "Create format" },
             { id: "import", label: "Use a format code" },
             ...(saved ? [{ id: "remove", label: "Remove format" }] : []),
@@ -387,109 +391,131 @@ export function DeckFormatSelector(props: FormatProps) {
           }}
         />
       </div>
-      {/* Keep an open editor visible when the compact shell hides the toolbar. */}
-      {dialog &&
-        createPortal(
-          <>
-            {(dialog === "create" || dialog === "edit") && (
-              <Editor
-                formats={formats}
-                initial={
-                  dialog === "edit" && saved
-                    ? saved
-                    : { rules: { ...empty, baseFormatId: baseId } }
-                }
-                close={() => setDialog(null)}
-                saved={(p) => {
-                  void cache.invalidateQueries({
-                    queryKey: ["card-pools", api.key, { action: "list" }],
-                  });
-                  choose(p);
-                }}
-              />
-            )}
-            {dialog === "remove" && saved && (
-              <ConfirmationDialog
-                open
-                appearance="lobby"
-                tone="danger"
-                title="Remove format?"
-                description={`Remove ${saved.name} from your formats? Existing events keep their rules.`}
-                cancelLabel="Cancel"
-                confirmLabel="Remove"
-                pending={removing}
-                onCancel={() => setDialog(null)}
-                onConfirm={async () => {
-                  if (removing) return;
-                  setRemoving(true);
+    ),
+    dialogs: dialog && (
+      <>
+        {(dialog === "create" || dialog === "edit") && (
+          <Editor
+            formats={formats}
+            initial={
+              dialog === "edit" && saved
+                ? saved
+                : { rules: { ...empty, baseFormatId: baseId } }
+            }
+            close={() => setDialog(null)}
+            saved={(p) => {
+              void cache.invalidateQueries({
+                queryKey: ["card-pools", api.key, { action: "list" }],
+              });
+              choose(p);
+            }}
+          />
+        )}
+        {dialog === "remove" && saved && (
+          <ConfirmationDialog
+            open
+            appearance="lobby"
+            tone="danger"
+            title="Remove format?"
+            description={`Remove ${saved.name} from your formats? Existing events keep their rules.`}
+            cancelLabel="Cancel"
+            confirmLabel="Remove"
+            pending={removing}
+            onCancel={() => setDialog(null)}
+            onConfirm={async () => {
+              if (removing) return;
+              setRemoving(true);
+              try {
+                await api.call(
+                  { action: "archive", id: saved.id },
+                  z.object({}),
+                );
+                void cache.invalidateQueries({
+                  queryKey: ["card-pools", api.key, { action: "list" }],
+                });
+                onChange(baseId, null);
+                setDialog(null);
+              } catch {
+                toast.error("Couldn’t remove format.");
+              } finally {
+                setRemoving(false);
+              }
+            }}
+          />
+        )}
+        {dialog === "import" && (
+          <Dialog
+            open
+            title="Use a format code"
+            busy={remembering}
+            onClose={() => setDialog(null)}
+            actions={
+              <ActionButton
+                emphasis="primary"
+                treatment="form"
+                disabled={!code.trim()}
+                pending={remembering || imported.isFetching}
+                onClick={async () => {
+                  const pool = imported.data;
+                  if (!pool) {
+                    setLookup(code.trim());
+                    void (lookup && imported.refetch());
+                    return;
+                  }
+                  setRemembering(true);
                   try {
                     await api.call(
-                      { action: "archive", id: saved.id },
+                      { action: "remember", id: pool.id },
                       z.object({}),
                     );
-                    void cache.invalidateQueries({
+                    await cache.invalidateQueries({
                       queryKey: ["card-pools", api.key, { action: "list" }],
                     });
-                    onChange(baseId, null);
-                    setDialog(null);
-                  } catch {
-                    toast.error("Couldn’t remove format.");
+                    choose(pool);
+                  } catch (e) {
+                    toast.error(
+                      e instanceof Error ? e.message : "Couldn’t save format.",
+                    );
                   } finally {
-                    setRemoving(false);
+                    setRemembering(false);
                   }
                 }}
-              />
-            )}
-            {dialog === "import" && (
-              <Dialog
-                open
-                title="Use a format code"
-                onClose={() => setDialog(null)}
-                actions={
-                  <ActionButton
-                    emphasis="primary"
-                    treatment="form"
-                    disabled={!code.trim()}
-                    onClick={() =>
-                      imported.data
-                        ? choose(imported.data)
-                        : setLookup(code.trim())
-                    }
-                  >
-                    {imported.data ? "Use format" : "Preview"}
-                  </ActionButton>
-                }
               >
-                <div className={s.stack}>
-                  <TextField
-                    label="Format code"
-                    value={code}
-                    placeholder="Paste a shared code"
-                    onValueChange={(v) => {
-                      setCode(v);
-                      setLookup("");
-                    }}
-                  />
-                  {lookup && imported.isError && (
-                    <span role="alert">Format not found</span>
-                  )}
-                  {lookup && imported.data && (
-                    <>
-                      <div className={s.row}>
-                        <strong className={s.grow}>{imported.data.name}</strong>
-                        <Browse pool={imported.data} />
-                      </div>
-                      <Summary pool={imported.data} />
-                    </>
-                  )}
-                </div>
-              </Dialog>
-            )}
-          </>,
-          document.body,
+                {imported.data ? "Use format" : "Preview"}
+              </ActionButton>
+            }
+          >
+            <div className={s.stack}>
+              <TextField
+                label="Format code"
+                value={code}
+                placeholder="Paste a shared code"
+                disabled={remembering}
+                onValueChange={(v) => {
+                  setCode(v);
+                  setLookup("");
+                }}
+              />
+              {lookup && imported.isError && (
+                <span role="alert">
+                  {imported.error?.message ?? "Couldn’t load format."}
+                </span>
+              )}
+              {lookup && imported.data && (
+                <>
+                  <div className={s.row}>
+                    <strong className={s.grow}>{imported.data.name}</strong>
+                    <Browse pool={imported.data} />
+                  </div>
+                  <Summary pool={imported.data} />
+                </>
+              )}
+            </div>
+          </Dialog>
         )}
-    </>
-  );
+      </>
+    ),
+  };
 }
 
 function Editor({

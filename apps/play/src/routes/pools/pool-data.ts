@@ -1,4 +1,5 @@
-import { useMemo } from "react";
+import { toast } from "@spellwake/ui";
+import { useEffect, useMemo } from "react";
 import { z } from "zod";
 import { useQuery } from "@tanstack/react-query";
 import { useAccount } from "../../auth/AccountProvider";
@@ -21,6 +22,7 @@ const rules = z.object({
 export const poolSchema = z.object({
   id: z.string(),
   code: z.string(),
+  owned: z.boolean().optional(),
   name: z.string(),
   count: z.number(),
   rules,
@@ -79,6 +81,38 @@ export function usePoolQuery<T>(
     staleTime: 30000,
     queryFn: ({ signal }) => api.call(params, schema, signal),
   });
+}
+export function useSavedFormats(enabled: boolean) {
+  const result = usePoolQuery(
+    { action: "list" },
+    z.object({ pools: z.array(poolSchema) }),
+    enabled,
+  );
+  useEffect(() => {
+    if (enabled && result.isError)
+      toast.error("Couldn’t load saved formats.", { id: "format-list-error" });
+  }, [enabled, result.isError]);
+  return result;
+}
+export function formatOptions(
+  pools: readonly { id: string; name: string; code?: string }[],
+  formats: readonly { name: string }[],
+) {
+  const names = new Set(formats.map((f) => f.name.toLowerCase()));
+  const duplicates = new Set<string>();
+  for (const p of pools) {
+    const name = p.name.toLowerCase();
+    if (names.has(name)) duplicates.add(name);
+    names.add(name);
+  }
+  return [...pools]
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map((p) => ({
+      value: p.id,
+      label: duplicates.has(p.name.toLowerCase())
+        ? p.name + " · " + (p.code ?? p.id).slice(0, 6)
+        : p.name,
+    }));
 }
 export function useEligibleDecks<T extends { revisionId: string }>(
   id: string | null | undefined,

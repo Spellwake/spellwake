@@ -40,6 +40,7 @@ export const wideOnly = style({
   display: "contents",
   selectors: { ':root[data-shell="compact"] &': { display: "none" } },
 });
+export const compactHeader = style({ padding: "10px 16px 0", flexShrink: 0 });
 export const formatBox = style({
   minWidth: "242px",
   width: "auto",

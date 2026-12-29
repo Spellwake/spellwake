@@ -12,6 +12,14 @@ CREATE TABLE app.card_pool_revision (
   archived boolean NOT NULL DEFAULT false
 );
 CREATE INDEX card_pool_library ON app.card_pool_revision(owner_id, created_at DESC);
+CREATE TABLE app.saved_card_pool (
+ account_id uuid NOT NULL REFERENCES app.account(id) ON DELETE CASCADE,
+ revision_id uuid NOT NULL REFERENCES app.card_pool_revision(id),
+ PRIMARY KEY(account_id,revision_id)
+);
+ALTER TABLE app.saved_card_pool ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON app.saved_card_pool FROM PUBLIC,anon,authenticated;
+
 CREATE TABLE app.card_pool_member (
   revision_id uuid NOT NULL REFERENCES app.card_pool_revision(id),
   definition_id uuid NOT NULL REFERENCES app.card_definition(id),
@@ -65,28 +73,41 @@ BEGIN
    RETURN jsonb_build_object('status','fail','data',jsonb_build_object('account','unavailable'));
  END IF;
  IF length(p_params::text)>32000 THEN RAISE invalid_parameter_value; END IF;
- IF op='read' AND length(btrim(p_params->>'id'))=13 THEN
+ IF op='read' AND length(btrim(p_params->>'id'))<>36 THEN
    SELECT id INTO pool FROM app.card_pool_revision WHERE share_code=upper(btrim(p_params->>'id'));
  ELSE
    pool := (p_params->>'id')::uuid;
  END IF;
  IF op IN ('search','check','outside','browse') AND NOT EXISTS(SELECT FROM app.card_pool_revision WHERE id=pool) THEN RAISE invalid_parameter_value; END IF;
  IF op='list' THEN
-   SELECT jsonb_build_object('pools',coalesce(jsonb_agg(jsonb_build_object('id',id,'code',share_code,'name',name,'count',card_count,'rules',rules) ORDER BY created_at DESC),'[]'))
-   INTO data FROM app.card_pool_revision WHERE owner_id=actor AND NOT archived;
+   SELECT jsonb_build_object('pools',coalesce(jsonb_agg(jsonb_build_object('id',id,'code',share_code,'owned',owner_id=actor AND NOT archived,'name',name,'count',card_count,'rules',rules) ORDER BY created_at DESC),'[]'))
+   INTO data FROM app.card_pool_revision r1 WHERE (owner_id=actor AND NOT archived)
+     OR EXISTS (SELECT FROM app.saved_card_pool s WHERE s.account_id=actor AND s.revision_id=r1.id);
+ ELSIF op='remember' THEN
+   PERFORM pg_advisory_xact_lock(hashtextextended('card-pools:'||actor::text,0));
+   IF NOT EXISTS (SELECT FROM app.card_pool_revision WHERE id=pool) THEN RAISE invalid_parameter_value; END IF;
+   IF NOT EXISTS (SELECT FROM app.card_pool_revision WHERE id=pool AND owner_id=actor AND NOT archived) THEN
+     IF (SELECT count(*) FROM app.saved_card_pool WHERE account_id=actor)>=100 AND NOT EXISTS
+       (SELECT FROM app.saved_card_pool WHERE account_id=actor AND revision_id=pool) THEN
+       RETURN jsonb_build_object('status','fail','data',jsonb_build_object('pool','Remove a saved format first.'));
+     END IF;
+     INSERT INTO app.saved_card_pool VALUES(actor,pool) ON CONFLICT DO NOTHING;
+   END IF;
+   data := '{}';
  ELSIF op='browse' THEN
    SELECT jsonb_build_object('names',coalesce(jsonb_agg(name ORDER BY name),'[]')) INTO data
    FROM (SELECT d.name FROM app.card_pool_member m JOIN app.card_definition d ON d.id=m.definition_id
      WHERE m.revision_id=pool AND position(lower(coalesce(p_params->>'query','')) in lower(d.name))>0
      ORDER BY d.name LIMIT 51 OFFSET least(100000,greatest(0,(p_params->>'offset')::int))) matches;
  ELSIF op='archive' THEN
-   UPDATE app.card_pool_revision SET archived=true WHERE id=pool AND owner_id=actor;
+   DELETE FROM app.saved_card_pool WHERE account_id=actor AND revision_id=pool;
+   IF NOT FOUND THEN UPDATE app.card_pool_revision SET archived=true WHERE id=pool AND owner_id=actor AND NOT archived; END IF;
    IF NOT FOUND THEN RAISE invalid_parameter_value; END IF;
    data := '{}';
  ELSIF op='read' THEN
-   SELECT jsonb_build_object('id',id,'code',share_code,'name',name,'count',card_count,'rules',rules)
+   SELECT jsonb_build_object('id',id,'code',share_code,'owned',owner_id=actor AND NOT archived,'name',name,'count',card_count,'rules',rules)
    INTO data FROM app.card_pool_revision WHERE id=pool;
-   IF NOT FOUND THEN RAISE invalid_parameter_value; END IF;
+   IF NOT FOUND THEN RETURN jsonb_build_object('status','fail','data',jsonb_build_object('pool','Format not found.')); END IF;
  ELSIF op='search' THEN
    RETURN app.search_pool_cards(pool,p_params->>'query',null,null,null,null,60,true);
  ELSIF op='check' THEN
@@ -208,7 +229,7 @@ BEGIN
  END LOOP;
  src := pg_get_functiondef('app.lobby_deck_issue(app.event,uuid)'::regprocedure);
  src := replace(src,E'BEGIN\n  IF NOT EXISTS (',$s$BEGIN
-  IF NOT app.pool_accepts(ev.card_pool_revision_id,revision) THEN RETURN 'Deck contains cards outside this pool.'; END IF;
+  IF NOT app.pool_accepts(ev.card_pool_revision_id,revision) THEN RETURN 'Deck contains cards outside this format.'; END IF;
   IF NOT EXISTS ($s$);
  IF position('pool_accepts' in src)=0 THEN RAISE EXCEPTION 'lobby check changed'; END IF;
  EXECUTE src;
@@ -225,4 +246,61 @@ BEGIN
  IF position(needle in src)=0 THEN RAISE EXCEPTION 'AI candidate query changed'; END IF;
  EXECUTE replace(src,needle,needle||$s$ AND (p_query->>'cardPoolId' IS NULL OR app.pool_accepts((p_query->>'cardPoolId')::uuid,r.id))$s$);
 END $patch$;
+-- A deck selects an immutable format revision. Keep format_id as the base
+-- rules engine key for legality, matchmaking and ordinary deck consumers.
+ALTER TABLE app.deck ADD COLUMN card_pool_revision_id uuid REFERENCES app.card_pool_revision(id),
+  ADD CONSTRAINT deck_pool_open CHECK (card_pool_revision_id IS NULL OR mode='open');
+GRANT SELECT(card_pool_revision_id) ON app.deck TO authenticated;
+CREATE FUNCTION app.deck_pool_info(p_revision uuid) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT jsonb_build_object('id',id,'name',name) FROM app.card_pool_revision
+ WHERE id=p_revision AND app.current_account_id() IS NOT NULL
+$$;
+REVOKE ALL ON FUNCTION app.deck_pool_info(uuid) FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION app.deck_pool_info(uuid) TO authenticated;
+
+-- Commands use the selected UUID in their existing request and receipt.
+-- Resolve it only after replay checks, inside the same write transaction.
+CREATE FUNCTION app.deck_base_format(selected uuid, play_mode text) RETURNS uuid
+LANGUAGE sql STABLE SET search_path='' AS $$
+ SELECT coalesce((SELECT id FROM app.format WHERE id=selected),
+   (SELECT (rules->>'baseFormatId')::uuid FROM app.card_pool_revision
+    WHERE id=selected AND play_mode='open'))
+$$;
+REVOKE ALL ON FUNCTION app.deck_base_format(uuid,text) FROM PUBLIC,anon,authenticated;
+DO $migration$
+DECLARE src text; f regprocedure;
+BEGIN
+ src:=pg_get_functiondef('app.create_deck(uuid,text,text,uuid,uuid)'::regprocedure);
+ src:=replace(src,'NOT EXISTS(SELECT 1 FROM app.format WHERE id=p_format)','app.deck_base_format(p_format,p_mode) IS NULL');
+ src:=replace(src,'mode,format_id,name,','mode,format_id,card_pool_revision_id,name,');
+ src:=replace(src,'p_mode,p_format,btrim(p_name)','p_mode,app.deck_base_format(p_format,p_mode),nullif(p_format,app.deck_base_format(p_format,p_mode)),btrim(p_name)');
+ IF position('card_pool_revision_id' in src)=0 OR position('nullif(p_format' in src)=0 THEN RAISE EXCEPTION 'deck create shape changed'; END IF;
+ EXECUTE src;
+ src:=pg_get_functiondef('app.change_deck_settings_command(uuid,uuid,uuid,uuid,jsonb,jsonb)'::regprocedure);
+ src:=replace(src,'saved.format_id,','coalesce(saved.card_pool_revision_id,saved.format_id),');
+ src:=replace(src,$s$NOT EXISTS (SELECT 1 FROM app.format WHERE id = (p_settings->>'formatId')::uuid)$s$,
+ $s$app.deck_base_format((p_settings->>'formatId')::uuid,p_settings->>'mode') IS NULL$s$);
+ src:=replace(src,$s$format_id = (p_settings->>'formatId')::uuid,$s$,
+ $s$format_id = app.deck_base_format((p_settings->>'formatId')::uuid,p_settings->>'mode'),
+      card_pool_revision_id = nullif((p_settings->>'formatId')::uuid,app.deck_base_format((p_settings->>'formatId')::uuid,p_settings->>'mode')),$s$);
+ IF position('saved.card_pool_revision_id' in src)=0 OR position('card_pool_revision_id = nullif' in src)=0 THEN RAISE EXCEPTION 'settings shape changed'; END IF;
+ EXECUTE src;
+ src:=pg_get_functiondef('app.duplicate_deck_command(uuid,uuid,uuid,uuid,text)'::regprocedure);
+ src:=replace(src,'mode, format_id, name,','mode, format_id, card_pool_revision_id, name,');
+ src:=replace(src,'source.format_id, clean_name,','source.format_id, source.card_pool_revision_id, clean_name,');
+ -- Empty decks have no revision. Receipts permit only string-valued fields.
+ src:=replace(src,$s$jsonb_build_object('resourceId', new_deck_id, 'revisionId', new_rev_id)$s$,
+   $s$jsonb_strip_nulls(jsonb_build_object('resourceId', new_deck_id, 'revisionId', new_rev_id))$s$);
+ IF position('source.card_pool_revision_id' in src)=0 THEN RAISE EXCEPTION 'duplicate shape changed'; END IF;
+ EXECUTE src;
+ FOREACH f IN ARRAY ARRAY['app.read_my_deck(uuid)'::regprocedure,'app.read_my_deck_library(uuid,integer)'::regprocedure] LOOP
+   src:=replace(pg_get_functiondef(f),$s$'currentRevisionId', d.current_revision_id,$s$,
+     $s$'currentRevisionId', d.current_revision_id,
+      'cardPool', CASE WHEN d.card_pool_revision_id IS NOT NULL THEN app.deck_pool_info(d.card_pool_revision_id) END,$s$);
+   IF position('app.deck_pool_info' in src)=0 THEN RAISE EXCEPTION 'deck read shape changed'; END IF;
+   EXECUTE src;
+ END LOOP;
+END $migration$;
+
 COMMIT;

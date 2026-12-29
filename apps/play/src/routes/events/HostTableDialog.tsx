@@ -1,3 +1,4 @@
+import { useFormatName } from "../pools/pool-data";
 import { OpenFormatSelector } from "../pools/CardPools";
 import { COIN_ICON_SRC } from "../../lib/coin-asset";
 import { FormatSelector } from "../../components/FormatSelector";
@@ -409,6 +410,7 @@ export function HostTableDialog({
   profiles,
   formats,
   initialFormat = null,
+  initialPoolId = null,
   initialCubeId = null,
   packs,
   supplyLoading,
@@ -428,6 +430,7 @@ export function HostTableDialog({
   formats: readonly FormatOption[];
   /** Optional deck format name to pre-select when opened from a deck's Play dialog. */
   initialFormat?: string | null;
+  initialPoolId?: string | null;
   /** Optional cube ID to pre-select when opened from the Cube Library Host button. */
   initialCubeId?: string | null;
   packs: readonly LimitedPackOption[];
@@ -483,8 +486,9 @@ export function HostTableDialog({
   const [title, setTitle] = useState("");
   const [hasCustomTitle, setHasCustomTitle] = useState(false);
   const [visibility, setVisibility] = useState<EventVisibility>("open");
-  const [poolName, setPoolName] = useState<string | null>(null);
-  const [poolId, setPoolId] = useState<string | null>(null);
+  const [selectedPoolName, setPoolName] = useState<string | null>(null);
+  const [poolId, setPoolId] = useState<string | null>(initialPoolId);
+  const poolName = useFormatName({cardPoolId:poolId,cardPoolName:selectedPoolName},null);
   const [formatId, setFormatId] = useState(defaultFormat?.id ?? "");
   const [profileId, setProfileId] = useState(defaultProfile?.id ?? "");
   const [hasCustomProfile, setHasCustomProfile] = useState(false);

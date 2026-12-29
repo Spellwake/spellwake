@@ -285,6 +285,7 @@ export function useConnectedDeckShelf(mode: PlayMode): DeckShelfSource {
           id: deck.id,
           name: deck.name,
           format: { id: deck.format.id, name: deck.format.name },
+          cardPool: deck.cardPool ?? null,
           // Deck colors are computed server-side in `app.read_my_deck_library` (WUBRG order)
           // so the shelf renders immediately without an N+1+M client waterfall.
           appearance: {
@@ -687,6 +688,9 @@ export function useConnectedDeckBuilder(
   const draftMode: PlayMode =
     searchParams.get("mode") === "open" ? "open" : "collection";
   const requestedFormatId = searchParams.get("format");
+  const requestedPool = searchParams.get("pool");
+  const initialPoolId = draftMode === "open" && identifierSchema.safeParse(requestedPool).success
+    ? requestedPool : null;
   const accountGap = useAccountGap();
   const { state: accountState, services } = useAccount();
   const queries = useQueryClient();
@@ -1378,6 +1382,7 @@ export function useConnectedDeckBuilder(
         id: "new",
         name: "Untitled",
         formatId: initialFormatId,
+        poolId: initialPoolId,
         mode: draftMode,
         lines: [],
         printings: [],
@@ -1427,7 +1432,7 @@ export function useConnectedDeckBuilder(
           command: {
             name: draft.name.trim() || "Untitled",
             mode: draftMode,
-            formatId: draft.formatId,
+            formatId: draft.poolId ?? draft.formatId,
           },
         });
         if (created.status === "fail") return created;
@@ -1447,7 +1452,7 @@ export function useConnectedDeckBuilder(
             const wanted = {
               ...held,
               name: draft.name.trim() || "Untitled",
-              formatId: draft.formatId,
+              formatId: draft.poolId ?? draft.formatId,
               appearance: appearanceForSettings(chosen, held.appearance),
             };
             if (!sameAppearance(wanted.appearance, held.appearance)) {
@@ -1592,6 +1597,7 @@ export function useConnectedDeckBuilder(
       id: opened.deck.id,
       name: opened.deck.name,
       formatId: opened.deck.format.id,
+      poolId: opened.deck.cardPool?.id ?? null,
       mode: opened.deck.mode,
       lines,
       printings: names.printings,
@@ -1647,7 +1653,7 @@ export function useConnectedDeckBuilder(
       const wanted = {
         ...held,
         name: draft.name.trim(),
-        formatId: draft.formatId,
+        formatId: draft.poolId ?? draft.formatId,
         appearance: appearanceForSettings(chosen, held.appearance),
       };
       if (

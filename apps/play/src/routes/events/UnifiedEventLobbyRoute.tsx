@@ -145,8 +145,10 @@ export function UnifiedEventLobbyRoute({
 
   const hostParam = searchParams.get("host") === "1";
   const hostFormatParam = searchParams.get("format");
+  const hostPoolParam = searchParams.get("pool");
   const hostDeckParam = searchParams.get("deck");
   const hostCubeParam = searchParams.get("cube");
+  const [hostPoolId, setHostPoolId] = useState(hostParam ? hostPoolParam : null);
   const [hostDeckId, setHostDeckId] = useState<string | null>(
     hostParam ? hostDeckParam : null,
   );
@@ -161,6 +163,7 @@ export function UnifiedEventLobbyRoute({
   );
   useEffect(() => {
     if (!hostParam && !hostCubeParam) return;
+    setHostPoolId(hostParam ? hostPoolParam : null);
     if (hostParam) {
       setHostInitialFormat(hostFormatParam);
       if (hostDeckParam) {
@@ -177,9 +180,10 @@ export function UnifiedEventLobbyRoute({
     next.delete("host");
     next.delete("format");
     next.delete("deck");
+    next.delete("pool");
     next.delete("cube");
     setSearchParams(next, { replace: true });
-  }, [hostParam, hostFormatParam, hostDeckParam, hostCubeParam, searchParams, setSearchParams]);
+  }, [hostParam, hostFormatParam, hostPoolParam, hostDeckParam, hostCubeParam, searchParams, setSearchParams]);
   const [joinTarget, setJoinTarget] = useState<TableSummary | null>(null);
   const [submittingHost, setSubmittingHost] = useState(false);
   const [hostSubmitError, setHostSubmitError] = useState<string | null>(null);
@@ -1759,6 +1763,7 @@ export function UnifiedEventLobbyRoute({
             profiles={resolvedProfiles}
             formats={formatOptions}
             initialFormat={hostInitialFormat}
+            initialPoolId={hostDeckId && activeMode === "open" ? hostPoolId : null}
             initialCubeId={hostInitialCubeId}
             packs={resolvedPacks}
             supplyLoading={!supplyPacksQuery.data && supplyPacksQuery.isFetching}

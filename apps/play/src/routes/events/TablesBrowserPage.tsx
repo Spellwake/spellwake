@@ -1,3 +1,4 @@
+import { formatOptions as customFormatOptions } from "../pools/pool-data";
 import { formatOption } from "../../data/formats";
 import {
   memo,
@@ -554,9 +555,10 @@ export function TablesBrowserPage({
 
   const formatOptions = useMemo<SelectOption[]>(() => {
     const seen = new Map<string, string>();
+    const custom = new Map<string, string>();
     for (const table of tables) {
       if (table.cardPoolId && table.cardPoolName) {
-        seen.set(table.cardPoolId, table.cardPoolName);
+        custom.set(table.cardPoolId, table.cardPoolName);
         continue;
       }
       if (table.formatId) {
@@ -569,6 +571,10 @@ export function TablesBrowserPage({
       ...Array.from(seen.entries())
         .sort((a, b) => a[1].localeCompare(b[1]))
         .map(([value, label]) => formatOption(label, value)),
+      ...customFormatOptions(
+        Array.from(custom, ([id, name]) => ({ id, name })),
+        Array.from(seen.values(), (name) => ({ name })),
+      ).map((choice, index) => ({ ...choice, dividerBefore: index === 0 })),
     ];
   }, [tables, formatNameById]);
 

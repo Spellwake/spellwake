@@ -1,4 +1,4 @@
-import { DeckFormatSelector, useOutsidePool } from "../pools/CardPools";
+import { useDeckFormatControl, useOutsidePool } from "../pools/CardPools";
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { useNavigate } from "react-router-dom";
 import type { DeckView, Density } from "../../components/builder/DeckBoard";
@@ -227,6 +227,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
   const [saved, setSaved] = useState<DeckDraft>(() => ({
     name: deck.name,
     formatId: deck.formatId,
+    poolId: deck.poolId ?? null,
     lines: [...deck.lines],
     appearance: deck.appearance,
     faceCard: deck.faceCard,
@@ -534,6 +535,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
     () =>
       draft.name !== saved.name ||
       draft.formatId !== saved.formatId ||
+      draft.poolId !== saved.poolId ||
       JSON.stringify(draft.lines) !== JSON.stringify(saved.lines) ||
       JSON.stringify(draft.appearance) !== JSON.stringify(saved.appearance) ||
       draft.faceCard !== saved.faceCard ||
@@ -545,27 +547,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
     (choice) => choice.id === draft.formatId,
   ) ?? { id: draft.formatId, name: "" };
 
-  const poolKey =
-    deck.mode === "open" && deck.id !== "new"
-      ? "spellwake:pool:" + deck.id
-      : null;
-  const [poolId, selectPool] = useState<string | null>(() => {
-    try {
-      return poolKey ? localStorage.getItem(poolKey) : null;
-    } catch {
-      return null;
-    }
-  });
-  const setPoolId = (id: string | null) => {
-    selectPool(id);
-    if (poolKey)
-      try {
-        if (id) localStorage.setItem(poolKey, id);
-        else localStorage.removeItem(poolKey);
-      } catch {
-        /* Session-only selection if storage is disabled. */
-      }
-  };
+  const poolId = draft.poolId ?? null;
   const setSearchPool = search.setPoolId;
   useEffect(() => {
     setSearchPool?.(poolId);
@@ -1684,9 +1666,31 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
 
   usePageTitle(draft.name.trim() || (deck.id === "new" ? "New Deck" : null));
 
+  const customFormat = useDeckFormatControl({
+    formats: source.formats,
+    baseId: format.id,
+    value: poolId,
+    onChange: (formatId, pool) => {
+      setDraft((current) => ({ ...current, formatId, poolId: pool?.id ?? null }));
+    },
+  }, deck.mode === "open");
+  const formatControl = (
+    <span className={s.formatBox}>
+      {deck.mode === "open" ? customFormat.field : (
+        <FormatSelector
+          formats={source.formats}
+          scope="constructed"
+          size="compact"
+          value={format.id}
+          onValueChange={(formatId) => setDraft((current) => ({ ...current, formatId }))}
+        />
+      )}
+    </span>
+  );
   return (
     <BuilderShell
       kind="deck"
+      compactHeader={isCompact && deck.mode === "open" ? formatControl : null}
       isNew={deck.id === "new"}
       backLabel="Decks"
       shelfPath={shelfPath}
@@ -1878,27 +1882,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
             disabled={!canRedo}
             onClick={() => changeHistory("redo")}
           />
-          <span className={s.formatBox}>
-            {deck.mode === "open" ? (
-              <DeckFormatSelector
-                formats={source.formats}
-                baseId={format.id}
-                value={poolId}
-                onChange={(formatId, pool) => {
-                  setPoolId(pool?.id ?? null);
-                  if (formatId !== format.id) setDraft((current) => ({ ...current, formatId }));
-                }}
-              />
-            ) : (
-              <FormatSelector
-                formats={source.formats}
-                scope="constructed"
-                size="compact"
-                value={format.id}
-                onValueChange={(formatId) => setDraft((current) => ({ ...current, formatId }))}
-              />
-            )}
-          </span>
+          {!isCompact && formatControl}
         </>
       }
       appearance={draft.appearance}
@@ -1954,12 +1938,15 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
       onPaneChange={setPane}
       onModalOpenChange={setIsShellModalOpen}
       extraDialogs={
-        <CardZoomOverlay
-          card={promotedZoom?.card ?? null}
-          origin={null}
-          sourceElement={promotedZoom?.sourceElement ?? null}
-          onClose={() => setPromotedZoom(null)}
-        />
+        <>
+          {customFormat.dialogs}
+          <CardZoomOverlay
+            card={promotedZoom?.card ?? null}
+            origin={null}
+            sourceElement={promotedZoom?.sourceElement ?? null}
+            onClose={() => setPromotedZoom(null)}
+          />
+        </>
       }
     >
       <div ref={inspectorContainerRef} style={{ display: "contents" }}>

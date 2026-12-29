@@ -2,8 +2,11 @@
 BEGIN;
 CREATE OR REPLACE FUNCTION app.current_account_id() RETURNS uuid LANGUAGE sql STABLE SECURITY DEFINER SET search_path=''
  AS $$ SELECT current_setting('test.pool_actor')::uuid $$;
+CREATE OR REPLACE FUNCTION app.lock_session_account(p_subject uuid,p_session uuid) RETURNS app.account LANGUAGE sql AS $$ SELECT * FROM app.account WHERE auth_subject=p_subject $$;
+CREATE OR REPLACE FUNCTION app.has_cosmetic(p_actor uuid,p_cosmetic uuid,p_kind text) RETURNS boolean LANGUAGE sql AS $$ SELECT true $$;
 DO $test$
 DECLARE
+ deck_id uuid; held jsonb; friend uuid:=gen_random_uuid(); friend_subject uuid:=gen_random_uuid();
  actor uuid:=gen_random_uuid(); subject uuid:=gen_random_uuid();
  oldset uuid; newset uuid; card uuid; other uuid; pool uuid;
  cfg jsonb := '{"sets":["swpx","swpy"],"from":"","until":"2015-12-31","bans":[],"allow":[],"rarities":["common"],"noUB":true,"noCommander":true}';
@@ -41,6 +44,44 @@ BEGIN
  IF res#>>'{data,count}' IS DISTINCT FROM '1' THEN RAISE EXCEPTION 'crossover exclusion %',res; END IF;
  res:=app.card_pools(jsonb_build_object('action','search','id',pool,'query','Pool Test'));
  IF res->>'status'<>'success' OR jsonb_array_length(res#>'{data,items}')<>1 THEN RAISE EXCEPTION 'wrong search %',res; END IF;
+ -- Fixture authentication and entitlements are scoped to this transaction.
+ INSERT INTO app.profile(account_id,default_back_id,default_dice_id)
+ VALUES(actor,(SELECT id FROM app.cosmetic WHERE kind='back' LIMIT 1),(SELECT id FROM app.cosmetic WHERE kind='dice' LIMIT 1));
+ res:=app.create_deck(actor,'Format test','collection',pool,gen_random_uuid());
+ IF res->>'status' IS DISTINCT FROM 'fail' THEN RAISE EXCEPTION 'custom collection deck %',res; END IF;
+ res:=app.create_deck(actor,'Format test','open',pool,gen_random_uuid());
+ IF res->>'status' IS DISTINCT FROM 'success' THEN RAISE EXCEPTION 'custom deck %',res; END IF;
+ deck_id:=(res#>>'{data,resourceId}')::uuid;
+ res:=app.read_my_deck(deck_id);
+ IF res#>>'{data,deck,cardPool,id}' IS DISTINCT FROM pool::text OR res#>>'{data,deck,format,id}' IS DISTINCT FROM cfg->>'baseFormatId'
+ THEN RAISE EXCEPTION 'deck roundtrip %',res; END IF;
+ held:=jsonb_build_object('name','Format test','mode','open','formatId',pool,'appearance',res#>'{data,deck,appearance}');
+ res:=app.duplicate_deck_command(subject,gen_random_uuid(),gen_random_uuid(),deck_id,'Second copy');
+ IF res->>'status' IS DISTINCT FROM 'success' OR NOT EXISTS(SELECT FROM app.deck WHERE name='Second copy' AND card_pool_revision_id=pool) THEN RAISE EXCEPTION 'duplicate %',res; END IF;
+ res:=app.change_deck_settings_command(subject,gen_random_uuid(),gen_random_uuid(),deck_id,held,held||jsonb_build_object('formatId',cfg->>'baseFormatId'));
+ IF res->>'status' IS DISTINCT FROM 'success' OR EXISTS(SELECT FROM app.deck WHERE id=deck_id AND card_pool_revision_id IS NOT NULL) THEN RAISE EXCEPTION 'clear pool %',res; END IF;
+ res:=app.change_deck_settings_command(subject,gen_random_uuid(),gen_random_uuid(),deck_id,held,held);
+ IF res->>'status' IS DISTINCT FROM 'fail' THEN RAISE EXCEPTION 'stale assignment %',res; END IF;
+ res:=app.change_deck_settings_command(subject,gen_random_uuid(),gen_random_uuid(),deck_id,held||jsonb_build_object('formatId',cfg->>'baseFormatId'),held);
+ IF res->>'status' IS DISTINCT FROM 'success' OR NOT EXISTS(SELECT FROM app.deck WHERE id=deck_id AND card_pool_revision_id=pool) THEN RAISE EXCEPTION 'set pool %',res; END IF;
+ res:=app.import_deck(actor,'Imported format','open',pool,
+   jsonb_build_array(jsonb_build_object('definitionId',card,'printingId',NULL,'section','main','quantity','1')),gen_random_uuid());
+ IF res->>'status' IS DISTINCT FROM 'success' OR NOT EXISTS(SELECT FROM app.deck WHERE name='Imported format' AND card_pool_revision_id=pool) THEN RAISE EXCEPTION 'import %',res; END IF;
+ res:=app.read_my_deck_library(NULL,100);
+ IF NOT (res#>'{data,items}' @> jsonb_build_array(jsonb_build_object('id',deck_id,'cardPool',jsonb_build_object('id',pool)))) THEN RAISE EXCEPTION 'library %',res; END IF;
+ INSERT INTO auth.users(id) VALUES(friend_subject);
+ INSERT INTO app.account(id,auth_subject,username,sign_in_method,created_at,state)
+ VALUES(friend,friend_subject,'poolfriend','email_code',now(),'active');
+ PERFORM set_config('test.pool_actor',friend::text,true);
+ PERFORM app.card_pools(jsonb_build_object('action','remember','id',pool));
+ PERFORM app.card_pools(jsonb_build_object('action','remember','id',pool));
+ res:=app.card_pools('{"action":"list"}');
+ IF res#>>'{data,pools,0,owned}' IS DISTINCT FROM 'false' OR jsonb_array_length(res#>'{data,pools}')<>1 THEN RAISE EXCEPTION 'shared membership %',res; END IF;
+ res:=app.card_pools(jsonb_build_object('action','save','replaceId',pool,'name','No edit','rules',cfg));
+ IF res->>'status' IS DISTINCT FROM 'fail' THEN RAISE EXCEPTION 'shared edit %',res; END IF;
+ PERFORM app.card_pools(jsonb_build_object('action','archive','id',pool));
+ IF app.card_pools('{"action":"list"}')#>'{data,pools}' IS DISTINCT FROM '[]'::jsonb OR EXISTS(SELECT FROM app.card_pool_revision WHERE id=pool AND archived) THEN RAISE EXCEPTION 'shared removal'; END IF;
+ PERFORM set_config('test.pool_actor',actor::text,true);
  params:=jsonb_build_object('title','Pool test','cardPoolId',pool,'playMode','open','cardSource','constructed','tournamentStructure','swiss','targetSeats',8,'totalRounds',3,
  'tableProfileRevisionId',(SELECT id FROM app.table_profile_revision WHERE key='duel_1v1' LIMIT 1),
  'formatId',(SELECT id FROM app.format WHERE key='premodern' LIMIT 1));

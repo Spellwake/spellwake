@@ -87,6 +87,7 @@ export type BuilderShellProps = {
   headerPills?: ReactNode;
   /** Domain-specific controls inside the wide-only header cluster (Format selector, Draft rules). */
   wideHeaderControls?: ReactNode;
+  compactHeader?: ReactNode;
   /** Extra compact-only commands to mirror wideHeaderControls inside the overflow menu. */
   compactMenuCommands?: readonly BuilderMenuCommand[];
   onCompactMenuCommand?: (id: string) => void;
@@ -135,6 +136,7 @@ export function BuilderShell({
   onDuplicate,
   headerPills,
   wideHeaderControls,
+  compactHeader,
   compactMenuCommands,
   onCompactMenuCommand,
   appearance,
@@ -337,6 +339,9 @@ export function BuilderShell({
           />
         )}
       </TaskHeader>
+      {isCompact && compactHeader && pane === "deck" && (
+        <div className={s.compactHeader}>{compactHeader}</div>
+      )}
 
       <div className={s.workbench}>
         <div className={s.panes} data-pane={pane}>
