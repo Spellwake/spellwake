@@ -143,14 +143,14 @@ export function useOwnProfile() {
     refetchOnWindowFocus: false,
   });
 }
-export function useDeckLibrary() {
+export function useDeckLibrary(enabled = true) {
   const { state, services } = useAccount();
   const owner =
     state.status === "ready" && state.session.accountId ? state.session : null;
   return useInfiniteQuery({
     ...recoverRead,
     queryKey: ["deck-library", owner?.accountId, owner?.sessionId],
-    enabled: owner !== null && services !== null,
+    enabled: enabled && owner !== null && services !== null,
     initialPageParam: null as string | null,
     staleTime: 60_000,
     queryFn: async ({ signal, pageParam }) => {

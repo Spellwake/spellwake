@@ -557,7 +557,7 @@ export function TournamentHubPage(): ReactElement {
     registration?.name || deck?.name || loan?.deckName || "Registered deck";
   const format =
     liveTable.cardSource === "constructed"
-      ? (deck?.format.name ?? "Constructed")
+      ? (liveTable.cardPoolName ?? deck?.format.name ?? "Constructed")
       : cardSourceLabel(liveTable.cardSource);
   const prizes = (eventDetailQuery.data?.prizeSlots ?? []).map((slot) => ({
     ...parsePrizeSlot(slot),

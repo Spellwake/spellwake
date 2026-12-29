@@ -1,4 +1,4 @@
-import { useEligibleDecks, useFormatName } from "../pools/pool-data";
+import { useFormatName } from "../pools/pool-data";
 import { useEffect, useMemo, useState, type ReactElement } from "react";
 import {
   classifyMtgjsonProductLine,
@@ -10,14 +10,12 @@ import {
   Dialog,
   QuantityStepper,
 } from "@spellwake/ui";
-import { ArrowRight, CircleAlert, X } from "@spellwake/ui/icons";
+import { ArrowRight, X } from "@spellwake/ui/icons";
 import { SetBadge } from "../../components/SetBadge";
 import { COIN_ICON_SRC } from "../../lib/coin-asset";
 import { SealedProductStill } from "../packs/SealedProductStill";
 import type { LimitedPackOption } from "./HostTableDialog";
 import { PrizeSummaryInline } from "./PrizeBreakdown";
-import type { LobbyDeckOption } from "./TableLobbyView";
-import { TableDeckPicker } from "./TableDeckPicker";
 import {
   cardSourceLabel,
   limitedOwnershipLabel,
@@ -31,30 +29,24 @@ import * as s from "./join-table-dialog.css";
 export interface JoinTableConfirmPayload {
   ownedPacksToUse: number;
   ownedPackMix?: Record<string, number>;
-  deckRevisionId: string | null;
   poolId: string | null;
 }
 
-/** Open Play guests may take a seat without a deck and borrow one from the host. */
 export function JoinTableDialog({
   table,
   formatName,
   packs,
-  ownDecks,
   coinBalance = null,
   joining,
   onClose,
-  onOpenDecks,
   onConfirm,
 }: {
   table: TableSummary | null;
   formatName: string | null;
   packs: readonly LimitedPackOption[];
-  ownDecks: readonly LobbyDeckOption[];
   coinBalance?: number | null;
   joining: boolean;
   onClose: () => void;
-  onOpenDecks: (playMode: "open" | "collection") => void;
   onConfirm: (table: TableSummary, payload: JoinTableConfirmPayload) => void;
 }): ReactElement {
   const displayFormat = useFormatName(table, formatName);
@@ -164,20 +156,6 @@ export function JoinTableDialog({
     : 0;
   const nonPackCoins = Math.max(0, baseTotalCoins - guaranteedPackCoins);
 
-  const compatible = useEligibleDecks(table?.cardPoolId, ownDecks);
-  const validEligibleDecks = useMemo(() => {
-    if (!table || !isConstructed) return [];
-    const byFormat = table.formatId
-      ? compatible.filter((d) => d.formatId === table.formatId)
-      : compatible;
-    return byFormat.filter((d) => !d.hasIssues);
-  }, [isConstructed, compatible, table]);
-
-  const [chosenDeck, setChosenDeck] = useState<string | null>(null);
-  const deckRevisionId =
-    validEligibleDecks.find((d) => d.revisionId === chosenDeck)?.revisionId ??
-    validEligibleDecks[0]?.revisionId ??
-    null;
   const [ownedPacksToUse, setOwnedPacksToUse] = useState(0);
   const [ownedMixMap, setOwnedMixMap] = useState<Record<string, number>>({});
 
@@ -186,7 +164,6 @@ export function JoinTableDialog({
     if (!table) return;
     setOwnedPacksToUse(0);
     setOwnedMixMap({});
-    setChosenDeck(null);
   }, [table?.id]);
 
   const clampedOwnedMix = useMemo(() => {
@@ -214,14 +191,12 @@ export function JoinTableDialog({
     : clampedOwnedPacks * unitPackCoins;
   const netCoinsDue = Math.max(0, baseTotalCoins - packSubsidyCoins);
 
-  const missingValidDeck =
-    table?.playMode === "collection" && isConstructed && !deckRevisionId;
   const isFull = Boolean(table && table.filledSeats >= table.targetSeats);
   const insufficientCoins =
     typeof coinBalance === "number" &&
     netCoinsDue > 0 &&
     coinBalance < netCoinsDue;
-  const canConfirm = !missingValidDeck && !insufficientCoins && !isFull;
+  const canConfirm = !insufficientCoins && !isFull;
 
   const ownership =
     table && !isConstructed
@@ -268,7 +243,6 @@ export function JoinTableDialog({
       ...(clampedOwnedMix && Object.keys(clampedOwnedMix).length > 0
         ? { ownedPackMix: clampedOwnedMix }
         : {}),
-      deckRevisionId,
       poolId: isMultiPack ? null : (matchedPack?.poolId ?? null),
     });
   }
@@ -306,45 +280,31 @@ export function JoinTableDialog({
             )}
           </div>
           <div className={s.footerActions}>
-            {missingValidDeck && table ? (
-              <ActionButton
-                treatment="form"
-                emphasis="primary"
-                onClick={() => {
-                  onClose();
-                  onOpenDecks(table.playMode);
-                }}
-              >
-                Open Decks
-              </ActionButton>
-            ) : (
-              <ActionButton
-                treatment="compact-form"
-                disabled={joining}
-                onClick={onClose}
-              >
-                Cancel
-              </ActionButton>
-            )}
-            {!missingValidDeck && (
-              <ActionButton
-                emphasis="primary"
-                treatment="form"
-                pending={joining}
-                pendingPlacement="center"
-                disabled={!canConfirm}
-                onClick={handleConfirm}
-              >
-                <span>
-                  {isFull
-                    ? "Table full"
-                    : netCoinsDue > 0
-                      ? "Pay & Join"
-                      : "Join table"}
-                </span>
-                {canConfirm && <ArrowRight size={15} aria-hidden="true" />}
-              </ActionButton>
-            )}
+            <ActionButton
+              treatment="compact-form"
+              disabled={joining}
+              onClick={onClose}
+            >
+              Cancel
+            </ActionButton>
+
+            <ActionButton
+              emphasis="primary"
+              treatment="form"
+              pending={joining}
+              pendingPlacement="center"
+              disabled={!canConfirm}
+              onClick={handleConfirm}
+            >
+              <span>
+                {isFull
+                  ? "Table full"
+                  : netCoinsDue > 0
+                    ? "Pay & Join"
+                    : "Join table"}
+              </span>
+              {canConfirm && <ArrowRight size={15} aria-hidden="true" />}
+            </ActionButton>
           </div>
         </div>
       }
@@ -352,15 +312,6 @@ export function JoinTableDialog({
       {table && (
         <div className={s.body}>
           <p className={s.subtitle}>{metaParts.join(" · ")}</p>
-          {deckRevisionId && (
-            <TableDeckPicker
-              decks={validEligibleDecks}
-              value={deckRevisionId}
-              disabled={joining}
-              onChange={setChosenDeck}
-            />
-          )}
-
           {(showEntry || hasPrizes) && (
             <div className={s.summaryGroup}>
               {showEntry && (
@@ -569,21 +520,6 @@ export function JoinTableDialog({
                 </div>
               )}
             </>
-          )}
-
-          {missingValidDeck && (
-            <div className={s.deckError} role="alert">
-              <CircleAlert
-                size={16}
-                className={s.deckErrorIcon}
-                aria-hidden="true"
-              />
-              <p className={s.deckErrorTitle}>
-                {displayFormat
-                  ? `No eligible ${displayFormat} deck`
-                  : "No eligible deck"}
-              </p>
-            </div>
           )}
         </div>
       )}

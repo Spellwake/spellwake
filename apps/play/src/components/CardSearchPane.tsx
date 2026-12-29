@@ -296,11 +296,12 @@ export function CardSearchPane<T extends CardSearchItem>({
         {onResetFilters && (() => {
           const hasActiveFilters = Boolean(
             query ||
-              (filters &&
-                (filters.color !== "All" ||
-                  filters.type !== "All" ||
-                  filters.mana?.value !== "MV")),
+            (filters &&
+              (filters.color !== "All" ||
+                filters.type !== "All" ||
+                (filters.mana && filters.mana.value !== "MV"))),
           );
+          if (!hasActiveFilters) return null;
           return (
             <div className={boardStyle.searchTools}>
               <span>

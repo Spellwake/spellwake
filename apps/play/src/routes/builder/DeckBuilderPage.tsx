@@ -1,10 +1,10 @@
-import { useDeckFormatControl, useOutsidePool } from "../pools/CardPools";
+import { OpenFormatSelector, useOutsidePool } from "../pools/CardPools";
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { useNavigate } from "react-router-dom";
 import type { DeckView, Density } from "../../components/builder/DeckBoard";
 import { useDeckHistory } from "../../components/builder/use-deck-history";
 import * as boardStyle from "../../components/builder/deck-board.css";
-import { Circle, Gauge, RotateCcw, RotateCw } from "@spellwake/ui/icons";
+import { Circle, Gauge } from "@spellwake/ui/icons";
 import {
   ActionButton,
   EmptyState,
@@ -233,8 +233,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
     faceCard: deck.faceCard,
     facePrintingId: deck.facePrintingId ?? null,
   }));
-  const { draft, setDraft, canUndo, canRedo, travel, reconcile } =
-    useDeckHistory(saved);
+  const { draft, setDraft, travel, reconcile } = useDeckHistory(saved);
   const [density, setDensity] = useState<Density>("Standard");
   const [mana, setMana] = useState("MV");
   const [markedIds, mark] = useState<string[] | null>(null);
@@ -626,6 +625,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
       const existing = prev[deck.id];
       if (
         existing &&
+        existing.revisionId === deck.revisionId &&
         existing.formatId === format.id &&
         existing.issues.length === nextIssues.length &&
         existing.issues.every((item, idx) => item === nextIssues[idx])
@@ -634,11 +634,16 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
       }
       return {
         ...prev,
-        [deck.id]: { formatId: format.id, issues: nextIssues },
+        [deck.id]: {
+          formatId: format.id,
+          revisionId: deck.revisionId ?? null,
+          issues: nextIssues,
+        },
       };
     });
   }, [
     deck.id,
+    deck.revisionId,
     isDirty,
     hasAutoTrimmed,
     format.id,
@@ -1666,23 +1671,31 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
 
   usePageTitle(draft.name.trim() || (deck.id === "new" ? "New Deck" : null));
 
-  const customFormat = useDeckFormatControl({
-    formats: source.formats,
-    baseId: format.id,
-    value: poolId,
-    onChange: (formatId, pool) => {
-      setDraft((current) => ({ ...current, formatId, poolId: pool?.id ?? null }));
-    },
-  }, deck.mode === "open");
   const formatControl = (
     <span className={s.formatBox}>
-      {deck.mode === "open" ? customFormat.field : (
+      {deck.mode === "open" ? (
+        <OpenFormatSelector
+          compact
+          formats={source.formats}
+          baseId={format.id}
+          value={poolId}
+          onChange={(formatId, pool) =>
+            setDraft((current) => ({
+              ...current,
+              formatId,
+              poolId: pool?.id ?? null,
+            }))
+          }
+        />
+      ) : (
         <FormatSelector
           formats={source.formats}
           scope="constructed"
           size="compact"
           value={format.id}
-          onValueChange={(formatId) => setDraft((current) => ({ ...current, formatId }))}
+          onValueChange={(formatId) =>
+            setDraft((current) => ({ ...current, formatId }))
+          }
         />
       )}
     </span>
@@ -1847,44 +1860,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
             })()}
         </>
       }
-      compactMenuCommands={[
-        {
-          id: "undo",
-          label: "Undo",
-          disabled: !canUndo,
-          leading: <RotateCcw />,
-        },
-        {
-          id: "redo",
-          label: "Redo",
-          disabled: !canRedo,
-          leading: <RotateCw />,
-        },
-      ]}
-      onCompactMenuCommand={(id) => {
-        if (id === "undo" || id === "redo") changeHistory(id);
-      }}
-      wideHeaderControls={
-        <>
-          <ActionButton
-            treatment="compact-form"
-            className={s.iconOnly}
-            icon={<RotateCcw />}
-            aria-label="Undo"
-            disabled={!canUndo}
-            onClick={() => changeHistory("undo")}
-          />
-          <ActionButton
-            treatment="compact-form"
-            className={s.iconOnly}
-            icon={<RotateCw />}
-            aria-label="Redo"
-            disabled={!canRedo}
-            onClick={() => changeHistory("redo")}
-          />
-          {!isCompact && formatControl}
-        </>
-      }
+      wideHeaderControls={!isCompact && formatControl}
       appearance={draft.appearance}
       appearanceOptions={source.appearanceOptions}
       onAppearanceChange={(appearance) =>
@@ -1918,6 +1894,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
           name: draft.name,
           format: format.name,
           formatId: format.id,
+          ...(poolId ? { cardPoolId: poolId } : {}),
           ...(faceCard
             ? {
                 faceCard: {
@@ -1938,15 +1915,12 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
       onPaneChange={setPane}
       onModalOpenChange={setIsShellModalOpen}
       extraDialogs={
-        <>
-          {customFormat.dialogs}
           <CardZoomOverlay
             card={promotedZoom?.card ?? null}
             origin={null}
             sourceElement={promotedZoom?.sourceElement ?? null}
             onClose={() => setPromotedZoom(null)}
           />
-        </>
       }
     >
       <div ref={inspectorContainerRef} style={{ display: "contents" }}>

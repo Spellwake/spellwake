@@ -38,6 +38,16 @@ export const filterSelect = style({
   },
 });
 
+export const formatSelect = style([
+  filterSelect,
+  {
+    width: t.size.toolbarSelectLg,
+    selectors: {
+      [phone]: { flex: "1 1 210px", minWidth: 0, width: "auto" },
+    },
+  },
+]);
+
 export const toolbarSpacer = style({
   flex: "1 1 auto",
   selectors: {

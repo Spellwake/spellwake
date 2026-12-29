@@ -128,6 +128,7 @@ BEGIN
       WHERE jsonb_typeof(e) <> 'string') OR NOT (r->'rarities' <@ '["common","uncommon","rare","mythic"]'::jsonb)
       THEN RAISE invalid_parameter_value; END IF;
    IF r ? 'basicLands' AND jsonb_typeof(r->'basicLands') <> 'boolean' THEN RAISE invalid_parameter_value; END IF;
+   IF nullif(r->>'baseFormatId','') IS NULL THEN RAISE invalid_parameter_value; END IF;
    IF r ? 'baseFormatId' THEN
      SELECT jsonb_set(r,'{baseName}',to_jsonb(f.name)) INTO r FROM app.format f
        WHERE f.id=(r->>'baseFormatId')::uuid AND f.key NOT IN ('draft','sealed');
@@ -144,11 +145,17 @@ BEGIN
    SELECT n INTO missing FROM unnest(bans||allowed) n WHERE NOT EXISTS(SELECT FROM app.card_definition d WHERE lower(d.name)=n) LIMIT 1;
    IF FOUND THEN RETURN jsonb_build_object('status','fail','data',jsonb_build_object('pool','Unknown card '||missing)); END IF;
    -- All filters apply to one printing. Any qualifying printing admits the
-   -- definition. Explicit bans win. Format legality still applies separately.
+   -- definition. Exclude known base bans before counting or ranking search hits.
    SELECT ARRAY(
     SELECT DISTINCT d.id FROM app.card_definition d
     JOIN app.printing p ON p.definition_id=d.id JOIN app.card_set s ON s.id=p.set_id
     WHERE d.stage2_playable IS DISTINCT FROM false AND NOT app.is_excluded_non_product_set(s.code,s.name)
+      AND NOT EXISTS (
+        SELECT FROM app.card_legality cl
+        WHERE cl.definition_id=d.id AND cl.format_id=(r->>'baseFormatId')::uuid
+          AND cl.legality_revision_id=(SELECT id FROM app.legality_revision ORDER BY effective_at DESC, imported_at DESC LIMIT 1)
+          AND cl.status NOT IN ('legal','restricted')
+      )
       AND NOT (lower(d.name)=ANY(bans)) AND (
       lower(d.name)=ANY(allowed) OR
       -- Spellwake's six unlimited basics bypass set, date and rarity restrictions.
@@ -214,7 +221,7 @@ BEGIN
  src := replace(src,'  INSERT INTO app.event (',$s$
   IF p_params->>'cardPoolId' IS NOT NULL AND (
     v_play_mode <> 'open' OR v_card_source <> 'constructed' OR v_allow_custom OR
-    NOT EXISTS(SELECT FROM app.card_pool_revision WHERE id=(p_params->>'cardPoolId')::uuid AND (rules->>'baseFormatId' IS NULL OR (rules->>'baseFormatId')::uuid=v_format_id))) THEN
+    NOT EXISTS(SELECT FROM app.card_pool_revision WHERE id=(p_params->>'cardPoolId')::uuid AND (rules->>'baseFormatId')::uuid=v_format_id)) THEN
     RETURN jsonb_build_object('status','fail','data',jsonb_build_object('pool','Select an available Open Play format.'));
   END IF;
   INSERT INTO app.event ($s$);
@@ -251,13 +258,14 @@ END $patch$;
 ALTER TABLE app.deck ADD COLUMN card_pool_revision_id uuid REFERENCES app.card_pool_revision(id),
   ADD CONSTRAINT deck_pool_open CHECK (card_pool_revision_id IS NULL OR mode='open');
 GRANT SELECT(card_pool_revision_id) ON app.deck TO authenticated;
-CREATE FUNCTION app.deck_pool_info(p_revision uuid) RETURNS jsonb
+CREATE FUNCTION app.deck_pool_info(p_revision uuid, p_deck uuid) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
- SELECT jsonb_build_object('id',id,'name',name) FROM app.card_pool_revision
- WHERE id=p_revision AND app.current_account_id() IS NOT NULL
+ SELECT jsonb_build_object('id',p.id,'name',p.name,'eligible',app.pool_accepts(p.id,d.current_revision_id))
+ FROM app.card_pool_revision p JOIN app.deck d ON d.card_pool_revision_id=p.id
+ WHERE p.id=p_revision AND d.id=p_deck AND d.account_id=app.current_account_id()
 $$;
-REVOKE ALL ON FUNCTION app.deck_pool_info(uuid) FROM PUBLIC,anon;
-GRANT EXECUTE ON FUNCTION app.deck_pool_info(uuid) TO authenticated;
+REVOKE ALL ON FUNCTION app.deck_pool_info(uuid,uuid) FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION app.deck_pool_info(uuid,uuid) TO authenticated;
 
 -- Commands use the selected UUID in their existing request and receipt.
 -- Resolve it only after replay checks, inside the same write transaction.
@@ -296,8 +304,9 @@ BEGIN
  EXECUTE src;
  FOREACH f IN ARRAY ARRAY['app.read_my_deck(uuid)'::regprocedure,'app.read_my_deck_library(uuid,integer)'::regprocedure] LOOP
    src:=replace(pg_get_functiondef(f),$s$'currentRevisionId', d.current_revision_id,$s$,
-     $s$'currentRevisionId', d.current_revision_id,
-      'cardPool', CASE WHEN d.card_pool_revision_id IS NOT NULL THEN app.deck_pool_info(d.card_pool_revision_id) END,$s$);
+     $s$'currentRevisionId', d.current_revision_id) ||
+      CASE WHEN d.card_pool_revision_id IS NOT NULL THEN jsonb_build_object('cardPool',app.deck_pool_info(d.card_pool_revision_id,d.id)) ELSE '{}'::jsonb END ||
+      jsonb_build_object($s$);
    IF position('app.deck_pool_info' in src)=0 THEN RAISE EXCEPTION 'deck read shape changed'; END IF;
    EXECUTE src;
  END LOOP;

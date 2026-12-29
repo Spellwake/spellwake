@@ -38,6 +38,7 @@ export const destinations: readonly Destination[] = [
     icon: <Swords />,
     sections: [
       { path: "/open-play/decks", label: "Decks", icon: <DecksIcon /> },
+      { path: "/open-play/formats", label: "Formats", icon: <Scale /> },
       { path: "/open-play/cubes", label: "Cubes", icon: <CubesIcon /> },
       {
         path: "/open-play/custom-cards",

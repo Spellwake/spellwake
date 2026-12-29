@@ -589,7 +589,7 @@ export const deckSummarySchema = z.strictObject({
   mode: z.enum(["open", "collection"]),
   currentRevisionId: identifierSchema.nullable(),
   format: deckFormatSchema,
-  cardPool: z.strictObject({ id: identifierSchema, name: z.string() }).nullish(),
+  cardPool: z.strictObject({ id: identifierSchema, eligible: z.boolean().optional(), name: z.string() }).nullish(),
   appearance: appearanceSchema,
   /**
    * The card shown on the deck box, supporting both official Scryfall art and

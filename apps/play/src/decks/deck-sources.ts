@@ -140,6 +140,7 @@ export type DeckBuilderSource =
       /** The deck as last saved. A new object each time a save lands. */
       deck: {
         id: string;
+        revisionId?: string | null;
         name: string;
         formatId: string;
         poolId?: string | null;

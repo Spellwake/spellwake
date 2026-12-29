@@ -302,26 +302,30 @@ globalStyle(`img.${sky}`, {
   objectFit: "cover",
 });
 
-export const selector = style({
-  display: "grid",
-  gridTemplateColumns: "minmax(0,1fr) auto",
-  alignItems: "center",
-  gap: 4,
+export const tileButton = style({
+  width: "100%",
+  cursor: "pointer",
+  border: 0,
+  padding: 0,
+  background: "transparent",
+  color: t.ink.primary,
+  borderRadius: 12,
+  ":focus-visible": { outline: "2px solid " + t.color.focus },
 });
-export const icon = style({
+export const tileArt = style({
   display: "grid",
   placeItems: "center",
-  border: 0,
-  borderRadius: 6,
-  background: "transparent",
-  color: t.ink.secondary,
-  cursor: "pointer",
-  width: 28,
-  height: 28,
-  padding: 0,
-  ":hover": { background: "rgba(255,255,255,0.08)", color: t.ink.gold },
+  width: "100%",
+  paddingBlock: 12,
 });
-
+globalStyle(`${tileArt} ${fan}`, {
+  width: "40%",
+  maxWidth: 132,
+  transition: "transform 180ms ease",
+});
+globalStyle(`${tileButton}:is(:hover,:focus-visible) ${fan}`, {
+  transform: "translateY(-5px)",
+});
 const narrowHeader = "(max-width: 600px)";
 export const formatCode = style({
   width: "236px",
@@ -339,3 +343,50 @@ globalStyle(`${dialog} > header > div:has(> ${formatCode})`, {
 globalStyle(`${dialog} > header, ${dialog} > footer`, {
   borderImage: dividerTokens.cutX + " 1",
 });
+
+globalStyle('section[aria-label="Formats"] article h2', {
+  whiteSpace: "normal",
+  overflowWrap: "anywhere",
+  lineHeight: 1.18,
+});
+globalStyle(
+  'section[aria-label="Formats"] article:has(' +
+    tileButton +
+    ") > div:last-child",
+  { paddingInline: 6, gap: 8, alignItems: "center" },
+);
+globalStyle(
+  'section[aria-label="Formats"] article:has(' +
+    tileButton +
+    ") > div:last-child p",
+  { fontSize: t.type.sm },
+);
+
+globalStyle(
+  ':root[data-device="phone"] section[aria-label="Formats"] article:has(' +
+    tileButton +
+    ") > div:last-child",
+  {
+    flexDirection: "column",
+    alignItems: "center",
+    textAlign: "center",
+    gap: 12,
+  },
+);
+globalStyle(
+  ':root[data-device="phone"] section[aria-label="Formats"] article h2',
+  { fontSize: t.type.lg },
+);
+globalStyle(
+  ':root[data-device="phone"] section[aria-label="Formats"] article:has(' +
+    tileButton +
+    ") > div:last-child button",
+  {
+    width: "auto",
+    height: "max(44px, 40PX)",
+    paddingInline: 18,
+    fontSize: t.type.sm,
+    gap: 6,
+    borderRadius: 24,
+  },
+);

@@ -83,15 +83,6 @@ export function DisplayMenu({
   const sizes: Density[] = ["Compact", "Standard", "Large"];
   return (
     <div className={b.displayTools}>
-      <ActionButton
-        treatment="compact-form"
-        className={s.iconOnly}
-        aria-label="Select multiple"
-        title="Select multiple"
-        icon={<CheckToSlot />}
-        disabled={!groups.some((g) => g.entries.some((e) => !e.hideStepper))}
-        onClick={() => board.mark([])}
-      />
       <ActionMenu
         heading="Display density"
         label="Deck display"
@@ -448,7 +439,7 @@ export function DeckBoard<T extends BuilderListItem>({
             </span>
             <span className={b.cost}>
               {entry.invalidMark ?? entry.statusMark}
-              <CardCostPips cost={entry.cost} />
+              {entry.cost?.length ? <CardCostPips cost={entry.cost} /> : null}
             </span>
           </>
         ) : (

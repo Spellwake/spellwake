@@ -60,6 +60,9 @@ const StandingsRoute = lazy(() =>
 const MilestonesPage = lazy(() =>
   routeLoaders.milestones().then((m) => ({ default: m.MilestonesPage })),
 );
+const FormatsPage = lazy(() =>
+  routeLoaders.formats().then((m) => ({ default: m.FormatsPage })),
+);
 const CubeShelfRoute = lazy(() =>
   routeLoaders.cubesShelf().then((m) => ({ default: m.CubeShelfRoute })),
 );
@@ -149,7 +152,10 @@ const router = createBrowserRouter(
       children: [
         webHost && standalone()
           ? { index: true, handle: entry, element: gated(<InstalledHome />) }
-          : { index: true, element: <Navigate to="/collection/decks" replace /> },
+          : {
+              index: true,
+              element: <Navigate to="/collection/decks" replace />,
+            },
         {
           path: "open-play",
           element: <Navigate to="/open-play/decks" replace />,
@@ -157,6 +163,10 @@ const router = createBrowserRouter(
         {
           path: "open-play/decks",
           element: gated(<DeckShelfRoute mode="open" />),
+        },
+        {
+          path: "open-play/formats",
+          element: gated(<FormatsPage />),
         },
         {
           path: "open-play/cubes",

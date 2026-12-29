@@ -165,28 +165,6 @@ export const remainderCoin = style({
   },
 });
 
-export const deckError = style({
-  display: "flex",
-  alignItems: "flex-start",
-  gap: "10px",
-  padding: "11px 12px",
-  borderRadius: t.radius.md,
-  backgroundColor: t.status.dangerFill,
-  border: `1px solid ${t.status.dangerBorder}`,
-  color: t.status.dangerInk,
-});
-
-export const deckErrorIcon = style({
-  flexShrink: 0,
-  marginTop: "2px",
-});
-
-export const deckErrorTitle = style({
-  margin: "0 0 2px",
-  font: `600 ${t.type.xs}/1.3 ${t.font.face}`,
-  color: t.status.dangerInk,
-});
-
 export const footerBar = style({
   display: "flex",
   alignItems: "center",

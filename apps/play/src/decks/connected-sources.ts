@@ -275,12 +275,20 @@ export function useConnectedDeckShelf(mode: PlayMode): DeckShelfSource {
     () =>
       modeDecks.map((deck) => {
         const cached = issuesCache[deck.id];
+        const baseIssues = !deck.currentRevisionId
+          ? ["Empty deck."]
+          : cached &&
+              cached.revisionId === deck.currentRevisionId &&
+              cached.formatId === deck.format.id
+            ? cached.issues
+            : [];
         const issues =
-          !deck.currentRevisionId
-            ? ["Empty deck."]
-            : cached && cached.formatId === deck.format.id
-              ? cached.issues
-              : [];
+          deck.cardPool?.eligible === false
+            ? [
+                ...baseIssues,
+                "Contains cards outside " + deck.cardPool.name + ".",
+              ]
+            : baseIssues;
         return {
           id: deck.id,
           name: deck.name,
@@ -440,7 +448,10 @@ export function useConnectedDeckShelf(mode: PlayMode): DeckShelfSource {
                   (f) => f.name.toLowerCase() === deckMeta.format!.toLowerCase(),
                 )
               : undefined;
-        if (formatFromMeta) {
+        const importedPool =
+          mode === "open" && !options?.explicitFormat && deckMeta?.cardPoolId;
+        if (importedPool) resolvedFormatId = importedPool;
+        else if (formatFromMeta) {
           resolvedFormatId = formatFromMeta.id;
         }
         const metaByDef = new Map<string, BuilderCard>();
@@ -456,7 +467,11 @@ export function useConnectedDeckShelf(mode: PlayMode): DeckShelfSource {
               for (const meta of metaRes.data.definitions) {
                 metaByDef.set(meta.definitionId, builderCardFromMetadata(meta));
               }
-              if (!options?.explicitFormat && !formatFromMeta) {
+              if (
+                !options?.explicitFormat &&
+                !formatFromMeta &&
+                !importedPool
+              ) {
                 const inferred = inferDeckFormat({
                   entries: entriesToImport,
                   formats,
@@ -1595,6 +1610,7 @@ export function useConnectedDeckBuilder(
     status: "ready",
     deck: {
       id: opened.deck.id,
+      revisionId: opened.deck.currentRevisionId,
       name: opened.deck.name,
       formatId: opened.deck.format.id,
       poolId: opened.deck.cardPool?.id ?? null,

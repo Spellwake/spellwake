@@ -8,7 +8,7 @@ DO $test$
 DECLARE
  deck_id uuid; held jsonb; friend uuid:=gen_random_uuid(); friend_subject uuid:=gen_random_uuid();
  actor uuid:=gen_random_uuid(); subject uuid:=gen_random_uuid();
- oldset uuid; newset uuid; card uuid; other uuid; pool uuid;
+ legality_id uuid; origin_kind text; seat uuid; legalrev uuid; oldset uuid; newset uuid; card uuid; other uuid; pool uuid;
  cfg jsonb := '{"sets":["swpx","swpy"],"from":"","until":"2015-12-31","bans":[],"allow":[],"rarities":["common"],"noUB":true,"noCommander":true}';
  res jsonb; params jsonb; evt uuid; lib uuid; rev uuid;
 BEGIN
@@ -28,6 +28,20 @@ BEGIN
  (other,oldset,'pool-print-c','rare','nonfoil',false),
  (other,newset,'pool-print-d','common','nonfoil',false);
  cfg:=cfg||jsonb_build_object('baseFormatId',(SELECT id FROM app.format WHERE key='premodern' LIMIT 1),'basicLands',false);
+ BEGIN
+ -- Known bans apply before ranking or counting. An exception
+ -- in the custom rules cannot re-enable a card banned by the base format.
+ INSERT INTO app.legality_revision(source_ref,effective_at,imported_at)
+ VALUES('test-pool-legality',now(),now()) RETURNING id INTO legality_id;
+ INSERT INTO app.card_legality(definition_id,format_id,legality_revision_id,status)
+ VALUES(other,(cfg->>'baseFormatId')::uuid,legality_id,'banned'),
+       (card,(cfg->>'baseFormatId')::uuid,legality_id,'legal');
+ res:=app.card_pools(jsonb_build_object('action','preview','rules',cfg||'{"allow":["Pool Test Two"]}'));
+ IF res#>>'{data,count}' IS DISTINCT FROM '1' THEN RAISE EXCEPTION 'base ban ignored %',res; END IF;
+ RAISE SQLSTATE 'ZX004';
+ EXCEPTION WHEN SQLSTATE 'ZX004' THEN NULL;
+ END;
+ IF app.card_pools(jsonb_build_object('action','save','name','Baseless','rules',cfg-'baseFormatId'))->>'status'<>'fail' THEN RAISE EXCEPTION 'missing base'; END IF;
  res:=app.card_pools(jsonb_build_object('action','save','name','Historic commons','rules',cfg));
  pool:=(res#>>'{data,id}')::uuid;
  IF pool IS NULL OR (res#>>'{data,count}')::int<>1 OR NOT EXISTS(SELECT FROM app.card_pool_member WHERE revision_id=pool AND definition_id=card) THEN RAISE EXCEPTION 'wrong pool %',res; END IF;
@@ -105,6 +119,78 @@ BEGIN
    RAISE EXCEPTION 'seat bypass';
  EXCEPTION WHEN check_violation THEN
    IF SQLERRM <> 'Deck contains cards outside this format' THEN RAISE; END IF;
+ END;
+ -- Check both Collection paths against the same lobby before the Open Play join.
+ FOREACH origin_kind IN ARRAY ARRAY['player','system_scheduled'] LOOP
+   BEGIN
+     UPDATE app.event SET play_mode='collection',card_pool_revision_id=NULL,
+       origin=origin_kind,host_account_id=CASE WHEN origin_kind='player' THEN actor END,
+       share_host_decks=false,allow_ai_bots=false,commander_bracket=3 WHERE id=evt;
+     PERFORM set_config('test.pool_actor',friend::text,true);
+     res:=app.join_event_lobby(evt);
+     IF res->>'status' IS DISTINCT FROM 'success' OR NOT EXISTS (
+       SELECT FROM app.event_participant WHERE event_id=evt AND account_id=friend AND deck_revision_id IS NULL
+     ) THEN RAISE EXCEPTION 'collection seat % %',origin_kind,res; END IF;
+     IF app.set_event_ready(evt,true)->>'status' IS DISTINCT FROM 'fail' THEN RAISE EXCEPTION 'collection ready without deck'; END IF;
+     RAISE SQLSTATE 'ZX002';
+   EXCEPTION WHEN SQLSTATE 'ZX002' THEN NULL;
+   END;
+ END LOOP;
+ -- The guest has no decks. A stale client offering a deck must not select one.
+ PERFORM set_config('test.pool_actor',friend::text,true);
+ res:=app.read_event_invitation(evt,NULL);
+ IF res#>>'{event,card_pool_name}' IS DISTINCT FROM 'Historic commons' OR res#>>'{event,card_pool_revision_id}' IS DISTINCT FROM pool::text THEN RAISE EXCEPTION 'invitation %',res; END IF;
+ IF (SELECT app.lobby_bot_ready(e,NULL) FROM app.event e WHERE e.id=evt) THEN RAISE EXCEPTION 'no eligible bot deck'; END IF;
+ res:=app.join_event_lobby(evt,NULL,rev);
+ IF res->>'status' IS DISTINCT FROM 'success' THEN RAISE EXCEPTION 'guest join %',res; END IF;
+ seat:=(res#>>'{data,participantId}')::uuid;
+ IF NOT EXISTS(SELECT FROM app.event_participant WHERE id=seat AND deck_revision_id IS NULL AND NOT is_ready) THEN RAISE EXCEPTION 'unexpected auto selection'; END IF;
+ IF app.set_event_ready(evt,true)->>'status' IS DISTINCT FROM 'fail' THEN RAISE EXCEPTION 'ready without a deck'; END IF;
+ PERFORM set_config('test.pool_actor',actor::text,true);
+ BEGIN
+   INSERT INTO app.event_lent_deck(event_id,participant_id,host_account_id,deck_id,deck_revision_id) VALUES(evt,seat,actor,lib,rev);
+   RAISE EXCEPTION 'bad loan';
+ EXCEPTION WHEN check_violation THEN IF SQLERRM <> 'Deck contains cards outside this format' THEN RAISE; END IF;
+ END;
+ INSERT INTO app.deck_revision(deck_id,revision_number,created_at) VALUES(lib,2,now()) RETURNING id INTO legalrev;
+ INSERT INTO app.deck_entry(revision_id,definition_id,section,quantity) VALUES(legalrev,card,'main',60);
+ UPDATE app.deck_revision SET sealed_at=now() WHERE id=legalrev;
+ res:=app.select_event_deck(evt,legalrev);
+ IF res->>'status' IS DISTINCT FROM 'success' THEN RAISE EXCEPTION 'host select %',res; END IF;
+ res:=app.set_event_ready(evt,true);
+ IF res->>'status' IS DISTINCT FROM 'success' THEN RAISE EXCEPTION 'host ready %',res; END IF;
+ PERFORM app.select_event_deck(evt,NULL);
+ IF EXISTS(SELECT FROM app.event_participant WHERE event_id=evt AND account_id=actor AND is_ready) THEN RAISE EXCEPTION 'ready after clearing'; END IF;
+ PERFORM app.select_event_deck(evt,legalrev);
+ PERFORM app.set_event_ready(evt,true);
+ INSERT INTO app.event_lent_deck(event_id,participant_id,host_account_id,deck_id,deck_revision_id) VALUES(evt,seat,actor,lib,legalrev);
+ IF NOT (SELECT app.lobby_bot_ready(e,seat) FROM app.event e WHERE e.id=evt) THEN RAISE EXCEPTION 'legal bot loan'; END IF;
+ PERFORM set_config('test.pool_actor',friend::text,true);
+ res:=app.select_event_deck(evt,legalrev);
+ IF res->>'status' IS DISTINCT FROM 'success' THEN RAISE EXCEPTION 'borrow %',res; END IF;
+ res:=app.set_event_ready(evt,true);
+ IF res->>'status' IS DISTINCT FROM 'success' THEN RAISE EXCEPTION 'guest ready %',res; END IF;
+ PERFORM set_config('test.pool_actor',actor::text,true);
+ res:=app.read_event_participant_handles(evt);
+ IF res#>>'{data,card_pool_name}' IS DISTINCT FROM 'Historic commons' THEN RAISE EXCEPTION 'event display %',res; END IF;
+ -- The identical two seats can prepare a full single match. Keep the
+ -- tournament fixture intact for the directory checks after this subtransaction.
+ BEGIN
+   UPDATE app.event SET target_seats=2,min_seats=2,tournament_structure='single_match',total_rounds=1,
+     countdown_ends_at=clock_timestamp()-interval '1 second' WHERE id=evt;
+   res:=app.start_event(evt);
+   IF res#>>'{data,state}' IS DISTINCT FROM 'preparing' THEN RAISE EXCEPTION 'single start %',res; END IF;
+   RAISE SQLSTATE 'ZX001';
+ EXCEPTION WHEN SQLSTATE 'ZX001' THEN NULL;
+ END;
+ BEGIN
+   UPDATE app.event SET target_seats=2,min_seats=2,countdown_ends_at=clock_timestamp()-interval '1 second' WHERE id=evt;
+   res:=app.start_event(evt);
+   IF res#>>'{data,state}' IS DISTINCT FROM 'running' THEN RAISE EXCEPTION 'Swiss launch %',res; END IF;
+   PERFORM app.generate_event_round_pairings(evt);
+   IF NOT EXISTS(SELECT FROM app.event_pairing WHERE event_id=evt AND NOT is_bye) THEN RAISE EXCEPTION 'no Swiss pairing'; END IF;
+   RAISE SQLSTATE 'ZX003';
+ EXCEPTION WHEN SQLSTATE 'ZX003' THEN NULL;
  END;
  res:=app.read_tables_directory('open',NULL,50);
  IF NOT (res#>'{data,events}' @> jsonb_build_array(jsonb_build_object('card_pool_revision_id',pool,'card_pool_name','Historic commons'))) THEN RAISE EXCEPTION 'directory %',res; END IF;

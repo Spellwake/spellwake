@@ -9,6 +9,7 @@ const DESTINATION_LABELS: Record<string, string> = {
 
 const SECTION_LABELS: Record<string, string> = {
   "/open-play/decks": "Decks",
+  "/open-play/formats": "Formats",
   "/open-play/cubes": "Cubes",
   "/open-play/custom-cards": "Custom Cards",
   "/open-play/tables": "Tables",
@@ -59,7 +60,7 @@ export function pageTitleFor(
     return formatPageTitle("Policy & Terms");
   }
 
-  let section: string | null = null;
+  let section: string | null;
   if (isUnavailable) {
     section = "Reconnecting";
   } else if (first === "sign-up") {

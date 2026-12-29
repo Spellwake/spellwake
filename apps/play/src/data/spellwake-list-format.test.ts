@@ -36,6 +36,15 @@ const accountDefaults: DefaultSelection = {
 };
 
 describe("spellwake list export/import format", () => {
+  test("Open Play exports retain the chosen format revision", () => {
+    const cardPoolId = "c3c9b755-a936-43ef-8d1c-c3a16807fb90";
+    const list = exportDeckText([], () => null, {
+      name: "Merfolk",
+      formatId: "commander",
+      cardPoolId,
+    });
+    expect(parseDeckMetadataHeader(list)?.cardPoolId).toBe(cardPoolId);
+  });
   test("deck export with metadata round-trips through parseDeckMetadataHeader and readDeckIntake", () => {
     const lines: DeckLine[] = [
       { id: "1", name: "Atraxa, Praetors' Voice", quantity: "1", section: "commander" },

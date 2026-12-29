@@ -361,7 +361,7 @@ pub(super) async fn detail(
             // Keep participants separate: dropped seats are filtered only in the lobby.
             let event_url = format!(
                 concat!(
-                    "/rest/v1/event?id=eq.{event_id}&select=id,origin,host_account_id,host_is_spectator,play_mode,visibility,title,flight_label,card_source,tournament_structure,table_profile_revision_id,table_profile:table_profile_revision_id(key),format_id,commander_bracket,card_pool_revision_id,cube_revision_id,cube_revision:cube_revision_id(card_count,cube:cube_id(name,is_commander_cube,default_pack_count,default_pack_size,default_picks_per_pass,min_deck_size,starting_life)),limited_ownership,pack_funding_mode,required_sealed_product_id,required_product:required_sealed_product_id(set_code,title,product_line,physical_model_kind,pack_equivalent_units,set:set_id(name)),required_product_qty,pack_mix,pack_mix_label,conspiracy_enabled,target_seats,min_seats,total_rounds,current_round,allow_ai_bots,allow_custom_cards,share_host_decks,planechase_enabled,range_of_influence,is_two_headed_giant,is_ranked,entry_product_unit_coins,prize_fee_per_player_coins,host_extra_fee_coins,system_entry_coins,system_burn_coins,system_house_bonus_coins,system_house_bonus_max_players,spectator_delay_seconds,organizer_zero_delay,state,starts_at,lobby_expires_at,countdown_ends_at,trophy_title,created_at,started_at,completed_at",
+                    "/rest/v1/event?id=eq.{event_id}&select=id,origin,host_account_id,host_is_spectator,play_mode,visibility,title,flight_label,card_source,tournament_structure,table_profile_revision_id,table_profile:table_profile_revision_id(key),format_id,commander_bracket,cube_revision_id,cube_revision:cube_revision_id(card_count,cube:cube_id(name,is_commander_cube,default_pack_count,default_pack_size,default_picks_per_pass,min_deck_size,starting_life)),limited_ownership,pack_funding_mode,required_sealed_product_id,required_product:required_sealed_product_id(set_code,title,product_line,physical_model_kind,pack_equivalent_units,set:set_id(name)),required_product_qty,pack_mix,pack_mix_label,conspiracy_enabled,target_seats,min_seats,total_rounds,current_round,allow_ai_bots,allow_custom_cards,share_host_decks,planechase_enabled,range_of_influence,is_two_headed_giant,is_ranked,entry_product_unit_coins,prize_fee_per_player_coins,host_extra_fee_coins,system_entry_coins,system_burn_coins,system_house_bonus_coins,system_house_bonus_max_players,spectator_delay_seconds,organizer_zero_delay,state,starts_at,lobby_expires_at,countdown_ends_at,trophy_title,created_at,started_at,completed_at",
                     ",prizes:event_prize_slot!event_id(id,event_id,target_rank,source_kind,asset_definition_id,sealed_product_id,quantity,awarded_participant_id,disposition,created_at,resolved_at,sealed_product:sealed_product_id(id,set_code,title,product_line,physical_model_kind,set:set_id(name)),asset_definition:asset_definition_id(id,kind,sealed_product:sealed_product_id(id,set_code,title,product_line,physical_model_kind,set:set_id(name)),printing:printing_id(id,finish,promo_types,frame_effects,border_color,full_art,square_corners,external_printing_ref,set:set_id(code,name),definition:definition_id(name))))",
                     ",messages:event_chat_message!event_id(id,sender_account_id,kind,body,created_at)",
                     "&prizes.order=target_rank.asc&messages.order=created_at.desc,id.desc&messages.limit=100",
@@ -515,6 +515,11 @@ pub(super) async fn detail(
             };
             // Enrich host & participant display handles while preserving blind-pod privacy.
             if let ApiResponse::Success { data: handle_data } = handle_resp {
+                for key in ["card_pool_revision_id", "card_pool_name"] {
+                    if let Some(value) = handle_data.get(key).filter(|v| v.is_string()) {
+                        event_row[key] = value.clone();
+                    }
+                }
                 if handle_data.get("botsOnline") == Some(&Value::Bool(false)) {
                     event_row["allow_ai_bots"] = Value::Bool(false);
                 }

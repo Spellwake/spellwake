@@ -105,6 +105,7 @@ export const routeLoaders = {
   market: loadWithRetry(() => import("../market/MarketRoutes")),
   league: loadWithRetry(() => import("../league/LeagueRoutes")),
   milestones: loadWithRetry(() => import("./league/MilestonesPage")),
+  formats: loadWithRetry(() => import("./pools/CardPools")),
   cubesShelf: loadWithRetry(() => import("./cubes/CubeShelfRoute")),
   cubesBuilder: loadWithRetry(() => import("./cubes/CubeBuilderRoute")),
   customCards: loadWithRetry(
@@ -149,6 +150,8 @@ export function preloadRouteChunk(path: string): void {
     warmChunk("milestones");
   } else if (clean.startsWith("/league")) {
     warmChunk("league");
+  } else if (clean === "/open-play/formats") {
+    warmChunk("formats");
   } else if (clean.startsWith("/cubes/")) {
     warmChunk("cubesBuilder");
   } else if (clean.includes("/cubes")) {

@@ -269,11 +269,13 @@ export function BuilderShell({
       }}
     >
       <TaskHeader
-        {...(backLabel ? { back: { label: backLabel, onActivate: onBack ?? leave } } : {})}
+        {...(backLabel
+          ? { back: { label: backLabel, onActivate: onBack ?? leave } }
+          : {})}
         title={name}
         {...(onRename ? { onRename } : {})}
       >
-        {headerPills}
+        {!(isCompact && compactHeader) && headerPills}
 
         <span className={s.wideOnly}>
           {wideHeaderControls}
@@ -303,7 +305,9 @@ export function BuilderShell({
           emphasis="primary"
           pending={isSaving}
           pendingPlacement="center"
-          disabled={canSave !== undefined ? !canSave || isSaving : !isDirty || isSaving}
+          disabled={
+            canSave !== undefined ? !canSave || isSaving : !isDirty || isSaving
+          }
           onClick={() => void onSave()}
         >
           {saveLabel}
@@ -340,7 +344,10 @@ export function BuilderShell({
         )}
       </TaskHeader>
       {isCompact && compactHeader && pane === "deck" && (
-        <div className={s.compactHeader}>{compactHeader}</div>
+        <div className={s.compactHeader}>
+          {compactHeader}
+          {headerPills}
+        </div>
       )}
 
       <div className={s.workbench}>
@@ -399,7 +406,9 @@ export function BuilderShell({
         <AppearanceDialog
           initial={appearance ?? EMPTY_BUILDER_APPEARANCE}
           optional={appearanceOptions.optional}
-          {...(showcaseCardFaceUrl !== undefined ? { showcaseCardFaceUrl } : {})}
+          {...(showcaseCardFaceUrl !== undefined
+            ? { showcaseCardFaceUrl }
+            : {})}
           onConfirm={(next) => {
             onAppearanceChange(next);
             return Promise.resolve(succeeded(undefined));

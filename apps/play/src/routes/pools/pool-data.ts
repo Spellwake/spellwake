@@ -95,7 +95,13 @@ export function useSavedFormats(enabled: boolean) {
   return result;
 }
 export function formatOptions(
-  pools: readonly { id: string; name: string; code?: string }[],
+  pools: readonly {
+    id: string;
+    name: string;
+    code?: string;
+    baseName?: string;
+    rules?: Rules;
+  }[],
   formats: readonly { name: string }[],
 ) {
   const names = new Set(formats.map((f) => f.name.toLowerCase()));
@@ -105,12 +111,24 @@ export function formatOptions(
     if (names.has(name)) duplicates.add(name);
     names.add(name);
   }
+  const suffix = (pool: (typeof pools)[number]) => {
+    const base = pool.baseName ?? pool.rules?.baseName;
+    return base &&
+      !pools.some(
+        (other) =>
+          other.id !== pool.id &&
+          other.name.toLowerCase() === pool.name.toLowerCase() &&
+          (other.baseName ?? other.rules?.baseName) === base,
+      )
+      ? base
+      : (pool.code ?? pool.id).slice(0, 6);
+  };
   return [...pools]
     .sort((a, b) => a.name.localeCompare(b.name))
     .map((p) => ({
       value: p.id,
       label: duplicates.has(p.name.toLowerCase())
-        ? p.name + " · " + (p.code ?? p.id).slice(0, 6)
+        ? p.name + " · " + suffix(p)
         : p.name,
     }));
 }
@@ -124,11 +142,17 @@ export function useEligibleDecks<T extends { revisionId: string }>(
     !!id,
     ["check", id, decks.map((d) => d.revisionId)],
   );
-  return useMemo(() => {
+  const compatible = useMemo(() => {
     if (!id) return decks;
     const eligible = new Set(result.data?.eligible);
     return decks.filter((d) => eligible.has(d.revisionId));
   }, [decks, id, result.data]);
+  return {
+    decks: compatible,
+    pending: !!id && result.isPending,
+    error: !!id && result.isError,
+    retry: result.refetch,
+  };
 }
 export function useOutsidePool(id: string | null, lines: readonly DeckLine[]) {
   const active = lines.filter((l) => l.section !== "considering");
@@ -146,7 +170,7 @@ export function useOutsidePool(id: string | null, lines: readonly DeckLine[]) {
     const issues: string[] = [];
     if (id) {
       if (result.isError) issues.push("Couldn’t verify format eligibility.");
-      else if (cards.length && !result.data) issues.push("Checking format…");
+      else if (cards.length && !result.data) return { issues, excluded };
       else
         for (const line of lines) {
           if (

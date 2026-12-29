@@ -165,6 +165,8 @@ impl TryFrom<String> for TerminalKind {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MatchSummary {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_format_name: Option<String>,
     #[serde(deserialize_with = "crate::identifiers::uuid")]
     pub id: Uuid,
     #[serde(deserialize_with = "crate::identifiers::uuid")]

@@ -93,13 +93,20 @@ export function DeckShelfPage({
   // An older revision can remain on a deck after its owner publishes an edit.
   const byRevision = new Map<
     string,
-    { id: string; name: string; code?: string; baseId: string }
+    {
+      id: string;
+      name: string;
+      code?: string;
+      baseId: string;
+      baseName?: string;
+    }
   >();
   for (const deck of shelf?.decks ?? []) {
     if (deck.cardPool && mode === "open")
       byRevision.set(deck.cardPool.id, {
         ...deck.cardPool,
         baseId: deck.format.id,
+        baseName: deck.format.name,
       });
   }
   for (const saved of pools) {
@@ -109,6 +116,7 @@ export function DeckShelfPage({
         name: saved.name,
         code: saved.code,
         baseId: saved.rules.baseFormatId,
+        ...(saved.rules.baseName ? { baseName: saved.rules.baseName } : {}),
       });
   }
   const pool = byRevision.get(formatName ?? "");

@@ -555,10 +555,18 @@ export function TablesBrowserPage({
 
   const formatOptions = useMemo<SelectOption[]>(() => {
     const seen = new Map<string, string>();
-    const custom = new Map<string, string>();
+    const custom = new Map<
+      string,
+      { id: string; name: string; baseName?: string }
+    >();
     for (const table of tables) {
       if (table.cardPoolId && table.cardPoolName) {
-        custom.set(table.cardPoolId, table.cardPoolName);
+        const baseName = table.formatId && formatNameById.get(table.formatId);
+        custom.set(table.cardPoolId, {
+          id: table.cardPoolId,
+          name: table.cardPoolName,
+          ...(baseName ? { baseName } : {}),
+        });
         continue;
       }
       if (table.formatId) {
@@ -572,7 +580,7 @@ export function TablesBrowserPage({
         .sort((a, b) => a[1].localeCompare(b[1]))
         .map(([value, label]) => formatOption(label, value)),
       ...customFormatOptions(
-        Array.from(custom, ([id, name]) => ({ id, name })),
+        Array.from(custom.values()),
         Array.from(seen.values(), (name) => ({ name })),
       ).map((choice, index) => ({ ...choice, dividerBefore: index === 0 })),
     ];
@@ -589,8 +597,12 @@ export function TablesBrowserPage({
       if (query.format !== "all" && (table.cardPoolName ? table.cardPoolId : table.formatId) !== query.format) return false;
       if (query.type !== "all" && table.cardSource !== query.type) return false;
       if (q) {
-        const fmt = (table.formatId ? formatNameById.get(table.formatId) : "") ?? "";
-        const hay = `${table.title} ${table.hostUsername} ${table.cardPoolName ?? ""} ${fmt} ${cardSourceLabel(table.cardSource)}`.toLowerCase();
+        const fmt =
+          table.cardPoolName ??
+          (table.formatId ? formatNameById.get(table.formatId) : "") ??
+          "";
+        const hay =
+          `${table.title} ${table.hostUsername} ${fmt} ${cardSourceLabel(table.cardSource)}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -723,7 +735,7 @@ export function TablesBrowserPage({
           />
         </div>
 
-        <div className={s.filterSelect}>
+        <div className={mode === "open" ? s.formatSelect : s.filterSelect}>
           <SelectMenu
             label="Format"
             searchable={isLongOptionList(formatOptions.length - 1)}

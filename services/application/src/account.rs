@@ -97,6 +97,8 @@ pub struct FormatSummary {
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SavedFormat {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub eligible: Option<bool>,
     #[serde(deserialize_with = "crate::identifiers::uuid")]
     pub id: Uuid,
     pub name: String,

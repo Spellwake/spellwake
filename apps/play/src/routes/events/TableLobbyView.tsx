@@ -288,7 +288,10 @@ export function TableLobbyView({
   onKickParticipant: (participantId: string) => void;
   onDesignateEmperor: (participantId: string) => void;
   onSwitchTeam: (participantId: string, nextTeam: string) => void;
-  onSetLentDecks: (participantId: string, deckIds: readonly string[]) => Promise<boolean>;
+  onSetLentDecks: (
+    participantId: string,
+    deckIds: readonly string[],
+  ) => Promise<boolean>;
   onSendMessage: (body: string) => Promise<boolean>;
 }): ReactElement {
   const isHost = table.isHost;
@@ -475,7 +478,14 @@ export function TableLobbyView({
       onStartRef.current();
     }, delayMs);
     return () => window.clearTimeout(timer);
-  }, [busyAction, countdownEndMs, isCountingDown, isHost, launchFailed, table.state]);
+  }, [
+    busyAction,
+    countdownEndMs,
+    isCountingDown,
+    isHost,
+    launchFailed,
+    table.state,
+  ]);
 
   useEffect(() => {
     if (
@@ -558,7 +568,8 @@ export function TableLobbyView({
 
   // Eligible decks for the local player: own format-matching decks + host-lent decks (Open Play)
   const displayFormat = useFormatName(table, formatName);
-  const compatible = useEligibleDecks(table.cardPoolId, ownDecks);
+  const eligibility = useEligibleDecks(table.cardPoolId, ownDecks);
+  const compatible = eligibility.decks;
   const eligibleDecks = useMemo<LobbyDeckOption[]>(() => {
     const ownFiltered = compatible.filter(
       (d) => !table.formatId || !d.formatId || d.formatId === table.formatId,
@@ -589,7 +600,8 @@ export function TableLobbyView({
     table.hostUsername,
   ]);
 
-  const retrying = table.state === "running" && launching && !table.activeMatchId;
+  const retrying =
+    table.state === "running" && launching && !table.activeMatchId;
   const cancelTable = isHost && !retrying;
   const isSpectatorViewer = !selfParticipant && !cancelTable;
   const reactionsController = useMessageReactions("event", {
@@ -607,17 +619,10 @@ export function TableLobbyView({
 
   const selectedDeckRevId = selfParticipant?.deckRevisionId ?? "";
 
-  // A deck chosen on the shelf can arrive on a later library page.
-  // If all pages have finished loading and the preferred deck is ineligible
-  // (for example, invalid or a different format), fall back to the first valid deck.
-  const preferredMatch = preferredDeckId
+  // Only the explicit Play action on a shelf deck supplies a preference.
+  const initialDeck = preferredDeckId
     ? eligibleDecks.find((d) => d.id === preferredDeckId && !d.hasIssues)
     : undefined;
-  const initialDeck =
-    preferredMatch ??
-    (!preferredDeckId || !findingDeck
-      ? eligibleDecks.find((d) => !d.hasIssues)
-      : undefined);
   const autoPickedDeckRef = useRef(false);
   useEffect(() => {
     if (
@@ -666,21 +671,35 @@ export function TableLobbyView({
     participants.every((seat) => seat.controllerKind === "ai");
   const selfIsReady = readyIntent ?? Boolean(selfParticipant?.isReady);
   const readinessBlocked = blocksReadiness(busyAction);
-  const autoDeck = !selectedDeckRevId && selfParticipant && (!autoPickedDeckRef.current || busyAction === "deck")
-    ? initialDeck : null;
-  const selectingDeck = !selectedDeckRevId && (findingDeck || Boolean(autoDeck));
-  const selectedDeck = autoDeck ?? eligibleDecks.find((d) => d.revisionId === selectedDeckRevId);
+  const autoDeck =
+    !selectedDeckRevId &&
+    selfParticipant &&
+    (!autoPickedDeckRef.current || busyAction === "deck")
+      ? initialDeck
+      : null;
+  const selectingDeck =
+    !selectedDeckRevId &&
+    (findingDeck || eligibility.pending || Boolean(autoDeck));
+  const selectedDeck =
+    autoDeck ?? eligibleDecks.find((d) => d.revisionId === selectedDeckRevId);
   const canReadySelf = Boolean(
     !teamIssue(table.tableProfileKey, participants) &&
     selfParticipant &&
-    (!isConstructed || (selectedDeckRevId && !selectedDeck?.hasIssues)),
+    (!isConstructed ||
+      (selectedDeckRevId &&
+        selectedDeck &&
+        !selectedDeck.hasIssues &&
+        !eligibility.error)),
   );
   const startsMs = table.startsAt ? Date.parse(table.startsAt) : null;
   const expiresMs = lobbyExpiryMs(table);
   const prizePoolCoins = totalPrizePoolCoins(table);
   const hasPrizes = prizeSlots.length > 0 || prizePoolCoins > 0;
 
-  const seenSenderNamesRef = useRef<{ tableId: string; names: Map<string, string> }>({
+  const seenSenderNamesRef = useRef<{
+    tableId: string;
+    names: Map<string, string>;
+  }>({
     tableId: table.id,
     names: new Map(),
   });
@@ -725,7 +744,12 @@ export function TableLobbyView({
     }
     // After a failed single-match launch only a bot's loan can be corrected.
     if (table.state !== "lobby") return cmds;
-    if (isHost && table.tableProfileKey === "emperor" && p.teamRef && !p.isEmperor) {
+    if (
+      isHost &&
+      table.tableProfileKey === "emperor" &&
+      p.teamRef &&
+      !p.isEmperor
+    ) {
       cmds.push({ id: "emperor", label: "Make Emperor" });
     }
     if (showBots && p.controllerKind === "ai") {
@@ -1005,7 +1029,9 @@ export function TableLobbyView({
     !launchFailed &&
     // After a reload the host may be the only actor who can resume an
     // interrupted opening. Never cover that action with an idle loader.
-    (busyAction === "start" || table.activeMatchId || (!isHost && table.state === "running"))
+    (busyAction === "start" ||
+      table.activeMatchId ||
+      (!isHost && table.state === "running"))
   ) {
     return (
       <>
@@ -1051,7 +1077,9 @@ export function TableLobbyView({
             <button
               type="button"
               className={c.back}
-              onClick={() => (isSpectatorViewer ? onLeave() : setConfirmExit(true))}
+              onClick={() =>
+                isSpectatorViewer ? onLeave() : setConfirmExit(true)
+              }
             >
               <ChevronLeft size={16} />
               {cancelTable ? "Cancel" : isSpectatorViewer ? "Back" : "Leave"}
@@ -1221,8 +1249,11 @@ export function TableLobbyView({
           else if (id === "kick") {
             if (p.controllerKind === "ai") onKickParticipant(p.id);
             else setKickTarget(p);
-          }
-          else if (id === "report" && p.controllerKind !== "ai" && p.accountId) {
+          } else if (
+            id === "report" &&
+            p.controllerKind !== "ai" &&
+            p.accountId
+          ) {
             setReportTarget({
               accountId: p.accountId,
               username: p.username,
@@ -1263,13 +1294,32 @@ export function TableLobbyView({
                 <DeckThumbnail deck={selectedDeck} className={c.deckStill} />
               )}
               <div className={c.deckChoice} title={selectedDeck?.name}>
-                <TableDeckPicker
-                  inLobby
-                  decks={eligibleDecks}
-                  value={selectedDeckRevId || autoDeck?.revisionId || ""}
-                  disabled={locked && !(retrying && isHost && table.playMode === "open" && !busyAction)}
-                  onChange={onSelectDeck}
-                />
+                {eligibility.error ? (
+                  <ActionButton
+                    treatment="compact-form"
+                    onClick={() => void eligibility.retry()}
+                  >
+                    Retry deck check
+                  </ActionButton>
+                ) : eligibility.pending ? (
+                  <span role="status">Checking decks…</span>
+                ) : (
+                  <TableDeckPicker
+                    inLobby
+                    decks={eligibleDecks}
+                    value={selectedDeckRevId || autoDeck?.revisionId || ""}
+                    disabled={
+                      locked &&
+                      !(
+                        retrying &&
+                        isHost &&
+                        table.playMode === "open" &&
+                        !busyAction
+                      )
+                    }
+                    onChange={onSelectDeck}
+                  />
+                )}
               </div>
             </div>
           </div>
@@ -1491,19 +1541,25 @@ export function TableLobbyView({
                       disabled={Boolean(busyAction)}
                       onClick={onStart}
                     >
-                      {busyAction === "start" ? "Starting…" : launchFailed ? "Retry start" : "Resume start"}
+                      {busyAction === "start"
+                        ? "Starting…"
+                        : launchFailed
+                          ? "Retry start"
+                          : "Resume start"}
                     </ActionButton>
-                    {launchFailed && table.state === "lobby" && (selfParticipant || hostStartsBotDuel) && (
-                      <ActionButton
-                        treatment="form"
-                        className={c.stop}
-                        disabled={readinessBlocked}
-                        onClick={() => onToggleReady(false)}
-                      >
-                        <span className={c.stopIcon} aria-hidden="true" />
-                        Stop
-                      </ActionButton>
-                    )}
+                    {launchFailed &&
+                      table.state === "lobby" &&
+                      (selfParticipant || hostStartsBotDuel) && (
+                        <ActionButton
+                          treatment="form"
+                          className={c.stop}
+                          disabled={readinessBlocked}
+                          onClick={() => onToggleReady(false)}
+                        >
+                          <span className={c.stopIcon} aria-hidden="true" />
+                          Stop
+                        </ActionButton>
+                      )}
                   </>
                 ) : (
                   <span className={s.footerSummary} role="status">
@@ -1539,9 +1595,7 @@ export function TableLobbyView({
                   treatment="form"
                   className={c.ready}
                   emphasis={selfIsReady ? "neutral" : "primary"}
-                  disabled={
-                    readinessBlocked || (!canReadySelf && !selfIsReady)
-                  }
+                  disabled={readinessBlocked || (!canReadySelf && !selfIsReady)}
                   onClick={() => onToggleReady(!selfIsReady)}
                 >
                   {selfIsReady ? "Unready" : "Ready"}
@@ -1710,30 +1764,30 @@ export function TableLobbyView({
                       ),
                   )
                   .map((msg): ConversationMessage => {
-                  const senderName =
-                    (msg.senderAccountId
-                      ? senderNameByAccountId.get(msg.senderAccountId)
-                      : null) ?? "";
-                  return {
-                    id: msg.id,
-                    kind: msg.kind === "system" ? "system" : "message",
-                    body: msg.body,
-                    createdAt: msg.createdAt,
-                    senderKey: msg.senderAccountId ?? msg.id,
-                    senderName,
-                    isMine: Boolean(
-                      selfAccountId && msg.senderAccountId === selfAccountId,
-                    ),
-                    ...(msg.kind !== "system"
-                      ? {
-                          reactions: reactionsController.resolveReactions(
-                            msg.id,
-                            msg.reactions,
-                          ),
-                        }
-                      : {}),
-                  };
-                })}
+                    const senderName =
+                      (msg.senderAccountId
+                        ? senderNameByAccountId.get(msg.senderAccountId)
+                        : null) ?? "";
+                    return {
+                      id: msg.id,
+                      kind: msg.kind === "system" ? "system" : "message",
+                      body: msg.body,
+                      createdAt: msg.createdAt,
+                      senderKey: msg.senderAccountId ?? msg.id,
+                      senderName,
+                      isMine: Boolean(
+                        selfAccountId && msg.senderAccountId === selfAccountId,
+                      ),
+                      ...(msg.kind !== "system"
+                        ? {
+                            reactions: reactionsController.resolveReactions(
+                              msg.id,
+                              msg.reactions,
+                            ),
+                          }
+                        : {}),
+                    };
+                  })}
                 empty={
                   <StageEmpty>
                     <EmptyState
@@ -2132,7 +2186,10 @@ export function TableLobbyView({
                   <div className={s.rulesRow}>
                     <dt className={s.rulesKey}>Structure</dt>
                     <dd className={s.rulesVal}>
-                      {structureLabel(table.tournamentStructure, table.totalRounds)}
+                      {structureLabel(
+                        table.tournamentStructure,
+                        table.totalRounds,
+                      )}
                     </dd>
                   </div>
                   {(table.planechaseEnabled ||
@@ -2160,14 +2217,18 @@ export function TableLobbyView({
         </aside>
       )}
 
-      {inviteOpen && isHost && !isSystemFlight && table.state === "lobby" && !isCountingDown && (
-        <TableInviteDialog
-          key={table.visibility}
-          table={table}
-          participants={participants}
-          onClose={() => setInviteOpen(false)}
-        />
-      )}
+      {inviteOpen &&
+        isHost &&
+        !isSystemFlight &&
+        table.state === "lobby" &&
+        !isCountingDown && (
+          <TableInviteDialog
+            key={table.visibility}
+            table={table}
+            participants={participants}
+            onClose={() => setInviteOpen(false)}
+          />
+        )}
 
       {lendTarget && (
         <LendDeckDialog
@@ -2176,7 +2237,10 @@ export function TableLobbyView({
           decks={lendable}
           lentIds={lentIdsByParticipant.get(lendTarget.id) ?? []}
           pending={busyAction === "lend"}
-          disabled={Boolean(busyAction) || (locked && !(launching && lendTarget.controllerKind === "ai"))}
+          disabled={
+            Boolean(busyAction) ||
+            (locked && !(launching && lendTarget.controllerKind === "ai"))
+          }
           onSave={(ids) => onSetLentDecks(lendTarget.id, ids)}
           onClose={() => setLendTarget(null)}
         />
@@ -2189,7 +2253,9 @@ export function TableLobbyView({
         description={
           cancelTable
             ? "All seated players return to Tables and any held entry fees or packs are released."
-            : retrying ? "You will drop from this event." : "Your seat opens up and any held entry fee or packs are released."
+            : retrying
+              ? "You will drop from this event."
+              : "Your seat opens up and any held entry fee or packs are released."
         }
         cancelLabel="Stay"
         confirmLabel={cancelTable ? "Cancel table" : "Leave table"}
@@ -2226,7 +2292,9 @@ export function TableLobbyView({
           eventId={table.id}
           recentMessageIds={recentReportMessageIds(
             messages,
-            (ev) => ev.kind === "message" && ev.senderAccountId === reportTarget.accountId,
+            (ev) =>
+              ev.kind === "message" &&
+              ev.senderAccountId === reportTarget.accountId,
           )}
           onClose={() => setReportTarget(null)}
         />
