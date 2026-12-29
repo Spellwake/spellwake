@@ -16,7 +16,7 @@
   "matchmaking": {
     "schemaVersion": 1,
     "label": "health-matchmaking",
-    "message": "pass \u00b7 90",
+    "message": "pass \u00b7 91",
     "color": "green",
     "isError": false
   },
@@ -30,7 +30,7 @@
   "market": {
     "schemaVersion": 1,
     "label": "health-market",
-    "message": "pass \u00b7 119",
+    "message": "pass \u00b7 121",
     "color": "green",
     "isError": false
   },
@@ -79,7 +79,7 @@
   "rendering": {
     "schemaVersion": 1,
     "label": "health-rendering",
-    "message": "pass \u00b7 3010",
+    "message": "pass \u00b7 3014",
     "color": "green",
     "isError": false
   },
