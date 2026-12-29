@@ -119,6 +119,7 @@ export type Sideboard = {
 
 export type MatchSource =
   | { status: SourceGap | "idle" }
+  | { status: "superseded"; gameId: string; matchId: string | null }
   | { status: "canceled"; onLeave: () => void }
   | {
       status: "opening";

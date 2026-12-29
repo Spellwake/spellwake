@@ -6,10 +6,12 @@ import base64
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from ci_fly_deploy import (
     build_deploy_command,
     configured_guest_paths,
+    main,
     materialize_preserved_files,
     select_preserved_raw_files,
     validate_guest_path,
@@ -17,6 +19,22 @@ from ci_fly_deploy import (
 
 
 class FlyDeployPreservationTests(unittest.TestCase):
+    @patch("ci_fly_deploy.list_machines", return_value=[])
+    @patch("ci_fly_deploy.subprocess.run")
+    def test_production_waits_for_new_capacity_before_cutover(self, run, _machines):
+        config = Path(__file__).resolve().parent.parent / "services/application/fly.toml"
+        run.return_value.returncode = 0
+        for app, extra, expected in (
+            ("spellwake-api", [], "bluegreen"),
+            ("spellwake-test", [], "rolling"),
+            ("spellwake-api", ["--strategy", "rolling"], "rolling"),
+        ):
+            with self.subTest(app=app, extra=extra):
+                args = ["--app", app, "--config", str(config), "--image", "example:tested", *extra]
+                self.assertEqual(main(args), 0)
+                cmd = run.call_args.args[0]
+                self.assertEqual(cmd[cmd.index("--strategy") + 1], expected)
+
     def test_reads_configured_guest_paths_from_repo_fly_toml(self) -> None:
         fly_toml = Path(__file__).resolve().parent.parent / "services" / "application" / "fly.toml"
         paths = configured_guest_paths(fly_toml)
