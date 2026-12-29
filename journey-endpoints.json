@@ -37,8 +37,8 @@
   "journey-live-staging-canary": {
     "schemaVersion": 1,
     "label": "journey-live-staging-canary",
-    "message": "pass \u00b7 6",
-    "color": "green",
-    "isError": false
+    "message": "fail \u00b7 1",
+    "color": "red",
+    "isError": true
   }
 }
