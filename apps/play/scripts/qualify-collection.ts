@@ -33,6 +33,7 @@ const TOKEN = makeUuid(23);
 const BOLT_PRINT = makeUuid(30);
 const GUIDE_PRINT = makeUuid(31);
 const GOBLINS = makeUuid(40);
+const IMPORTED_CUBE = makeUuid(41);
 const CLASSIC_BACK = makeUuid(53);
 const CLASSIC_SLEEVE = makeUuid(54);
 const IVORY_DICE = makeUuid(55);
@@ -228,6 +229,17 @@ await withPlayE2eRuntime(
       }
       if (method === "GET" && path === "/v1/social/threads") {
         return apiSuccess({ accountId: ACCOUNT, items: [], nextCursor: null });
+      }
+      if (method === "GET" && path === `/v1/cubes/${IMPORTED_CUBE}`) {
+        return apiSuccess({
+          cube: { id: IMPORTED_CUBE, mode: "collection", name: "Imported cube" },
+          revision: { card_count: 180 },
+          entries: [
+            { definition_id: BOLT, name: "Lightning Bolt", quantity: 90, tags: ["burn"] },
+            { definition_id: GUIDE, name: "Goblin Guide", printing_id: GUIDE_PRINT, quantity: 90 },
+          ],
+          customEntries: [],
+        });
       }
       if (method === "GET" && path === "/v1/inventory") {
         return apiSuccess({
@@ -481,6 +493,22 @@ await withPlayE2eRuntime(
 
       return apiError("No such route.", 404);
     };
+
+    await runtime.withAuthedPage(
+      { token: OWNER_TOKEN, subject: SUBJECT, answer },
+      async ({ page }) => {
+        await runtime.runCheck("inspecting an imported collection cube preserves the saved list", async () => {
+          await page.goto(`${runtime.origin}/cubes/${IMPORTED_CUBE}`);
+          await page.getByRole("button", { name: "Draft rules", exact: true }).click();
+          await page.getByRole("dialog", { name: "Draft rules" }).waitFor();
+          await page.keyboard.press("Escape");
+          await page.getByRole("tab", { name: "Main 180" }).waitFor({ timeout: 5000 });
+          await page.getByLabel(/Your collection is short 176 copies/).first().waitFor({ timeout: 5000 });
+          await page.getByRole("button", { name: "Cubes", exact: true }).click();
+          await page.waitForURL(`${runtime.origin}/collection/cubes`, { timeout: 5000 });
+        });
+      },
+    );
 
     // 1-2. Deck Builder save, format change, optimistic conflict refusal, and Create deck
     await runtime.withAuthedPage(

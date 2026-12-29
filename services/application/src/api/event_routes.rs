@@ -333,8 +333,16 @@ pub(super) async fn detail(
                 Ok(a) => a,
                 Err(response) => return response,
             };
+            // One RLS-scoped read for the event and its ordered child collections.
+            // Keep participants separate: dropped seats are filtered only in the lobby.
             let event_url = format!(
-                "/rest/v1/event?id=eq.{event_id}&select=id,origin,host_account_id,host_is_spectator,play_mode,visibility,title,flight_label,card_source,tournament_structure,table_profile_revision_id,table_profile:table_profile_revision_id(key),format_id,commander_bracket,cube_revision_id,cube_revision:cube_revision_id(card_count,cube:cube_id(name,is_commander_cube,default_pack_count,default_pack_size,default_picks_per_pass,min_deck_size,starting_life)),limited_ownership,pack_funding_mode,required_sealed_product_id,required_product:required_sealed_product_id(set_code,title,product_line,physical_model_kind,pack_equivalent_units,set:set_id(name)),required_product_qty,pack_mix,pack_mix_label,conspiracy_enabled,target_seats,min_seats,total_rounds,current_round,allow_ai_bots,allow_custom_cards,share_host_decks,planechase_enabled,range_of_influence,is_two_headed_giant,is_ranked,entry_product_unit_coins,prize_fee_per_player_coins,host_extra_fee_coins,system_entry_coins,system_burn_coins,system_house_bonus_coins,system_house_bonus_max_players,spectator_delay_seconds,organizer_zero_delay,state,starts_at,lobby_expires_at,countdown_ends_at,trophy_title,created_at,started_at,completed_at"
+                concat!(
+                    "/rest/v1/event?id=eq.{event_id}&select=id,origin,host_account_id,host_is_spectator,play_mode,visibility,title,flight_label,card_source,tournament_structure,table_profile_revision_id,table_profile:table_profile_revision_id(key),format_id,commander_bracket,cube_revision_id,cube_revision:cube_revision_id(card_count,cube:cube_id(name,is_commander_cube,default_pack_count,default_pack_size,default_picks_per_pass,min_deck_size,starting_life)),limited_ownership,pack_funding_mode,required_sealed_product_id,required_product:required_sealed_product_id(set_code,title,product_line,physical_model_kind,pack_equivalent_units,set:set_id(name)),required_product_qty,pack_mix,pack_mix_label,conspiracy_enabled,target_seats,min_seats,total_rounds,current_round,allow_ai_bots,allow_custom_cards,share_host_decks,planechase_enabled,range_of_influence,is_two_headed_giant,is_ranked,entry_product_unit_coins,prize_fee_per_player_coins,host_extra_fee_coins,system_entry_coins,system_burn_coins,system_house_bonus_coins,system_house_bonus_max_players,spectator_delay_seconds,organizer_zero_delay,state,starts_at,lobby_expires_at,countdown_ends_at,trophy_title,created_at,started_at,completed_at",
+                    ",prizes:event_prize_slot!event_id(id,event_id,target_rank,source_kind,asset_definition_id,sealed_product_id,quantity,awarded_participant_id,disposition,created_at,resolved_at,sealed_product:sealed_product_id(id,set_code,title,product_line,physical_model_kind,set:set_id(name)),asset_definition:asset_definition_id(id,kind,sealed_product:sealed_product_id(id,set_code,title,product_line,physical_model_kind,set:set_id(name)),printing:printing_id(id,finish,promo_types,frame_effects,border_color,full_art,square_corners,external_printing_ref,set:set_id(code,name),definition:definition_id(name))))",
+                    ",messages:event_chat_message!event_id(id,sender_account_id,kind,body,created_at)",
+                    "&prizes.order=target_rank.asc&messages.order=created_at.desc,id.desc&messages.limit=100",
+                ),
+                event_id = event_id,
             );
             let (handle_res, events_res) = std::thread::scope(|s| {
                 let h = s.spawn(|| {
@@ -439,12 +447,9 @@ pub(super) async fn detail(
             let participants_url = format!(
                 "/rest/v1/event_participant?event_id=eq.{event_id}{participant_filter}&order=seat_index.asc&select=id,event_id,seat_index,pod_index,team_ref,is_emperor,account_id,controller_kind,sponsor_account_id,ai_tier,deck_revision_id,is_ready,owned_packs_used,match_points,matches_played,game_wins,game_losses,consecutive_no_shows,auto_pick_mode,dropped,active_commitment,final_rank,joined_at"
             );
-            let prize_slots_url = format!(
-                "/rest/v1/event_prize_slot?event_id=eq.{event_id}&order=target_rank.asc&select=id,event_id,target_rank,source_kind,asset_definition_id,sealed_product_id,quantity,awarded_participant_id,disposition,created_at,resolved_at,sealed_product:sealed_product_id(id,set_code,title,product_line,physical_model_kind,set:set_id(name)),asset_definition:asset_definition_id(id,kind,sealed_product:sealed_product_id(id,set_code,title,product_line,physical_model_kind,set:set_id(name)),printing:printing_id(id,finish,promo_types,frame_effects,border_color,full_art,square_corners,external_printing_ref,set:set_id(code,name),definition:definition_id(name)))"
-            );
-            let messages_url = format!(
-                "/rest/v1/event_chat_message?event_id=eq.{event_id}&order=created_at.desc,id.desc&limit=100&select=id,sender_account_id,kind,body,created_at"
-            );
+            let Some((prize_slots, messages)) = take_event_collections(&mut event_row) else {
+                return unavailable();
+            };
             let match_url = format!(
                 "/rest/v1/match?event_id=eq.{event_id}&order=started_at.desc.nullslast,id.desc&limit=200&select=id,state,event_pairing_id,current_game_id,reserved_game_id"
             );
@@ -454,17 +459,8 @@ pub(super) async fn detail(
             let pod_seats_url = format!(
                 "/rest/v1/event_pod_seat?event_id=eq.{event_id}&order=round_number.asc,pod_number.asc,seat_position.asc&select=id,event_id,round_number,pod_number,seat_position,participant_id,match_id,points_awarded,is_final_pod,state,winner_participant_id,is_draw,created_at,completed_at"
             );
-            let (
-                participants_res,
-                prize_slots_res,
-                lent_decks_res,
-                messages_res,
-                match_rows_res,
-                pairings_res,
-                pod_seats_res,
-            ) = std::thread::scope(|s| {
+            let (participants_res, lent_decks_res) = std::thread::scope(|s| {
                 let p = s.spawn(|| client.authenticated_table_get(&token, &participants_url));
-                let pz = s.spawn(|| client.authenticated_table_get(&token, &prize_slots_url));
                 let ld = s.spawn(|| {
                     match client.authenticated_rpc(
                         &token,
@@ -484,40 +480,9 @@ pub(super) async fn detail(
                         ),
                     }
                 });
-                let msg = s.spawn(|| client.authenticated_table_get(&token, &messages_url));
-                let mr = s.spawn(|| {
-                    if is_lobby {
-                        Ok(json!([]))
-                    } else {
-                        client.authenticated_table_get(&token, &match_url)
-                    }
-                });
-                let pr = s.spawn(|| {
-                    if is_lobby {
-                        json!([])
-                    } else {
-                        client
-                            .authenticated_table_get(&token, &pairings_url)
-                            .unwrap_or_else(|_| json!([]))
-                    }
-                });
-                let ps = s.spawn(|| {
-                    if is_lobby {
-                        json!([])
-                    } else {
-                        client
-                            .authenticated_table_get(&token, &pod_seats_url)
-                            .unwrap_or_else(|_| json!([]))
-                    }
-                });
                 (
                     p.join().unwrap_or(Err(ActorError::Unavailable)),
-                    pz.join().unwrap_or(Err(ActorError::Unavailable)),
                     ld.join().unwrap_or(Err(ActorError::Unavailable)),
-                    msg.join().unwrap_or(Err(ActorError::Unavailable)),
-                    mr.join().unwrap_or(Err(ActorError::Unavailable)),
-                    pr.join().unwrap_or_else(|_| json!([])),
-                    ps.join().unwrap_or_else(|_| json!([])),
                 )
             });
             let mut participants = match participants_res {
@@ -610,22 +575,26 @@ pub(super) async fn detail(
                     }
                 }
             }
-            let prize_slots = match prize_slots_res {
-                Ok(v) => v,
-                Err(e) => return actor_error(e),
-            };
             let lent_decks = match lent_decks_res {
                 Ok(v) => v,
                 Err(e) => return actor_error(e),
             };
-            let mut messages = match messages_res {
-                Ok(v) => v,
-                Err(e) => return actor_error(e),
+            // Do not spawn three idle threads for a lobby poll. Once the table
+            // starts, finish the previous pair before issuing this group of three.
+            let (match_rows_res, pairings_res, pod_seats_res) = if is_lobby {
+                (Ok(json!([])), json!([]), json!([]))
+            } else {
+                std::thread::scope(|s| {
+                    let matches = s.spawn(|| client.authenticated_table_get(&token, &match_url));
+                    let pairings = s.spawn(|| client.authenticated_table_get(&token, &pairings_url));
+                    let pods = client.authenticated_table_get(&token, &pod_seats_url);
+                    (
+                        matches.join().unwrap_or(Err(ActorError::Unavailable)),
+                        pairings.join().ok().and_then(Result::ok).unwrap_or_else(|| json!([])),
+                        pods.unwrap_or_else(|_| json!([])),
+                    )
+                })
             };
-            // Page from the newest end, then deliver the window in reading order.
-            if let Some(rows) = messages.as_array_mut() {
-                rows.reverse();
-            }
             let match_rows = match match_rows_res {
                 Ok(v) => v,
                 Err(e) => return actor_error(e),
@@ -733,6 +702,36 @@ pub(super) async fn detail(
             }))
         })
         .await
+}
+
+// Return only the newest 100 messages (selected in SQL), in reading order.
+// Missing embeds indicate an invalid upstream response, not an empty lobby.
+fn take_event_collections(event: &mut Value) -> Option<(Value, Value)> {
+    let row = event.as_object_mut()?;
+    let prizes = row.remove("prizes").filter(Value::is_array)?;
+    let mut messages = row.remove("messages")?;
+    messages.as_array_mut()?.reverse();
+    Some((prizes, messages))
+}
+
+#[cfg(test)]
+mod event_collections_tests {
+    use super::*;
+
+    #[test]
+    fn embedded_collections_keep_the_public_shape_and_chat_order() {
+        let mut event = json!({
+            "id": "test", "prizes": [{"target_rank": 1}, {"target_rank": 2}],
+            "messages": [{"body": "new"}, {"body": "old"}]
+        });
+        let (prizes, messages) = take_event_collections(&mut event).unwrap();
+        assert_eq!(event, json!({"id": "test"}));
+        assert_eq!(prizes, json!([{"target_rank": 1}, {"target_rank": 2}]));
+        assert_eq!(messages, json!([{"body": "old"}, {"body": "new"}]));
+        assert!(take_event_collections(&mut json!({"messages": []})).is_none());
+        assert!(take_event_collections(&mut json!({"prizes": [], "messages": null})).is_none());
+        assert!(take_event_collections(&mut json!({"prizes": [], "messages": []})).is_some());
+    }
 }
 
 fn enrich_tournament_standings(

@@ -1,5 +1,15 @@
 import { expect, test } from "bun:test";
-import { loadingRows, roomProgress, sharedOpeningReady } from "./opening-load";
+import { loadingRows, roomProgress, sharedOpeningReady, watchOpeningProgress } from "./opening-load";
+
+test("a stalled opening retries before the deadline, a loaded room waits for peers", async () => {
+  const stalls: number[] = [];
+  const cancel = watchOpeningProgress(12, () => stalls.push(12), 10);
+  cancel();
+  watchOpeningProgress(92, () => stalls.push(92), 10);
+  watchOpeningProgress(100, () => stalls.push(100), 10);
+  await new Promise((resolve) => setTimeout(resolve, 25));
+  expect(stalls).toEqual([92]);
+});
 
 test("room transfer alone never marks a player ready", () => {
   expect(roomProgress(NaN, false)).toBe(0);

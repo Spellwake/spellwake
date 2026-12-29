@@ -22,6 +22,8 @@ export type FrameCompositorOptions = {
 
 const DEFAULT_BASE_URL = "/card-frames";
 const DEFAULT_FONT_BASE_URL = "/fonts";
+declare const __SPELLWAKE_CARD_FRAMES__: boolean;
+declare const __SPELLWAKE_LOCAL_PRINT_FONTS__: boolean;
 
 const MAX_COMPOSITED_CANVAS_CACHE = 24;
 const MAX_COMPOSITED_URL_CACHE = 16;
@@ -145,8 +147,12 @@ export function loadEmbeddedFontRules(
     const loadedRules: EmbeddedFontRule[] = [];
     const domRegistrations: Promise<void>[] = [];
 
+    // A source-only or release build can go directly to the bundled Lora face.
+    // Standalone consumers and custom asset roots retain their own inventory.
+    const useBundledFont = base === DEFAULT_FONT_BASE_URL &&
+      typeof __SPELLWAKE_LOCAL_PRINT_FONTS__ !== "undefined" && !__SPELLWAKE_LOCAL_PRINT_FONTS__;
     const fetched = await Promise.all(
-      CARD_FONT_SPECS.map(async (spec) => {
+      (useBundledFont ? [] : CARD_FONT_SPECS).map(async (spec) => {
         try {
           const resp = await fetch(`${base}/${spec.file}`);
           if (!resp.ok) return null;
@@ -380,6 +386,8 @@ export function composeResolvedCardFrameCanvas(
   spec: ResolvedCardFrameSpec,
   options: FrameCompositorOptions = {},
 ): Promise<HTMLCanvasElement | null> {
+  if (options.baseUrl === undefined && typeof __SPELLWAKE_CARD_FRAMES__ !== "undefined" &&
+      !__SPELLWAKE_CARD_FRAMES__) return Promise.resolve(null);
   const baseUrl = (options.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
   const fullCacheKey = `${baseUrl}|${spec.cacheKey}`;
   const existing = compositedFrameCanvasCache.get(fullCacheKey);

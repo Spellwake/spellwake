@@ -224,6 +224,7 @@ export function TableLobbyView({
   ownDecks,
   busyAction,
   launchFailed = false,
+  admissionIssue,
   preferredDeckId,
   findingDeck = false,
   sendingMessage,
@@ -255,6 +256,7 @@ export function TableLobbyView({
   ownDecks: readonly LobbyDeckOption[];
   busyAction: string | null;
   launchFailed?: boolean;
+  admissionIssue?: string | null;
   preferredDeckId?: string | null;
   findingDeck?: boolean;
   sendingMessage: boolean;
@@ -1229,6 +1231,11 @@ export function TableLobbyView({
         />
       )}
       <div className={c.dock}>
+        {admissionIssue && (
+          <div className={c.admissionIssue} role="alert">
+            {admissionIssue}
+          </div>
+        )}
         {(table.hostIsSpectator && isHost) ||
         (!selfParticipant && isConstructed) ? (
           <div className={s.loadoutLeft}>

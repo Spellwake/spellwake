@@ -259,6 +259,14 @@ await withPlayE2eRuntime(
     await runtime.withAuthedPage(
       { token: OWNER_TOKEN, subject: SUBJECT, answer },
       async ({ page, sent }) => {
+        const missingInputs = new Set<string>();
+        page.on("response", (response) => {
+          const { pathname } = new URL(response.url());
+          if (/^\/(card-frames|fonts\/cards)\//.test(pathname) &&
+              (!response.ok() || response.headers()["content-type"]?.includes("text/html"))) {
+            missingInputs.add(pathname);
+          }
+        });
         await page.goto(`${runtime.origin}/open-play/custom-cards`);
 
         await runtime.runCheck(
@@ -295,6 +303,11 @@ await withPlayE2eRuntime(
             );
           },
         );
+
+        await runtime.runCheck("studio preview uses only available frames and fonts", async () => {
+          assertCondition(missingInputs.size === 0,
+            `Preview requested unavailable card assets: ${[...missingInputs].join(", ")}`);
+        });
 
         await runtime.runCheck(
           "save revision: posts updated card to /v1/custom-cards/:id/revisions with expectedRevisionId",
