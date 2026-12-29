@@ -3672,6 +3672,16 @@
     }
   },
   {
+    "relation": "native_ai_driver_lease",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [],
+      "service_role": [],
+      "supabase_auth_admin": []
+    }
+  },
+  {
     "relation": "native_entropy_seed",
     "kind": "table",
     "reads": {
