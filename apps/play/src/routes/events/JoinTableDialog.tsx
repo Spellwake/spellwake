@@ -1,3 +1,4 @@
+import { PoolDetails, useEligibleDecks } from "../pools/CardPools";
 import { useEffect, useMemo, useState, type ReactElement } from "react";
 import {
   classifyMtgjsonProductLine,
@@ -162,13 +163,14 @@ export function JoinTableDialog({
     : 0;
   const nonPackCoins = Math.max(0, baseTotalCoins - guaranteedPackCoins);
 
+  const compatible = useEligibleDecks(table?.cardPoolId, ownDecks);
   const validEligibleDecks = useMemo(() => {
     if (!table || !isConstructed) return [];
     const byFormat = table.formatId
-      ? ownDecks.filter((d) => d.formatId === table.formatId)
-      : ownDecks;
+      ? compatible.filter((d) => d.formatId === table.formatId)
+      : compatible;
     return byFormat.filter((d) => !d.hasIssues);
-  }, [isConstructed, ownDecks, table]);
+  }, [isConstructed, compatible, table]);
 
   const [chosenDeck, setChosenDeck] = useState<string | null>(null);
   const deckRevisionId =
@@ -349,6 +351,13 @@ export function JoinTableDialog({
       {table && (
         <div className={s.body}>
           <p className={s.subtitle}>{metaParts.join(" · ")}</p>
+          {table.cardPoolId && <PoolDetails id={table.cardPoolId} />}
+          {table.cardPoolId && !deckRevisionId && (
+            <p className={s.subtitle}>
+              No compatible deck selected. You can join and borrow a deck from
+              the host.
+            </p>
+          )}
           {deckRevisionId && (
             <TableDeckPicker
               decks={validEligibleDecks}

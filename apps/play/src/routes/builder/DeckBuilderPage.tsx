@@ -1,3 +1,4 @@
+import { PoolPicker, useOutsidePool } from "../pools/CardPools";
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { useNavigate } from "react-router-dom";
 import type { DeckView, Density } from "../../components/builder/DeckBoard";
@@ -544,6 +545,33 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
     (choice) => choice.id === draft.formatId,
   ) ?? { id: draft.formatId, name: "" };
 
+  const poolKey =
+    deck.mode === "open" && deck.id !== "new"
+      ? "spellwake:pool:" + deck.id
+      : null;
+  const [poolId, selectPool] = useState<string | null>(() => {
+    try {
+      return poolKey ? localStorage.getItem(poolKey) : null;
+    } catch {
+      return null;
+    }
+  });
+  const setPoolId = (id: string | null) => {
+    selectPool(id);
+    if (poolKey)
+      try {
+        if (id) localStorage.setItem(poolKey, id);
+        else localStorage.removeItem(poolKey);
+      } catch {
+        /* Session-only selection if storage is disabled. */
+      }
+  };
+  const setSearchPool = search.setPoolId;
+  useEffect(() => {
+    setSearchPool?.(poolId);
+    return () => setSearchPool?.(null);
+  }, [poolId, setSearchPool]);
+  const { issues: poolIssues, excluded } = useOutsidePool(poolId, draft.lines);
   const setSearchFormat = source.search.setFormat;
   useEffect(() => {
     setSearchFormat?.(format.name);
@@ -589,7 +617,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
     };
   }, [isCommanderDeck, draft.lines, sourceFacts, commanderManifest]);
 
-  const legalityReport = useMemo(
+  const baseReport = useMemo(
     () =>
       evaluateDeckLegality({
         entries: draft.lines,
@@ -605,11 +633,14 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
     [draft.lines, format, sourceFacts, sourceLegality, canlander],
   );
 
+  const legalityReport = poolIssues.length
+    ? { isLegal: false, issues: [...baseReport.issues, ...poolIssues] }
+    : baseReport;
   const setIssuesCache = useSetAtom(deckIssuesCacheAtom);
   useEffect(() => {
     if (deck.id === "new" || (isDirty && !hasAutoTrimmed)) return;
     setIssuesCache((prev) => {
-      const nextIssues = [...legalityReport.issues];
+      const nextIssues = [...baseReport.issues];
       const existing = prev[deck.id];
       if (
         existing &&
@@ -629,7 +660,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
     isDirty,
     hasAutoTrimmed,
     format.id,
-    legalityReport.issues,
+    baseReport.issues,
     setIssuesCache,
   ]);
 
@@ -1252,7 +1283,15 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
       : "Game Changer (Bracket 3+)";
 
   const invalidMark = (entry: DeckLine): ReactElement | null =>
-    source.legality?.(entry.name, format) === "not-legal" ? (
+    excluded.has(entry.id) ? (
+      <Tooltip
+        className={s.invalid}
+        text="Outside the selected card pool."
+        aria-label={entry.name + " is outside the selected card pool"}
+      >
+        !
+      </Tooltip>
+    ) : source.legality?.(entry.name, format) === "not-legal" ? (
       <Tooltip
         className={s.invalid}
         text={
@@ -1405,6 +1444,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
         })),
       [
         shownGroups,
+        excluded,
         find,
         deckPrintings,
         search.results,
@@ -1838,6 +1878,9 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
             disabled={!canRedo}
             onClick={() => changeHistory("redo")}
           />
+          {deck.mode === "open" && (
+            <PoolPicker compact value={poolId} onChange={setPoolId} />
+          )}
           <span className={s.formatBox}>
             <FormatSelector
               formats={source.formats}

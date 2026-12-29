@@ -2685,6 +2685,24 @@ export class ApplicationApi {
     );
   }
 
+  cardPools<T>(
+    bearer: string,
+    params: Record<string, unknown>,
+    schema: z.ZodType<T>,
+    signal?: AbortSignal,
+  ) {
+    return this.request("/v1/card-pools", bearer, schema, params, signal);
+  }
+
+  searchPool(bearer: string, id: string, query: string, signal?: AbortSignal) {
+    return this.cardPools(
+      bearer,
+      { action: "search", id, query },
+      richCardSearchPageSchema,
+      signal,
+    );
+  }
+
   searchCardsRich(
     bearer: string,
     opts?: {

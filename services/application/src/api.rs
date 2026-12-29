@@ -1392,6 +1392,7 @@ fn router_with_state(state: ApiState) -> Router {
         )
         .route("/v1/cubes/{cube}/duplicate", post(cube_routes::duplicate))
         // Unified Event & Lobby System
+        .route("/v1/card-pools", post(event_routes::card_pools))
         .route(
             "/v1/events",
             get(event_routes::list).post(event_routes::create),

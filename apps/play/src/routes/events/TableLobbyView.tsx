@@ -1,3 +1,4 @@
+import { PoolDetails, useEligibleDecks } from "../pools/CardPools";
 import {
   useContext,
   useEffect,
@@ -556,8 +557,9 @@ export function TableLobbyView({
   );
 
   // Eligible decks for the local player: own format-matching decks + host-lent decks (Open Play)
+  const compatible = useEligibleDecks(table.cardPoolId, ownDecks);
   const eligibleDecks = useMemo<LobbyDeckOption[]>(() => {
-    const ownFiltered = ownDecks.filter(
+    const ownFiltered = compatible.filter(
       (d) => !table.formatId || !d.formatId || d.formatId === table.formatId,
     );
     const lentForSelf = selfParticipant
@@ -580,7 +582,7 @@ export function TableLobbyView({
   }, [
     formatName,
     lentDecks,
-    ownDecks,
+    compatible,
     selfParticipant,
     table.formatId,
     table.hostUsername,
@@ -991,7 +993,7 @@ export function TableLobbyView({
     !table.planechaseEnabled &&
     !table.hostIsSpectator &&
     table.rangeOfInfluence === null;
-  const lendable = ownDecks.filter(
+  const lendable = compatible.filter(
     (d) => !table.formatId || d.formatId === table.formatId,
   );
   const roomLabel = isLargeTournament ? "Event" : "Table";
@@ -1059,6 +1061,7 @@ export function TableLobbyView({
         <div className={c.titleGroup}>
           <div className={c.titleRow}>
             <h1 title={table.title}>{table.title}</h1>
+            {table.cardPoolId && <PoolDetails id={table.cardPoolId} />}
             {table.flightLabel && (
               <span className={s.hostTag}>{table.flightLabel}</span>
             )}

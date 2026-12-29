@@ -632,6 +632,7 @@ export function UnifiedEventLobbyRoute({
         tournamentStructure: payload.tournamentStructure,
         tableProfileRevisionId: payload.tableProfileRevisionId,
         ...(payload.formatId ? { formatId: payload.formatId } : {}),
+        ...(payload.cardPoolId ? { cardPoolId: payload.cardPoolId } : {}),
         ...(payload.commanderBracket !== undefined
           ? { commanderBracket: payload.commanderBracket }
           : {}),

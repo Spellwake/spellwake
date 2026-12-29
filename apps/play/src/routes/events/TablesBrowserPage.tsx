@@ -117,7 +117,10 @@ const TableRowItem = memo(function TableRowItem({
         <div className={s.rowMain}>
           <div className={s.rowTitleLine}>
             {isActive && <span className={s.liveDot} aria-hidden="true" />}
-            <span className={s.rowTitle}>{table.title}</span>
+            <span className={s.rowTitle}>
+              {table.title}
+              {table.cardPoolId ? " · Custom pool" : ""}
+            </span>
           </div>
           <div className={s.rowMeta}>
             <span>{formatName ?? cardSourceLabel(table.cardSource)}</span>

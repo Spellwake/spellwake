@@ -100,6 +100,7 @@ export interface TableSummary {
   tableProfileRevisionId: string | null;
   tableProfileKey: string | null;
   formatId: string | null;
+  cardPoolId?: string | null;
   commanderBracket: number | null;
   setCode?: string | null;
   setName?: string | null;
@@ -389,7 +390,12 @@ export function parseTableSummary(raw: Record<string, unknown>): TableSummary {
     tableProfileRevisionId: nullableStr(raw.table_profile_revision_id),
     tableProfileKey: nullableStr(raw.table_profile_key),
     formatId: nullableStr(raw.format_id),
-    commanderBracket: raw.commander_bracket != null ? num(raw.commander_bracket) : null,
+    cardPoolId:
+      typeof raw.card_pool_revision_id === "string"
+        ? raw.card_pool_revision_id
+        : null,
+    commanderBracket:
+      raw.commander_bracket != null ? num(raw.commander_bracket) : null,
     setCode: nullableStr(raw.set_code)?.toUpperCase() ?? null,
     setName: nullableStr(raw.set_name),
     packMixLabel: nullableStr(raw.pack_mix_label),

@@ -1,3 +1,4 @@
+import { PoolPicker } from "../pools/CardPools";
 import { COIN_ICON_SRC } from "../../lib/coin-asset";
 import { formatOption } from "../../data/formats";
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
@@ -111,6 +112,7 @@ export interface HostTablePayload {
   tournamentStructure: EventTournamentStructure;
   tableProfileRevisionId: string;
   formatId?: string;
+  cardPoolId?: string;
   commanderBracket?: number;
   cubeRevisionId?: string;
   limitedOwnership?: EventLimitedOwnership;
@@ -481,6 +483,7 @@ export function HostTableDialog({
   const [title, setTitle] = useState("");
   const [hasCustomTitle, setHasCustomTitle] = useState(false);
   const [visibility, setVisibility] = useState<EventVisibility>("open");
+  const [poolId, setPoolId] = useState<string | null>(null);
   const [formatId, setFormatId] = useState(defaultFormat?.id ?? "");
   const [profileId, setProfileId] = useState(defaultProfile?.id ?? "");
   const [hasCustomProfile, setHasCustomProfile] = useState(false);
@@ -1281,6 +1284,9 @@ export function HostTableDialog({
       ...(topMode === "constructed" && selectedFormat
         ? { formatId: selectedFormat.id }
         : {}),
+      ...(mode === "open" && topMode === "constructed" && poolId
+        ? { cardPoolId: poolId }
+        : {}),
       ...(isCommander && commanderBracket !== "none"
         ? { commanderBracket: Number(commanderBracket) }
         : {}),
@@ -1624,6 +1630,9 @@ export function HostTableDialog({
           </AnimatePresence>
         </section>
 
+        {mode === "open" && topMode === "constructed" && (
+          <PoolPicker value={poolId} onChange={setPoolId} />
+        )}
         {/* Container 2: Entry & prizes (both Open Play and Collection Play) */}
         <section ref={entrySection} className={s.sectionCard} aria-label="Entry and prizes">
           <button

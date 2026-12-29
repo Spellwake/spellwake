@@ -117,6 +117,7 @@ export type CardSearch = {
   query: string;
   setQuery: (query: string) => void;
   /** Optional hook so the search source scopes results to the active format. */
+  setPoolId?: (id: string | null) => void;
   setFormat?: (formatName: string) => void;
   /** Colour, type, and Universes Beyond filters, or null where the source cannot filter by them. */
   filters: {

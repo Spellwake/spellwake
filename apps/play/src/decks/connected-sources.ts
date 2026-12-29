@@ -378,7 +378,7 @@ export function useConnectedDeckShelf(mode: PlayMode): DeckShelfSource {
         let importedCount = found.importedCount;
         let totalCount = found.totalCount;
         let missingCount = found.missingCount;
-        let missingNames: string[] = [...(found.missingNames ?? [])];
+        const missingNames: string[] = [...(found.missingNames ?? [])];
         if (
           mode === "collection" &&
           collectionCardsForImport.status === "ready"
@@ -714,6 +714,7 @@ export function useConnectedDeckBuilder(
   const [sent, setSent] = useState("");
   const [colorFilter, setColorFilter] = useState<MtgColorFilterValue>("All");
   const [typeFilter, setTypeFilter] = useState("All");
+  const [poolId, setPoolId] = useState<string | null>(null);
   const [activeFormatName, setActiveFormatName] = useState("");
   const trimmedQuery = query.trim();
   const hasSearchQuery = trimmedQuery.length >= MIN_SEARCH_CHARS;
@@ -789,6 +790,7 @@ export function useConnectedDeckBuilder(
   const richSearch = useQuery({
     queryKey: [
       "deck-builder-rich-search",
+      poolId,
       owner?.accountId,
       owner?.sessionId,
       sent,
@@ -803,11 +805,19 @@ export function useConnectedDeckBuilder(
     retry: 1,
     queryFn: async ({ signal }): Promise<CardMetadata[]> => {
       if (!owner || !services) return [];
-      const res = await services.api.searchCardsRich(
-        await ownerBearer(services, owner),
-        { query: sent, limit: 60, uniqueCards: true },
-        signal,
-      );
+      const res =
+        poolId && isOpenPlayDeck
+          ? await services.api.searchPool(
+              await ownerBearer(services, owner),
+              poolId,
+              sent,
+              signal,
+            )
+          : await services.api.searchCardsRich(
+              await ownerBearer(services, owner),
+              { query: sent, limit: 60, uniqueCards: true },
+              signal,
+            );
       if (res.status !== "success") {
         throw new Error("Couldn’t search card metadata.");
       }
@@ -1188,7 +1198,7 @@ export function useConnectedDeckBuilder(
     const richItems = richSearch.data ?? [];
     const seenDefinitions = new Set<string>();
     const officialMatches =
-      richItems.length > 0
+      poolId || richItems.length > 0
         ? richItems
             .filter((meta) => {
               if (seenDefinitions.has(meta.definitionId)) return false;
@@ -1240,8 +1250,9 @@ export function useConnectedDeckBuilder(
                   matchesBuilderColorFilter(entry.facts, colorFilter) &&
                   matchesBuilderTypeFilter(entry.facts, typeFilter)),
             );
-    return [...customMatches, ...officialMatches];
+    return poolId ? officialMatches : [...customMatches, ...officialMatches];
   }, [
+    poolId,
     isCollectionDeck,
     collectionCards,
     matchesUnlimitedBasicQuery,
@@ -1314,15 +1325,21 @@ export function useConnectedDeckBuilder(
         : collectionCards.status === "unavailable"
           ? "failed"
           : "ready"
-      : found.isError && richSearch.isError
-        ? "failed"
-        : sent !== trimmedQuery ||
-            (richSearch.isPending && found.isPending) ||
-            (!richSearch.data?.length && found.isPending)
+      : poolId
+        ? sent !== trimmedQuery || richSearch.isPending
           ? "loading"
-          : !richSearch.data?.length && found.isError
+          : richSearch.isError
             ? "failed"
-            : "ready";
+            : "ready"
+        : found.isError && richSearch.isError
+          ? "failed"
+          : sent !== trimmedQuery ||
+              (richSearch.isPending && found.isPending) ||
+              (!richSearch.data?.length && found.isPending)
+            ? "loading"
+            : !richSearch.data?.length && found.isError
+              ? "failed"
+              : "ready";
 
   const stableShowsOnBox = useCallback(() => true, []);
   const stableFacts = useCallback(
@@ -1378,6 +1395,7 @@ export function useConnectedDeckBuilder(
         query,
         setQuery,
         setFormat: setActiveFormatName,
+        setPoolId,
         filters: {
           color: colorFilter,
           setColor: setColorFilter,
@@ -1598,6 +1616,7 @@ export function useConnectedDeckBuilder(
       query,
       setQuery,
       setFormat: setActiveFormatName,
+      setPoolId,
       filters: {
         color: colorFilter,
         setColor: setColorFilter,
