@@ -74,6 +74,12 @@ function reasonFor(
   if (outcome === "no-result") return "The game could not be finished.";
   if (outcome === "draw") return null;
   const twoSeats = snapshot.players.length === 2;
+  if (cause === "native_turn_timeout") {
+    if (!twoSeats) return "The game ended when a player ran out of time.";
+    return outcome === "lost"
+      ? "You ran out of time to act."
+      : "Your opponent ran out of time to act.";
+  }
   const isTeamGame = snapshot.players.some((player) => player.teamId !== undefined);
   if (outcome === "won") {
     if (cause === "native_won_by_effect") return "A card won you the game.";
