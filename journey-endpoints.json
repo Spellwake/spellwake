@@ -2,7 +2,7 @@
   "journey-play-ai-core": {
     "schemaVersion": 1,
     "label": "journey-play-ai-core",
-    "message": "pass \u00b7 41",
+    "message": "pass \u00b7 42",
     "color": "green",
     "isError": false
   },
@@ -30,9 +30,9 @@
   "journey-browser-tabletop": {
     "schemaVersion": 1,
     "label": "journey-browser-tabletop",
-    "message": "fail \u00b7 6",
-    "color": "red",
-    "isError": true
+    "message": "pass \u00b7 14",
+    "color": "green",
+    "isError": false
   },
   "journey-live-staging-canary": {
     "schemaVersion": 1,
