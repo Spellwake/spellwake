@@ -378,6 +378,13 @@
     ]
   },
   {
+    "name": "claim_native_ai_game_drivers",
+    "arguments": "p_worker uuid, p_games uuid[]",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "claim_patreon_link",
     "arguments": "p_subject uuid, p_session uuid, p_request uuid, p_state_hash text, p_code_hash text, p_claim_hash text",
     "roles": [
