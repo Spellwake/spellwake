@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
-import { ActionButton, TextField, toast } from "@spellwake/ui";
-import { Check, Copy } from "@spellwake/ui/icons";
+import { TextField, toast } from "@spellwake/ui";
+import { Check, Copy, RotateCw } from "@spellwake/ui/icons";
 import * as s from "./copy-field.css";
 export function CopyField({
   id,
@@ -29,52 +29,31 @@ export function CopyField({
     return () => clearTimeout(timer);
   }, [copied]);
 
+  const action = onRetry ? "Retry" : copied ? "Copied" : "Copy " + label.toLowerCase();
+  const Icon = onRetry ? RotateCw : copied ? Check : Copy;
   return (
-    <div className={s.row}>
-      <div className={s.fill}>
-        <TextField
-          {...(id ? { id } : {})}
-          label={label}
-          hideLabel
-          readOnly
-          value={value}
-          onValueChange={() => {}}
-          onFocus={(e) => e.currentTarget.select()}
-          onClick={(e) => e.currentTarget.select()}
-          placeholder={onRetry ? "Link unavailable" : "Loading…"}
-        />
-      </div>
-      {onRetry ? (
-        <ActionButton treatment="form" onClick={onRetry}>
-          Retry
-        </ActionButton>
-      ) : (
-        <ActionButton
-          treatment="form"
-          emphasis="primary"
+    <TextField
+      {...(id ? { id } : {})}
+      label={label}
+      hideLabel
+      readOnly
+      value={value}
+      onValueChange={() => {}}
+      onFocus={(e) => e.currentTarget.select()}
+      onClick={(e) => e.currentTarget.select()}
+      placeholder={onRetry ? "Link unavailable" : "Loading…"}
+      trailing={
+        <button
+          type="button"
           className={s.copyButton}
-          disabled={!value}
-          icon={copied ? <Check size={16} /> : <Copy size={16} />}
-          onClick={() => void copy()}
+          aria-label={action}
+          title={action}
+          disabled={!onRetry && !value}
+          onClick={onRetry ?? copy}
         >
-          <span className={s.copyLabel}>
-            <span
-              className={s.copyText}
-              data-hidden={copied ? "true" : undefined}
-              aria-hidden={copied || undefined}
-            >
-              Copy
-            </span>
-            <span
-              className={s.copyText}
-              data-hidden={!copied ? "true" : undefined}
-              aria-hidden={!copied || undefined}
-            >
-              Copied
-            </span>
-          </span>
-        </ActionButton>
-      )}
-    </div>
+          <Icon size={17} aria-hidden="true" />
+        </button>
+      }
+    />
   );
 }

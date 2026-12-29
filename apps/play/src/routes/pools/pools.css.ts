@@ -324,7 +324,7 @@ export const icon = style({
 
 const narrowHeader = "(max-width: 600px)";
 export const formatCode = style({
-  width: "346px",
+  width: "236px",
   "@media": { [narrowHeader]: { order: 2, width: "100%" } },
 });
 globalStyle(`${dialog} > header:has(${formatCode})`, {
