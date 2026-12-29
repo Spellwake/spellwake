@@ -1889,7 +1889,8 @@ pub(super) async fn system_announcements(
     state
         .blocking(move |config| {
             let result = config.actor().and_then(|c| {
-                c.authenticated_rpc(&token, "read_my_system_announcements", &json!({}))
+                c.authenticated_rpc_json(&token, "read_my_system_announcements", &json!({}))
+                    .map(|data| ApiResponse::Success { data })
             });
             relay_event_rpc(result, &["account"], StatusCode::OK)
         })
@@ -1916,11 +1917,12 @@ pub(super) async fn friend_event_invitations(
     state
         .blocking(move |config| {
             let result = config.actor().and_then(|c| {
-                c.authenticated_rpc(
+                c.authenticated_rpc_json(
                     &token,
                     "list_friend_event_invitations",
                     &json!({ "p_friend_id": friend_id }),
                 )
+                .map(|data| ApiResponse::Success { data })
             });
             relay_event_rpc(result, &["friend"], StatusCode::OK)
         })
