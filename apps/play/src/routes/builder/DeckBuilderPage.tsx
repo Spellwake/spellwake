@@ -1,4 +1,4 @@
-import { PoolPicker, useOutsidePool } from "../pools/CardPools";
+import { OpenFormatSelector, useOutsidePool } from "../pools/CardPools";
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { useNavigate } from "react-router-dom";
 import type { DeckView, Density } from "../../components/builder/DeckBoard";
@@ -1878,19 +1878,27 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
             disabled={!canRedo}
             onClick={() => changeHistory("redo")}
           />
-          {deck.mode === "open" && (
-            <PoolPicker compact value={poolId} onChange={setPoolId} />
-          )}
           <span className={s.formatBox}>
-            <FormatSelector
-              formats={source.formats}
-              scope="constructed"
-              size="compact"
-              value={format.id}
-              onValueChange={(formatId) =>
-                setDraft((current) => ({ ...current, formatId }))
-              }
-            />
+            {deck.mode === "open" ? (
+              <OpenFormatSelector
+                compact
+                formats={source.formats}
+                baseId={format.id}
+                value={poolId}
+                onChange={(formatId, pool) => {
+                  setPoolId(pool?.id ?? null);
+                  if (formatId !== format.id) setDraft((current) => ({ ...current, formatId }));
+                }}
+              />
+            ) : (
+              <FormatSelector
+                formats={source.formats}
+                scope="constructed"
+                size="compact"
+                value={format.id}
+                onValueChange={(formatId) => setDraft((current) => ({ ...current, formatId }))}
+              />
+            )}
           </span>
         </>
       }

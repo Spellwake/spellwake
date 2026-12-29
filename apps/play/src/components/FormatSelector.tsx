@@ -1,6 +1,10 @@
 import { useMemo, type ReactElement } from "react";
-import { SelectMenu } from "@spellwake/ui";
-import { filterFormatsByScope, formatOption, type FormatScope } from "../data/formats";
+import { SelectMenu, type SelectOption } from "@spellwake/ui";
+import {
+  filterFormatsByScope,
+  formatOption,
+  type FormatScope,
+} from "../data/formats";
 import type { FormatChoice } from "../decks/deck-sources";
 
 export const ALL_FORMATS_LABEL = "All formats";
@@ -22,6 +26,7 @@ export function FormatSelector({
   variant = "form",
   size,
   disabled,
+  customOptions,
 }: {
   formats: readonly FormatChoice[];
   value: string;
@@ -37,6 +42,7 @@ export function FormatSelector({
   variant?: "form" | "toolbar";
   size?: "default" | "compact";
   disabled?: boolean;
+  customOptions?: readonly SelectOption[];
 }): ReactElement {
   const options = useMemo(() => {
     const scoped = filterFormatsByScope(formats, scope);
@@ -55,7 +61,14 @@ export function FormatSelector({
       searchable
       variant={variant}
       value={value}
-      options={options}
+      options={
+        customOptions?.length
+          ? [
+              ...customOptions,
+              ...options.map((opt, i) => ({ ...opt, dividerBefore: i === 0 })),
+            ]
+          : options
+      }
       onValueChange={onValueChange}
       {...(size !== undefined ? { size } : {})}
       {...(disabled !== undefined ? { disabled } : {})}

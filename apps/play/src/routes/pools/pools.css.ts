@@ -73,12 +73,6 @@ export const split = style({
   gap: 26,
   "@media": { [phone]: { gridTemplateColumns: "minmax(0,1fr)", gap: 14 } },
 });
-export const inspector = style({
-  display: "grid",
-  gap: 16,
-  minWidth: 0,
-  alignContent: "start",
-});
 export const portrait = style({
   display: "flex",
   flexDirection: "column",
@@ -92,10 +86,6 @@ export const portrait = style({
   background: "#0c1017",
   boxShadow: "inset 0 0 0 1px #ffffff12",
   "@media": { [phone]: { minHeight: 205 } },
-});
-globalStyle(`${inspector} ${portrait}`, {
-  minHeight: 270,
-  "@media": { [phone]: { minHeight: 170 } },
 });
 export const sky = style({
   position: "absolute",
@@ -123,10 +113,6 @@ export const fan = style({
   placeItems: "center",
   margin: "30px auto 44px",
   "@media": { [phone]: { width: 75, margin: "16px auto 25px" } },
-});
-globalStyle(`${inspector} ${fan}`, {
-  maxWidth: 106,
-  "@media": { [phone]: { width: 64 } },
 });
 export const card = style({
   position: "absolute",
@@ -160,7 +146,8 @@ globalStyle(`${card}::before`, {
 });
 export const seal = style({
   position: "relative",
-  width: "42%",
+  width: "29%",
+  top: "21%",
   aspectRatio: "1",
   display: "grid",
   placeItems: "center",
@@ -178,7 +165,7 @@ globalStyle(`${seal} img`, {
 globalStyle(`${seal} > span`, { width: "100%", height: "100%" });
 export const cardCode = style({
   position: "absolute",
-  bottom: "9%",
+  bottom: "7%",
   font: `600 12px ${t.font.display}`,
   letterSpacing: 2,
   color: "#fbe5b5",
@@ -268,20 +255,6 @@ export const rarity = style([
   },
 ]);
 export const grow = style({ flex: 1, minWidth: 0, overflowWrap: "anywhere" });
-export const thumb = style({
-  width: 58,
-  height: 48,
-  backgroundSize: "cover",
-  backgroundPosition: "center",
-  borderRadius: 6,
-  boxShadow: "inset 0 0 0 1px #ffffff22",
-});
-export const sub = style({
-  display: "block",
-  color: t.ink.muted,
-  font: `400 13px ${t.font.face}`,
-  marginTop: 4,
-});
 export const details = style({
   display: "grid",
   alignContent: "start",
@@ -295,7 +268,7 @@ export const setLabel = style([
 ]);
 export const fact = style({
   display: "grid",
-  gridTemplateColumns: "88px 1fr",
+  gridTemplateColumns: "112px 1fr",
   gap: 8,
   borderTop: rule,
   paddingBlock: 9,
@@ -305,7 +278,6 @@ export const footer = style([
   row,
   { width: "100%", justifyContent: "space-between" },
 ]);
-export const host = style([footer, { padding: "0 4px" }]);
 globalStyle(`${split} ${stack}`, { alignContent: "start" });
 
 export const settings = style([
@@ -316,12 +288,22 @@ export const settings = style([
     "@media": { [phone]: { minHeight: 350 } },
   },
 ]);
-export const shelf = style([
-  list,
-  {
-    height: "auto",
-    maxHeight: 355,
-    "@media": { [phone]: { height: "auto", maxHeight: 215 } },
-  },
-]);
 export const exceptions = style({ maxHeight: 265, overflowY: "auto" });
+export const crop = style({
+  position: "absolute",
+  inset: 0,
+  width: "100%",
+  height: "100%",
+  objectFit: "cover",
+  zIndex: -1,
+});
+globalStyle(`img.${sky}`, {
+  width: "100%",
+  height: "100%",
+  objectFit: "cover",
+});
+
+export const secondary = style({
+  font: `400 13px/1 ${t.font.face}`,
+  color: t.ink.muted,
+});

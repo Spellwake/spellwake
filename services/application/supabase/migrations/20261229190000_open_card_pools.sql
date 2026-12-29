@@ -68,9 +68,6 @@ BEGIN
  IF op='list' THEN
    SELECT jsonb_build_object('pools',coalesce(jsonb_agg(jsonb_build_object('id',id,'name',name,'count',card_count,'rules',rules) ORDER BY created_at DESC),'[]'))
    INTO data FROM app.card_pool_revision WHERE owner_id=actor AND NOT archived;
- ELSIF op='sets' THEN
-   SELECT jsonb_build_object('sets',coalesce(jsonb_agg(upper(s.code)||' · '||s.name ORDER BY s.released_at DESC NULLS LAST,s.name),'[]'))
-   INTO data FROM app.card_set s WHERE s.code IS NOT NULL AND EXISTS (SELECT FROM app.printing p WHERE p.set_id=s.id);
  ELSIF op='browse' THEN
    SELECT jsonb_build_object('names',coalesce(jsonb_agg(name ORDER BY name),'[]')) INTO data
    FROM (SELECT d.name FROM app.card_pool_member m JOIN app.card_definition d ON d.id=m.definition_id
@@ -103,6 +100,12 @@ BEGIN
    IF EXISTS(SELECT FROM jsonb_array_elements((r->'sets')||(r->'bans')||(r->'allow')||(r->'rarities')) e
       WHERE jsonb_typeof(e) <> 'string') OR NOT (r->'rarities' <@ '["common","uncommon","rare","mythic"]'::jsonb)
       THEN RAISE invalid_parameter_value; END IF;
+   IF r ? 'basicLands' AND jsonb_typeof(r->'basicLands') <> 'boolean' THEN RAISE invalid_parameter_value; END IF;
+   IF r ? 'baseFormatId' THEN
+     SELECT jsonb_set(r,'{baseName}',to_jsonb(f.name)) INTO r FROM app.format f
+       WHERE f.id=(r->>'baseFormatId')::uuid AND f.key NOT IN ('draft','sealed');
+     IF NOT FOUND THEN RAISE invalid_parameter_value; END IF;
+   END IF;
    cutoff := nullif(r->>'until','')::date;
    beginning := nullif(r->>'from','')::date;
    IF beginning>cutoff THEN RAISE invalid_parameter_value; END IF;
@@ -120,7 +123,9 @@ BEGIN
     JOIN app.printing p ON p.definition_id=d.id JOIN app.card_set s ON s.id=p.set_id
     WHERE d.stage2_playable IS DISTINCT FROM false AND NOT app.is_excluded_non_product_set(s.code,s.name)
       AND NOT (lower(d.name)=ANY(bans)) AND (
-      lower(d.name)=ANY(allowed) OR (
+      lower(d.name)=ANY(allowed) OR
+      -- Spellwake's six unlimited basics bypass set, date and rarity restrictions.
+      ((r->>'basicLands')::boolean AND d.name IN ('Plains','Island','Swamp','Mountain','Forest','Wastes')) OR (
       (cardinality(sets)=0 OR lower(s.code)=ANY(sets))
       AND (cutoff IS NULL OR s.released_at<=cutoff)
       AND (beginning IS NULL OR s.released_at>=beginning)
@@ -131,9 +136,13 @@ BEGIN
    IF op='save' THEN
      IF title IS NULL OR length(title) NOT BETWEEN 1 AND 60 OR cardinality(ids)=0 THEN RAISE invalid_parameter_value; END IF;
      PERFORM pg_advisory_xact_lock(hashtextextended('card-pools:'||actor::text,0));
-     IF (SELECT count(*) FROM app.card_pool_revision WHERE owner_id=actor AND NOT archived)>=40 OR
+     IF p_params->>'replaceId' IS NOT NULL AND NOT EXISTS(
+        SELECT FROM app.card_pool_revision WHERE id=(p_params->>'replaceId')::uuid AND owner_id=actor AND NOT archived
+     ) THEN RETURN jsonb_build_object('status','fail','data',jsonb_build_object('pool','Format has changed. Reopen it to edit.')); END IF;
+     IF (p_params->>'replaceId' IS NULL AND (SELECT count(*) FROM app.card_pool_revision WHERE owner_id=actor AND NOT archived)>=40) OR
         (SELECT count(*) FROM app.card_pool_revision WHERE owner_id=actor AND created_at>now()-interval '1 day')>=50
      THEN RETURN jsonb_build_object('status','fail','data',jsonb_build_object('pool','Pool limit reached. Archive old pools or try again tomorrow.')); END IF;
+     UPDATE app.card_pool_revision SET archived=true WHERE id=(p_params->>'replaceId')::uuid AND owner_id=actor;
      INSERT INTO app.card_pool_revision(owner_id,name,rules,card_count) VALUES(actor,title,r,cardinality(ids)) RETURNING id INTO pool;
      INSERT INTO app.card_pool_member SELECT pool,unnest(ids);
    END IF;
@@ -178,7 +187,7 @@ BEGIN
  src := replace(src,'  INSERT INTO app.event (',$s$
   IF p_params->>'cardPoolId' IS NOT NULL AND (
     v_play_mode <> 'open' OR v_card_source <> 'constructed' OR v_allow_custom OR
-    NOT EXISTS(SELECT FROM app.card_pool_revision WHERE id=(p_params->>'cardPoolId')::uuid)) THEN
+    NOT EXISTS(SELECT FROM app.card_pool_revision WHERE id=(p_params->>'cardPoolId')::uuid AND (rules->>'baseFormatId' IS NULL OR (rules->>'baseFormatId')::uuid=v_format_id))) THEN
     RETURN jsonb_build_object('status','fail','data',jsonb_build_object('pool','Select an available Open Play card pool.'));
   END IF;
   INSERT INTO app.event ($s$);
@@ -187,7 +196,7 @@ BEGIN
  FOREACH f IN ARRAY ARRAY['app.read_tables_directory(text,text,integer)'::regprocedure,'app.read_event_invitation(uuid,text)'::regprocedure] LOOP
    src := pg_get_functiondef(f);
    src := regexp_replace(src, $s$'commander_bracket', (e|ev)\.commander_bracket,$s$,
-      $s$'commander_bracket', \1.commander_bracket) || jsonb_build_object('card_pool_revision_id', \1.card_pool_revision_id,$s$);
+      $s$'commander_bracket', \1.commander_bracket) || jsonb_build_object('card_pool_revision_id', \1.card_pool_revision_id, 'card_pool_name', (SELECT cp.name FROM app.card_pool_revision cp WHERE cp.id=\1.card_pool_revision_id),$s$);
    IF position('card_pool_revision_id' in src)=0 THEN RAISE EXCEPTION 'directory changed %',f; END IF;
    EXECUTE src;
  END LOOP;

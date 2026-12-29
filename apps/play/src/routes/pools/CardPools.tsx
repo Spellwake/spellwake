@@ -17,7 +17,6 @@ import {
   Globe,
   X,
   Pencil,
-  Trash2,
 } from "@spellwake/ui/icons";
 import {
   type Rules,
@@ -27,6 +26,10 @@ import {
   usePoolQuery,
   type Pool,
 } from "./pool-data";
+import { useSetShowcaseArt } from "../packs/pack-assets";
+import { useAllSets } from "../../market/connected-supply";
+import { FormatSelector } from "../../components/FormatSelector";
+import { type SelectOption } from "@spellwake/ui";
 import { SetBadge } from "../../components/SetBadge";
 import * as s from "./pools.css";
 export { useEligibleDecks, useOutsidePool } from "./pool-data";
@@ -44,7 +47,7 @@ function Browse({ pool }: { pool: Pool }) {
   return (
     <>
       <ActionButton treatment="compact-form" onClick={() => setOpen(true)}>
-        Browse cards
+        View cards
       </ActionButton>
       {open && (
         <Dialog
@@ -79,7 +82,7 @@ function Browse({ pool }: { pool: Pool }) {
               type="search"
               label="Filter cards"
               hideLabel
-              placeholder="Search this pool"
+              placeholder="Search cards"
               value={query}
               onValueChange={(v) => {
                 setQuery(v);
@@ -106,25 +109,36 @@ function Browse({ pool }: { pool: Pool }) {
   );
 }
 
-const paintings = [
-  "windswept-castle",
-  "twilight-in-the-wilderness",
-  "rocky-mountains-landers-peak",
-  "water-lily-pond",
-  "mount-vesuvius-at-midnight",
-  "under-the-wave-off-kanagawa",
-  "landscape-with-castle-and-shepherds",
-];
-function art(code: string) {
-  const hash = Array.from(code).reduce((n, c) => n * 31 + c.charCodeAt(0), 0);
-  return `url("${import.meta.env.BASE_URL}playmats/${paintings[hash % paintings.length]}.webp")`;
-}
 function useSets() {
-  return usePoolQuery(
-    { action: "sets" },
-    z.object({ sets: z.array(z.string()) }),
-    true,
+  const catalog = useAllSets();
+  const sets =
+    catalog.data?.pages.flatMap((page) =>
+      page.items.flatMap((set) =>
+        set.code ? [set.code.toUpperCase() + " · " + set.name] : [],
+      ),
+    ) ?? [];
+  return { ...catalog, data: { sets } };
+}
+function SetArt({ code, className }: { code: string; className: string }) {
+  const catalog = useAllSets();
+  const keyArt = catalog.data?.pages
+    .find((page) => page.items.some((set) => set.code?.toUpperCase() === code))
+    ?.items.find((set) => set.code?.toUpperCase() === code)?.keyArtUrl;
+  const [failed, setFailed] = useState("");
+  const primary = keyArt && keyArt !== failed ? keyArt : null;
+  const showcase = useSetShowcaseArt(
+    code,
+    !!code && !primary && !catalog.isPending && !catalog.hasNextPage,
   );
+  const url = primary ?? showcase.artUrl;
+  return url && url !== failed ? (
+    <img
+      className={className}
+      alt=""
+      src={url}
+      onError={() => setFailed(url)}
+    />
+  ) : null;
 }
 const codeOf = (option: string) => option.split(" · ")[0] ?? option;
 const nameOf = (option: string) =>
@@ -141,10 +155,10 @@ function Portrait({
   children?: React.ReactNode;
 }) {
   const codes = rules.sets.length ? rules.sets.slice(-3) : [""];
-  const background = art(codes.at(-1) ?? "");
+
   return (
     <section className={s.portrait}>
-      <div className={s.sky} style={{ backgroundImage: background }} />
+      <SetArt code={codes.at(-1) ?? ""} className={s.sky} />
       <div className={s.fan} aria-hidden="true">
         {codes.map((code, i) => {
           const n = i - (codes.length - 1) / 2;
@@ -153,11 +167,11 @@ function Portrait({
               key={code}
               className={s.card}
               style={{
-                backgroundImage: art(code),
                 zIndex: 3 - Math.ceil(Math.abs(n)),
                 transform: `translate(${n * 62}%,${Math.abs(n) * 9}%) rotate(${n * 14}deg)`,
               }}
             >
+              <SetArt code={code} className={s.crop} />
               <div className={s.seal}>
                 {code ? (
                   <SetBadge setCode={code} />
@@ -197,6 +211,8 @@ function Summary({ pool }: { pool: Pool }) {
       [r.from || "Any", r.until || "Today"].join(" – "),
       !!(r.from || r.until),
     ],
+    ["Base format", r.baseName, !!r.baseName],
+    ["Basic lands", "Always included", !!r.basicLands],
     ["Rarity", r.rarities.join(", "), !!r.rarities.length],
     [
       "Excluded",
@@ -245,13 +261,13 @@ function Share({ pool }: { pool: Pool }) {
       onClick={async () => {
         try {
           await navigator.clipboard.writeText(pool.id);
-          toast.success("Pool code copied.");
+          toast.success("Format code copied.");
         } catch {
-          window.prompt("Copy pool code", pool.id);
+          window.prompt("Copy format code", pool.id);
         }
       }}
     >
-      Copy code
+      Copy format code
     </ActionButton>
   );
 }
@@ -269,12 +285,12 @@ export function PoolDetails({ id }: { id: string }) {
         icon={<Layers size={14} />}
         onClick={() => setOpen(true)}
       >
-        <span className={s.inline}>{data?.name ?? "Custom pool"}</span>
+        <span className={s.inline}>{data?.name ?? "Custom format"}</span>
       </ActionButton>
       {open && (
         <Dialog
           open
-          title="Event card pool"
+          title="Format details"
           size="wide"
           className={s.dialog}
           onClose={() => setOpen(false)}
@@ -302,270 +318,198 @@ export function PoolDetails({ id }: { id: string }) {
     </>
   );
 }
-type Selection = {
-  value: string | null;
-  onChange: (id: string | null) => void;
-  compact?: boolean;
-};
-export function PoolPicker({ value, onChange, compact }: Selection) {
-  const [open, setOpen] = useState(false);
-  const pool = usePoolQuery({ action: "read", id: value }, poolSchema, !!value);
-  return (
-    <>
-      <div className={compact ? s.row : s.host}>
-        {!compact && <span className={s.hint}>Card pool</span>}
-        <ActionButton
-          treatment="compact-form"
-          icon={<Layers size={15} />}
-          onClick={() => setOpen(true)}
-          aria-label="Card pools"
-        >
-          <span className={s.inline}>
-            {value
-              ? (pool.data?.name ?? "Custom pool")
-              : compact
-                ? "Card pools"
-                : "Format default"}
-          </span>
-        </ActionButton>
-      </div>
-      {open && (
-        <Library
-          value={value}
-          close={() => setOpen(false)}
-          onChange={(id) => {
-            onChange(id);
-            setOpen(false);
-          }}
-        />
-      )}
-    </>
-  );
-}
-function Library({
+type Choice = { id: string; name: string };
+export function OpenFormatSelector({
+  formats,
+  baseId,
   value,
   onChange,
-  close,
-}: Selection & { close: () => void }) {
-  const api = usePoolApi();
+  compact,
+}: {
+  formats: readonly Choice[];
+  baseId: string;
+  value: string | null;
+  onChange: (base: string, pool: Pool | null) => void;
+  compact?: boolean;
+}) {
   const cache = useQueryClient();
+  const api = usePoolApi();
   const library = usePoolQuery(
     { action: "list" },
     z.object({ pools: z.array(poolSchema) }),
     true,
   );
-  const [code, setCode] = useState("");
-  const [choice, setSelected] = useState(value);
-  const [lookup, setLookup] = useState(false);
-  const selected = choice ?? library.data?.pools[0]?.id ?? null;
-  const [edit, setEdit] = useState<Partial<Pool> | null>(null);
-  const shared = usePoolQuery(
-    { action: "read", id: selected },
-    poolSchema,
-    !!selected,
+  const pools = library.data?.pools ?? [];
+  const saved = pools.find((p) => p.id === value);
+  const [dialog, setDialog] = useState<"create" | "edit" | "import" | null>(
+    null,
   );
-  const refresh = () =>
-    cache.invalidateQueries({
-      queryKey: ["card-pools", api.key, { action: "list" }],
+  const [code, setCode] = useState("");
+  const [lookup, setLookup] = useState("");
+  const imported = usePoolQuery(
+    { action: "read", id: lookup },
+    poolSchema,
+    !!lookup,
+  );
+  const linked = usePoolQuery(
+    { action: "read", id: value },
+    poolSchema,
+    !!value && !saved,
+  );
+  const selected = saved ?? linked.data;
+  const options: SelectOption[] = (
+    selected && !saved ? [selected, ...pools] : pools
+  ).map((p) => ({
+    value: p.id,
+    label: p.name,
+    leading: <Layers size={14} />,
+    secondary: (
+      <span className={s.secondary}>
+        {p.rules.baseName ?? formats.find((f) => f.id === baseId)?.name}
+      </span>
+    ),
+    keywords: p.rules.baseName ?? "",
+  }));
+  options.push({
+    value: "create",
+    action: true,
+    label: "New format",
+    leading: <Plus size={14} />,
+    dividerBefore: !!options.length,
+  });
+  if (saved)
+    options.push({
+      value: "edit",
+      action: true,
+      label: "Edit format",
+      leading: <Pencil size={14} />,
     });
-  const active =
-    shared.data ?? library.data?.pools.find((p) => p.id === selected);
-  if (edit)
-    return (
-      <Editor
-        initial={edit}
-        close={() => setEdit(null)}
-        saved={(pool) => {
-          void refresh();
-          onChange(pool.id);
+  options.push({
+    value: "import",
+    action: true,
+    label: "Import format",
+    leading: <Copy size={14} />,
+  });
+  const choose = (pool: Pool) => {
+    const base = pool.rules.baseFormatId ?? baseId;
+    if (!formats.some((f) => f.id === base)) {
+      toast.error("Base format unavailable.");
+      return;
+    }
+    onChange(base, pool);
+    setDialog(null);
+  };
+  return (
+    <>
+      <FormatSelector
+        scope="constructed"
+        formats={formats}
+        value={value ?? baseId}
+        {...(compact ? { size: "compact" as const } : {})}
+        customOptions={options}
+        onValueChange={(id) => {
+          if (id === "create" || id === "edit" || id === "import") {
+            setDialog(id);
+            setCode("");
+            setLookup("");
+            return;
+          }
+          const pool =
+            pools.find((p) => p.id === id) ??
+            (selected?.id === id ? selected : null);
+          if (pool) choose(pool);
+          else onChange(id, null);
         }}
       />
-    );
-  if (!selected && !lookup && !value) {
-    return (
-      <Dialog open onClose={close} title="Card pools">
-        {library.isPending ? (
-          "Loading…"
-        ) : (
+      {(dialog === "create" || dialog === "edit") && (
+        <Editor
+          formats={formats}
+          initial={
+            dialog === "edit" && saved
+              ? saved
+              : { rules: { ...empty, baseFormatId: baseId } }
+          }
+          close={() => setDialog(null)}
+          saved={(p) => {
+            void cache.invalidateQueries({
+              queryKey: ["card-pools", api.key, { action: "list" }],
+            });
+            choose(p);
+          }}
+          remove={async () => {
+            if (!saved) return;
+            try {
+              await api.call({ action: "archive", id: saved.id }, z.object({}));
+              void cache.invalidateQueries({
+                queryKey: ["card-pools", api.key, { action: "list" }],
+              });
+              onChange(baseId, null);
+              setDialog(null);
+            } catch {
+              toast.error("Couldn’t remove format.");
+            }
+          }}
+        />
+      )}
+      {dialog === "import" && (
+        <Dialog
+          open
+          title="Import format"
+          onClose={() => setDialog(null)}
+          actions={
+            <ActionButton
+              emphasis="primary"
+              treatment="form"
+              disabled={!code.trim()}
+              onClick={() =>
+                imported.data ? choose(imported.data) : setLookup(code.trim())
+              }
+            >
+              {imported.data ? "Use format" : "Preview"}
+            </ActionButton>
+          }
+        >
           <div className={s.stack}>
-            {library.isError && (
-              <span role="alert">Couldn’t load saved pools.</span>
+            <TextField
+              label="Format code"
+              value={code}
+              placeholder="Paste a shared code"
+              onValueChange={(v) => {
+                setCode(v);
+                setLookup("");
+              }}
+            />
+            {lookup && imported.isError && (
+              <span role="alert">Format not found</span>
             )}
-            <ActionButton
-              treatment="form"
-              emphasis="primary"
-              icon={<Plus size={15} />}
-              onClick={() => setEdit({})}
-            >
-              New pool
-            </ActionButton>
-            <ActionButton treatment="form" onClick={() => setLookup(true)}>
-              Enter code
-            </ActionButton>
-          </div>
-        )}
-      </Dialog>
-    );
-  }
-  return (
-    <Dialog
-      open
-      onClose={close}
-      title="Card pools"
-      size="wide"
-      className={s.dialog}
-      actions={
-        <div className={s.footer}>
-          <ActionButton
-            treatment="compact-form"
-            onClick={() => setLookup(!lookup)}
-          >
-            {lookup ? "My pools" : "Enter code"}
-          </ActionButton>
-          <div className={s.row}>
-            {value && (
-              <ActionButton
-                treatment="compact-form"
-                onClick={() => onChange(null)}
-              >
-                Clear
-              </ActionButton>
+            {lookup && imported.data && (
+              <>
+                <strong>{imported.data.name}</strong>
+                <Summary pool={imported.data} />
+              </>
             )}
-            <ActionButton
-              treatment="form"
-              emphasis="primary"
-              disabled={!active}
-              onClick={() => active && onChange(active.id)}
-            >
-              Use pool
-            </ActionButton>
           </div>
-        </div>
-      }
-    >
-      <div className={s.split}>
-        {active ? (
-          <div className={s.inspector}>
-            <Portrait {...active} />
-            <Summary pool={active} />
-            <div className={s.row}>
-              <Browse key={active.id} pool={active} />
-              <Share pool={active} />
-            </div>
-          </div>
-        ) : (
-          <Portrait rules={empty} name="Shared pool" count={undefined} />
-        )}
-        <div className={s.stack}>
-          {lookup ? (
-            <>
-              <TextField
-                label="Pool code"
-                placeholder="Paste code"
-                value={code}
-                onValueChange={setCode}
-              />
-              <ActionButton
-                disabled={!code.trim()}
-                onClick={() => setSelected(code.trim())}
-              >
-                Look up
-              </ActionButton>
-            </>
-          ) : (
-            <>
-              <ActionButton
-                treatment="form"
-                icon={<Plus size={15} />}
-                onClick={() => setEdit({})}
-              >
-                New pool
-              </ActionButton>
-              {library.isError && (
-                <span role="alert">Couldn’t load pools.</span>
-              )}
-              <div className={s.shelf}>
-                {library.data?.pools.map((p) => (
-                  <button
-                    key={p.id}
-                    className={s.item}
-                    aria-pressed={selected === p.id}
-                    onClick={() => setSelected(p.id)}
-                  >
-                    <span
-                      className={s.thumb}
-                      style={{
-                        backgroundImage: art(p.rules.sets.at(-1) ?? ""),
-                      }}
-                    />
-                    <span className={s.grow}>
-                      {p.name}
-                      <small className={s.sub}>
-                        {p.count.toLocaleString()} cards
-                      </small>
-                    </span>
-                    {selected === p.id && <Check size={15} />}
-                  </button>
-                ))}
-              </div>
-            </>
-          )}
-          {shared.isError && (
-            <span role="alert" className={s.error}>
-              Invalid pool code
-            </span>
-          )}
-          {active && (
-            <div className={s.row}>
-              <ActionButton
-                treatment="compact-form"
-                icon={<Pencil size={14} />}
-                onClick={() =>
-                  setEdit({
-                    ...active,
-                    name: (active.name + " copy").slice(0, 60),
-                  })
-                }
-              >
-                Edit a copy
-              </ActionButton>
-              {library.data?.pools.some((p) => p.id === selected) && (
-                <ActionButton
-                  treatment="compact-form"
-                  icon={<Trash2 size={14} />}
-                  onClick={async () => {
-                    try {
-                      await api.call(
-                        { action: "archive", id: selected },
-                        z.object({}),
-                      );
-                      setSelected(null);
-                      await refresh();
-                    } catch {
-                      toast.error("Couldn’t archive pool.");
-                    }
-                  }}
-                >
-                  Archive
-                </ActionButton>
-              )}
-            </div>
-          )}
-        </div>
-      </div>
-    </Dialog>
+        </Dialog>
+      )}
+    </>
   );
 }
+
 function Editor({
+  formats,
+  remove,
   initial,
   close,
   saved,
 }: {
+  formats: readonly Choice[];
+  remove: () => Promise<void>;
   initial: Partial<Pool>;
   close: () => void;
   saved: (pool: Pool) => void;
 }) {
   const api = usePoolApi();
+  const [confirmRemove, setConfirmRemove] = useState(false);
   const [name, setName] = useState(initial.name ?? "");
   const [draft, setDraft] = useState(initial.rules ?? empty);
   const catalog = useSets();
@@ -583,7 +527,10 @@ function Editor({
   const [card, setCard] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const rules = draft;
+  const rules = {
+    ...draft,
+    baseName: formats.find((f) => f.id === draft.baseFormatId)?.name ?? "",
+  };
   const names = card
     .split("\n")
     .map((n) => n.trim())
@@ -617,7 +564,12 @@ function Editor({
     setBusy(true);
     setError("");
     try {
-      saved(await api.call({ action: "save", rules, name }, poolSchema));
+      saved(
+        await api.call(
+          { action: "save", rules, name, replaceId: initial.id },
+          poolSchema,
+        ),
+      );
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn’t save pool.");
       setBusy(false);
@@ -626,10 +578,37 @@ function Editor({
   return (
     <Dialog
       open
-      title={initial.id ? "Edit a copy" : "New card pool"}
+      title={initial.id ? "Edit format" : "New format"}
+      headerEnd={initial.id && <Share pool={initial as Pool} />}
       size="wide"
       className={s.dialog}
       busy={busy}
+      stacked={
+        confirmRemove && (
+          <Dialog
+            open
+            title="Remove format?"
+            onClose={() => setConfirmRemove(false)}
+            actions={
+              <>
+                <ActionButton onClick={() => setConfirmRemove(false)}>
+                  Cancel
+                </ActionButton>
+                <ActionButton
+                  onClick={() => {
+                    setConfirmRemove(false);
+                    void remove();
+                  }}
+                >
+                  Remove
+                </ActionButton>
+              </>
+            }
+          >
+            Existing events keep their rules.
+          </Dialog>
+        )
+      }
       onClose={close}
       actions={
         <div className={s.footer}>
@@ -638,7 +617,7 @@ function Editor({
             disabled={busy}
             onClick={close}
           >
-            Back
+            Cancel
           </ActionButton>
           {names.length > 0 && tab !== "cards" && (
             <ActionButton onClick={() => setTab("cards")}>
@@ -662,7 +641,7 @@ function Editor({
             }
             onClick={save}
           >
-            Save and use
+            Save format
           </ActionButton>
         </div>
       }
@@ -675,9 +654,9 @@ function Editor({
         >
           <label className={s.editName}>
             <input
-              aria-label="Pool name"
+              aria-label="Format name"
               maxLength={60}
-              placeholder="Name your pool"
+              placeholder="Name your format"
               value={name}
               onChange={(e) => setName(e.target.value)}
             />
@@ -685,8 +664,19 @@ function Editor({
           </label>
         </Portrait>
         <div className={s.settings}>
+          <div className={s.field}>
+            Base format
+            <FormatSelector
+              formats={formats}
+              scope="constructed"
+              value={draft.baseFormatId ?? ""}
+              onValueChange={(baseFormatId) =>
+                setDraft({ ...draft, baseFormatId })
+              }
+            />
+          </div>
           <TabBar
-            label="Pool settings"
+            label="Format settings"
             value={tab}
             onValueChange={setTab}
             tabs={[
@@ -801,21 +791,37 @@ function Editor({
                   ))}
                 </div>
               </div>
-              {(["noUB", "noCommander"] as const).map((k) => {
+              {(["basicLands", "noUB"] as const).map((k) => {
                 const label =
-                  k === "noUB" ? "Universes Beyond" : "Commander sets";
+                  k === "noUB"
+                    ? "Universes Beyond"
+                    : "Always include basic lands";
                 return (
                   <div className={s.line} key={k}>
                     {label}
                     <SettingSwitch
                       label={label}
-                      checked={!draft[k]}
-                      onCheckedChange={(v) => setDraft({ ...draft, [k]: !v })}
+                      checked={
+                        k === "basicLands" ? !!draft.basicLands : !draft.noUB
+                      }
+                      onCheckedChange={(v) =>
+                        setDraft({ ...draft, [k]: k === "basicLands" ? v : !v })
+                      }
                     />
                   </div>
                 );
               })}
             </>
+          )}
+          {tab === "rules" && initial.id && (
+            <ActionButton
+              treatment="compact-form"
+              onClick={() => {
+                setConfirmRemove(true);
+              }}
+            >
+              Remove format
+            </ActionButton>
           )}
           {tab === "cards" && (
             <>

@@ -117,13 +117,10 @@ const TableRowItem = memo(function TableRowItem({
         <div className={s.rowMain}>
           <div className={s.rowTitleLine}>
             {isActive && <span className={s.liveDot} aria-hidden="true" />}
-            <span className={s.rowTitle}>
-              {table.title}
-              {table.cardPoolId ? " · Custom pool" : ""}
-            </span>
+            <span className={s.rowTitle}>{table.title}</span>
           </div>
           <div className={s.rowMeta}>
-            <span>{formatName ?? cardSourceLabel(table.cardSource)}</span>
+            <span>{table.cardPoolName ?? formatName ?? cardSourceLabel(table.cardSource)}</span>
             <span className={s.metaDot} aria-hidden="true">·</span>
             <span>{structureLabel(table.tournamentStructure, table.totalRounds)}</span>
           </div>
@@ -306,7 +303,7 @@ function TableInspectorContent({
     formatParts.push(cardSourceLabel(table.cardSource));
     if (ownershipText) formatParts.push(ownershipText);
   } else {
-    formatParts.push(formatName ?? cardSourceLabel(table.cardSource));
+    formatParts.push(table.cardPoolName ?? formatName ?? cardSourceLabel(table.cardSource));
     if (table.commanderBracket !== null) {
       formatParts.push(`B${table.commanderBracket}`);
     }
@@ -558,6 +555,10 @@ export function TablesBrowserPage({
   const formatOptions = useMemo<SelectOption[]>(() => {
     const seen = new Map<string, string>();
     for (const table of tables) {
+      if (table.cardPoolId && table.cardPoolName) {
+        seen.set(table.cardPoolId, table.cardPoolName);
+        continue;
+      }
       if (table.formatId) {
         const name = formatNameById.get(table.formatId);
         if (name) seen.set(table.formatId, name);
@@ -579,11 +580,11 @@ export function TablesBrowserPage({
   const filtered = useMemo(() => {
     const q = deferredSearch.trim().toLowerCase();
     return tables.filter((table) => {
-      if (query.format !== "all" && table.formatId !== query.format) return false;
+      if (query.format !== "all" && (table.cardPoolName ? table.cardPoolId : table.formatId) !== query.format) return false;
       if (query.type !== "all" && table.cardSource !== query.type) return false;
       if (q) {
         const fmt = (table.formatId ? formatNameById.get(table.formatId) : "") ?? "";
-        const hay = `${table.title} ${table.hostUsername} ${fmt} ${cardSourceLabel(table.cardSource)}`.toLowerCase();
+        const hay = `${table.title} ${table.hostUsername} ${table.cardPoolName ?? ""} ${fmt} ${cardSourceLabel(table.cardSource)}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;

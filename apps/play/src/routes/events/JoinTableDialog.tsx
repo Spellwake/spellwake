@@ -233,7 +233,7 @@ export function JoinTableDialog({
     const kindLabel = isConstructed
       ? (formatName ?? "Constructed")
       : cardSourceLabel(table.cardSource);
-    if (kindLabel.toLowerCase() !== table.title.toLowerCase()) {
+    if (!table.cardPoolId && kindLabel.toLowerCase() !== table.title.toLowerCase()) {
       metaParts.push(kindLabel);
     }
     metaParts.push(`${table.filledSeats}/${table.targetSeats} seats`);
@@ -258,7 +258,7 @@ export function JoinTableDialog({
   const hasPrizes =
     table !== null &&
     (totalPrizePoolCoins(table) > 0 || (table.prizeSlotCount ?? 0) > 0);
-  const showEntry = showPackSubsidy || baseTotalCoins === 0;
+  const showEntry = !table?.cardPoolId && (showPackSubsidy || baseTotalCoins === 0);
 
   function handleConfirm() {
     if (!table || !canConfirm) return;
@@ -351,11 +351,16 @@ export function JoinTableDialog({
       {table && (
         <div className={s.body}>
           <p className={s.subtitle}>{metaParts.join(" · ")}</p>
-          {table.cardPoolId && <PoolDetails id={table.cardPoolId} />}
+          {table.cardPoolId && (
+            <div className={s.formatRow}>
+              <span className={s.fieldLabel}>Format</span>
+              <PoolDetails id={table.cardPoolId} />
+            </div>
+          )}
+          {table.cardPoolId && deckRevisionId && <span className={s.fieldLabel}>Deck</span>}
           {table.cardPoolId && !deckRevisionId && (
             <p className={s.subtitle}>
-              No compatible deck selected. You can join and borrow a deck from
-              the host.
+              No eligible decks. Join to borrow one.
             </p>
           )}
           {deckRevisionId && (

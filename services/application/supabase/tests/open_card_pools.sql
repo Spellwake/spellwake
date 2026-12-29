@@ -24,6 +24,7 @@ BEGIN
  (card,newset,'pool-print-b','rare','nonfoil',true),
  (other,oldset,'pool-print-c','rare','nonfoil',false),
  (other,newset,'pool-print-d','common','nonfoil',false);
+ cfg:=cfg||jsonb_build_object('baseFormatId',(SELECT id FROM app.format WHERE key='premodern' LIMIT 1),'basicLands',false);
  res:=app.card_pools(jsonb_build_object('action','save','name','Historic commons','rules',cfg));
  pool:=(res#>>'{data,id}')::uuid;
  IF pool IS NULL OR (res#>>'{data,count}')::int<>1 OR NOT EXISTS(SELECT FROM app.card_pool_member WHERE revision_id=pool AND definition_id=card) THEN RAISE EXCEPTION 'wrong pool %',res; END IF;
@@ -44,6 +45,8 @@ BEGIN
  'formatId',(SELECT id FROM app.format WHERE key='premodern' LIMIT 1));
  res:=app.create_event_lobby(params||'{"playMode":"collection"}');
  IF res->>'status'<>'fail' THEN RAISE EXCEPTION 'collection accepted pool %',res; END IF;
+ res:=app.create_event_lobby(params||jsonb_build_object('formatId',(SELECT id FROM app.format WHERE key='pauper' LIMIT 1)));
+ IF res->>'status' IS DISTINCT FROM 'fail' THEN RAISE EXCEPTION 'wrong base accepted %',res; END IF;
  res:=app.execute_event_write(gen_random_uuid(),'create_event_lobby',jsonb_build_object('p_params',params));
  evt:=(res#>>'{data,eventId}')::uuid;
  IF NOT EXISTS(SELECT FROM app.event WHERE id=evt AND card_pool_revision_id=pool) THEN RAISE EXCEPTION 'event %',res; END IF;
@@ -62,10 +65,20 @@ BEGIN
    IF SQLERRM <> 'Deck contains cards outside this event pool' THEN RAISE; END IF;
  END;
  res:=app.read_tables_directory('open',NULL,50);
- IF NOT (res#>'{data,events}' @> jsonb_build_array(jsonb_build_object('card_pool_revision_id',pool))) THEN RAISE EXCEPTION 'directory %',res; END IF;
+ IF NOT (res#>'{data,events}' @> jsonb_build_array(jsonb_build_object('card_pool_revision_id',pool,'card_pool_name','Historic commons'))) THEN RAISE EXCEPTION 'directory %',res; END IF;
  res:=app.card_pools(jsonb_build_object('action','check','id',pool));
  IF res->>'status' IS DISTINCT FROM 'success' THEN RAISE EXCEPTION 'deck check %',res; END IF;
- PERFORM app.card_pools(jsonb_build_object('action','archive','id',pool));
+ res:=app.card_pools(jsonb_build_object('action','save','name','Updated format','rules',cfg,'replaceId',pool));
+ IF res->>'status' IS DISTINCT FROM 'success' OR res#>>'{data,id}'=pool::text OR NOT EXISTS(SELECT FROM app.event WHERE id=evt AND card_pool_revision_id=pool) THEN RAISE EXCEPTION 'revision %',res; END IF;
+ PERFORM app.card_pools(jsonb_build_object('action','archive','id',res#>>'{data,id}'));
  IF app.card_pools('{"action":"list"}')#>'{data,pools}' <> '[]' OR app.card_pools(jsonb_build_object('action','read','id',pool))->>'status'<>'success' THEN RAISE EXCEPTION 'archive broke snapshot'; END IF;
+ INSERT INTO app.card_definition(oracle_ref,name) VALUES('pool-test-basic','Plains') RETURNING id INTO card;
+ INSERT INTO app.printing(definition_id,set_id,external_printing_ref,rarity,finish,is_universes_beyond)
+ VALUES(card,newset,'pool-print-basic','rare','nonfoil',false);
+ cfg:=cfg||'{"basicLands":true,"sets":["SWPX"]}';
+ res:=app.card_pools(jsonb_build_object('action','preview','rules',cfg));
+ IF res#>>'{data,count}' IS DISTINCT FROM '2' THEN RAISE EXCEPTION 'basic land missing %',res; END IF;
+ res:=app.card_pools(jsonb_build_object('action','preview','rules',cfg||'{"bans":["Plains"]}'));
+ IF res#>>'{data,count}' IS DISTINCT FROM '1' THEN RAISE EXCEPTION 'basic land ban ignored %',res; END IF;
 END $test$;
 ROLLBACK;
