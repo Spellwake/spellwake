@@ -1,11 +1,12 @@
-//! Two-pass username moderation for account registration.
+//! Two-pass moderation for account registration usernames and public table titles.
 //!
 //! Pass 1 runs a fast local profanity/slur filter (`rustrict`).
 //! Pass 2 sends clean Pass-1 candidates to TypeSafe Jev (`https://api.typesafe.ai/v1/systemone`,
 //! model `jev-latest`, authenticated via `TYPESAFE_API_KEY`) for fast typed choice evaluation
-//! (`allow` vs `reject`). If Jev is unavailable or fails, registration falls back to Pass 1
-//! and reports a component failure through the Castable/StopDot incident lifecycle
-//! (`[Spellwake ALERT]` / 6h `[Spellwake STILL FAILING]` / `[Spellwake RECOVERED]` emails).
+//! (`allow` vs `reject`). TypeSafe Jev is required: if it is unconfigured or fails, moderation
+//! fails closed (`Unavailable`) and reports a component failure through the Castable/StopDot
+//! incident lifecycle (`[Spellwake ALERT]` / 6h `[Spellwake STILL FAILING]` /
+//! `[Spellwake RECOVERED]` emails).
 
 use crate::{
     alerts::{
@@ -40,11 +41,12 @@ pub enum ModerationPass {
     Jev,
 }
 
-/// Final outcome of two-pass username moderation.
+/// Final outcome of two-pass moderation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UsernameModerationVerdict {
     Allowed,
     Rejected(ModerationPass),
+    Unavailable,
 }
 
 /// Environment-backed configuration for Pass 2 TypeSafe Jev username moderation.
@@ -60,8 +62,9 @@ pub struct JevModerationConfig {
 impl JevModerationConfig {
     /// Load Pass 2 TypeSafe Jev credentials from environment variables.
     ///
-    /// Reads `TYPESAFE_API_KEY` (falling back to `SPELLWAKE_TYPESAFE_API_KEY` or `JEV_API_KEY`),
-    /// optional `SPELLWAKE_JEV_ENDPOINT`, and optional `SPELLWAKE_JEV_MODEL` (`jev-latest`).
+    /// Reads `TYPESAFE_API_KEY` (or `SPELLWAKE_TYPESAFE_API_KEY`, `SPELLWAKE_AI_TYPESAFE_API_KEY`,
+    /// `JEV_API_KEY`), optional `SPELLWAKE_JEV_ENDPOINT`, and optional `SPELLWAKE_JEV_MODEL`
+    /// (`jev-latest`).
     ///
     /// # Errors
     /// Returns `JevModerationError::Unconfigured` when no API key is configured, or
@@ -75,6 +78,7 @@ impl JevModerationConfig {
         };
         let api_key = non_empty("TYPESAFE_API_KEY")
             .or_else(|| non_empty("SPELLWAKE_TYPESAFE_API_KEY"))
+            .or_else(|| non_empty("SPELLWAKE_AI_TYPESAFE_API_KEY"))
             .or_else(|| non_empty("JEV_API_KEY"))
             .ok_or(JevModerationError::Unconfigured)?;
         let endpoint =
@@ -218,41 +222,55 @@ impl ModerationSubject {
 /// Run the full two-pass username moderation pipeline.
 ///
 /// Pass 1 rejects obviously offensive, profane, or sexual usernames locally via `rustrict`.
-/// Pass 2 evaluates the candidate with TypeSafe Jev (`jev-latest`). If Jev fails, logs a
-/// warning, reports a failing component signal through the Castable/StopDot incident
-/// lifecycle (`[Spellwake ALERT]` / 6h `[Spellwake STILL FAILING]` / `[Spellwake RECOVERED]`),
-/// and falls back to Pass 1 so legitimate signups are never blocked.
+/// Pass 2 evaluates the candidate with TypeSafe Jev (`jev-latest`). If Jev is unconfigured
+/// or fails, logs an error, reports a failing component signal through the Castable/StopDot
+/// incident lifecycle (`[Spellwake ALERT]` / 6h `[Spellwake STILL FAILING]` /
+/// `[Spellwake RECOVERED]`), and returns `UsernameModerationVerdict::Unavailable` (fail closed).
 #[must_use]
 pub(crate) fn moderate_username(
     username: &str,
+    moderation_config: Option<&JevModerationConfig>,
     backend_config: Option<BackendConfig>,
 ) -> UsernameModerationVerdict {
-    moderate_public_text(username, ModerationSubject::Username, backend_config)
+    moderate_public_text(
+        username,
+        ModerationSubject::Username,
+        moderation_config,
+        backend_config,
+    )
 }
 
 /// Run the full two-pass moderation pipeline on a player-hosted table title.
 ///
 /// Uses the same Pass 1 (`rustrict`) + Pass 2 (TypeSafe Jev `jev-latest`) checks and
-/// fallback alerting as [`moderate_username`].
+/// fail-closed alerting as [`moderate_username`].
 #[must_use]
 pub(crate) fn moderate_table_title(
     title: &str,
+    moderation_config: Option<&JevModerationConfig>,
     backend_config: Option<BackendConfig>,
 ) -> UsernameModerationVerdict {
-    moderate_public_text(title, ModerationSubject::TableTitle, backend_config)
+    moderate_public_text(
+        title,
+        ModerationSubject::TableTitle,
+        moderation_config,
+        backend_config,
+    )
 }
 
 fn moderate_public_text(
     candidate: &str,
     subject: ModerationSubject,
+    moderation_config: Option<&JevModerationConfig>,
     backend_config: Option<BackendConfig>,
 ) -> UsernameModerationVerdict {
     if !passes_local_filter(candidate) {
         return UsernameModerationVerdict::Rejected(ModerationPass::Local);
     }
 
-    let jev_result =
-        JevModerationConfig::from_env().and_then(|cfg| check_pass2_jev(candidate, subject, &cfg));
+    let jev_result = moderation_config
+        .ok_or(JevModerationError::Unconfigured)
+        .and_then(|cfg| check_pass2_jev(candidate, subject, cfg));
     match jev_result {
         Ok(decision) => {
             report_moderation_signal_async(backend_config, true, None);
@@ -270,24 +288,13 @@ fn moderate_public_text(
         }
         Err(err) => {
             let safe_error = err.to_string();
-            if matches!(err, JevModerationError::Unconfigured) {
-                static LOGGED_UNCONFIGURED: std::sync::Once = std::sync::Once::new();
-                LOGGED_UNCONFIGURED.call_once(|| {
-                    tracing::warn!(
-                        subject = subject.label(),
-                        error = %safe_error,
-                        "Pass 2 Jev moderation unconfigured; falling back to Pass 1 local filter"
-                    );
-                });
-            } else {
-                tracing::warn!(
-                    subject = subject.label(),
-                    error = %safe_error,
-                    "Pass 2 Jev moderation failed; falling back to Pass 1 local filter"
-                );
-                report_moderation_signal_async(backend_config, false, Some(safe_error));
-            }
-            UsernameModerationVerdict::Allowed
+            tracing::error!(
+                subject = subject.label(),
+                error = %safe_error,
+                "Pass 2 Jev moderation unavailable; failing closed"
+            );
+            report_moderation_signal_async(backend_config, false, Some(safe_error));
+            UsernameModerationVerdict::Unavailable
         }
     }
 }
@@ -459,20 +466,19 @@ fn parse_jev_decision(
     })
 }
 
-/// Build an hourly-deduplicated fallback email alert when Postgres incident state is unreachable.
+/// Build an hourly-deduplicated email alert when Postgres incident state is unreachable.
 #[must_use]
 pub fn build_moderation_failure_alert(utc_hour_bucket: &str, error_summary: &str) -> OperatorAlert {
     let safe_error = sanitize_public_error_summary(error_summary);
     let fingerprint = format!("username-moderation-jev-failure:{utc_hour_bucket}");
     let title = format!("[Spellwake ALERT] Username Jev moderation failed ({utc_hour_bucket} UTC)");
     let summary =
-        "Pass 2 Jev username moderation failed; registrations fell back to Pass 1 local filtering."
-            .to_owned();
+        "Pass 2 Jev moderation failed; registrations and table creation failed closed.".to_owned();
     let body_markdown = format!(
-        "## Username Moderation Fallback Triggered\n\n\
+        "## TypeSafe Jev Moderation Unavailable\n\n\
          - **UTC hour:** `{utc_hour_bucket}`\n\
          - **Error:** `{safe_error}`\n\
-         - **Behavior:** Pass 1 (`rustrict`) remained active and registrations were not blocked.\n\n\
+         - **Behavior:** Pass 2 TypeSafe Jev is required; registrations and new public table titles return HTTP 503 until Jev recovers.\n\n\
          ### Recommended Checks\n\
          1. Verify `TYPESAFE_API_KEY` and TypeSafe Jev (`https://api.typesafe.ai/v1/systemone`) status.\n\
          2. Inspect `application_api` logs.\n"
@@ -714,5 +720,88 @@ mod tests {
         assert_eq!(alert.severity, AlertSeverity::Warning);
         assert!(alert.title.contains("[Spellwake ALERT]"));
         assert!(alert.body_markdown.contains("TYPESAFE_API_KEY"));
+    }
+
+    #[test]
+    fn unconfigured_and_failed_jev_moderation_fail_closed_without_pass1_fallback() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+
+        assert_eq!(
+            moderate_username("Planeswalker", None, None),
+            UsernameModerationVerdict::Unavailable
+        );
+        assert_eq!(
+            moderate_table_title("Commander Pod", None, None),
+            UsernameModerationVerdict::Unavailable
+        );
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind mock jev server");
+        let addr = listener.local_addr().expect("local addr");
+        let responses = [
+            (
+                200,
+                json!({
+                    "model": "jev-latest",
+                    "answers": {
+                        "decision": {
+                            "type": "choice",
+                            "choice": "allow",
+                            "confidence": 0.99
+                        }
+                    }
+                })
+                .to_string(),
+            ),
+            (
+                200,
+                json!({
+                    "model": "jev-latest",
+                    "answers": {
+                        "decision": {
+                            "type": "choice",
+                            "choice": "reject",
+                            "confidence": 0.98
+                        }
+                    }
+                })
+                .to_string(),
+            ),
+            (503, r#"{"error":"overloaded"}"#.to_owned()),
+        ];
+        let server = std::thread::spawn(move || {
+            for (status, body) in responses {
+                let (mut stream, _) = listener.accept().expect("accept");
+                let mut buf = [0u8; 4096];
+                let _ = stream.read(&mut buf);
+                let reply = format!(
+                    "HTTP/1.1 {status} OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                stream.write_all(reply.as_bytes()).expect("write reply");
+            }
+        });
+
+        let cfg = JevModerationConfig::new(
+            "test-key".to_owned(),
+            &format!("http://{addr}/v1/systemone"),
+            "jev-latest".to_owned(),
+            Duration::from_secs(5),
+        )
+        .expect("config");
+
+        assert_eq!(
+            moderate_username("Planeswalker", Some(&cfg), None),
+            UsernameModerationVerdict::Allowed
+        );
+        assert_eq!(
+            moderate_table_title("CodedBadTitle", Some(&cfg), None),
+            UsernameModerationVerdict::Rejected(ModerationPass::Jev)
+        );
+        assert_eq!(
+            moderate_username("Planeswalker", Some(&cfg), None),
+            UsernameModerationVerdict::Unavailable
+        );
+        server.join().expect("server thread");
     }
 }
