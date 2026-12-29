@@ -1476,6 +1476,25 @@ impl ActorClient {
         Ok(result)
     }
 
+    /// Execute one original-bearer authenticated Postgres RPC returning raw JSON (not wrapped
+    /// in an `ApiResponse` envelope) while preserving strict claim/issuer validation.
+    pub(crate) fn authenticated_rpc_json(
+        &self,
+        bearer: &str,
+        name: &str,
+        payload: &Value,
+    ) -> Result<Value, ActorError> {
+        parse_claims(bearer, &self.issuer)?;
+        let response = self.caller_rpc_raw(bearer, name, payload)?;
+        if response.status() == StatusCode::UNAUTHORIZED {
+            return Err(ActorError::Unauthorized);
+        }
+        if !response.status().is_success() {
+            return Err(ActorError::Unavailable);
+        }
+        read_json_body::<Value>(response).map_err(ActorError::caused)
+    }
+
     /// Execute one original-bearer authenticated PostgREST table query in the `app` schema
     /// while preserving strict claim/issuer validation and RLS enforcement.
     pub(crate) fn authenticated_table_get(
