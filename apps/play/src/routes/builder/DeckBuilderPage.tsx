@@ -1,4 +1,4 @@
-import { OpenFormatSelector, useOutsidePool } from "../pools/CardPools";
+import { DeckFormatSelector, useOutsidePool } from "../pools/CardPools";
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { useNavigate } from "react-router-dom";
 import type { DeckView, Density } from "../../components/builder/DeckBoard";
@@ -1880,8 +1880,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
           />
           <span className={s.formatBox}>
             {deck.mode === "open" ? (
-              <OpenFormatSelector
-                compact
+              <DeckFormatSelector
                 formats={source.formats}
                 baseId={format.id}
                 value={poolId}

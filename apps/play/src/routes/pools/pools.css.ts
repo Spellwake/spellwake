@@ -1,3 +1,4 @@
+import { dividerTokens } from "@spellwake/ui/dividers";
 import { globalStyle, style } from "@vanilla-extract/css";
 import { controlTokens as t } from "@spellwake/ui/tokens";
 export const stack = style({
@@ -25,7 +26,8 @@ export const line = style([
   row,
   {
     justifyContent: "space-between",
-    borderTop: "1px solid rgba(215,183,124,.18)",
+    borderTop: "1px solid transparent",
+    borderImage: dividerTokens.cutX + " 1",
     paddingBlock: 12,
   },
 ]);
@@ -52,12 +54,6 @@ export const field = style({
   gap: 6,
   minWidth: 0,
   color: t.ink.secondary,
-});
-export const inline = style({
-  maxWidth: 176,
-  whiteSpace: "nowrap",
-  overflow: "hidden",
-  textOverflow: "ellipsis",
 });
 export const error = style({ color: "#ffb5aa", overflowWrap: "anywhere" });
 
@@ -176,17 +172,13 @@ export const caption = style({
   textAlign: "center",
   paddingBottom: 20,
 });
-export const name = style({
-  font: `500 25px/1.2 ${t.font.display}`,
-  margin: 0,
-  overflowWrap: "anywhere",
-});
 export const editName = style({
   display: "flex",
   alignItems: "center",
-  borderBottom: `1px solid ${t.color.goldEdge}`,
+  borderBottom: "1px solid transparent",
+  borderImage: dividerTokens.cutAccentX + " 1",
   color: t.ink.gold,
-  ":focus-within": { borderColor: t.ink.gold },
+  ":focus-within": { borderImage: "none", borderColor: t.ink.gold },
 });
 globalStyle(`${editName} input`, {
   font: `500 clamp(20px,2vw,26px)/1.25 ${t.font.display}`,
@@ -221,7 +213,8 @@ export const item = style({
   padding: "13px 12px",
   minHeight: 50,
   border: 0,
-  borderBottom: rule,
+  borderBottom: "1px solid transparent",
+  borderImage: dividerTokens.cutX + " 1",
   color: t.ink.primary,
   font: `500 16px ${t.font.display}`,
   textAlign: "left",
@@ -248,6 +241,7 @@ export const rarity = style([
     justifyContent: "center",
     textTransform: "capitalize",
     border: rule,
+    borderImage: "none",
     borderRadius: 6,
     fontSize: 14,
     minHeight: 40,
@@ -259,18 +253,23 @@ export const details = style({
   display: "grid",
   alignContent: "start",
   font: `400 15px ${t.font.face}`,
-  maxHeight: 265,
+  maxHeight: "min(45dvh,420px)",
   overflow: "auto",
 });
-export const setLabel = style([
-  row,
-  { font: `500 16px ${t.font.display}`, paddingBlock: 7 },
-]);
+export const expand = style({ cursor: "pointer", color: t.ink.gold });
+export const longList = style({
+  maxHeight: 144,
+  overflowY: "auto",
+  lineHeight: 1.6,
+  marginTop: 6,
+  scrollbarWidth: "thin",
+});
 export const fact = style({
   display: "grid",
   gridTemplateColumns: "112px 1fr",
   gap: 8,
-  borderTop: rule,
+  borderTop: "1px solid transparent",
+  borderImage: dividerTokens.cutX + " 1",
   paddingBlock: 9,
   overflowWrap: "anywhere",
 });
@@ -309,15 +308,6 @@ export const selector = style({
   alignItems: "center",
   gap: 4,
 });
-export const share = style({
-  display: "inline-flex",
-  alignItems: "center",
-  gap: 4,
-  fontSize: 16,
-  color: t.ink.secondary,
-  whiteSpace: "nowrap",
-  userSelect: "text",
-});
 export const icon = style({
   display: "grid",
   placeItems: "center",
@@ -330,4 +320,22 @@ export const icon = style({
   height: 28,
   padding: 0,
   ":hover": { background: "rgba(255,255,255,0.08)", color: t.ink.gold },
+});
+
+const narrowHeader = "(max-width: 600px)";
+export const formatCode = style({
+  width: "346px",
+  "@media": { [narrowHeader]: { order: 2, width: "100%" } },
+});
+globalStyle(`${dialog} > header:has(${formatCode})`, {
+  alignItems: "center",
+  "@media": {
+    [narrowHeader]: { flexWrap: "wrap", justifyContent: "space-between" },
+  },
+});
+globalStyle(`${dialog} > header > div:has(> ${formatCode})`, {
+  "@media": { [narrowHeader]: { display: "contents" } },
+});
+globalStyle(`${dialog} > header, ${dialog} > footer`, {
+  borderImage: dividerTokens.cutX + " 1",
 });

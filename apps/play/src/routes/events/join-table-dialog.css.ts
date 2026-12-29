@@ -217,6 +217,3 @@ export const footerActions = style({
   alignItems: "center",
   gap: "8px",
 });
-
-export const fieldLabel=style({font:`600 ${t.type.xs}/1.2 ${t.font.face}`,color:t.ink.muted,textTransform:"uppercase",letterSpacing:".05em"});
-export const formatRow=style([fieldLabel,{textTransform:"none",letterSpacing:"normal",display:"flex",alignItems:"center",justifyContent:"space-between",gap:10,paddingBlock:12,borderBlock:`1px solid ${t.color.edge}`}]);

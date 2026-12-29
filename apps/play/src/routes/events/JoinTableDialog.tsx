@@ -1,4 +1,4 @@
-import { PoolDetails, useEligibleDecks } from "../pools/CardPools";
+import { useEligibleDecks, useFormatName } from "../pools/pool-data";
 import { useEffect, useMemo, useState, type ReactElement } from "react";
 import {
   classifyMtgjsonProductLine,
@@ -57,6 +57,7 @@ export function JoinTableDialog({
   onOpenDecks: (playMode: "open" | "collection") => void;
   onConfirm: (table: TableSummary, payload: JoinTableConfirmPayload) => void;
 }): ReactElement {
+  const displayFormat = useFormatName(table, formatName);
   const isConstructed = table?.cardSource === "constructed";
   const isSealed =
     table?.cardSource === "sealed_deck" ||
@@ -231,9 +232,9 @@ export function JoinTableDialog({
   if (table) {
     metaParts.push(table.title);
     const kindLabel = isConstructed
-      ? (formatName ?? "Constructed")
+      ? (displayFormat ?? "Constructed")
       : cardSourceLabel(table.cardSource);
-    if (!table.cardPoolId && kindLabel.toLowerCase() !== table.title.toLowerCase()) {
+    if (kindLabel.toLowerCase() !== table.title.toLowerCase()) {
       metaParts.push(kindLabel);
     }
     metaParts.push(`${table.filledSeats}/${table.targetSeats} seats`);
@@ -258,7 +259,7 @@ export function JoinTableDialog({
   const hasPrizes =
     table !== null &&
     (totalPrizePoolCoins(table) > 0 || (table.prizeSlotCount ?? 0) > 0);
-  const showEntry = !table?.cardPoolId && (showPackSubsidy || baseTotalCoins === 0);
+  const showEntry = showPackSubsidy || baseTotalCoins === 0;
 
   function handleConfirm() {
     if (!table || !canConfirm) return;
@@ -351,18 +352,6 @@ export function JoinTableDialog({
       {table && (
         <div className={s.body}>
           <p className={s.subtitle}>{metaParts.join(" · ")}</p>
-          {table.cardPoolId && (
-            <div className={s.formatRow}>
-              <span className={s.fieldLabel}>Format</span>
-              <PoolDetails id={table.cardPoolId} />
-            </div>
-          )}
-          {table.cardPoolId && deckRevisionId && <span className={s.fieldLabel}>Deck</span>}
-          {table.cardPoolId && !deckRevisionId && (
-            <p className={s.subtitle}>
-              No eligible decks. Join to borrow one.
-            </p>
-          )}
           {deckRevisionId && (
             <TableDeckPicker
               decks={validEligibleDecks}
@@ -590,8 +579,8 @@ export function JoinTableDialog({
                 aria-hidden="true"
               />
               <p className={s.deckErrorTitle}>
-                {formatName
-                  ? `No eligible ${formatName} deck`
+                {displayFormat
+                  ? `No eligible ${displayFormat} deck`
                   : "No eligible deck"}
               </p>
             </div>

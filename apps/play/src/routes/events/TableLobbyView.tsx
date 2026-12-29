@@ -1,4 +1,4 @@
-import { PoolDetails, useEligibleDecks } from "../pools/CardPools";
+import { useEligibleDecks, useFormatName } from "../pools/pool-data";
 import {
   useContext,
   useEffect,
@@ -557,6 +557,7 @@ export function TableLobbyView({
   );
 
   // Eligible decks for the local player: own format-matching decks + host-lent decks (Open Play)
+  const displayFormat = useFormatName(table, formatName);
   const compatible = useEligibleDecks(table.cardPoolId, ownDecks);
   const eligibleDecks = useMemo<LobbyDeckOption[]>(() => {
     const ownFiltered = compatible.filter(
@@ -772,7 +773,7 @@ export function TableLobbyView({
     table.playMode === "open" ? "Open Play" : "Collection",
     isConstructed
       ? [
-          formatName ?? "Constructed",
+          displayFormat ?? "Constructed",
           table.commanderBracket !== null ? `B${table.commanderBracket}` : null,
         ]
           .filter(Boolean)
@@ -1061,7 +1062,6 @@ export function TableLobbyView({
         <div className={c.titleGroup}>
           <div className={c.titleRow}>
             <h1 title={table.title}>{table.title}</h1>
-            {table.cardPoolId && <PoolDetails showCode id={table.cardPoolId} />}
             {table.flightLabel && (
               <span className={s.hostTag}>{table.flightLabel}</span>
             )}
@@ -2111,7 +2111,7 @@ export function TableLobbyView({
                     <dd className={s.rulesVal}>
                       {isConstructed
                         ? [
-                            formatName ?? "Constructed",
+                            displayFormat ?? "Constructed",
                             table.commanderBracket !== null
                               ? `B${table.commanderBracket}`
                               : null,

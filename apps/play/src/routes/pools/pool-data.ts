@@ -127,3 +127,19 @@ export function useOutsidePool(id: string | null, lines: readonly DeckLine[]) {
     return { issues, excluded };
   }, [result.data, result.isError, id, lines, cards.length]);
 }
+
+export function useFormatName(
+  table:
+    | { cardPoolId?: string | null; cardPoolName?: string | null }
+    | null
+    | undefined,
+  base: string | null,
+) {
+  const id = table?.cardPoolId;
+  const { data } = usePoolQuery(
+    { action: "read", id },
+    poolSchema,
+    !!id && !table?.cardPoolName,
+  );
+  return id ? (table?.cardPoolName ?? data?.name ?? base) : base;
+}
