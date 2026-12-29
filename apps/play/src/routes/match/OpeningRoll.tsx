@@ -287,6 +287,7 @@ export function OpeningTable({
   structure,
   refresh,
   onCanceled,
+  onBack,
   children,
 }: {
   room: TableRoom;
@@ -298,6 +299,7 @@ export function OpeningTable({
   structure?: string | undefined;
   refresh?: (() => void) | undefined;
   onCanceled: (gameId: string) => void;
+  onBack: () => void;
   children:
     | ((
         renderer: TableRenderer,
@@ -514,6 +516,8 @@ export function OpeningTable({
     <>
       <MatchLoadingScreen
         ready={showTable}
+        onLeave={onBack}
+        leaveLabel="Back"
         opening={opening}
         title={title}
         structure={structure}

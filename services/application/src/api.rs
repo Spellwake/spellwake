@@ -1429,6 +1429,10 @@ fn router_with_state(state: ApiState) -> Router {
             get(event_routes::system_announcements),
         )
         .route(
+            "/v1/social/event-invitations",
+            post(event_routes::table_invitation),
+        )
+        .route(
             "/v1/social/event-invitations/{friend}",
             get(event_routes::friend_event_invitations),
         )
@@ -1570,6 +1574,10 @@ fn router_with_state(state: ApiState) -> Router {
         .route(
             "/v1/market/listings/{listing}/buy-partial",
             post(feature_routes::buy_listing_partial),
+        )
+        .route(
+            "/v1/market/listings/{listing}/buy-partial/disposition",
+            post(feature_routes::partial_purchase_receipt),
         )
         .route(
             "/v1/market/buy-orders",

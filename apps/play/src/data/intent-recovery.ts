@@ -31,6 +31,7 @@ export async function recoverIntent<Draft, Command, Errors>(
   input: RecoverableAction<Draft, Command, Errors>,
   options: {
     key: string;
+    preserveAmbiguousWrite?: boolean;
     build: (draft: Draft) => Command;
     act: (
       action: IntentJournalAction<Command, Errors>,
@@ -91,6 +92,8 @@ export async function recoverIntent<Draft, Command, Errors>(
       const disposition = await options.lookup(command);
       if (disposition.status === "success") {
         if (disposition.data.state === "unknown") {
+          // Economic writes can still commit after a timeout and an early receipt miss.
+          if (options.preserveAmbiguousWrite && response.status === "error") return saved;
           const fallbackErrors =
             response.status === "fail"
               ? response.data

@@ -361,12 +361,27 @@ impl SharedReadCache {
     pub(super) async fn acquire_lobby_read_permit(
         &self,
     ) -> Result<Option<tokio::sync::OwnedSemaphorePermit>, ()> {
+        self.acquire_lobby_read_slots(1).await
+    }
+
+    /// Event detail issues two reads, then up to seven in parallel. Acquire
+    /// the peak as a unit so concurrent polls cannot deadlock on partial grants.
+    pub(super) async fn acquire_event_detail_permit(
+        &self,
+    ) -> Result<Option<tokio::sync::OwnedSemaphorePermit>, ()> {
+        self.acquire_lobby_read_slots(7).await
+    }
+
+    async fn acquire_lobby_read_slots(
+        &self,
+        slots: u32,
+    ) -> Result<Option<tokio::sync::OwnedSemaphorePermit>, ()> {
         if !self.enabled {
             return Ok(None);
         }
         match tokio::time::timeout(
             LOBBY_READ_ACQUIRE_TIMEOUT,
-            Arc::clone(&self.lobby_read_permits).acquire_owned(),
+            Arc::clone(&self.lobby_read_permits).acquire_many_owned(slots),
         )
         .await
         {
@@ -622,6 +637,34 @@ fn put_many<V: Clone>(
 mod tests {
     use super::*;
     use chrono::Utc;
+
+    #[tokio::test]
+    async fn one_hundred_simultaneous_detail_polls_share_the_lobby_budget() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let cache = SharedReadCache::new(true, None);
+        let live = Arc::new(AtomicUsize::new(0));
+        let peak = Arc::new(AtomicUsize::new(0));
+        let mut polls = tokio::task::JoinSet::new();
+        for _ in 0..100 {
+            let cache = cache.clone();
+            let live = live.clone();
+            let peak = peak.clone();
+            polls.spawn(async move {
+                let _permit = cache.acquire_event_detail_permit().await.unwrap().unwrap();
+                peak.fetch_max(live.fetch_add(7, Ordering::SeqCst) + 7, Ordering::SeqCst);
+                tokio::task::yield_now().await;
+                live.fetch_sub(7, Ordering::SeqCst);
+            });
+        }
+        while let Some(result) = polls.join_next().await {
+            result.unwrap();
+        }
+        assert!((7..=LOBBY_READ_MAX_CONCURRENT).contains(&peak.load(Ordering::SeqCst)));
+        assert_eq!(
+            cache.lobby_read_permits.available_permits(),
+            LOBBY_READ_MAX_CONCURRENT
+        );
+    }
 
     #[tokio::test]
     async fn lobby_read_permits_strictly_bound_concurrency_and_serve_stale() {

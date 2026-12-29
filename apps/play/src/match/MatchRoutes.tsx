@@ -164,12 +164,21 @@ export function PlaytestMatchRoute(): ReactElement {
     void (async () => {
       try {
         const token = await ownerBearer(services, owner);
-        const res = await services.api.playtestCustomCard(token, {
+        const input = {
           requestId: crypto.randomUUID(),
           customCardRevisionId: revisionId,
           ...(setPlugin ? { setPlugin } : {}),
-        });
-        if (!mountedRef.current) return;
+        };
+        let res = await services.api.playtestCustomCard(token, input);
+        if (!mountedRef.current || launchedRef.current !== key) return;
+        // The room may already be reserved when the bot grant or response is delayed.
+        // Reopen the exact same receipt instead of creating a second room.
+        if (res.status === "error" || (res.status === "fail" && res.data.bot)) {
+          await new Promise(resolve => window.setTimeout(resolve, 1500));
+          if (!mountedRef.current || launchedRef.current !== key) return;
+          res = await services.api.playtestCustomCard(await ownerBearer(services, owner), input);
+          if (!mountedRef.current || launchedRef.current !== key) return;
+        }
         if (res.status === "success") {
           carryLineup({
             ...lineup,

@@ -623,3 +623,87 @@ async fn actor_client_reuses_verified_session_across_routes_and_session_refreshe
 
     assert_eq!(backend.finish().len(), 5);
 }
+
+#[tokio::test]
+async fn partial_receipt_binds_session_and_exact_terms_without_a_second_purchase() {
+    let (token, session) = active_identity();
+    let listing = Uuid::new_v4();
+    let request = Uuid::new_v4();
+    let backend = Mock::new(vec![
+        caller_step("/rest/v1/rpc/read_current_session", &token, session.clone()),
+        Step::json(
+            "/rest/v1/rpc/read_partial_purchase_receipt",
+            json!({"status":"success","data":{"state":"unknown","response":null}}),
+        ),
+    ]);
+    let response = router(config(&backend.base))
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!(
+                    "/v1/market/listings/{listing}/buy-partial/disposition"
+                ))
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"requestId":request,"quantity":"1","expectedRevision":"4"}).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let calls = backend.finish();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&calls[1].2).unwrap(),
+        json!({
+            "p_subject":session["data"]["subjectId"],"p_session":session["data"]["sessionId"],
+            "p_request":request,"p_listing":listing,"p_quantity":"1","p_revision":"4"
+        })
+    );
+}
+
+#[tokio::test]
+async fn invitation_routes_preserve_caller_and_wrap_raw_json() {
+    let (token, _) = active_identity();
+    let event = Uuid::new_v4();
+    for (name, input, value) in [
+        (
+            "read_event_invitation",
+            json!({"kind":"preview","eventId":event,"inviteCode":null}),
+            json!({"state":"private"}),
+        ),
+        (
+            "invite_event_friend",
+            json!({"kind":"send","eventId":event,"recipientId":Uuid::new_v4()}),
+            json!(true),
+        ),
+    ] {
+        let backend = Mock::new(vec![caller_step(
+            &format!("/rest/v1/rpc/{name}"),
+            &token,
+            value.clone(),
+        )]);
+        let response = router(config(&backend.base))
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/v1/social/event-invitations")
+                    .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(input.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), 4096)
+            .await
+            .unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Value>(&body).unwrap(),
+            json!({"status":"success","data":value})
+        );
+        assert_eq!(backend.finish().len(), 1);
+    }
+}
