@@ -1294,6 +1294,8 @@ export function GameExperience({
       {!play?.table.prepared && (
         <MatchLoadingScreen
           ready={ready}
+          onLeave={onLeave}
+          leaveLabel="Leave table"
           viewerProgress={ready ? 100 : Math.floor(progress * 100)}
           snapshot={hidePlayers ? undefined : snapshot}
           seatNames={seatNames}

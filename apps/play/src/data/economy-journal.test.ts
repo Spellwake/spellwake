@@ -445,3 +445,72 @@ test("economic feedback follows the selected immutable terms, not a previous tar
     ),
   ).toEqual({ isPending: false, error: null });
 });
+test("partial purchase reads the original receipt after lost acknowledgment and reload", async () =>
+  withStorageEnvironment(async (storage) => {
+    const partial = {
+      kind: "listing_partial" as const,
+      command: {
+        requestId: request,
+        listingId: conversation,
+        quantity: "1",
+        expectedRevision: "4",
+      },
+    };
+    let posts = 0,
+      lookups = 0;
+    const fetcher: NonNullable<
+      Parameters<typeof ApplicationApi.create>[1]
+    > = async (url, init) => {
+      expect(String(url)).toContain("/buy-partial");
+      expect(JSON.parse(String(init?.body))).toEqual({
+        requestId: request,
+        quantity: "1",
+        expectedRevision: "4",
+      });
+      expect(new Headers(init?.headers).get("Authorization")).toBe(
+        "Bearer owner-token",
+      );
+      if (String(url).endsWith("/disposition")) {
+        lookups++;
+        return Response.json({
+          status: "success",
+          data:
+            lookups === 1
+              ? { state: "unknown", response: null }
+              : {
+                  state: "accepted",
+                  response: {
+                    status: "success",
+                    data: {
+                      resourceId: request,
+                      remainingQuantity: "0",
+                      feeCoins: "0",
+                    },
+                  },
+                },
+        });
+      }
+      posts++;
+      throw new Error("Controlled lost acknowledgment");
+    };
+    const options = setup(storage, fetcher);
+    await expect(
+      recoverEconomyIntent(
+        { type: "submit", expected: null, draft: partial },
+        options,
+      ),
+    ).rejects.toThrow();
+    const reload = setup(storage, fetcher);
+    const saved = reload.act({ type: "refresh" });
+    expect(posts).toBe(1);
+    expect(lookups).toBe(1);
+    if (!saved) throw new Error("Expected saved intent");
+    expect(saved.command.intent).toEqual(partial);
+    const result = await recoverEconomyIntent(
+      { type: "recover", expected: saved },
+      reload,
+    );
+    expect(result.state).toBe("accepted");
+    expect(posts).toBe(1);
+    expect(lookups).toBe(2);
+  }));
