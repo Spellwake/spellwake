@@ -359,3 +359,32 @@ async fn deadline_original_jsonb_budgets_match_postgres_at_both_exact_boundaries
     );
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires isolated migrated Postgres"]
+async fn ai_sideboard_requires_an_explicit_choice_before_resolving_the_seat() -> TestResult {
+    let c = connection().await?;
+    let unknown = Uuid::new_v4();
+    for sql in [
+        "SELECT app.submit_native_ai_between_game_reply($1,1)",
+        "SELECT app.submit_native_ai_between_game_reply($1,1,NULL)",
+    ] {
+        let reply: Value = c.query_one(sql, &[&unknown]).await?.get(0);
+        assert_eq!(reply["status"], "fail");
+        assert_eq!(reply["data"]["decision"], "invalid between-game parameters");
+    }
+    for choice in [true, false] {
+        let reply: Value = c
+            .query_one(
+                "SELECT app.submit_native_ai_between_game_reply($1,1,$2)",
+                &[&unknown, &choice],
+            )
+            .await?
+            .get(0);
+        assert_eq!(
+            reply["data"]["decision"],
+            "between-game decision unavailable"
+        );
+    }
+    Ok(())
+}

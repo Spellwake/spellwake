@@ -4,7 +4,7 @@
 //! and one `generation-create` observation per AI LLM attempt (with `model`,
 //! `startTime`/`endTime`, `usageDetails` split into uncached `input`,
 //! `cached_input`, `output`, and `total`, plus `level`/`statusMessage` for
-//! rejections and errors) as well as `event-create` when a safe fallback fires.
+//! rejections and errors).
 //!
 //! Activated when both `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` are set
 //! in the environment. Fails completely open so Langfuse outages never delay
@@ -99,27 +99,9 @@ pub struct AiGenerationRecord {
     pub delegate_pass: Option<bool>,
 }
 
-/// Telemetry for a safe fallback action committed after retries exhausted.
-#[derive(Debug, Clone)]
-pub struct AiFallbackRecord {
-    pub game_id: Uuid,
-    pub seat_id: Uuid,
-    pub tier: &'static str,
-    pub boundary: &'static str,
-    pub turn_number: Option<u64>,
-    pub phase: Option<String>,
-    pub action_summary: String,
-}
-
-enum LangfuseEnvelope {
-    Generation {
-        record: Box<AiGenerationRecord>,
-        finished_at: DateTime<Utc>,
-    },
-    Fallback {
-        record: Box<AiFallbackRecord>,
-        occurred_at: DateTime<Utc>,
-    },
+struct LangfuseEnvelope {
+    record: AiGenerationRecord,
+    finished_at: DateTime<Utc>,
 }
 
 /// Non-blocking Langfuse telemetry recorder backed by a bounded Tokio channel.
@@ -200,150 +182,89 @@ impl LangfuseRecorder {
 
     /// Queue an AI generation observation without blocking the caller.
     pub fn record_generation(&self, record: AiGenerationRecord) {
-        let envelope = LangfuseEnvelope::Generation {
-            record: Box::new(record),
+        let envelope = LangfuseEnvelope {
+            record,
             finished_at: Utc::now(),
         };
         if self.tx.try_send(envelope).is_err() {
             tracing::debug!("Langfuse telemetry queue full or closed; dropping generation");
         }
     }
-
-    /// Queue a safe fallback event without blocking the caller.
-    pub fn record_fallback(&self, record: AiFallbackRecord) {
-        let envelope = LangfuseEnvelope::Fallback {
-            record: Box::new(record),
-            occurred_at: Utc::now(),
-        };
-        if self.tx.try_send(envelope).is_err() {
-            tracing::debug!("Langfuse telemetry queue full or closed; dropping fallback event");
-        }
-    }
 }
 
 fn build_ingestion_payload(envelope: &LangfuseEnvelope, runner_label: &str) -> Value {
-    match envelope {
-        LangfuseEnvelope::Generation {
-            record,
-            finished_at,
-        } => {
-            let now_iso = finished_at.to_rfc3339();
-            let latency_i64 = i64::try_from(record.latency_ms).unwrap_or(i64::MAX);
-            let started_at = *finished_at - ChronoDuration::milliseconds(latency_i64);
-            let start_iso = started_at.to_rfc3339();
-            let trace_id = record.game_id.to_string();
-            let uncached_input = record
-                .input_tokens
-                .saturating_sub(record.cached_input_tokens);
-            let total_tokens = record.input_tokens.saturating_add(record.output_tokens);
+    let LangfuseEnvelope {
+        record,
+        finished_at,
+    } = envelope;
+    let now_iso = finished_at.to_rfc3339();
+    let latency_i64 = i64::try_from(record.latency_ms).unwrap_or(i64::MAX);
+    let started_at = *finished_at - ChronoDuration::milliseconds(latency_i64);
+    let start_iso = started_at.to_rfc3339();
+    let trace_id = record.game_id.to_string();
+    let uncached_input = record
+        .input_tokens
+        .saturating_sub(record.cached_input_tokens);
+    let total_tokens = record.input_tokens.saturating_add(record.output_tokens);
 
-            let trace_event = json!({
-                "id": Uuid::new_v4().to_string(),
-                "timestamp": now_iso,
-                "type": "trace-create",
-                "body": {
-                    "id": trace_id,
-                    "name": "spellwake-ai-match",
-                    "timestamp": start_iso,
-                    "tags": ["spellwake", "ai-runtime", record.tier],
-                    "metadata": {
-                        "game_id": record.game_id.to_string(),
-                        "runner_label": runner_label,
-                    }
-                }
-            });
-
-            let gen_name = match record.level {
-                LangfuseLevel::Default => "ai-decision",
-                LangfuseLevel::Warning => "ai-decision-rejected",
-                LangfuseLevel::Error => "ai-decision-error",
-            };
-
-            let generation_event = json!({
-                "id": Uuid::new_v4().to_string(),
-                "timestamp": now_iso,
-                "type": "generation-create",
-                "body": {
-                    "id": Uuid::new_v4().to_string(),
-                    "traceId": record.game_id.to_string(),
-                    "name": gen_name,
-                    "startTime": start_iso,
-                    "endTime": now_iso,
-                    "model": record.model,
-                    "input": record.prompt,
-                    "output": record.output_text,
-                    "usageDetails": {
-                        "input": uncached_input,
-                        "cached_input": record.cached_input_tokens,
-                        "output": record.output_tokens,
-                        "total": total_tokens,
-                    },
-                    "level": record.level.as_str(),
-                    "statusMessage": record.status_message,
-                    "metadata": {
-                        "seat_id": record.seat_id.to_string(),
-                        "tier": record.tier,
-                        "attempt": record.attempt,
-                        "boundary": record.boundary,
-                        "turn_number": record.turn_number,
-                        "phase": record.phase,
-                        "latency_ms": record.latency_ms,
-                        "committed_action": record.committed_action,
-                        "delegate_pass": record.delegate_pass,
-                    }
-                }
-            });
-
-            json!({ "batch": [trace_event, generation_event] })
+    let trace_event = json!({
+        "id": Uuid::new_v4().to_string(),
+        "timestamp": now_iso,
+        "type": "trace-create",
+        "body": {
+            "id": trace_id,
+            "name": "spellwake-ai-match",
+            "timestamp": start_iso,
+            "tags": ["spellwake", "ai-runtime", record.tier],
+            "metadata": {
+                "game_id": record.game_id.to_string(),
+                "runner_label": runner_label,
+            }
         }
-        LangfuseEnvelope::Fallback {
-            record,
-            occurred_at,
-        } => {
-            let now_iso = occurred_at.to_rfc3339();
-            let trace_id = record.game_id.to_string();
+    });
 
-            let trace_event = json!({
-                "id": Uuid::new_v4().to_string(),
-                "timestamp": now_iso,
-                "type": "trace-create",
-                "body": {
-                    "id": trace_id,
-                    "name": "spellwake-ai-match",
-                    "timestamp": now_iso,
-                    "tags": ["spellwake", "ai-runtime", record.tier],
-                    "metadata": {
-                        "game_id": record.game_id.to_string(),
-                        "runner_label": runner_label,
-                    }
-                }
-            });
+    let gen_name = match record.level {
+        LangfuseLevel::Default => "ai-decision",
+        LangfuseLevel::Warning => "ai-decision-rejected",
+        LangfuseLevel::Error => "ai-decision-error",
+    };
 
-            let fallback_event = json!({
-                "id": Uuid::new_v4().to_string(),
-                "timestamp": now_iso,
-                "type": "event-create",
-                "body": {
-                    "id": Uuid::new_v4().to_string(),
-                    "traceId": record.game_id.to_string(),
-                    "name": "ai-fallback-committed",
-                    "startTime": now_iso,
-                    "level": LangfuseLevel::Warning.as_str(),
-                    "statusMessage": "AI retries exhausted; committed safe fallback action",
-                    "output": record.action_summary,
-                    "metadata": {
-                        "seat_id": record.seat_id.to_string(),
-                        "tier": record.tier,
-                        "boundary": record.boundary,
-                        "turn_number": record.turn_number,
-                        "phase": record.phase,
-                    }
-                }
-            });
-
-            json!({ "batch": [trace_event, fallback_event] })
+    let generation_event = json!({
+        "id": Uuid::new_v4().to_string(),
+        "timestamp": now_iso,
+        "type": "generation-create",
+        "body": {
+            "id": Uuid::new_v4().to_string(),
+            "traceId": record.game_id.to_string(),
+            "name": gen_name,
+            "startTime": start_iso,
+            "endTime": now_iso,
+            "model": record.model,
+            "input": record.prompt,
+            "output": record.output_text,
+            "usageDetails": {
+                "input": uncached_input,
+                "cached_input": record.cached_input_tokens,
+                "output": record.output_tokens,
+                "total": total_tokens,
+            },
+            "level": record.level.as_str(),
+            "statusMessage": record.status_message,
+            "metadata": {
+                "seat_id": record.seat_id.to_string(),
+                "tier": record.tier,
+                "attempt": record.attempt,
+                "boundary": record.boundary,
+                "turn_number": record.turn_number,
+                "phase": record.phase,
+                "latency_ms": record.latency_ms,
+                "committed_action": record.committed_action,
+                "delegate_pass": record.delegate_pass,
+            }
         }
-    }
+    });
+
+    json!({ "batch": [trace_event, generation_event] })
 }
 
 #[cfg(test)]

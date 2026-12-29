@@ -10,8 +10,7 @@
 //!    `CheckpointCache` (waking human SSE streams immediately).
 use super::{
     affordances::{
-        PriorityAffordances, auto_tap_plan_with_affordances, diagnose_rejection, fallback_command,
-        mana_color_name,
+        PriorityAffordances, auto_tap_plan_with_affordances, diagnose_rejection, mana_color_name,
     },
     chat_guard::{
         ChatGuard, MAX_RAW_CHAT_CHARS, MatchChatInbox, RawTableChatMessage, SanitizedChatEntry,
@@ -22,12 +21,10 @@ use super::{
         compact_reply_schema_for_boundary_with_chat, resolve_queued_follow_up,
     },
     knowledge::SeatKnowledgeView,
-    langfuse::{
-        AiFallbackRecord, AiGenerationRecord, LangfuseConfig, LangfuseLevel, LangfuseRecorder,
-    },
+    langfuse::{AiGenerationRecord, LangfuseConfig, LangfuseLevel, LangfuseRecorder},
     lifecycle::{ActiveAiGameRow, ActiveAiSeatRow, AiControllerRegistry, AiLifecycleClient},
     limited_driver::{decide_draft_pick, decide_limited_deckbuild, decide_sideboarding},
-    opening::{forced_opening_command, opening_command},
+    opening::forced_opening_command,
     provider::{AiDecisionProvider, AiModelImage, AiModelRequest, AiScreenshotMode, AiTierCatalog},
     scheduler::{AiScheduler, ScheduleDecision, StateSummary, WakeCondition},
     screenshot::render_board_screenshot,
@@ -110,7 +107,6 @@ pub struct AiRuntimeService {
     tier_catalog: AiTierCatalog,
     screenshot_mode: AiScreenshotMode,
     dynamic_effort: bool,
-    local_mulligan: bool,
     lifecycle_backend: Option<BackendClient>,
     driver_backend: Option<BackendClient>,
     langfuse_config: Option<LangfuseConfig>,
@@ -135,13 +131,6 @@ impl AiRuntimeService {
         let tier_catalog = AiTierCatalog::from_env();
         let screenshot_mode = AiScreenshotMode::from_env();
         let dynamic_effort = dynamic_effort_enabled();
-        let local_mulligan = matches!(
-            std::env::var("SPELLWAKE_AI_LOCAL_MULLIGAN")
-                .ok()
-                .map(|v| v.trim().to_ascii_lowercase())
-                .as_deref(),
-            Some("1" | "true" | "yes" | "on")
-        );
         let backend_cfg =
             BackendConfig::new(&config.supabase_base, &config.supabase_secret_key).ok();
         let lifecycle_backend = backend_cfg.clone().and_then(|cfg| {
@@ -161,7 +150,6 @@ impl AiRuntimeService {
             tier_catalog,
             screenshot_mode,
             dynamic_effort,
-            local_mulligan,
             lifecycle_backend,
             driver_backend,
             langfuse_config,
@@ -220,14 +208,6 @@ impl AiRuntimeService {
             .ok()
             .and_then(|map| map.get(&match_id).map(MatchChatInbox::recent_entries))
             .unwrap_or_default()
-    }
-
-    fn resolve_opening_command(&self, snapshot: &PlayerSnapshot) -> Option<PlayerCommand> {
-        if self.local_mulligan {
-            opening_command(snapshot)
-        } else {
-            forced_opening_command(snapshot)
-        }
     }
 
     /// Borrow a cloneable wakeup handle that triggers an immediate reconcile pass.
@@ -441,7 +421,7 @@ impl AiRuntimeService {
         }
         // Renew only after both discovery paths completed. A stalled worker
         // cannot keep advertising seats from an independent timer.
-        if discovered && !*shutdown.borrow() {
+        if discovered && !*shutdown.borrow() && self.provider.ready_for_new_seats() {
             lifecycle.report_progress();
         }
         // Keep the task's slot occupied until it exits, even on loss of ownership.
@@ -499,7 +479,13 @@ impl AiRuntimeService {
                 if *shutdown.borrow() {
                     return had_work;
                 }
-                let selection = decide_draft_pick(self.provider.as_ref(), item);
+                let selection = match decide_draft_pick(self.provider.as_ref(), item) {
+                    Ok(value) => value,
+                    Err(error) => {
+                        tracing::error!(event_id = %item.event_id, tier = item.ai_tier.as_str(), %error, "AI draft pick unavailable; no submission");
+                        continue;
+                    }
+                };
                 if !selection.pick_item_ids.is_empty()
                     && let Err(err) = lifecycle.submit_draft_pick(
                         item.event_id,
@@ -526,7 +512,13 @@ impl AiRuntimeService {
                 if *shutdown.borrow() {
                     return had_work;
                 }
-                let deck = decide_limited_deckbuild(self.provider.as_ref(), item);
+                let deck = match decide_limited_deckbuild(self.provider.as_ref(), item) {
+                    Ok(value) => value,
+                    Err(error) => {
+                        tracing::error!(event_id = %item.event_id, tier = item.ai_tier.as_str(), %error, "AI deck construction unavailable; no submission");
+                        continue;
+                    }
+                };
                 if let Err(err) =
                     lifecycle.submit_limited_deck(item.event_id, item.participant_id, &deck)
                 {
@@ -548,7 +540,13 @@ impl AiRuntimeService {
                 if *shutdown.borrow() {
                     return had_work;
                 }
-                let plan = decide_sideboarding(self.provider.as_ref(), item);
+                let plan = match decide_sideboarding(self.provider.as_ref(), item) {
+                    Ok(value) => value,
+                    Err(error) => {
+                        tracing::error!(match_id = %item.match_id, tier = item.ai_tier.as_str(), %error, "AI sideboard decision unavailable; no submission");
+                        continue;
+                    }
+                };
                 if let Err(err) = lifecycle.submit_between_game_reply(item, &plan) {
                     tracing::warn!(
                         decision = %item.decision_id,
@@ -745,6 +743,14 @@ impl AiRuntimeService {
                 Ok(DriverStep::WaitingForOther) => {
                     consecutive_failures = 0;
                     Duration::from_secs(2)
+                }
+                Ok(DriverStep::ModelUnavailable) => {
+                    // Stream activity must not turn an outage into a tight retry loop.
+                    consecutive_failures = 0;
+                    tokio::select! {
+                        _ = shutdown.changed() => break,
+                        () = tokio::time::sleep(Duration::from_secs(5)) => continue,
+                    }
                 }
                 Ok(DriverStep::TransientFailure) => {
                     consecutive_failures = consecutive_failures.saturating_add(1);
@@ -996,10 +1002,8 @@ impl AiRuntimeService {
             };
             let snapshot = &view.snapshot;
 
-            // Opening hand decisions: auto-resolve only truly forced 1-option keeps by
-            // default so the LLM makes genuine color-aware mulligan/bottom decisions
-            // (or run the full local heuristic when `SPELLWAKE_AI_LOCAL_MULLIGAN=true`).
-            if let Some(command) = self.resolve_opening_command(snapshot) {
+            // Only an opening without a choice can bypass the model.
+            if let Some(command) = forced_opening_command(snapshot) {
                 return match self.runtime.controller_command_fresh(
                     &repository,
                     self.registry.secrets(),
@@ -1075,7 +1079,7 @@ impl AiRuntimeService {
                 return step;
             }
 
-            // Optional Jev fast triage gate on non-main priority windows: strictly fail-open.
+            // An unavailable classifier cannot authorize any move.
             let complexity_hint = if let Some(gate) = &self.triage_gate
                 && JevTriageGate::is_eligible(snapshot, &view.affordances)
             {
@@ -1087,6 +1091,10 @@ impl AiRuntimeService {
                     return DriverStep::Finished;
                 }
                 match decision {
+                    TriageDecision::Unavailable => {
+                        tracing::error!(game = %game_id, seat = %seat.seat_id, "AI triage unavailable; no command submitted");
+                        return DriverStep::ModelUnavailable;
+                    }
                     TriageDecision::Pass => {
                         let cmd = PlayerCommand {
                             request_id: Uuid::new_v4(),
@@ -1127,7 +1135,7 @@ impl AiRuntimeService {
                 })
                 .unwrap_or_default();
 
-            return if self.execute_model_turn(
+            return self.execute_model_turn(
                 match_id,
                 &repository,
                 &proof,
@@ -1139,11 +1147,7 @@ impl AiRuntimeService {
                 &view_req,
                 complexity_hint,
                 state_map,
-            ) {
-                DriverStep::Progressed
-            } else {
-                DriverStep::WaitingForOther
-            };
+            );
         }
 
         let mut saw_view_error = false;
@@ -1188,7 +1192,7 @@ impl AiRuntimeService {
         };
         let snapshot = &view.snapshot;
 
-        // Fallback path when lightweight preview could not resolve an acting seat.
+        // Use the authoritative controller view when the preview lacks an acting seat.
         let had_human_player = snapshot
             .players
             .iter()
@@ -1222,7 +1226,7 @@ impl AiRuntimeService {
             };
         }
 
-        if let Some(command) = self.resolve_opening_command(snapshot) {
+        if let Some(command) = forced_opening_command(snapshot) {
             return match self.runtime.controller_command_fresh(
                 &repository,
                 self.registry.secrets(),
@@ -1308,7 +1312,7 @@ impl AiRuntimeService {
                     })
                     .unwrap_or_default();
 
-                if self.execute_model_turn(
+                self.execute_model_turn(
                     match_id,
                     &repository,
                     &proof,
@@ -1320,11 +1324,7 @@ impl AiRuntimeService {
                     &view_req,
                     None,
                     state_map,
-                ) {
-                    DriverStep::Progressed
-                } else {
-                    DriverStep::WaitingForOther
-                }
+                )
             }
         }
     }
@@ -1468,7 +1468,7 @@ impl AiRuntimeService {
         view_req: &PlayerViewRequest,
         complexity_hint: Option<DecisionComplexity>,
         state_map: &Mutex<HashMap<Uuid, SeatDriverState>>,
-    ) -> bool {
+    ) -> DriverStep {
         let table_chat = self.recent_match_chat(match_id);
         let schema = compact_reply_schema_for_boundary_with_chat(
             snapshot,
@@ -1524,7 +1524,7 @@ impl AiRuntimeService {
                 &table_chat,
                 feedback.as_deref(),
             ) else {
-                return false;
+                return DriverStep::WaitingForOther;
             };
             let logged_prompt = langfuse.is_some().then(|| prompt.clone());
             // On retries after rejection, escalate back to full tier effort.
@@ -1564,13 +1564,13 @@ impl AiRuntimeService {
                 images,
             };
             if !self.owns_game(view_req.game_id, view_req.context_id) {
-                return false;
+                return DriverStep::WaitingForOther;
             }
             let decision = self.provider.decide(&req);
             // A provider call can outlive the worker's claim. Discard that
-            // response before any fallback, message or command is committed.
+            // response before any message or command is committed.
             if !self.owns_game(view_req.game_id, view_req.context_id) {
-                return false;
+                return DriverStep::WaitingForOther;
             }
             let response = match decision {
                 Ok(resp) => resp,
@@ -1810,7 +1810,7 @@ impl AiRuntimeService {
                             }
                         }
                     }
-                    return true;
+                    return DriverStep::Progressed;
                 }
                 Ok(ApiResponse::Fail { data }) => {
                     let msg = data
@@ -1841,7 +1841,7 @@ impl AiRuntimeService {
                         });
                     }
                     if msg.contains("stale") {
-                        return true;
+                        return DriverStep::Progressed;
                     }
                     tracing::warn!(
                         game = %snapshot.basis.game_id,
@@ -1853,46 +1853,27 @@ impl AiRuntimeService {
                     feedback = Some(diagnose_rejection(&plan, affordances, &codec, &msg));
                 }
                 Ok(ApiResponse::Error { .. }) | Err(_) => {
-                    return false;
+                    return DriverStep::WaitingForOther;
                 }
             }
         }
 
-        // Safe fallback so a live human match never hangs if all retries exhaust.
-        if self.owns_game(view_req.game_id, view_req.context_id)
-            && let Some(cmd) = fallback_command(snapshot)
-        {
-            tracing::warn!(
-                game = %snapshot.basis.game_id,
-                seat = %seat.seat_id,
-                "AI retries exhausted; committing safe fallback action"
-            );
-            if let Ok(ApiResponse::Success { .. }) = self.runtime.controller_command_fresh(
-                repository,
-                self.registry.secrets(),
-                proof,
-                &self.config.host_owner,
-                &cmd,
-            ) {
-                if let Some(lf) = langfuse {
-                    lf.record_fallback(AiFallbackRecord {
-                        game_id: snapshot.basis.game_id,
-                        seat_id: seat.seat_id,
-                        tier: seat.ai_tier.as_str(),
-                        boundary,
-                        turn_number,
-                        phase,
-                        action_summary: summarize_action(&cmd.action),
-                    });
-                }
-                if let Ok(mut map) = state_map.lock() {
-                    let st = map.entry(seat.seat_id).or_default();
-                    st.scheduler.revoke();
-                }
-                return true;
-            }
+        // An exhausted boundary cannot authorize a pass or a prompt reply.
+        // Drop any previous delegation before re-reading the authoritative view.
+        if let Ok(mut map) = state_map.lock() {
+            let state = map.entry(seat.seat_id).or_default();
+            state.scheduler.revoke();
+            state.clear_queue();
+            state.pending_mana_color = None;
         }
-        false
+        tracing::error!(
+            game = %snapshot.basis.game_id,
+            seat = %seat.seat_id,
+            tier = seat.ai_tier.as_str(),
+            boundary,
+            "AI decision unavailable; no command submitted"
+        );
+        DriverStep::ModelUnavailable
     }
 }
 
@@ -2013,6 +1994,7 @@ pub(super) enum DriverStep {
     Progressed,
     WaitingForOther,
     TransientFailure,
+    ModelUnavailable,
     Finished,
 }
 

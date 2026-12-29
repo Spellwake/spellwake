@@ -10,10 +10,8 @@
 //!    System One classifier (`jev-1.16.0` at `https://api.typesafe.ai/v1/systemone`, ~70–300 ms,
 //!    zero output tokens, calibrated choice probabilities) strictly on empty-stack non-main
 //!    priority windows when the seat holds instant-speed plays.
-//!    Operates strictly **fail-open**: any error, timeout, malformed reply, or pass probability
-//!    below `min_pass_confidence` (default `0.85`) immediately wakes the main strategy model so
-//!    opponents can never sneak plays past the AI. Supports an optional LLM fallback gate when
-//!    `TYPESAFE_API_KEY` is not configured.
+//!    A valid low-confidence pass wakes the strategy model. A missing or invalid
+//!    classification leaves the seat pending and never dispatches another model.
 
 use super::{
     affordances::PriorityAffordances,
@@ -251,6 +249,8 @@ pub fn dynamic_effort_enabled() -> bool {
 /// Outcome of the Jev fast triage gate on a non-main priority window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TriageDecision {
+    /// No valid classification. Do not pass or transfer the decision to another model.
+    Unavailable,
     /// Gate confirmed passing priority right now is safe (0 main-model calls).
     Pass,
     /// Wake the main strategy model (with optional complexity hint).
@@ -313,8 +313,7 @@ impl JevSystemOneConfig {
     }
 }
 
-/// Configuration for the optional LLM fallback triage gate (used only when
-/// `TYPESAFE_API_KEY` is not set and an LLM triage model is explicitly requested).
+/// An explicitly selected language model for priority triage.
 #[derive(Debug, Clone)]
 pub struct JevTriageConfig {
     pub model: String,
@@ -322,7 +321,7 @@ pub struct JevTriageConfig {
 }
 
 impl JevTriageConfig {
-    /// Load LLM fallback triage configuration from environment variables:
+    /// Load explicit LLM triage configuration from environment variables:
     /// - `SPELLWAKE_AI_TRIAGE_ENABLED=true|false`
     /// - `SPELLWAKE_AI_TRIAGE_MODEL` (enables triage automatically if set and not explicitly disabled)
     /// - `SPELLWAKE_AI_TRIAGE_EFFORT` (default: `low`)
@@ -334,17 +333,10 @@ impl JevTriageConfig {
         if matches!(enabled_var.as_deref(), Some("0" | "false" | "no" | "off")) {
             return None;
         }
-        let explicit_model = std::env::var("SPELLWAKE_AI_TRIAGE_MODEL")
+        let model = std::env::var("SPELLWAKE_AI_TRIAGE_MODEL")
             .ok()
             .map(|v| v.trim().to_owned())
-            .filter(|v| !v.is_empty());
-        let explicitly_enabled =
-            matches!(enabled_var.as_deref(), Some("1" | "true" | "yes" | "on"));
-        let model = match explicit_model {
-            Some(m) => m,
-            None if explicitly_enabled => "gpt-6-luna".to_owned(),
-            None => return None,
-        };
+            .filter(|v| !v.is_empty())?;
         let effort = std::env::var("SPELLWAKE_AI_TRIAGE_EFFORT")
             .ok()
             .and_then(|v| ReasoningEffort::parse(&v))
@@ -370,14 +362,13 @@ enum JevTriageBackend {
         client: reqwest::blocking::Client,
         config: JevSystemOneConfig,
     },
-    LlmFallback {
+    ConfiguredModel {
         provider: Arc<dyn AiDecisionProvider>,
         config: JevTriageConfig,
     },
 }
 
-/// Fast fail-open priority triage gate backed by TypeSafe AI Jev (`jev-1.16.0`)
-/// or an optional fallback LLM provider.
+/// Fast priority gate with a single configured backend.
 pub struct JevTriageGate {
     backend: JevTriageBackend,
 }
@@ -448,7 +439,7 @@ pub fn build_jev_systemone_request(
 }
 
 impl JevTriageGate {
-    /// Construct a fail-open Jev gate backed by real TypeSafe AI System One (`jev-1.16.0`).
+    /// Construct a Jev gate backed by real TypeSafe AI System One (`jev-1.16.0`).
     pub fn new_typesafe(config: JevSystemOneConfig) -> Option<Self> {
         let client = reqwest::blocking::Client::builder()
             .timeout(config.timeout)
@@ -459,29 +450,27 @@ impl JevTriageGate {
         })
     }
 
-    /// Construct a fail-open triage gate backed by an `AiDecisionProvider` fallback.
+    /// Construct a triage gate for an explicitly selected model.
     pub fn new(provider: Arc<dyn AiDecisionProvider>, config: JevTriageConfig) -> Self {
         Self {
-            backend: JevTriageBackend::LlmFallback { provider, config },
+            backend: JevTriageBackend::ConfiguredModel { provider, config },
         }
     }
 
-    /// Build the active triage gate from environment variables:
-    /// prefers real TypeSafe AI System One (`TYPESAFE_API_KEY`, `jev-1.16.0`) whenever
-    /// configured, falling back to `JevTriageConfig::from_env()` over `fallback_provider`.
+    /// Select one backend at configuration time. Never infer a substitute model from a missing key.
     #[must_use]
-    pub fn from_env(fallback_provider: Arc<dyn AiDecisionProvider>) -> Option<Self> {
-        if let Some(ts_cfg) = JevSystemOneConfig::from_env() {
-            return Self::new_typesafe(ts_cfg);
+    pub fn from_env(provider: Arc<dyn AiDecisionProvider>) -> Option<Self> {
+        if let Some(cfg) = JevTriageConfig::from_env() {
+            return Some(Self::new(provider, cfg));
         }
-        JevTriageConfig::from_env().map(|cfg| Self::new(fallback_provider, cfg))
+        JevSystemOneConfig::from_env().and_then(Self::new_typesafe)
     }
 
     /// Configured Jev triage model name.
     pub fn model(&self) -> &str {
         match &self.backend {
             JevTriageBackend::TypeSafeSystemOne { config, .. } => &config.model,
-            JevTriageBackend::LlmFallback { config, .. } => &config.model,
+            JevTriageBackend::ConfiguredModel { config, .. } => &config.model,
         }
     }
 
@@ -519,29 +508,26 @@ impl JevTriageGate {
 
     /// Evaluate whether the main model should wake on this priority window.
     ///
-    /// Strictly **fail-open**: any provider error, timeout, malformed JSON, or low pass
-    /// confidence immediately returns `TriageDecision::Wake(fallback_complexity)`.
+    /// Only an eligible, successful decision can authorize a pass.
     pub fn evaluate(
         &self,
         snapshot: &PlayerSnapshot,
         affordances: &PriorityAffordances,
     ) -> TriageDecision {
-        let fallback_complexity = classify_boundary_complexity(snapshot, affordances);
         if !Self::is_eligible(snapshot, affordances) {
-            return TriageDecision::Wake(fallback_complexity);
+            return TriageDecision::Wake(classify_boundary_complexity(snapshot, affordances));
         }
         self.evaluate_unfiltered(snapshot, affordances).decision
     }
 
     /// Evaluate a priority window directly through the configured Jev backend without
     /// applying the `is_eligible` filter (used by both `evaluate()` and `--eval-triage`
-    /// benchmarks). Strictly **fail-open** on errors, timeouts, or uncertain probabilities.
+    /// benchmarks).
     pub fn evaluate_unfiltered(
         &self,
         snapshot: &PlayerSnapshot,
         affordances: &PriorityAffordances,
     ) -> JevEvalOutcome {
-        let fallback_complexity = classify_boundary_complexity(snapshot, affordances);
         let started = Instant::now();
         match &self.backend {
             JevTriageBackend::TypeSafeSystemOne { client, config } => {
@@ -555,7 +541,7 @@ impl JevTriageGate {
                     Ok(r) => r,
                     Err(_) => {
                         return JevEvalOutcome {
-                            decision: TriageDecision::Wake(fallback_complexity),
+                            decision: TriageDecision::Unavailable,
                             model: config.model.clone(),
                             pass_probability: None,
                             confidence: None,
@@ -569,7 +555,7 @@ impl JevTriageGate {
                 let latency_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
                 if !resp.status().is_success() {
                     return JevEvalOutcome {
-                        decision: TriageDecision::Wake(fallback_complexity),
+                        decision: TriageDecision::Unavailable,
                         model: config.model.clone(),
                         pass_probability: None,
                         confidence: None,
@@ -581,7 +567,7 @@ impl JevTriageGate {
                 let raw_json = resp.text().unwrap_or_default();
                 let Ok(parsed) = serde_json::from_str::<SystemOneResponse>(&raw_json) else {
                     return JevEvalOutcome {
-                        decision: TriageDecision::Wake(fallback_complexity),
+                        decision: TriageDecision::Unavailable,
                         model: config.model.clone(),
                         pass_probability: None,
                         confidence: None,
@@ -593,7 +579,7 @@ impl JevTriageGate {
                 let input_tokens = parsed.usage.map_or(0, |u| u.input_tokens);
                 let Some(wake_ans) = parsed.answers.get("wake") else {
                     return JevEvalOutcome {
-                        decision: TriageDecision::Wake(fallback_complexity),
+                        decision: TriageDecision::Unavailable,
                         model: parsed.model,
                         pass_probability: None,
                         confidence: None,
@@ -602,9 +588,15 @@ impl JevTriageGate {
                         raw_json,
                     };
                 };
-                if wake_ans.kind != "choice" {
+                if wake_ans.kind != "choice"
+                    || !matches!(wake_ans.choice.as_str(), "wake" | "pass")
+                    || !wake_ans
+                        .probabilities
+                        .get("pass")
+                        .is_some_and(|v| (0.0..=1.0).contains(v))
+                {
                     return JevEvalOutcome {
-                        decision: TriageDecision::Wake(fallback_complexity),
+                        decision: TriageDecision::Unavailable,
                         model: parsed.model,
                         pass_probability: None,
                         confidence: None,
@@ -613,29 +605,21 @@ impl JevTriageGate {
                         raw_json,
                     };
                 }
-                let pass_prob = wake_ans.probabilities.get("pass").copied().unwrap_or(
-                    if wake_ans.choice == "pass" {
-                        wake_ans.confidence
-                    } else {
-                        1.0 - wake_ans.confidence
-                    },
-                );
+                let pass_prob = wake_ans.probabilities["pass"];
                 let complexity = parsed
                     .answers
                     .get("complexity")
-                    .and_then(|c| DecisionComplexity::parse(&c.choice))
-                    .unwrap_or(fallback_complexity);
-
-                // Strictly fail-open: only pass if Jev explicitly picks "pass" AND its
-                // calibrated `probabilities["pass"]` clears `min_pass_confidence`.
-                // Note: TypeSafe System One's top-level `confidence` is the margin
-                // `P(top1) - P(top2)`, not `P(choice)`, so threshold directly on `pass_prob`.
-                let decision =
-                    if wake_ans.choice == "pass" && pass_prob >= config.min_pass_confidence {
+                    .filter(|c| c.kind == "choice")
+                    .and_then(|c| DecisionComplexity::parse(&c.choice));
+                let decision = match complexity {
+                    None => TriageDecision::Unavailable,
+                    Some(_)
+                        if wake_ans.choice == "pass" && pass_prob >= config.min_pass_confidence =>
+                    {
                         TriageDecision::Pass
-                    } else {
-                        TriageDecision::Wake(complexity)
-                    };
+                    }
+                    Some(c) => TriageDecision::Wake(c),
+                };
                 JevEvalOutcome {
                     decision,
                     model: parsed.model,
@@ -646,7 +630,7 @@ impl JevTriageGate {
                     raw_json,
                 }
             }
-            JevTriageBackend::LlmFallback { provider, config } => {
+            JevTriageBackend::ConfiguredModel { provider, config } => {
                 let prompt = build_triage_prompt(snapshot, affordances);
                 let schema = triage_reply_schema();
                 let req = AiModelRequest {
@@ -666,7 +650,7 @@ impl JevTriageGate {
                 };
                 let Ok(resp) = provider.decide(&req) else {
                     return JevEvalOutcome {
-                        decision: TriageDecision::Wake(fallback_complexity),
+                        decision: TriageDecision::Unavailable,
                         model: config.model.clone(),
                         pass_probability: None,
                         confidence: None,
@@ -678,7 +662,7 @@ impl JevTriageGate {
                 };
                 let Ok(parsed) = serde_json::from_str::<TriageReply>(&resp.raw_json) else {
                     return JevEvalOutcome {
-                        decision: TriageDecision::Wake(fallback_complexity),
+                        decision: TriageDecision::Unavailable,
                         model: resp.model,
                         pass_probability: None,
                         confidence: None,
@@ -687,15 +671,14 @@ impl JevTriageGate {
                         raw_json: resp.raw_json,
                     };
                 };
-                let decision = if !parsed.wake {
-                    TriageDecision::Pass
-                } else {
-                    let complexity = parsed
-                        .complexity
-                        .as_deref()
-                        .and_then(DecisionComplexity::parse)
-                        .unwrap_or(fallback_complexity);
-                    TriageDecision::Wake(complexity)
+                let decision = match parsed
+                    .complexity
+                    .as_deref()
+                    .and_then(DecisionComplexity::parse)
+                {
+                    None => TriageDecision::Unavailable,
+                    Some(c) if parsed.wake => TriageDecision::Wake(c),
+                    Some(_) => TriageDecision::Pass,
                 };
                 JevEvalOutcome {
                     decision,
@@ -977,7 +960,7 @@ mod tests {
     }
 
     #[test]
-    fn triage_gate_skips_own_main_and_fails_open_on_bad_json() {
+    fn triage_gate_skips_own_main_and_stops_on_bad_json() {
         let mut aff = PriorityAffordances {
             has_any_legal_non_pass: true,
             ..Default::default()
@@ -1030,9 +1013,9 @@ mod tests {
         );
         assert_eq!(gate.evaluate(&opp_main, &aff), TriageDecision::Pass);
 
-        // Malformed reply -> fails open to Wake!
+        // Malformed replies cannot wake the main model.
         let bad_provider: Arc<dyn AiDecisionProvider> = Arc::new(StaticScriptedProvider::new(
-            vec!["not-json".to_owned()],
+            vec!["not-json".to_owned(), r#"{"wake":false}"#.to_owned()],
             "not-json".to_owned(),
         ));
         let bad_gate = JevTriageGate::new(
@@ -1044,12 +1027,16 @@ mod tests {
         );
         assert!(matches!(
             bad_gate.evaluate(&opp_main, &aff),
-            TriageDecision::Wake(_)
+            TriageDecision::Unavailable
         ));
+        assert_eq!(
+            bad_gate.evaluate(&opp_main, &aff),
+            TriageDecision::Unavailable
+        );
     }
 
     #[test]
-    fn typesafe_systemone_jev_enforces_confidence_threshold_and_fails_open() {
+    fn typesafe_systemone_jev_enforces_confidence_threshold_and_stops_on_failure() {
         use std::io::{Read, Write};
         use std::net::TcpListener;
 
@@ -1069,7 +1056,7 @@ mod tests {
                 })
                 .to_string(),
             ),
-            // 2. Low-confidence pass (0.72 < 0.85) -> FAIL-OPEN Wake!
+            // 2. Low-confidence pass (0.72 < 0.85) -> Wake on valid uncertainty.
             (
                 200,
                 json!({
@@ -1082,7 +1069,7 @@ mod tests {
                 })
                 .to_string(),
             ),
-            // 3. Upstream 503 -> FAIL-OPEN Wake!
+            // 3. Upstream 503 -> Unavailable.
             (503, r#"{"error":"overloaded"}"#.to_owned()),
         ];
 
@@ -1132,10 +1119,10 @@ mod tests {
             gate.evaluate(&opp_main, &aff),
             TriageDecision::Wake(DecisionComplexity::Standard)
         );
-        // Call 3: HTTP 503 -> Fail-open Wake
+        // Call 3: HTTP 503 -> Unavailable
         assert!(matches!(
             gate.evaluate(&opp_main, &aff),
-            TriageDecision::Wake(_)
+            TriageDecision::Unavailable
         ));
         server.join().expect("server thread");
     }
