@@ -115,61 +115,52 @@ const friendEventInviteSchema = z.object({
 export type TableInvitePreview = z.infer<typeof previewSchema>;
 export type FriendEventInvite = z.infer<typeof friendEventInviteSchema>;
 
-// Reuse the signed-in SDK client. Row-level access stays closed to unseated
-// users. Only the constrained preview and host's named invitation are exposed.
+// Keep private codes out of request URLs and use the application API for all invitations.
 export function tableInvitationClient(
   client: SupabaseClient,
-  applicationApi?: ApplicationApi,
+  api: ApplicationApi,
 ) {
-  const api = client.schema("app");
+  async function bearer() {
+    const { data } = await client.auth.getSession();
+    const token = data.session?.access_token;
+    if (!token) throw new Error("Sign in to use table invitations.");
+    return token;
+  }
   return {
     async preview(invite: TableInvite, signal: AbortSignal) {
-      const { data, error } = await api
-        .rpc("read_event_invitation", {
-          p_event_id: invite.eventId,
-          p_invite_code: invite.inviteCode,
-        })
-        .abortSignal(signal);
-      if (error) throw new Error("Couldn’t open this invitation.");
-      const result = previewSchema.parse(data);
+      const res = await api.tableInvitation(
+        await bearer(),
+        { kind: "preview", ...invitation.parse(invite) },
+        signal,
+      );
+      if (res.status !== "success")
+        throw new Error("Couldn’t open this invitation.");
+      const result = previewSchema.parse(res.data);
       if (result?.state === "available" && result.event.id !== invite.eventId)
         throw new Error("Unexpected table.");
       return result;
     },
     async send(eventId: string, recipientId: string) {
-      const { data, error } = await api.rpc("invite_event_friend", {
-        p_event_id: identifierSchema.parse(eventId),
-        p_recipient_id: identifierSchema.parse(recipientId),
+      const res = await api.tableInvitation(await bearer(), {
+        kind: "send",
+        eventId: identifierSchema.parse(eventId),
+        recipientId: identifierSchema.parse(recipientId),
       });
-      if (error || !z.literal(true).safeParse(data).success)
+      if (res.status !== "success" || res.data !== true)
         throw new Error("Couldn’t invite this friend.");
     },
     async listWithFriend(
       friendId: string,
       signal: AbortSignal,
     ): Promise<FriendEventInvite[]> {
-      const parsedFriendId = identifierSchema.parse(friendId);
-      if (applicationApi) {
-        const { data: sessionData } = await client.auth.getSession();
-        const bearer = sessionData.session?.access_token;
-        if (!bearer) throw new Error("Couldn’t load table invitations.");
-        const res = await applicationApi.listFriendEventInvitations(
-          bearer,
-          parsedFriendId,
-          signal,
-        );
-        if (res.status !== "success") {
-          throw new Error("Couldn’t load table invitations.");
-        }
-        return z.array(friendEventInviteSchema).parse(res.data ?? []);
-      }
-      const { data, error } = await api
-        .rpc("list_friend_event_invitations", {
-          p_friend_id: parsedFriendId,
-        })
-        .abortSignal(signal);
-      if (error) throw new Error("Couldn’t load table invitations.");
-      return z.array(friendEventInviteSchema).parse(data ?? []);
+      const res = await api.listFriendEventInvitations(
+        await bearer(),
+        identifierSchema.parse(friendId),
+        signal,
+      );
+      if (res.status !== "success")
+        throw new Error("Couldn’t load table invitations.");
+      return z.array(friendEventInviteSchema).parse(res.data ?? []);
     },
   };
 }

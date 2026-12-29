@@ -576,7 +576,7 @@ export function ListingsPage({
             text:
               operation.stage.kind === "rejected"
                 ? operation.stage.message
-                : "Purchase not confirmed.",
+                : "Purchase unconfirmed. Check its status before buying again.",
             onDismiss:
               operation.stage.kind === "rejected"
                 ? ready?.dismissOperation
@@ -990,6 +990,11 @@ export function ListingsPage({
         aria-label="Market controls"
         aria-controls="market-listings-grid"
       >
+        {ready && operation?.kind === "buy" && operation.stage.kind === "unconfirmed" && !isBuyUnconfirmed && (
+          <ActionButton onClick={ready.checkStatus} disabled={operation.stage.isChecking}>
+            Check purchase status
+          </ActionButton>
+        )}
         <div className={s.search}>
           <TextField
             type="search"

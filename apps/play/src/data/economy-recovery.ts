@@ -60,6 +60,7 @@ export async function recoverEconomyIntent(
   if (input.type === "submit") maySend();
   return recoverIntent(input, {
     key: journal.key,
+    preserveAmbiguousWrite: true,
     build: (intent) => ({ subjectId: owner.subjectId, intent }),
     act: (action) =>
       withAccountStorageLock(journal.origin, journal.accountId, () => {
@@ -84,6 +85,17 @@ export async function recoverEconomyIntent(
       if (command.subjectId !== owner.subjectId) throw changed();
       maySend();
       const token = await bearer();
+      if (command.intent.kind === "listing_partial") {
+        const { listingId, ...input } = command.intent.command;
+        const reply = await services.api.buyListingPartial(
+          token,
+          listingId,
+          input,
+        );
+        return reply.status === "success"
+          ? { status: "success", data: { resourceId: reply.data.resourceId } }
+          : reply;
+      }
       if (command.intent.kind === "sealed_buy") {
         const reply = await services.api.buySealedProduct(
           token,
@@ -97,6 +109,45 @@ export async function recoverEconomyIntent(
     },
     lookup: async (command) => {
       if (command.subjectId !== owner.subjectId) throw changed();
+      if (command.intent.kind === "listing_partial") {
+        const { listingId, ...input } = command.intent.command;
+        const reply = await services.api.partialPurchaseReceipt(
+          await bearer(),
+          listingId,
+          input,
+        );
+        if (reply.status !== "success") return reply;
+        const receipt = reply.data;
+        if (receipt.state === "accepted")
+          return {
+            status: "success",
+            data: {
+              state: "accepted",
+              response: {
+                status: "success",
+                data: { resourceId: receipt.response.data.resourceId },
+              },
+            },
+          };
+        if (receipt.state === "rejected") {
+          const errors = receipt.response.data;
+          const data: Errors = errors.restriction
+            ? { restriction: errors.restriction }
+            : errors.account
+              ? { account: "market accounts unavailable" }
+              : errors.assets
+                ? { assets: "market assets no longer available" }
+                : { listing: "listing terms or state changed" };
+          return {
+            status: "success",
+            data: { state: "rejected", response: { status: "fail", data } },
+          };
+        }
+        return {
+          status: "success",
+          data: { state: receipt.state, response: null },
+        };
+      }
       if (command.intent.kind === "sealed_buy") {
         const reply = await services.api.sealedPurchaseReceipt(
           await bearer(),
