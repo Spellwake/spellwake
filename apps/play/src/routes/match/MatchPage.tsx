@@ -1332,7 +1332,8 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
         if (!bundle.valid || source.commandPending) return;
         if (bundle.command) void source.sendAction(bundle.command, closeSpecial);
         else {
-          const { edit: _edit, ...next } = allocation;
+          const next = { ...allocation };
+          delete next.edit;
           setSpecialDraft({ ...next, prior: [...allocation.prior, bundle.edit] });
         }
       } },
@@ -2887,18 +2888,19 @@ export function MatchPage({ source }: { source: MatchSource }): ReactElement {
       seatBadges: reserved?.seatBadges ?? game?.seatBadges,
       viewerSeatId: reserved?.viewerSeatId ?? game?.snapshot.viewerSeatId,
     };
-    const loader = <MatchLoadingScreen opening={opening} {...presentation} />;
+    const back = reserved?.onLeave ?? game?.onLeave ?? (() => void navigate("/open-play/tables"));
+    const loader = <MatchLoadingScreen opening={opening} {...presentation} onLeave={back} leaveLabel="Back" />;
     return (
       <RequiredRoom
         pending={!opening || !matchId}
         seed={matchId ?? undefined}
         seatCount={opening?.seats.length}
         loading={loader}
-        onBack={reserved?.onLeave ?? game?.onLeave ?? (() => void navigate("/open-play/tables"))}
+        onBack={back}
       >
         {room => !opening ? loader : (
           <OpeningTable key={opening.gameId} room={room} opening={opening}
-            {...presentation} refresh={reserved?.refresh} onCanceled={setCanceledGame}>
+            {...presentation} refresh={reserved?.refresh} onCanceled={setCanceledGame} onBack={back}>
             {game ? (renderer, onBoardReady, arrived, dealing) => (
               <LiveMatch source={game} room={room} prepared={renderer}
                 onBoardReady={onBoardReady} arrived={arrived} dealing={dealing} />
@@ -2945,7 +2947,7 @@ export function MatchPage({ source }: { source: MatchSource }): ReactElement {
   }
   return (
     <RequiredRoom
-      loading={<MatchLoadingScreen snapshot={source.snapshot} seatNames={source.seatNames} seatBadges={source.seatBadges} title={source.formatName} />}
+      loading={<MatchLoadingScreen onLeave={source.onLeave} leaveLabel="Back" snapshot={source.snapshot} seatNames={source.seatNames} seatBadges={source.seatBadges} title={source.formatName} />}
       seed={source.matchId ?? source.gameId}
       seatCount={source.snapshot.players.length}
       onBack={source.onLeave}

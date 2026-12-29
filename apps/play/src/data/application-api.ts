@@ -3290,6 +3290,12 @@ export class ApplicationApi {
       }),
       undefined,
       signal,
+      undefined,
+      undefined,
+      undefined,
+      // Match set_supply_shop's bounded upstream response. The combined
+      // catalog already exceeds 1 MiB after HTTP decompression.
+      4 * 1024 * 1024,
     );
   }
 
@@ -3496,6 +3502,35 @@ export class ApplicationApi {
       spectatorStreamWindowSchema,
       undefined,
       signal,
+    );
+  }
+
+  partialPurchaseReceipt(
+    bearer: string,
+    listingId: string,
+    input: BuyListingPartialRequest,
+  ) {
+    return this.request(
+      `/v1/market/listings/${encodeURIComponent(listingId)}/buy-partial/disposition`,
+      bearer,
+      z.discriminatedUnion("state", [
+        z.object({
+          state: z.literal("accepted"),
+          response: z.object({
+            status: z.literal("success"),
+            data: marketFillAckSchema,
+          }),
+        }),
+        z.object({
+          state: z.literal("rejected"),
+          response: z.object({
+            status: z.literal("fail"),
+            data: z.record(z.string(), z.string()),
+          }),
+        }),
+        z.object({ state: z.enum(["unknown", "pending"]), response: z.null() }),
+      ]),
+      input,
     );
   }
 
@@ -4483,6 +4518,22 @@ export class ApplicationApi {
       bearer,
       z.unknown(),
       undefined,
+      signal,
+    );
+  }
+
+  tableInvitation(
+    bearer: string,
+    input:
+      | { kind: "preview"; eventId: string; inviteCode: string | null }
+      | { kind: "send"; eventId: string; recipientId: string },
+    signal?: AbortSignal,
+  ) {
+    return this.request(
+      "/v1/social/event-invitations",
+      bearer,
+      z.unknown(),
+      input,
       signal,
     );
   }

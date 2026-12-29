@@ -3,7 +3,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   isUnlimitedBasicLandPrinting,
   type CardMetadata,
-  type EconomyCommand,
 } from "@spellwake/application-contracts";
 import { scryfallImage } from "../data/scryfall-images";
 import { useAccount } from "../auth/AccountProvider";
@@ -12,6 +11,7 @@ import {
   formatDisplayNameFromSlug,
   parseCardCharacteristics,
 } from "../data/card-metadata-adapter";
+import type { JournalIntent } from "../data/economy-journal";
 import { useEconomyCommand } from "../data/economy-commands";
 import type { EconomyJournal } from "../data/economy-recovery";
 import { RejectedIntentError } from "../data/intent-recovery";
@@ -84,16 +84,16 @@ function rejection(journal: EconomyJournal, kind: Kind): string {
 function unresolvedListingCommands(
   origin: string,
   accountId: string,
-): EconomyCommand[] {
+): JournalIntent[] {
   const prefix = `spellwake.economy-command.v1:${origin}:${accountId}:listing_`;
-  const found: EconomyCommand[] = [];
+  const found: JournalIntent[] = [];
   try {
     for (let index = 0; index < window.localStorage.length; index += 1) {
       const key = window.localStorage.key(index);
       if (!key?.startsWith(prefix)) continue;
       const value = JSON.parse(window.localStorage.getItem(key) ?? "null") as {
         state?: string;
-        command?: { intent?: EconomyCommand };
+        command?: { intent?: JournalIntent };
       } | null;
       if (value?.state === "unresolved" && value.command?.intent)
         found.push(value.command.intent);
@@ -592,7 +592,7 @@ export function useConnectedListings(): ListingsSource {
 
   // One command at a time, held open until its outcome is known.
   const [pending, setPending] = useState<Pending | null>(null);
-  const [wantsSubmit, setWantsSubmit] = useState<EconomyCommand | null>(null);
+  const [wantsSubmit, setWantsSubmit] = useState<JournalIntent | null>(null);
   const [completed, setCompleted] = useState<Completed | null>(null);
   const [isFailureDismissed, setIsFailureDismissed] = useState(false);
   const command = useEconomyCommand(
@@ -611,7 +611,13 @@ export function useConnectedListings(): ListingsSource {
         const { operation } = current;
         setCompleted(
           operation.kind === "buy"
-            ? { kind: "bought", listing: operation.listing }
+            ? {
+                kind: "bought",
+                listing: operation.listing,
+                ...(result.command.intent.kind === "listing_partial"
+                  ? { quantity: Number(result.command.intent.command.quantity) }
+                  : {}),
+              }
             : operation.kind === "cancel"
               ? { kind: "cancelled", listingId: operation.listing.id }
               : { kind: "created", listingId: result.ack.resourceId },
@@ -671,16 +677,16 @@ export function useConnectedListings(): ListingsSource {
   useEffect(() => {
     if (!origin || !accountId || pending) return;
     for (const intent of unresolvedListingCommands(origin, accountId)) {
-      if (intent.kind === "listing_buy" || intent.kind === "listing_cancel") {
+      if (intent.kind === "listing_buy" || intent.kind === "listing_partial" || intent.kind === "listing_cancel") {
         const listing = listings.find(
           (entry) => entry.id === intent.command.listingId,
         );
         if (!listing) continue;
         setPending({
-          kind: intent.kind,
+          kind: intent.kind === "listing_partial" ? "listing_buy" : intent.kind,
           targetId: listing.id,
           operation: {
-            kind: intent.kind === "listing_buy" ? "buy" : "cancel",
+            kind: intent.kind === "listing_cancel" ? "cancel" : "buy",
             listing,
             stage: { kind: "unconfirmed", isChecking: false },
           },
@@ -712,7 +718,7 @@ export function useConnectedListings(): ListingsSource {
 
   const isBusy =
     pending !== null && pending.operation.stage.kind !== "rejected";
-  const start = (next: Pending, draft: EconomyCommand) => {
+  const start = (next: Pending, draft: JournalIntent) => {
     if (isBusy) return;
     setPending(next);
     setWantsSubmit(draft);
@@ -818,16 +824,15 @@ export function useConnectedListings(): ListingsSource {
       }
       try {
         const bearer = await ownerBearer(services, session);
-        const scryfallMatch = /^scryfall:([\x21-\x7e]{1,128}):(nonfoil|foil|etched)$/i.exec(
-          assetId,
-        );
+        const scryfallMatch =
+          /^scryfall:([\x21-\x7e]{1,128}):(nonfoil|foil|etched)$/i.exec(
+            assetId,
+          );
         const payload = scryfallMatch
           ? {
               externalPrintingRef: scryfallMatch[1]!,
               finish: scryfallMatch[2]!.toLowerCase() as
-                | "nonfoil"
-                | "foil"
-                | "etched",
+                "nonfoil" | "foil" | "etched",
               quantity: String(quantity),
               unitPriceCoins: String(unitPriceCoins),
               requestId: crypto.randomUUID(),
@@ -985,67 +990,22 @@ export function useConnectedListings(): ListingsSource {
         );
         return;
       }
-      setPending({
-        kind: "listing_buy",
-        targetId: listing.id,
-        operation: { kind: "buy", listing, stage: { kind: "pending" } },
-      });
-      void (async () => {
-        try {
-          const bearer = await ownerBearer(services, session);
-          const res = await services.api.buyListingPartial(bearer, listing.id, {
+      start(
+        {
+          kind: "listing_buy",
+          targetId: listing.id,
+          operation: { kind: "buy", listing, stage: { kind: "pending" } },
+        },
+        {
+          kind: "listing_partial",
+          command: {
             requestId: crypto.randomUUID(),
+            listingId: listing.id,
             quantity: String(qty),
             expectedRevision: listing.revision,
-          });
-          if (res.status === "success") {
-            setPending(null);
-            setCompleted({ kind: "bought", listing, quantity: qty });
-            await Promise.all([
-              queries.invalidateQueries({ queryKey: ["market-listings"] }),
-              queries.invalidateQueries({ queryKey: ["economy-inventory"] }),
-              queries.invalidateQueries({ queryKey: ["account-summary"] }),
-            ]);
-            return;
-          }
-          if (res.status === "error") {
-            setPending((current) =>
-              current
-                ? withStage(current, {
-                    kind: "rejected",
-                    message: "Couldn’t complete purchase. Try again.",
-                  })
-                : null,
-            );
-            return;
-          }
-          const errors = res.data as Record<string, unknown>;
-          const message =
-            "coins" in errors
-              ? NO_COINS
-              : "value" in errors
-                ? ACCOUNT_LIMIT
-                : "account" in errors
-                  ? MARKET_CLOSED
-                  : "revision" in errors || "price" in errors
-                    ? "Listing changed. Check the updated terms."
-                    : "listing" in errors || "assets" in errors || "quantity" in errors
-                      ? UNAVAILABLE
-                      : "Couldn’t complete purchase. Try again.";
-          setPending((current) =>
-            current ? withStage(current, { kind: "rejected", message }) : null,
-          );
-        } catch {
-          setPending((current) =>
-            current
-              ? withStage(current, {
-                  kind: "rejected",
-                  message: "Couldn’t complete purchase. Try again.",
-                })
-              : null,
-          );
-        }
-      })();
+          },
+        },
+      );
     },
     create: (assetId, quantity, total) => {
       const asset = assets?.find((entry) => entry.id === assetId);
@@ -1103,6 +1063,7 @@ export function useConnectedListings(): ListingsSource {
       setPending((current) => {
         if (!current) return null;
         if (current.operation.stage.kind === "rejected") return null;
+        if (current.operation.kind === "buy") return current;
         if (
           current.operation.stage.kind === "unconfirmed" &&
           !current.operation.stage.isChecking

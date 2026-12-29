@@ -2,6 +2,7 @@
 import { z } from "zod";
 import {
   identifierSchema,
+  buyListingPartialRequestSchema,
   economyCommandSchema,
   economyCommandErrorsSchema,
   economyCommandDispositionSchema,
@@ -24,6 +25,12 @@ const sealedBuySchema = z.strictObject({
 export const journalIntentSchema = z.union([
   economyCommandSchema,
   sealedBuySchema,
+  z.strictObject({
+    kind: z.literal("listing_partial"),
+    command: buyListingPartialRequestSchema.extend({
+      listingId: identifierSchema,
+    }),
+  }),
 ]);
 export type JournalIntent = z.infer<typeof journalIntentSchema>;
 
@@ -49,6 +56,8 @@ export function economyIntentSlot(intent: JournalIntent): EconomySlot {
       return { kind: intent.kind, targetId: intent.command.recipientId };
     case "trade_response":
       return { kind: intent.kind, targetId: intent.command.tradeId };
+    case "listing_partial":
+      return { kind: "listing_buy", targetId: intent.command.listingId };
     case "listing_create":
       return { kind: intent.kind, targetId: intent.command.lot.assetId };
     case "listing_cancel":
@@ -115,6 +124,7 @@ export function createEconomyJournal(
       (entry) =>
         entry.state !== "accepted" ||
         entry.command.intent.kind === "sealed_buy" ||
+        entry.command.intent.kind === "listing_partial" ||
         economyAckMatches(entry.command.intent, entry.ack.resourceId),
     );
   return {

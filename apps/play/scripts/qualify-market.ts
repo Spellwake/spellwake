@@ -5,13 +5,15 @@
  * Uses the shared loopback Playwright harness (`playwright-harness.ts`) with
  * in-memory stand-in Economy, Market, Pack Supply, Inventory, and Catalogue APIs.
  *
- * Covers 6 scenarios across desktop (1440x900) and mobile (390x844):
+ * Covers 8 scenarios across desktop (1440x900) and mobile (390x844):
  * 1. Market listing Buy recovers cleanly from a dropped reply via Check status without double-posting.
  * 2. Create listing appears under My activity, and Cancel listing confirms and removes it.
  * 3. Pack Supply dynamic quote (2 packs = 2003 coins) recovers cleanly from dropped reply via Check status.
  * 4. Unavailable connected Trade room shows Back only and sends zero economy commands.
  * 5. Mobile (390x844) Market Listings layout renders without horizontal overflow.
  * 6. Mobile (390x844) Pack Supply layout renders without horizontal overflow.
+ * 7. Recover a purchase after the product leaves the shop.
+ * 8. Recover a partial purchase against its original revision without another write.
  *
  * Usage: node apps/play/scripts/qualify-market.ts
  */
@@ -25,6 +27,7 @@ import {
   type ApiReply,
 } from "./playwright-harness.ts";
 
+const PARTIAL_BUY = `/v1/market/listings/${makeUuid(141)}/buy-partial`;
 const SUBJECT = makeUuid(1);
 const ACCOUNT = makeUuid(2);
 const SESSION_ID = makeUuid(3);
@@ -306,7 +309,30 @@ await withPlayE2eRuntime(
             nextCursor: null,
           });
         }
-        if (method === "POST" && ["/v1/economy/commands/disposition", "/v1/supply/shop/buy/disposition"].includes(path)) {
+        if (method === "POST" && path === PARTIAL_BUY) {
+          const lot = marketLots.find((item) => item.id === makeUuid(141));
+          if (!lot || command["expectedRevision"] !== lot.revision || command["quantity"] !== "2")
+            return apiFail({ listing: "listing terms or state changed" });
+          lot.quantity = "2";
+          lot.revision = "2";
+          lot.totalPrice = "250";
+          const reply = apiSuccess({
+            resourceId: lot.id,
+            remainingQuantity: lot.quantity,
+            feeCoins: "0",
+          });
+          outcomes.set(String(command["requestId"]), reply.body);
+          if (loseNextMarketReply) {
+            loseNextMarketReply = false;
+            return apiError("Lost.", 503);
+          }
+          return reply;
+        }
+        if (method === "POST" && [
+          "/v1/economy/commands/disposition",
+          "/v1/supply/shop/buy/disposition",
+          `${PARTIAL_BUY}/disposition`,
+        ].includes(path)) {
           const inner = (command["command"] ?? command) as { requestId?: string };
           const known = holdMarketDisposition
             ? undefined
@@ -466,7 +492,9 @@ await withPlayE2eRuntime(
           const before = sent("/v1/economy/commands").length;
           setFault({ loseNext: true, holdDisposition: true });
           await page.getByRole("button", { name: "Buy 4 for 500" }).click();
-          await page.getByText("Purchase not confirmed.").waitFor();
+          await page
+            .getByText("Purchase unconfirmed. Check its status before buying again.")
+            .waitFor();
           assertCondition(
             await page.getByRole("button", { name: "Decrease quantity" }).isDisabled(),
             "Quantity must stay fixed while delivery is unresolved",
@@ -482,6 +510,34 @@ await withPlayE2eRuntime(
       },
     );
 
+    await runtime.runCheck(
+      "partial Buy checks the original receipt after a dropped reply and revision change",
+      async () => {
+        await withMarketScenario({}, async ({ page, sent, setFault }) => {
+          await page.goto(`${runtime.origin}/market/listings`);
+          await page.getByText("Lightning Bolt").first().waitFor();
+          await page.getByRole("button", { name: "Max", exact: true }).click();
+          const decrease = page.getByRole("button", { name: "Decrease quantity" });
+          await decrease.click();
+          await decrease.click();
+          setFault({ loseNext: true, holdDisposition: true });
+          await page.getByRole("button", { name: "Buy 2 for 250" }).click();
+          await page.getByText("Purchase unconfirmed. Check its status before buying again.").waitFor();
+          assertCondition(await decrease.isDisabled(), "Partial quantity must stay fixed");
+          setFault({ holdDisposition: false });
+          await page.getByRole("button", { name: "Check status" }).click();
+          await page.getByText("Purchased 2x Lightning Bolt.").waitFor();
+          const writes = sent(PARTIAL_BUY);
+          const lookup = sent(`${PARTIAL_BUY}/disposition`).at(-1);
+          assertCondition(
+            writes.length === 1 && sent("/v1/economy/commands").length === 0 &&
+              lookup?.["requestId"] === writes[0]?.["requestId"] &&
+              lookup?.["quantity"] === "2" && lookup["expectedRevision"] === "1",
+            "Recovery must reuse the original request and terms without a second purchase",
+          );
+        });
+      },
+    );
     await runtime.runCheck(
       "Create listing appears under My activity and Cancel listing removes it after confirmation",
       async () => {
