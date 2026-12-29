@@ -80,7 +80,7 @@ export async function recoverConnectedMatch({
   cursor: PlayerCursor | null;
   discardCursor?: (cursor: PlayerCursor) => void;
   publish: (snapshot: PlayerSnapshot, cursor: PlayerCursor | null) => void;
-}): Promise<"live" | "retry" | "ended"> {
+}): Promise<"live" | "retry" | "ended" | "superseded"> {
   const { gameId, contextId } = target;
   const timeout = () =>
     AbortSignal.any([signal, AbortSignal.timeout(HEARTBEAT_STALE_MS)]);
@@ -113,6 +113,9 @@ export async function recoverConnectedMatch({
   }
   const view = await api.gameView(bearer, gameId, contextId, timeout());
   if (signal.aborted) return "retry";
+  // Only a fresh, unambiguous game view can rule out resuming this game.
+  if (view.status === "fail" && view.data.game === "superseded" && Object.keys(view.data).length === 1)
+    return "superseded";
   if (view.status === "fail" && !canReopenStream(view.data)) return "ended";
   if (
     view.status !== "success" ||
