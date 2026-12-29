@@ -1317,3 +1317,54 @@ async fn native_scalar_and_artifact_grammars_reject_aliases_wrong_scope_and_size
     }
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires isolated migrated Postgres"]
+async fn game_history_identifies_a_timeout_only_for_a_terminal_clock_receipt() -> TestResult {
+    let c = connection().await?;
+    for (kind, expected) in [
+        ("clock", "native_turn_timeout"),
+        ("native-work", "native_concession"),
+    ] {
+        let f = native(&c, "bo1").await?;
+        let mut frame = candidate(&c, &f).await?;
+        frame["terminal"] = json!({"outcome":"win","winnerSeatIds":[f.seat],"winnersRef":"fixture:winner","reason":"native_concession"});
+        let seats = c.query("SELECT id FROM app.match_seat WHERE match_id=$1 AND controller_kind='human' ORDER BY id", &[&f.matched]).await?;
+        frame["participation"] = json!(
+            seats
+                .iter()
+                .map(|r| json!({"seatId":r.get::<_,Uuid>(0),"ownTurns":"0","reason":"fixture"}))
+                .collect::<Vec<_>>()
+        );
+        let original = json!({"version":"native-host-input-v1","basis":basis(&f,"0"),"kind":kind,"inputRef":artifact(&f,"input",90),"runtimeId":"1".repeat(64),"programSourceId":"2".repeat(64)});
+        let accepted: Value = c
+            .query_one(
+                "SELECT app.commit_native_host_input($1,$2,$3,$4)",
+                &[
+                    &f.game,
+                    &Uuid::new_v4(),
+                    &original,
+                    &json!({"owner":OWNER,"fenceEpoch":"1","candidate":frame}),
+                ],
+            )
+            .await?
+            .get(0);
+        assert_eq!(accepted["status"], "success");
+        super::set_auth_claims(&c, f.subject).await?;
+        let page: Value = c
+            .query_one("SELECT app.read_match_games($1,NULL,100)", &[&f.matched])
+            .await?
+            .get(0);
+        assert_eq!(page["data"]["items"][0]["result"]["endReason"], expected);
+        c.batch_execute("RESET ROLE").await?;
+        let recorded: String = c
+            .query_one(
+                "SELECT end_reason FROM app.game_result WHERE game_id=$1",
+                &[&f.game],
+            )
+            .await?
+            .get(0);
+        assert_eq!(recorded, "native_concession");
+    }
+    Ok(())
+}

@@ -368,6 +368,7 @@ export function useConnectedMatch(
     [],
   );
   const [lastServerSyncAtMs, setLastServerSyncAtMs] = useState(Date.now);
+  const [supersededGame, setSupersededGame] = useState<string | null>(null);
   const [connectionState, setConnectionState] =
     useState<MatchConnectionState>("connecting");
   const [developerConnection, setDeveloperConnection] = useState(0);
@@ -631,6 +632,12 @@ export function useConnectedMatch(
             },
           });
           if (stopped || abort.signal.aborted) return;
+          if (status === "superseded") {
+            setSupersededGame(target.gameId);
+            setConnectionState("ended");
+            if (target.matchId) await readResult({ cancelRefetch: false });
+            return;
+          }
           if (status === "ended") {
             // A refused cursor can be older than the seat. Only a fresh
             // read can confirm that the seat itself is no longer available.
@@ -1857,6 +1864,14 @@ export function useConnectedMatch(
     return { status: "idle" };
   }
   if (((directTarget && !target.matchId) || (lineup?.arriving && !lineup.roll)) && activeSessionQuery.isLoading) return { status: "loading" };
+  if (connectionState === "ended" && supersededGame === target.gameId && (!result || !snapshot)) {
+    // A direct link can carry unrelated match and game IDs. Never suppress
+    // another table's prompt on the strength of a URL parameter alone.
+    const confirmedMatch = directTarget
+      ? sessionMatchData?.opening?.gameId === target.gameId ? sessionMatchData.matchId : null
+      : resolvedMatchId;
+    return { status: "superseded", gameId: target.gameId, matchId: confirmedMatch };
+  }
   if (connectionState === "ended" && !result) return { status: "unavailable" };
   if (!snapshot) return { status: "loading" };
 

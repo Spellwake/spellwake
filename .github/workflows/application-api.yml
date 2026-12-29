@@ -566,7 +566,6 @@ jobs:
             --app "$FLY_APP" \
             --config services/application/fly.toml \
             --image "$IMAGE_REF" \
-            --strategy rolling \
             --wait-timeout 300
 
       - name: Verify live Fly.io API health and auth boundary
