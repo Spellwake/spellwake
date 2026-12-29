@@ -343,10 +343,7 @@ export function UnifiedEventLobbyRoute({
         services.api.inventory(token, null, signal),
       ]);
       if (shopRes.status !== "success") {
-        return {
-          packs: [] as LimitedPackOption[],
-          hostAssets: [] as HostPrizeAssetOption[],
-        };
+        throw new Error("Couldn’t load Supply packs.");
       }
       const ownedByProductId = new Map<string, number>();
       const hostAssets: HostPrizeAssetOption[] = [];
@@ -775,7 +772,6 @@ export function UnifiedEventLobbyRoute({
     networkMode: "always",
     // The transaction can commit while the original POST is still in flight.
     // Keep the chooser and active match observable throughout that request.
-    refetchInterval: 750,
     queryFn: async ({ signal }) => {
       if (!services || !owner) return null;
       const result = await services.api.readMyActiveSession(
@@ -789,6 +785,7 @@ export function UnifiedEventLobbyRoute({
         display: displayedOpening(result.data.activeMatch, previous?.display),
       };
     },
+    refetchInterval: ({ state }) => state.status === "error" ? 5_000 : 750,
   });
   const sessionMatch = openingSession.data?.activeMatch;
   const sessionMatchId = awaitingLaunch && sessionMatch?.eventId === eventId &&
@@ -1596,6 +1593,10 @@ export function UnifiedEventLobbyRoute({
 
   // Tables Browser view (`/open-play/tables` or `/collection/tables`)
   const tables = tablesListQuery.data ?? [];
+  const missingFormats = formatOptions.length === 0;
+  const missingProfiles = resolvedProfiles.length === 0;
+  const loadingOptions = (missingFormats && formatsQuery.isFetching) ||
+    (missingProfiles && profilesQuery.isFetching);
   const activeLobbyId =
     activeSessionQuery.data?.activeSyncEvent?.eventId ??
     tables.find((t) => t.isMember)?.id ??
@@ -1638,7 +1639,7 @@ export function UnifiedEventLobbyRoute({
           res.status === "fail" &&
           typeof res.data === "object" &&
           res.data !== null &&
-          "seats" in res.data
+          ("seats" in res.data || res.data.event === "event lobby unavailable")
         ) {
           setJoinTarget(null);
         }
@@ -1737,7 +1738,24 @@ export function UnifiedEventLobbyRoute({
           () => setJoinTarget(null),
         )}
 
-      {hostDialogOpen && (
+      {hostDialogOpen && (missingFormats || missingProfiles) && (
+        <ConfirmationDialog
+          open
+          title="Create table"
+          description={loadingOptions
+            ? "Loading formats and game modes…"
+            : "Couldn’t load the available formats and game modes."}
+          cancelLabel="Cancel"
+          confirmLabel="Retry"
+          pending={loadingOptions}
+          onCancel={() => setHostDialogOpen(false)}
+          onConfirm={() => {
+            if (missingFormats) void formatsQuery.refetch();
+            if (missingProfiles) void profilesQuery.refetch();
+          }}
+        />
+      )}
+      {hostDialogOpen && !missingFormats && !missingProfiles && (
         <Suspense fallback={null}>
           <LazyHostTableDialog
             open={hostDialogOpen}
@@ -1747,6 +1765,12 @@ export function UnifiedEventLobbyRoute({
             initialFormat={hostInitialFormat}
             initialCubeId={hostInitialCubeId}
             packs={resolvedPacks}
+            supplyLoading={!supplyPacksQuery.data && supplyPacksQuery.isFetching}
+            retrySupply={
+              !supplyPacksQuery.data && supplyPacksQuery.isError
+                ? () => void supplyPacksQuery.refetch()
+                : undefined
+            }
             cubes={resolvedCubes}
             hostPrizeAssets={resolvedHostPrizeAssets}
             tradeRestricted={tradeRestricted}

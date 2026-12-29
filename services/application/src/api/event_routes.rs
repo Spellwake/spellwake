@@ -317,8 +317,14 @@ pub(super) async fn detail(
         Err(e) => return actor_error(e),
     };
     let cache = state.read_cache.clone();
+    // Detail fans out into multiple PostgREST reads per poll. Queue before
+    // entering spawn_blocking and hold capacity through caller cancellation.
+    let Ok(lobby_permit) = cache.acquire_event_detail_permit().await else {
+        return unavailable();
+    };
     state
         .blocking(move |config| {
+            let _lobby_permit = lobby_permit;
             let client = match config.actor() {
                 Ok(c) => c.with_lobby_pins(config.commander_admission.as_deref(), config.admission.as_deref()),
                 Err(e) => return actor_error(e),
@@ -1893,6 +1899,70 @@ pub(super) async fn system_announcements(
                     .map(|data| ApiResponse::Success { data })
             });
             relay_event_rpc(result, &["account"], StatusCode::OK)
+        })
+        .await
+}
+
+#[derive(Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+enum TableInvitation {
+    Preview {
+        #[serde(deserialize_with = "crate::identifiers::uuid")]
+        event_id: Uuid,
+        invite_code: Option<String>,
+    },
+    Send {
+        #[serde(deserialize_with = "crate::identifiers::uuid")]
+        event_id: Uuid,
+        #[serde(deserialize_with = "crate::identifiers::uuid")]
+        recipient_id: Uuid,
+    },
+}
+
+pub(super) async fn table_invitation(State(state): State<ApiState>, request: Request) -> Response {
+    let (token, input) = match parse_event_body::<TableInvitation>(request, 1024).await {
+        Ok(value) => value,
+        Err(response) => return response,
+    };
+    let (name, args) = match input {
+        TableInvitation::Preview {
+            event_id,
+            invite_code,
+        } => {
+            if invite_code.as_ref().is_some_and(|code| {
+                !(6..=64).contains(&code.len())
+                    || !code
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+            }) {
+                return fail(StatusCode::BAD_REQUEST, "invite", "invalid");
+            }
+            (
+                "read_event_invitation",
+                json!({"p_event_id":event_id,"p_invite_code":invite_code}),
+            )
+        }
+        TableInvitation::Send {
+            event_id,
+            recipient_id,
+        } => (
+            "invite_event_friend",
+            json!({"p_event_id":event_id,"p_recipient_id":recipient_id}),
+        ),
+    };
+    state
+        .blocking(move |config| {
+            let result = config.actor().and_then(|client| {
+                client
+                    .authenticated_rpc_json(&token, name, &args)
+                    .map(|data| ApiResponse::Success { data })
+            });
+            relay_event_rpc(result, &[], StatusCode::OK)
         })
         .await
 }

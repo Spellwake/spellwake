@@ -336,3 +336,37 @@ test("missing inline snapshot falls back crisply to POST /view after grace windo
   expect(abortedCalls).toBe(0);
   expect(awaiting).toBeNull();
 });
+
+test("a rejected cursor stays retired when the first full read times out", async () => {
+  const { options, calls } = connection(
+    { status: "fail", data: { cursor: "unavailable" } },
+    next,
+  );
+  let cursor: PlayerCursor | null = previous;
+  let failed = false;
+  const attempt = () =>
+    recoverConnectedMatch({
+      ...options,
+      cursor,
+      discardCursor: (rejected: PlayerCursor) => {
+        if (cursor === rejected) cursor = null;
+      },
+      api: {
+        gameReconnect: options.api.gameReconnect.bind(options.api),
+        gameView: async (...args) => {
+          if (!failed) {
+            failed = true;
+            return {
+              status: "error",
+              code: "unavailable",
+              message: "temporarily unavailable",
+            };
+          }
+          return options.api.gameView(...args);
+        },
+      },
+    });
+  expect(await attempt()).toBe("retry");
+  expect(await attempt()).toBe("live");
+  expect(calls).toEqual([resume, read]);
+});

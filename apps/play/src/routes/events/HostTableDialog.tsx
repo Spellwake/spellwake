@@ -409,6 +409,8 @@ export function HostTableDialog({
   initialFormat = null,
   initialCubeId = null,
   packs,
+  supplyLoading,
+  retrySupply,
   cubes,
   hostPrizeAssets = [],
   tradeRestricted = false,
@@ -427,6 +429,8 @@ export function HostTableDialog({
   /** Optional cube ID to pre-select when opened from the Cube Library Host button. */
   initialCubeId?: string | null;
   packs: readonly LimitedPackOption[];
+  supplyLoading?: boolean;
+  retrySupply?: (() => void) | undefined;
   cubes: readonly LimitedCubeOption[];
   hostPrizeAssets?: readonly HostPrizeAssetOption[];
   tradeRestricted?: boolean;
@@ -1802,7 +1806,16 @@ export function HostTableDialog({
                 />
               )}
 
-              {packTray.length === 0 ? (
+              {packTray.length === 0 && supplyLoading ? (
+                <p role="status">Loading Supply packs…</p>
+              ) : packTray.length === 0 && retrySupply ? (
+                <p role="alert">
+                  Couldn’t load Supply packs.{" "}
+                  <button type="button" onClick={retrySupply}>
+                    Retry
+                  </button>
+                </p>
+              ) : packTray.length === 0 ? (
                 <div className={s.packTrayEmptyBooster}>
                   <EmptyState
                     size="compact"

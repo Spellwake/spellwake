@@ -17,6 +17,8 @@ pub(super) const JSON_POST_ROUTES: &[&str] = &[
     "/v1/queue/{entry}/cancel",
     "/v1/matches/{match}/chat/messages",
     "/v1/notifications/read",
+    "/v1/market/listings/{listing}/buy-partial/disposition",
+    "/v1/social/event-invitations",
     "/v1/social/commands",
     "/v1/social/read",
     "/v1/social/read/disposition",

@@ -69,6 +69,7 @@ export async function recoverConnectedMatch({
   target,
   current,
   cursor,
+  discardCursor,
   publish,
 }: {
   api: Pick<ApplicationApi, "gameReconnect" | "gameView">;
@@ -77,6 +78,7 @@ export async function recoverConnectedMatch({
   target: Target;
   current: () => PlayerSnapshot | null;
   cursor: PlayerCursor | null;
+  discardCursor?: (cursor: PlayerCursor) => void;
   publish: (snapshot: PlayerSnapshot, cursor: PlayerCursor | null) => void;
 }): Promise<"live" | "retry" | "ended"> {
   const { gameId, contextId } = target;
@@ -94,6 +96,9 @@ export async function recoverConnectedMatch({
     );
     if (signal.aborted) return "retry";
     if (reply.status === "fail" && !canReopenStream(reply.data)) return "ended";
+    // Retire a refused resume token before the full read. That read may
+    // independently time out, in which case the next attempt starts fresh.
+    if (reply.status === "fail") discardCursor?.(cursor);
     if (reply.status === "success") {
       const { snapshot, cursor: next, receipts } = reply.data;
       if (

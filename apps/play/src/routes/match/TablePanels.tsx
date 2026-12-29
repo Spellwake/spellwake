@@ -190,7 +190,7 @@ export function TableChat({
     setSending(true);
     const accepted = await send(text).catch(() => false);
     setSending(false);
-    if (!accepted) toast.error("Couldn’t send message.");
+    if (!accepted) toast.error("Message unconfirmed. Check chat before sending again.");
     setDraft((current) => settleDraft(current, text, accepted));
   };
 

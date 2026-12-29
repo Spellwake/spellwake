@@ -623,6 +623,23 @@ pub(super) async fn buy_listing_partial(
     path: IdentifierPath,
     request: Request,
 ) -> Response {
+    partial_purchase(state, path, request, false).await
+}
+
+pub(super) async fn partial_purchase_receipt(
+    State(state): State<ApiState>,
+    path: IdentifierPath,
+    request: Request,
+) -> Response {
+    partial_purchase(state, path, request, true).await
+}
+
+async fn partial_purchase(
+    state: ApiState,
+    path: IdentifierPath,
+    request: Request,
+    receipt_only: bool,
+) -> Response {
     let listing = match identifier(path) {
         Ok(id) => id,
         Err(_) => return fail(StatusCode::BAD_REQUEST, "listing", "invalid"),
@@ -646,6 +663,22 @@ pub(super) async fn buy_listing_partial(
             let Some(account_id) = actor.account() else {
                 return fail(StatusCode::CONFLICT, "account", "unavailable");
             };
+            if receipt_only {
+                return call_service_rpc(
+                    config,
+                    "read_partial_purchase_receipt",
+                    &json!({
+                        "p_subject": actor.subject(),
+                        "p_session": actor.session(),
+                        "p_listing": listing,
+                        "p_quantity": input.quantity,
+                        "p_revision": input.expected_revision,
+                        "p_request": input.request_id,
+                    }),
+                    &[],
+                    StatusCode::OK,
+                );
+            }
             call_service_rpc(
                 config,
                 "buy_listing_partial",

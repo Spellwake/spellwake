@@ -25,6 +25,8 @@ import {
   type TradeStage,
 } from "./trade-sources";
 
+import { latestTrade } from "./session-order";
+
 const POLL_MS = 2000;
 const COIN_ASSET: TradeAsset = {
   id: COINS_ID,
@@ -193,9 +195,13 @@ export function useConnectedTrade(partnerId: string): TradeSource {
   );
 
   const [sessionId, setSessionId] = useState<string | null>(null);
-  const [session, setSession] = useState<TradeSession | null>(null);
+  const [session, storeSession] = useState<TradeSession | null>(null);
   const sessionRef = useRef<TradeSession | null>(null);
-  sessionRef.current = session;
+  const setSession = useCallback((incoming: TradeSession) => {
+    const next = latestTrade(sessionRef.current, incoming);
+    sessionRef.current = next;
+    storeSession(next);
+  }, []);
   const offerQueueRef = useRef<Promise<void>>(Promise.resolve());
   const [initState, setInitState] = useState<"idle" | "loading" | "failed">(
     "idle",
@@ -213,39 +219,43 @@ export function useConnectedTrade(partnerId: string): TradeSource {
     (async () => {
       try {
         const bearer = await ownerBearer(services, owner);
-        const existing = await services.api.tradeSessions(bearer, {
-          state: "active",
-          limit: 50,
-        });
-        if (cancelled) return;
-        if (existing.status === "success") {
-          const match = existing.data.items.find(
+        const findExisting = async () => {
+          const existing = await services.api.tradeSessions(bearer, {
+            state: "active",
+            limit: 50,
+          });
+          if (existing.status !== "success")
+            throw new Error("Couldn’t check current trades.");
+          return existing.data.items.find(
             (s) =>
               (s.initiator.id === owner.accountId &&
                 s.counterparty.id === partnerId) ||
               (s.counterparty.id === owner.accountId &&
                 s.initiator.id === partnerId),
           );
-          if (match) {
-            setSessionId(match.id);
-            setSession(match);
-            setInitState("idle");
-            return;
-          }
+        };
+        let match = await findExisting();
+        if (cancelled) return;
+        if (!match) {
+          const created = await services.api.createTradeSession(
+            bearer,
+            partnerId,
+            crypto.randomUUID(),
+          );
+          if (cancelled) return;
+          // A concurrent open or a lost create response may already have seated both players.
+          match =
+            created.status === "success"
+              ? created.data.session
+              : await findExisting();
         }
-        const created = await services.api.createTradeSession(
-          bearer,
-          partnerId,
-          crypto.randomUUID(),
-        );
-        if (!cancelled) {
-          if (created.status === "success") {
-            setSessionId(created.data.session.id);
-            setSession(created.data.session);
-            setInitState("idle");
-          } else {
-            setInitState("failed");
-          }
+        if (cancelled) return;
+        if (match) {
+          setSessionId(match.id);
+          setSession(match);
+          setInitState("idle");
+        } else {
+          setInitState("failed");
         }
       } catch {
         if (!cancelled) setInitState("failed");
@@ -501,21 +511,20 @@ export function useConnectedTrade(partnerId: string): TradeSource {
           };
           try {
             let res = await sendOnce(active);
-            if (res.status !== "success") {
+            // Reapplying an increment after a lost acknowledgment can add the item twice.
+            if (res.status === "fail" && res.data.revision === "conflict") {
               const fresh = await detailQuery.refetch();
-              if (fresh.data && fresh.data.state === "active") {
-                sessionRef.current = fresh.data;
+              if (fresh.isSuccess && fresh.data && fresh.data.state === "active") {
                 setSession(fresh.data);
                 active = fresh.data;
                 res = await sendOnce(active);
               }
             }
             if (res.status === "success") {
-              sessionRef.current = res.data.session;
               setSession(res.data.session);
               setNotice(null);
             } else {
-              setNotice("Couldn’t update offer.");
+              setNotice(res.status === "error" ? "Offer unconfirmed. Check the updated trade before adding again." : "Couldn’t update offer.");
               void detailQuery.refetch();
             }
           } catch {
