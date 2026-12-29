@@ -3,6 +3,67 @@ use super::{TestResult, connection, match_lifecycle_integrity, room_start_integr
 use serde_json::Value;
 use tokio_postgres::error::SqlState;
 use uuid::Uuid;
+
+#[tokio::test]
+#[ignore = "requires isolated migrated Postgres"]
+async fn one_driver_per_game_across_replicas_with_expiry_and_renewal() -> TestResult {
+    let admin = connection().await?;
+    let game = super::game_scope::seed(&admin).await?.game;
+    let other = super::game_scope::seed(&admin).await?.game;
+    let left = connection().await?;
+    let right = connection().await?;
+    let a = Uuid::new_v4();
+    let b = Uuid::new_v4();
+    for c in [&left, &right] {
+        c.batch_execute("SET ROLE service_role").await?;
+    }
+    async fn claim(
+        c: &tokio_postgres::Client,
+        worker: Uuid,
+        games: &[Uuid],
+    ) -> Result<Value, tokio_postgres::Error> {
+        Ok(c.query_one(
+            "SELECT app.claim_native_ai_game_drivers($1,$2)",
+            &[&worker, &games],
+        )
+        .await?
+        .get(0))
+    }
+    let both = [game, game];
+    let (x, y) = tokio::try_join!(claim(&left, a, &both), claim(&right, b, &both))?;
+    let won = serde_json::json!([game]);
+    let lost = serde_json::json!([]);
+    let (winner, loser) = if x == won {
+        assert_eq!(y, lost);
+        (a, b)
+    } else {
+        assert_eq!(x, lost);
+        assert_eq!(y, won);
+        (b, a)
+    };
+    assert_eq!(claim(&left, winner, &[game]).await?, won);
+    assert_eq!(
+        claim(&right, loser, &[game, other, Uuid::new_v4()]).await?,
+        serde_json::json!([other])
+    );
+    admin.execute("UPDATE app.native_ai_driver_lease SET expires_at=clock_timestamp()+interval '5 seconds' WHERE game_id=$1",&[&game]).await?;
+    assert_eq!(claim(&left, winner, &[game]).await?, won);
+    let renewed:bool=admin.query_one("SELECT expires_at>clock_timestamp()+interval '20 seconds' FROM app.native_ai_driver_lease WHERE game_id=$1",&[&game]).await?.get(0);
+    assert!(renewed);
+    admin.execute("UPDATE app.native_ai_driver_lease SET expires_at=clock_timestamp()-interval '1 second' WHERE game_id=$1",&[&game]).await?;
+    assert_eq!(claim(&right, loser, &[game]).await?, won);
+    assert_eq!(claim(&left, winner, &[game]).await?, lost);
+    assert_eq!(
+        claim(&left, Uuid::nil(), &[game]).await.unwrap_err().code(),
+        Some(&SqlState::INVALID_PARAMETER_VALUE)
+    );
+    assert_eq!(
+        claim(&left, a, &[game; 101]).await.unwrap_err().code(),
+        Some(&SqlState::INVALID_PARAMETER_VALUE)
+    );
+    Ok(())
+}
+
 #[tokio::test]
 #[ignore = "requires isolated migrated Postgres"]
 async fn room_adoption_revokes_old_grant_and_opening_waits_for_new_delivery_and_readiness()

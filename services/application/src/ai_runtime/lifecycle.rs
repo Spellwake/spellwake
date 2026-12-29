@@ -280,6 +280,19 @@ impl AiLifecycleClient {
         Ok(out)
     }
 
+    /// Claim a bounded batch for this process, even when several API machines
+    /// share the same native host and runner label.
+    pub(crate) fn claim_game_drivers(
+        &self,
+        worker: Uuid,
+        games: &[Uuid],
+    ) -> Result<Vec<Uuid>, BackendError> {
+        self.backend.rpc(
+            "claim_native_ai_game_drivers",
+            &json!({ "p_worker": worker, "p_games": games }),
+        )
+    }
+
     /// Advance one pending AI binding through stop cleanup, provider observation,
     /// local secret custody + grant delivery, and authenticated readiness.
     pub(crate) fn reconcile_binding(
