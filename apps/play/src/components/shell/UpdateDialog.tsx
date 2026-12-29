@@ -8,7 +8,7 @@ import * as s from "./update-dialog.css";
 const messages = {
   "web-required": {
     title: "Update required",
-    body: "Close Spellwake on this device, then reopen it to finish updating.",
+    body: "Save your changes, then reload this tab to update Spellwake. If the update is still pending, close all Spellwake tabs and reopen the app.",
   },
   "manual-required": {
     title: "Update required",
@@ -143,6 +143,19 @@ export function UpdateDialog(props: Props) {
                 onClick={props.prompt.restart}
               >
                 Restart now
+              </ActionButton>
+            </>
+          ) : props.notice === "web-required" ? (
+            <>
+              <ActionButton treatment="compact-form" onClick={props.onDismiss}>
+                Later
+              </ActionButton>
+              <ActionButton
+                treatment="compact-form"
+                emphasis="primary"
+                onClick={() => window.location.reload()}
+              >
+                Reload tab
               </ActionButton>
             </>
           ) : (

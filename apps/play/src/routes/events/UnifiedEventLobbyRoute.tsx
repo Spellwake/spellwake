@@ -18,6 +18,7 @@ import { StageEmpty } from "../../components/StageEmpty";
 import { deckIssuesCacheAtom } from "../../atoms/deck-shelf";
 import { useAccount } from "../../auth/AccountProvider";
 import { ownerBearer, useAccountSummary, useDeckLibrary } from "../../data/account";
+import { useActiveSession } from "../../data/active-session";
 import { readTableInvite } from "../../data/table-invite";
 import { filterFormatsByScope } from "../../data/formats";
 import { scryfallImage, toArtCropUrl } from "../../data/scryfall-images";
@@ -36,7 +37,7 @@ import type {
 import type { JoinTableConfirmPayload } from "./JoinTableDialog";
 import { loadWithRetry, preloadRouteChunk, routeLoaders } from "../route-preload";
 import { matchPath } from "./event-paths";
-import { blocksReadiness, lobbyRefreshMs, startAfterCountdown } from "./lobby-countdown";
+import { blocksReadiness, eventPollMs, lobbyRefreshMs, startAfterCountdown } from "./lobby-countdown";
 import { followLaunch, launchRead, releaseFailedVote } from "./lobby-launch";
 import type { LobbyDeckOption } from "./TableLobbyView";
 import { TablesBrowserPage } from "./TablesBrowserPage";
@@ -187,6 +188,7 @@ export function UnifiedEventLobbyRoute({
   const [leaveConfirmTarget, setLeaveConfirmTarget] =
     useState<TableSummary | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [admissionIssue, setAdmissionIssue] = useState<string | null>(null);
   const [sendingMessage, setSendingMessage] = useState(false);
   const launchRef = useRef<AbortController | null>(null);
   const enteringMatch = useRef<string | null>(null);
@@ -200,6 +202,7 @@ export function UnifiedEventLobbyRoute({
       readiness.current?.controller.abort();
       readiness.current = null;
       setReadyIntent(null);
+      setAdmissionIssue(null);
       setBusyAction(null);
     },
     [eventId, state.status === "ready" ? state.session.accountId : null],
@@ -215,8 +218,7 @@ export function UnifiedEventLobbyRoute({
   const eventDetailQuery = useQuery({
     queryKey: detailKey,
     enabled: canQueryLive && Boolean(eventId) && !invitation,
-    retry: (failureCount, error) =>
-      !(error instanceof EventAccessRefusedError) && failureCount < 1,
+    retry: false,
     queryFn: async ({ signal }) => {
       if (!eventId || !owner || !services) return null;
       const token = await ownerBearer(services, owner);
@@ -236,14 +238,9 @@ export function UnifiedEventLobbyRoute({
       return res.data;
     },
     refetchInterval: (query) => {
-      if (query.state.status === "error") {
-        return Math.min(
-          15_000,
-          3_000 * Math.max(1, query.state.fetchFailureCount),
-        );
-      }
+      if (query.state.error instanceof EventAccessRefusedError) return false;
       const data = query.state.data;
-      return lobbyRefreshMs(data?.event, data?.participants ?? [], owner?.accountId);
+      return eventPollMs(query.state, lobbyRefreshMs(data?.event, data?.participants ?? [], owner?.accountId));
     },
   });
 
@@ -528,17 +525,7 @@ export function UnifiedEventLobbyRoute({
   const { data: accountSummary } = useAccountSummary();
   const tradeRestricted = accountSummary?.tradeRestricted === true;
 
-  const activeSessionQuery = useQuery({
-    queryKey: ["my-active-session", owner?.accountId ?? "anon"],
-    enabled: canQueryLive,
-    staleTime: 10_000,
-    queryFn: async ({ signal }) => {
-      if (!owner || !services) return null;
-      const token = await ownerBearer(services, owner);
-      const res = await services.api.readMyActiveSession(token, signal);
-      return res.status === "success" ? res.data : null;
-    },
-  });
+  const activeSessionQuery = useActiveSession(canQueryLive && !eventId);
 
   const tablesListQuery = useQuery({
     queryKey: ["tables-directory", activeMode, owner?.accountId ?? "anon"],
@@ -1147,10 +1134,8 @@ export function UnifiedEventLobbyRoute({
         ? "/open-play/tables"
         : "/collection/tables";
 
-    function showIssue(message: string, kind?: "ready") {
-      toast.error(message, {
-        id: kind === "ready" ? "lobby-ready-issue" : "lobby-issue",
-      });
+    function showIssue(message: string) {
+      setAdmissionIssue(message);
     }
     // Ready, Unready and Stop all write only this seat. Serialize rapid
     // reversals so a late Ready response can never overwrite a later Stop.
@@ -1162,6 +1147,9 @@ export function UnifiedEventLobbyRoute({
         return;
       }
       if (blocksReadiness(busyAction)) return;
+      // A failed start releases our vote in the background. Keep the reason
+      // visible until the player changes the lineup or tries again.
+      if (!failedDeadline) setAdmissionIssue(null);
       const change = { next, controller: new AbortController() };
       readiness.current = change;
       setReadyIntent(next);
@@ -1181,7 +1169,7 @@ export function UnifiedEventLobbyRoute({
           releaseDeadline = undefined;
           if (signal.aborted) return;
           if (res.status !== "success") {
-            showIssue(extractFailMessage(res, "Could not update ready state."), "ready");
+            if (!failedDeadline) showIssue(extractFailMessage(res, "Could not update ready state."));
             return;
           }
           // Discard any poll that began before the server acknowledged the
@@ -1204,7 +1192,7 @@ export function UnifiedEventLobbyRoute({
           if (change.next === requested) return;
         }
       } catch {
-        if (!signal.aborted) showIssue("Could not update ready state.", "ready");
+        if (!signal.aborted && !failedDeadline) showIssue("Could not update ready state.");
       } finally {
         if (readiness.current === change) {
           readiness.current = null;
@@ -1229,6 +1217,7 @@ export function UnifiedEventLobbyRoute({
         const token = await ownerBearer(services, owner);
         const res = await fn(token);
         if (res.status === "success") {
+          if (actionKey === "deck" || actionKey.startsWith("bot")) setAdmissionIssue(null);
           if (successToast) toast.success(successToast);
           await invalidateTables();
           return true;
@@ -1272,7 +1261,10 @@ export function UnifiedEventLobbyRoute({
           }
           ownDecks={ownDecks}
           busyAction={sessionMatchId ? "start" : busyAction ?? (readyIntent !== null ? "ready" : null)}
-          launchFailed={failedLaunch?.id === eventId && !sessionMatchId && !polledActiveMatchId}
+          launchFailed={failedLaunch?.id === parsedTable.id &&
+            failedLaunch.deadline === (parsedTable.countdownEndsAt ?? null) &&
+            !sessionMatchId && !polledActiveMatchId}
+          admissionIssue={admissionIssue}
           preferredDeckId={parsedTable.isHost ? location.state?.hostDeckId : null}
           findingDeck={deckLibraryQuery.isPending || (hasNextPage && !isFetchNextPageError)}
           sendingMessage={sendingMessage}
@@ -1305,7 +1297,9 @@ export function UnifiedEventLobbyRoute({
           }
           readyIntent={readyIntent}
           onToggleReady={(ready) => {
-            if (!ready) setFailedLaunch(null);
+            // A fresh vote supersedes the prior failure, including when the
+            // server released our last vote after rejecting the start.
+            setFailedLaunch(null);
             toggleReady(ready);
           }}
           onStart={async () => {
@@ -1316,6 +1310,7 @@ export function UnifiedEventLobbyRoute({
             if (launchRef.current || readiness.current) return;
             const launch = new AbortController();
             launchRef.current = launch;
+            setAdmissionIssue(null);
             setFailedLaunch(null);
             setBusyAction("start");
             let opened = false;
@@ -1680,11 +1675,11 @@ export function UnifiedEventLobbyRoute({
         tables={tables}
         formatNameById={formatNameById}
         activeLobbyId={activeLobbyId}
-        loading={tablesListQuery.isLoading}
+        loading={tablesListQuery.isFetching && !tablesListQuery.data}
         loadError={tablesListQuery.isError && tables.length === 0}
         joiningId={joiningId}
         leavingId={leavingId}
-        onRetryLoad={() => void tablesListQuery.refetch()}
+        onRetryLoad={() => void tablesListQuery.refetch({ cancelRefetch: false })}
         onOpenHostDialog={() => {
           setHostDeckId(null);
           setHostInitialFormat(null);
