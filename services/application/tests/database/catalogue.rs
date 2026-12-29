@@ -9,6 +9,128 @@ use uuid::Uuid;
 
 #[tokio::test]
 #[ignore = "requires migrated isolated Postgres and SPELLWAKE_TEST_DATABASE_URL"]
+async fn standard_bot_draw_obeys_db_and_native_release() -> TestResult {
+    let mut client = connection().await?;
+    let tx = client.transaction().await?;
+    tx.batch_execute(
+        r#"
+DO $test$
+DECLARE
+  parent uuid := gen_random_uuid();
+  release uuid;
+  fmt uuid;
+  legality uuid := gen_random_uuid();
+  card uuid := gen_random_uuid();
+  revision uuid := gen_random_uuid();
+  printing uuid := gen_random_uuid();
+  pool_deck uuid := gen_random_uuid();
+  deck_rev uuid := gen_random_uuid();
+  card_set uuid := gen_random_uuid();
+  cosmetics uuid[];
+  h text := 'sha256:' || repeat('a',64);
+  manifest jsonb;
+  pick jsonb;
+  accepted boolean;
+BEGIN
+  INSERT INTO app.format(key,name) VALUES('standard','Standard')
+    ON CONFLICT(key) DO UPDATE SET name=EXCLUDED.name RETURNING id INTO fmt;
+  INSERT INTO app.legality_revision(id,source_ref,effective_at,imported_at)
+    VALUES(legality,legality::text,now(),now());
+  INSERT INTO app.qualified_release(id,release_ref,kernel_ref,rules_ref,program_manifest_ref,evidence_ref)
+    VALUES(parent,parent::text,h,h,h,h);
+  INSERT INTO app.card_definition(id,oracle_ref,name,stage2_playable)
+    VALUES(card,'scryfall:oracle:'||card,'Pool card',true);
+  INSERT INTO app.card_definition_revision(id,definition_id,revision_ref,rules_text_ref)
+    VALUES(revision,card,revision::text,'fixture');
+  INSERT INTO app.card_legality(definition_id,format_id,legality_revision_id,status)
+    VALUES(card,fmt,legality,'legal');
+  INSERT INTO app.card_set(id,external_set_ref,name) VALUES(card_set,card_set::text,'Pool set');
+  INSERT INTO app.printing(id,definition_id,set_id,external_printing_ref,rarity,finish,image_ref)
+    VALUES(printing,card,card_set,printing::text,'rare','nonfoil','fixture');
+  WITH added AS (
+    INSERT INTO app.cosmetic(kind,asset_ref,state,is_free)
+    SELECT k,pool_deck::text||k,'active',true FROM unnest(ARRAY['back','dice','sleeve']) k RETURNING id,kind
+  ) SELECT array_agg(id ORDER BY kind) INTO cosmetics FROM added;
+  INSERT INTO app.deck(id,source_kind,system_pool_ref,source_manifest_ref,mode,format_id,name,back_id,dice_id,sleeve_id)
+    VALUES(pool_deck,'system_pool','pool:'||pool_deck,'manifest:'||pool_deck,'open',fmt,'Pool',cosmetics[1],cosmetics[2],cosmetics[3]);
+  INSERT INTO app.deck_revision(id,deck_id,revision_number,created_at) VALUES(deck_rev,pool_deck,1,now());
+  INSERT INTO app.deck_entry(revision_id,definition_id,printing_id,section,quantity)
+    VALUES(deck_rev,card,printing,'main',1);
+  UPDATE app.deck_revision SET sealed_at=clock_timestamp() WHERE id=deck_rev;
+  UPDATE app.deck SET current_revision_id=deck_rev WHERE id=pool_deck;
+  INSERT INTO app.ai_system_pool_entry(deck_id,format_key,source_provider,source_deck_ref,tier,stage2_verified,active,legality_revision_id)
+    VALUES(pool_deck,'standard','mtgjson_precon',pool_deck::text,'competitive',true,true,legality);
+
+  -- Same source card, program and database rules. Only the engine decision changes.
+  FOREACH accepted IN ARRAY ARRAY[true,false] LOOP
+    release := gen_random_uuid();
+    manifest := jsonb_build_object('schema','spellwake-accepted-constructed-v2','releaseId',release,
+      'cards', jsonb_build_array(jsonb_build_object('definitionRevisionId',revision,'oracleId',card,
+        'program',h,'standardLegal',accepted)));
+    PERFORM app.register_dynamic_constructed_release(parent,h,h,h,h,manifest::text);
+    pick := app.select_ai_pool_deck(jsonb_build_object('formatId',fmt,'playMode','collection',
+      'releaseId',release,'legalityRevisionId',legality));
+    IF (pick->>'found')::boolean IS DISTINCT FROM accepted
+      OR (accepted AND (pick->>'deckRevisionId')::uuid IS DISTINCT FROM deck_rev) THEN
+      RAISE EXCEPTION 'Wrong Standard bot selection (expected %): %',accepted,pick;
+    END IF;
+  END LOOP;
+END
+$test$;
+"#,
+    )
+    .await?;
+    tx.rollback().await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires migrated isolated Postgres and SPELLWAKE_TEST_DATABASE_URL"]
+async fn commander_startup_skips_unpublished_and_empty_revisions() -> TestResult {
+    let mut client = connection().await?;
+    let tx = client.transaction().await?;
+    let card = Uuid::new_v4();
+    tx.execute(
+        "INSERT INTO app.card_definition(id,oracle_ref,name) VALUES($1,$1::uuid::text,'Test card')",
+        &[&card],
+    )
+    .await?;
+    let format: Uuid = tx
+        .query_one(
+            "INSERT INTO app.format(key,name) VALUES('commander','Commander')
+         ON CONFLICT (key) DO UPDATE SET name=EXCLUDED.name RETURNING id",
+            &[],
+        )
+        .await?
+        .get(0);
+    let eligible = Uuid::new_v4();
+    let empty = Uuid::new_v4();
+    let future = Uuid::new_v4();
+    tx.execute(
+        "INSERT INTO app.legality_revision(id,source_ref,effective_at,imported_at) VALUES
+           ($1,$1::uuid::text,now(),now()),
+           ($2,$2::uuid::text,now() + interval '1 microsecond',now()),
+           ($3,$3::uuid::text,now() + interval '1 day',now())",
+        &[&eligible, &empty, &future],
+    )
+    .await?;
+    tx.execute(
+        "INSERT INTO app.card_legality(definition_id,format_id,legality_revision_id,status)
+         VALUES ($1,$2,$3,'legal'),($1,$2,$4,'legal')",
+        &[&card, &format, &eligible, &future],
+    )
+    .await?;
+    let actual: Option<Uuid> = tx
+        .query_one("SELECT app.latest_commander_legality_revision()", &[])
+        .await?
+        .get(0);
+    assert_eq!(actual, Some(eligible));
+    tx.rollback().await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires migrated isolated Postgres and SPELLWAKE_TEST_DATABASE_URL"]
 async fn catalogue_lookup_preserves_exact_printing_labels_and_privacy_without_inventory()
 -> TestResult {
     let client = connection().await?;

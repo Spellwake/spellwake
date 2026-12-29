@@ -27,6 +27,7 @@ import type { TableRoom } from "./RequiredRoom";
 import { useTableRenderer, type TableRenderer } from "./use-table-renderer";
 import { MatchLoadingScreen } from "./MatchLoadingScreen";
 import { useOpeningLoad } from "./use-opening-load";
+import { watchOpeningProgress } from "../../match/opening-load";
 import * as s from "./opening.css";
 import * as progress from "./match-progress.css";
 
@@ -344,6 +345,12 @@ export function OpeningTable({
   }, []);
   const load = useOpeningLoad(opening, !children, motion && !spikeFastMode, refresh, onCanceled);
   const { setLoaded, released: showTable } = load;
+  useEffect(() => {
+    if (children || !opening.preparing) return;
+    return watchOpeningProgress(load.progress, () =>
+      onFailure(new Error("Opening room stopped loading")),
+    );
+  }, [children, opening.gameId, opening.preparing, load.progress, onFailure]);
   const { host, renderer } = useTableRenderer({}, onFailure, {
     onLoadProgress: load.setFraction,
   });

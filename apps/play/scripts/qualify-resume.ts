@@ -151,7 +151,7 @@ export async function verifyInstalledResume() {
           await update.waitFor();
           await update
             .getByText(
-              "Close Spellwake on this device, then reopen it to finish updating.",
+              "Save your changes, then reload this tab to update Spellwake. If the update is still pending, close all Spellwake tabs and reopen the app.",
               { exact: true },
             )
             .waitFor();
@@ -160,7 +160,8 @@ export async function verifyInstalledResume() {
             "dialog",
           );
           assert.equal(writes.includes("/v1/queue"), false);
-          await update.getByRole("button", { name: "Got it" }).click();
+          await update.getByRole("button", { name: "Reload tab" }).waitFor();
+          await update.getByRole("button", { name: "Later" }).click();
           await update.waitFor({ state: "hidden" });
           assert.equal(new URL(page.url()).pathname, "/collection/decks");
         },

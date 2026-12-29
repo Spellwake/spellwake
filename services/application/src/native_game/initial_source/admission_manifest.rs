@@ -57,6 +57,9 @@ struct ApprovedCard {
     program: EvidenceHash,
     #[serde(rename = "behaviorEvidence")]
     behavior_evidence: EvidenceHash,
+    // Old pinned manifests have no per-card Standard decision.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    standard_legal: Option<bool>,
 }
 
 /// Returns `true` for all 14 1v1 Constructed formats supported by `AdmissionManifest`.
@@ -279,6 +282,7 @@ impl AdmissionManifest {
                 definition_revision_id: card.definition_revision_id,
                 program: refs.program_ref.clone(),
                 behavior_evidence: refs.program_ref,
+                standard_legal: Some(source.standard_legal(&oracle)),
             });
         }
         // Pull newly compiled DynamicCatalog cards (including newly restored paper-legal cards)
@@ -291,7 +295,7 @@ impl AdmissionManifest {
                 #[serde(rename = "printingId")]
                 _printing_id: Uuid,
             }
-            let mut additions: Vec<(Uuid, EvidenceHash)> = Vec::new();
+            let mut program_by_id = std::collections::BTreeMap::new();
             for card in &inventory.cards {
                 let Some(raw) = card.oracle_id.as_ref() else {
                     continue;
@@ -306,11 +310,9 @@ impl AdmissionManifest {
                     continue;
                 }
                 if let Ok(refs) = source.card_source_refs(&oracle) {
-                    additions.push((id, refs.program_ref));
+                    program_by_id.insert(id, (refs.program_ref, source.standard_legal(&oracle)));
                 }
             }
-            let mut program_by_id: std::collections::BTreeMap<Uuid, EvidenceHash> =
-                additions.into_iter().collect();
             let addition_ids: Vec<Uuid> = program_by_id.keys().copied().collect();
             for chunk in addition_ids.chunks(500) {
                 let matches: std::collections::BTreeMap<Uuid, Addition> = backend
@@ -320,7 +322,8 @@ impl AdmissionManifest {
                     )
                     .map_err(|_| "constructed_additions_unavailable")?;
                 for id in chunk {
-                    if let (Some(binding), Some(prog)) = (matches.get(id), program_by_id.remove(id))
+                    if let (Some(binding), Some((prog, standard_legal))) =
+                        (matches.get(id), program_by_id.remove(id))
                         && updated.len() < 50_000
                     {
                         programs_changed = true;
@@ -329,6 +332,7 @@ impl AdmissionManifest {
                             definition_revision_id: binding.definition_revision_id,
                             program: prog.clone(),
                             behavior_evidence: prog,
+                            standard_legal: Some(standard_legal),
                         });
                     }
                 }
@@ -339,7 +343,7 @@ impl AdmissionManifest {
         let rules = hash_text(source.vocabulary.rules_sha256());
         let source_id = source.identity();
         let seed = Sha256::digest(format!(
-            "dynamic-constructed-v1/{parent}/{evidence}/{}/{}/{}",
+            "dynamic-constructed-v2/{parent}/{evidence}/{}/{}/{}",
             source_id.as_str(),
             rules.as_str(),
             self.legality_revision_id
@@ -1208,6 +1212,20 @@ mod tests {
             AdmissionManifest::verified(&bytes, digest(&bytes).as_str())
         };
         assert!(read(&original).is_ok());
+        let mut annotated = original.clone();
+        for legal in [false, true] {
+            annotated["cards"][0]["standardLegal"] = json!(legal);
+            let manifest = read(&annotated).unwrap();
+            assert_eq!(manifest.cards[0].standard_legal, Some(legal));
+            assert_eq!(
+                serde_json::to_value(&manifest.cards[0]).unwrap(),
+                annotated["cards"][0]
+            );
+        }
+        assert_eq!(
+            serde_json::to_value(&read(&original).unwrap().cards[0]).unwrap(),
+            card
+        );
         let mut scoped = original.clone();
         scoped["schema"] = json!("spellwake-accepted-constructed-v2");
         assert!(read(&scoped).is_err());

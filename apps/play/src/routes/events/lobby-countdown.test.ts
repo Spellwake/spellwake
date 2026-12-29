@@ -1,5 +1,15 @@
 import { expect, test } from "bun:test";
-import { blocksReadiness, countdownResponse, lobbyRefreshMs, startAfterCountdown } from "./lobby-countdown";
+import { blocksReadiness, countdownResponse, eventPollMs, lobbyRefreshMs, startAfterCountdown } from "./lobby-countdown";
+
+test("a failed poll slows down, terminal events stop and recovery restores normal cadence", () => {
+  const first = { status: "error", errorUpdateCount: 1, dataUpdatedAt: 0, errorUpdatedAt: 1000 };
+  expect(eventPollMs(first)).toBeGreaterThanOrEqual(5000);
+  expect(eventPollMs({ ...first, errorUpdateCount: 10 })).toBeGreaterThanOrEqual(15000);
+  expect(eventPollMs({ ...first, dataUpdatedAt: 900, errorUpdateCount: 10 })).toBeLessThan(7000);
+  expect(eventPollMs({ ...first, status: "success" })).toBe(3000);
+  expect(eventPollMs({ ...first, status: "success" }, 1500)).toBe(1500);
+  expect(eventPollMs(first, false)).toBe(false);
+});
 
 test("ready seats and spectator hosts watch for the first countdown tick", () => {
   const event = { state: "lobby", origin: "player" };

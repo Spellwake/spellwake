@@ -309,6 +309,8 @@ export default defineConfig(({ mode, isPreview }) => ({
     __SPELLWAKE_PATHS__: JSON.stringify(emblemPaths()),
     __SPELLWAKE_PLANAR_MARKS__: JSON.stringify(planarMarks()),
     __SPELLWAKE_CARD_ICONS__: JSON.stringify(cardIcons()),
+    // The optional local frame pack is not in the published asset inventory.
+    __SPELLWAKE_CARD_FRAMES__: existsSync(join(appRuntimeDir, "card-frames", "manifest.json")),
     // The card compositor typefaces are local study inputs only.
     __SPELLWAKE_LOCAL_PRINT_FONTS__: process.env.SPELLWAKE_RELEASE_ASSETS !== "true" &&
       ["beleren-sc", "beleren-bold", "mplantin-italic", "gotham-medium"].every((file) =>
