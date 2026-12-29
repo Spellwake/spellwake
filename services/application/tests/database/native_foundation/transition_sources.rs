@@ -330,6 +330,51 @@ async fn unknown_system_disposition_during_uncommitted_acceptance_can_be_reconci
 
 #[tokio::test]
 #[ignore = "requires migrated isolated Postgres"]
+async fn stale_host_input_rolls_back_once_without_a_serialization_retry() -> TestResult {
+    let c = connection().await?;
+    let f = native(&c, "bo1").await?;
+    let original = json!({"version":"native-host-input-v1","basis":basis(&f,"0"),"kind":"entropy","inputRef":artifact(&f,"input",311),"runtimeId":"1".repeat(64),"programSourceId":"2".repeat(64)});
+    let prepared = json!({"owner":OWNER,"fenceEpoch":"1","candidate":candidate(&c,&f).await?});
+    let commit = "SELECT app.commit_native_host_input($1,$2,$3,$4)";
+    let winner = Uuid::new_v4();
+    let late = Uuid::new_v4();
+    c.batch_execute("SET ROLE service_role").await?;
+    let accepted: Value = c
+        .query_one(commit, &[&f.game, &winner, &original, &prepared])
+        .await?
+        .get(0);
+    assert_eq!(accepted["status"], "success");
+    // A fresh request from the old revision cannot become current by retrying.
+    let error = c
+        .query_one(commit, &[&f.game, &late, &original, &prepared])
+        .await
+        .unwrap_err();
+    assert_eq!(error.code().map(SqlState::code), Some("PT409"));
+    assert_eq!(
+        disposition(&c, f.game, late, &original).await?["data"]["state"],
+        "unknown"
+    );
+    let replay: Value = c
+        .query_one(commit, &[&f.game, &winner, &original, &prepared])
+        .await?
+        .get(0);
+    assert_eq!(replay, accepted);
+    c.batch_execute("RESET ROLE").await?;
+    let result = c
+        .query_one(
+            "SELECT accepted_revision::text, (SELECT count(*) FROM app.command_receipt
+         WHERE scope = 'native_host_input_v1' AND target_ref = $1::uuid::text)
+         FROM app.game WHERE id = $1",
+            &[&f.game],
+        )
+        .await?;
+    assert_eq!(result.get::<_, String>(0), "1");
+    assert_eq!(result.get::<_, i64>(1), 1);
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires migrated isolated Postgres"]
 async fn transition_upgrade_preserves_unmarked_originals_and_classifies_a_mixed_prefix()
 -> TestResult {
     let c = connection().await?;

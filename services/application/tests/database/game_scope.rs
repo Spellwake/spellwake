@@ -275,3 +275,55 @@ async fn deferred_scope_repair_and_match_wide_handoff_preserve_their_allowed_for
     assert_eq!(error.code(), Some(&SqlState::FOREIGN_KEY_VIOLATION));
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires isolated migrated Postgres"]
+async fn accepted_action_accounts_for_the_previous_event_and_resets_strikes() -> TestResult {
+    let c = connection().await?;
+    let f = seed(&c).await?;
+    c.execute(
+        "INSERT INTO app.match_seat_turn_clock
+            (match_seat_id, policy_ref, priority_window_ms, time_bank_ms, max_time_bank_ms,
+             turn_regen_ms, timeout_strikes, updated_at)
+         SELECT $1, 'bo1-anti-rope-v1', 30000, 10000, 60000, 15000, 1,
+                accepted_at - interval '1 minute' FROM app.game_event WHERE id = $2",
+        &[&f.seat, &f.event],
+    )
+    .await?;
+    c.execute(
+        "INSERT INTO app.game_event
+            (id, game_id, context_id, sequence, accepted_revision, private_payload_ref, accepted_at)
+         SELECT $1, game_id, context_id, 1, 1, 'fixture', accepted_at + interval '20 seconds'
+         FROM app.game_event WHERE id = $2",
+        &[&Uuid::new_v4(), &f.event],
+    )
+    .await?;
+    c.execute(
+        "UPDATE app.game SET accepted_revision = 1 WHERE id = $1",
+        &[&f.game],
+    )
+    .await?;
+    c.execute(
+        "INSERT INTO app.game_checkpoint
+            (id, game_id, context_id, accepted_revision, private_state_ref, facts_ref, clock_revision)
+         VALUES ($1, $2, $3, 1, 'fixture', 'fixture', 0)",
+        &[&Uuid::new_v4(), &f.game, &f.context],
+    ).await?;
+    c.query_one(
+        "SELECT app.account_turn_clock_action($1, $2, $2)",
+        &[&f.game, &f.seat],
+    )
+    .await?;
+    let clock = c
+        .query_one(
+            "SELECT time_bank_ms, timeout_strikes, clock_revision::int
+         FROM app.match_seat_turn_clock WHERE match_seat_id = $1",
+            &[&f.seat],
+        )
+        .await?;
+    // One strike leaves 15s free. Debit 5s for this action, then grant 15s at turn start.
+    assert_eq!(clock.get::<_, i32>("time_bank_ms"), 20000);
+    assert_eq!(clock.get::<_, i16>("timeout_strikes"), 0);
+    assert_eq!(clock.get::<_, i32>("clock_revision"), 2);
+    Ok(())
+}
