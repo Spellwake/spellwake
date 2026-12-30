@@ -37,78 +37,69 @@ import { SetBadge } from "../../components/SetBadge";
 import * as s from "./pools.css";
 export { useOutsidePool } from "./pool-data";
 
-function Browse({ pool }: { pool: Pool }) {
-  const [open, setOpen] = useState(false);
+function Browse({ pool, close }: { pool: Pool; close: () => void }) {
   const [query, setQuery] = useState("");
   const [offset, setOffset] = useState(0);
   const result = usePoolQuery(
     { action: "browse", id: pool.id, query, offset },
     z.object({ names: z.array(z.string()) }),
-    open,
+    true,
   );
   const names = result.data?.names ?? [];
   return (
-    <>
-      <ActionButton treatment="compact-form" onClick={() => setOpen(true)}>
-        {pool.count.toLocaleString()} cards
-      </ActionButton>
-      {open && (
-        <Dialog
-          open
-          title={pool.name}
-
-          onClose={() => setOpen(false)}
-          actions={
-            <div className={s.row}>
-              <ActionButton
-                disabled={!offset}
-                onClick={() => setOffset(offset - 50)}
-              >
-                Previous
-              </ActionButton>
-              {names.length > 0 && (
-                <span>
-                  {offset + 1}–{offset + Math.min(names.length, 50)}
-                </span>
-              )}
-              <ActionButton
-                disabled={names.length <= 50}
-                onClick={() => setOffset(offset + 50)}
-              >
-                Next
-              </ActionButton>
-            </div>
-          }
-        >
-          <div className={s.stack}>
-            <TextField
-              type="search"
-              label="Filter cards"
-              hideLabel
-              placeholder="Search cards"
-              value={query}
-              onValueChange={(v) => {
-                setQuery(v);
-                setOffset(0);
-              }}
-            />
-            <div className={s.results} key={offset + query}>
-              {result.isError
-                ? "Couldn’t load cards."
-                : result.isPending
-                  ? "Loading cards…"
-                  : names.length === 0
-                    ? "No matching cards."
-                    : names.slice(0, 50).map((name) => (
-                        <div className={s.line} key={name}>
-                          {name}
-                        </div>
-                      ))}
-            </div>
-          </div>
-        </Dialog>
-      )}
-    </>
+    <Dialog
+      open
+      title={pool.name}
+      onClose={close}
+      actions={
+        <div className={s.row}>
+          <ActionButton
+            disabled={!offset}
+            onClick={() => setOffset(offset - 50)}
+          >
+            Previous
+          </ActionButton>
+          {names.length > 0 && (
+            <span>
+              {offset + 1}–{offset + Math.min(names.length, 50)}
+            </span>
+          )}
+          <ActionButton
+            disabled={names.length <= 50}
+            onClick={() => setOffset(offset + 50)}
+          >
+            Next
+          </ActionButton>
+        </div>
+      }
+    >
+      <div className={s.stack}>
+        <TextField
+          type="search"
+          label="Filter cards"
+          hideLabel
+          placeholder="Search cards"
+          value={query}
+          onValueChange={(v) => {
+            setQuery(v);
+            setOffset(0);
+          }}
+        />
+        <div className={s.results} key={offset + query}>
+          {result.isError
+            ? "Couldn’t load cards."
+            : result.isPending
+              ? "Loading cards…"
+              : names.length === 0
+                ? "No matching cards."
+                : names.slice(0, 50).map((name) => (
+                    <div className={s.line} key={name}>
+                      {name}
+                    </div>
+                  ))}
+        </div>
+      </div>
+    </Dialog>
   );
 }
 
@@ -207,6 +198,30 @@ function Portrait({
     </span>
   );
 }
+function FormatDetails({
+  pool,
+  browse,
+}: {
+  pool: Pool;
+  browse: (pool: Pool) => void;
+}) {
+  return (
+    <div className={s.split}>
+      <Portrait rules={pool.rules} count={pool.count}>
+        <span className={s.detailName}>{pool.name}</span>
+      </Portrait>
+      <div className={s.overview}>
+        <Summary pool={pool} />
+        <div className={s.row}>
+          <ActionButton treatment="compact-form" onClick={() => browse(pool)}>
+            Browse cards
+          </ActionButton>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function Summary({ pool }: { pool: Pool }) {
   const { rules: r } = pool;
   const sets = useSets();
@@ -245,7 +260,7 @@ function Summary({ pool }: { pool: Pool }) {
           (value.length > 3 || value.join(", ").length > 75);
         return (
           <div className={s.fact} key={key}>
-            <span className={s.hint}>{key}</span>
+            <span className={s.label}>{key}</span>
             {typeof value === "string" ? (
               value
             ) : long ? (
@@ -353,7 +368,7 @@ export function FormatsPage() {
   const [filter, setFilter] = useState("all");
   const scroll = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
-  const saved = library.data?.pools.find((p) => p.id === active);
+  const saved = library.data?.pools.find((p) => p.code === active);
   const visible = (library.data?.pools ?? [])
     .filter(
       (p) =>
@@ -366,21 +381,25 @@ export function FormatsPage() {
   const cache = useQueryClient();
   const api = usePoolApi();
   const [dialog, setDialog] = useState<
-    "create" | "edit" | "import" | "remove" | "view" | null
+    "create" | "edit" | "link" | "remove" | "view" | null
   >(null);
-  const [remembering, setRemembering] = useState(false);
+  const [browsing, setBrowsing] = useState<Pool>();
+  const [linking, setLinking] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [code, setCode] = useState("");
   const [lookup, setLookup] = useState("");
-  const imported = usePoolQuery(
+  const previewed = usePoolQuery(
     { action: "read", id: lookup },
     poolSchema,
     !!lookup,
   );
+  const existing = library.data?.pools.find(
+    (p) => p.code === previewed.data?.code,
+  );
   const choose = (pool: Pool) => {
     setQuery("");
     setFilter("all");
-    setActive(pool.id);
+    setActive(pool.code);
     setDialog(null);
   };
   const failed = library.isError || base.isError;
@@ -400,17 +419,31 @@ export function FormatsPage() {
           options={[
             { value: "all", label: "All formats" },
             { value: "mine", label: "Created by me" },
-            { value: "shared", label: "Shared with me" },
+            { value: "shared", label: "Linked formats" },
           ]}
           onValueChange={setFilter}
         />
       }
-      importLabel="Use a code"
+      importLabel="Link format"
+      importIcon={
+        <svg
+          aria-hidden="true"
+          width="1em"
+          height="1em"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.5"
+          strokeLinecap="round"
+        >
+          <path d="M9 15l6-6M10 7l3-3a5 5 0 0 1 7 7l-3 3M14 17l-3 3a5 5 0 0 1-7-7l3-3" />
+        </svg>
+      }
       importDisabled={!library.data}
       onImportClick={() => {
         setCode("");
         setLookup("");
-        setDialog("import");
+        setDialog("link");
       }}
       createLabel="Create format"
       createDisabled={!baseId}
@@ -419,7 +452,7 @@ export function FormatsPage() {
         setDialog("create");
       }}
       scrollRef={scroll}
-      listLabel="Saved formats"
+      listLabel="My formats"
       hasItems={visible.length > 0}
       items={visible.map((p, index) => (
         <ShelfTile
@@ -447,7 +480,7 @@ export function FormatsPage() {
               className={s.tileButton}
               aria-label={"View " + p.name}
               onClick={() => {
-                setActive(p.id);
+                setActive(p.code);
                 setDialog("view");
               }}
             >
@@ -513,7 +546,7 @@ export function FormatsPage() {
       {dialog === "view" && saved && (
         <Dialog
           open
-          title={saved.name}
+          title="Format details"
           headerEnd={<FormatCode code={saved.code} />}
           className={s.dialog}
           size="wide"
@@ -524,7 +557,7 @@ export function FormatsPage() {
                 treatment="compact-form"
                 onClick={() => setDialog("remove")}
               >
-                Remove format
+                {saved.owned ? "Remove format" : "Unlink format"}
               </ActionButton>
               {saved.owned && (
                 <ActionButton
@@ -539,10 +572,7 @@ export function FormatsPage() {
             </div>
           }
         >
-          <div className={s.stack}>
-            <Browse pool={saved} />
-            <Summary pool={saved} />
-          </div>
+          <FormatDetails browse={setBrowsing} pool={saved} />
         </Dialog>
       )}
       {(dialog === "create" || dialog === "edit") && (
@@ -567,10 +597,14 @@ export function FormatsPage() {
           open
           appearance="lobby"
           tone="danger"
-          title="Remove format?"
-          description={`Remove ${saved.name} from your formats? Existing events keep their rules.`}
+          title={saved.owned ? "Remove format?" : "Unlink format?"}
+          description={
+            saved.owned
+              ? `Remove ${saved.name} for everyone who linked it? Existing decks and events keep their rules.`
+              : `Unlink ${saved.name} from your account? Your decks and events keep their rules.`
+          }
           cancelLabel="Cancel"
-          confirmLabel="Remove"
+          confirmLabel={saved.owned ? "Remove" : "Unlink"}
           pending={removing}
           onCancel={() => setDialog(null)}
           onConfirm={async () => {
@@ -584,33 +618,39 @@ export function FormatsPage() {
 
               setDialog(null);
             } catch {
-              toast.error("Couldn’t remove format.");
+              toast.error(
+                saved.owned
+                  ? "Couldn’t remove format."
+                  : "Couldn’t unlink format.",
+              );
             } finally {
               setRemoving(false);
             }
           }}
         />
       )}
-      {dialog === "import" && (
+      {dialog === "link" && (
         <Dialog
           open
-          title="Use a format code"
-          busy={remembering}
+          title="Link format"
+          size={previewed.data ? "wide" : "standard"}
+          className={s.dialog}
+          busy={linking}
           onClose={() => setDialog(null)}
           actions={
             <ActionButton
               emphasis="primary"
               treatment="form"
-              disabled={!code.trim()}
-              pending={remembering || imported.isFetching}
+              disabled={!code.trim() || !!existing}
+              pending={linking || previewed.isFetching}
               onClick={async () => {
-                const pool = imported.data;
+                const pool = previewed.isError ? undefined : previewed.data;
                 if (!pool) {
                   setLookup(code.trim());
-                  void (lookup && imported.refetch());
+                  void (lookup && previewed.refetch());
                   return;
                 }
-                setRemembering(true);
+                setLinking(true);
                 try {
                   await api.call(
                     { action: "remember", id: pool.id },
@@ -620,16 +660,23 @@ export function FormatsPage() {
                     queryKey: ["card-pools", api.key, { action: "list" }],
                   });
                   choose(pool);
+                  toast.success(`${pool.name} linked.`);
                 } catch (e) {
                   toast.error(
-                    e instanceof Error ? e.message : "Couldn’t save format.",
+                    e instanceof Error ? e.message : "Couldn’t link format.",
                   );
                 } finally {
-                  setRemembering(false);
+                  setLinking(false);
                 }
               }}
             >
-              {imported.data ? "Use format" : "Preview"}
+              {existing
+                ? existing.owned
+                  ? "Your format"
+                  : "Already linked"
+                : previewed.data
+                  ? "Link format"
+                  : "Preview"}
             </ActionButton>
           }
         >
@@ -638,28 +685,31 @@ export function FormatsPage() {
               label="Format code"
               value={code}
               placeholder="Paste a shared code"
-              disabled={remembering}
+              disabled={linking}
               onValueChange={(v) => {
                 setCode(v);
                 setLookup("");
               }}
             />
-            {lookup && imported.isError && (
+            {lookup && previewed.isError && (
               <span role="alert">
-                {imported.error?.message ?? "Couldn’t load format."}
+                {previewed.error?.message ?? "Couldn’t load format."}
               </span>
             )}
-            {lookup && imported.data && (
-              <>
-                <div className={s.row}>
-                  <strong className={s.grow}>{imported.data.name}</strong>
-                  <Browse pool={imported.data} />
-                </div>
-                <Summary pool={imported.data} />
-              </>
+            {lookup && !previewed.isError && previewed.data && (
+              <FormatDetails browse={setBrowsing} pool={previewed.data} />
+            )}
+            {!existing && (
+              <span className={s.hint}>
+                Linking adds this format to your account and keeps it up to date
+                with the creator’s changes.
+              </span>
             )}
           </div>
         </Dialog>
+      )}
+      {browsing && (
+        <Browse pool={browsing} close={() => setBrowsing(undefined)} />
       )}
     </ObjectShelfLayout>
   );
@@ -679,6 +729,8 @@ function Editor({
 }) {
   const api = usePoolApi();
 
+  // A background refresh must never rebase an unsaved draft onto a newer revision.
+  const [replaceId] = useState(initial.id);
   const [name, setName] = useState(initial.name ?? "");
   const [draft, setDraft] = useState(initial.rules ?? empty);
   const catalog = useSets();
@@ -734,10 +786,7 @@ function Editor({
     setError("");
     try {
       saved(
-        await api.call(
-          { action: "save", rules, name, replaceId: initial.id },
-          poolSchema,
-        ),
+        await api.call({ action: "save", rules, name, replaceId }, poolSchema),
       );
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn’t save format.");

@@ -78,7 +78,9 @@ export function usePoolQuery<T>(
     queryKey: ["card-pools", api.key, cacheKey],
     enabled: enabled && !!api.key,
     retry: false,
-    staleTime: 30000,
+    staleTime: params.action === "read" ? 0 : 30000,
+    refetchOnWindowFocus: params.action === "list" ? "always" : false,
+    refetchInterval: params.action === "list" ? 60000 : false,
     queryFn: ({ signal }) => api.call(params, schema, signal),
   });
 }
@@ -112,6 +114,12 @@ export function formatOptions(
     names.add(name);
   }
   const suffix = (pool: (typeof pools)[number]) => {
+    // A pinned deck and the current format can share a code and a name.
+    if (
+      pool.code &&
+      pools.some((other) => other.id !== pool.id && other.code === pool.code)
+    )
+      return pool.id.slice(0, 6);
     const base = pool.baseName ?? pool.rules?.baseName;
     return base &&
       !pools.some(

@@ -249,12 +249,24 @@ export const rarity = style([
   },
 ]);
 export const grow = style({ flex: 1, minWidth: 0, overflowWrap: "anywhere" });
+export const overview = style({
+  display: "grid",
+  alignContent: "center",
+  minWidth: 0,
+  gap: 18,
+});
+export const detailName = style({
+  display: "block",
+  font: `500 clamp(20px,2vw,26px)/1.25 ${t.font.display}`,
+  overflowWrap: "anywhere",
+  color: t.ink.primary,
+});
+export const label = style({ color: t.ink.secondary });
 export const details = style({
   display: "grid",
   alignContent: "start",
-  font: `400 15px ${t.font.face}`,
-  maxHeight: "min(45dvh,420px)",
-  overflow: "auto",
+  font: `400 17px/1.4 ${t.font.face}`,
+  color: t.ink.primary,
 });
 export const expand = style({ cursor: "pointer", color: t.ink.gold });
 export const longList = style({
@@ -266,11 +278,12 @@ export const longList = style({
 });
 export const fact = style({
   display: "grid",
-  gridTemplateColumns: "112px 1fr",
+  gridTemplateColumns: "minmax(90px,32%) minmax(0,1fr)",
   gap: 8,
   borderTop: "1px solid transparent",
   borderImage: dividerTokens.cutX + " 1",
-  paddingBlock: 9,
+  paddingBlock: 13,
+  ":first-child": { borderTop: 0 },
   overflowWrap: "anywhere",
 });
 export const footer = style([

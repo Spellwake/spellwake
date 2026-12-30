@@ -6,7 +6,7 @@ CREATE OR REPLACE FUNCTION app.lock_session_account(p_subject uuid,p_session uui
 CREATE OR REPLACE FUNCTION app.has_cosmetic(p_actor uuid,p_cosmetic uuid,p_kind text) RETURNS boolean LANGUAGE sql AS $$ SELECT true $$;
 DO $test$
 DECLARE
- deck_id uuid; held jsonb; friend uuid:=gen_random_uuid(); friend_subject uuid:=gen_random_uuid();
+ shared_code text; updated uuid; deck_id uuid; held jsonb; friend uuid:=gen_random_uuid(); friend_subject uuid:=gen_random_uuid();
  actor uuid:=gen_random_uuid(); subject uuid:=gen_random_uuid();
  legality_id uuid; origin_kind text; seat uuid; legalrev uuid; oldset uuid; newset uuid; card uuid; other uuid; pool uuid;
  cfg jsonb := '{"sets":["swpx","swpy"],"from":"","until":"2015-12-31","bans":[],"allow":[],"rarities":["common"],"noUB":true,"noCommander":true}';
@@ -196,9 +196,36 @@ BEGIN
  IF NOT (res#>'{data,events}' @> jsonb_build_array(jsonb_build_object('card_pool_revision_id',pool,'card_pool_name','Historic commons'))) THEN RAISE EXCEPTION 'directory %',res; END IF;
  res:=app.card_pools(jsonb_build_object('action','check','id',pool));
  IF res->>'status' IS DISTINCT FROM 'success' THEN RAISE EXCEPTION 'deck check %',res; END IF;
+ SELECT share_code INTO shared_code FROM app.card_pool_revision WHERE id=pool;
+ PERFORM set_config('test.pool_actor',friend::text,true);
+ PERFORM app.card_pools(jsonb_build_object('action','remember','id',pool));
+ PERFORM set_config('test.pool_actor',actor::text,true);
  res:=app.card_pools(jsonb_build_object('action','save','name','Updated format','rules',cfg,'replaceId',pool));
  IF res->>'status' IS DISTINCT FROM 'success' OR res#>>'{data,id}'=pool::text OR NOT EXISTS(SELECT FROM app.event WHERE id=evt AND card_pool_revision_id=pool) THEN RAISE EXCEPTION 'revision %',res; END IF;
+ updated:=(res#>>'{data,id}')::uuid;
+ IF res#>>'{data,code}' IS DISTINCT FROM shared_code OR
+    app.card_pools(jsonb_build_object('action','read','id',shared_code))#>>'{data,id}' IS DISTINCT FROM updated::text
+ THEN RAISE EXCEPTION 'code changed on edit'; END IF;
+ IF public.lookup_format(lower(shared_code))#>>'{version}' IS DISTINCT FROM '2'
+    OR public.lookup_format(shared_code,1,0)#>>'{cards,0}' IS DISTINCT FROM 'Pool Test One'
+    OR public.lookup_format(shared_code)#>>'{history,1,name}' IS DISTINCT FROM 'Historic commons'
+    OR public.lookup_format('missing') IS NOT NULL
+    OR has_function_privilege('anon','app.card_pools(jsonb)','execute')
+    OR has_function_privilege('authenticated','app.card_pool_snapshot(jsonb)','execute')
+    OR NOT has_function_privilege('anon','public.lookup_format(text,integer,integer)','execute')
+ THEN RAISE EXCEPTION 'lookup or grant failure'; END IF;
+ PERFORM set_config('test.pool_actor',friend::text,true);
+ IF app.card_pools('{"action":"list"}')#>>'{data,pools,0,id}' IS DISTINCT FROM updated::text
+    OR app.card_pools(jsonb_build_object('action','remember','id',pool))->>'status' IS DISTINCT FROM 'fail'
+ THEN RAISE EXCEPTION 'link did not follow revision'; END IF;
+ PERFORM app.card_pools(jsonb_build_object('action','archive','id',updated));
+ IF app.card_pools('{"action":"list"}')#>'{data,pools}' IS DISTINCT FROM '[]'::jsonb OR public.lookup_format(shared_code) IS NULL
+ THEN RAISE EXCEPTION 'unlink affected owner'; END IF;
+ PERFORM app.card_pools(jsonb_build_object('action','remember','id',updated));
+ PERFORM set_config('test.pool_actor',actor::text,true);
  PERFORM app.card_pools(jsonb_build_object('action','archive','id',res#>>'{data,id}'));
+ IF public.lookup_format(shared_code) IS NOT NULL OR EXISTS(SELECT FROM app.saved_card_pool WHERE revision_id=updated)
+ THEN RAISE EXCEPTION 'removed code still active'; END IF;
  IF app.card_pools('{"action":"list"}')#>'{data,pools}' <> '[]' OR app.card_pools(jsonb_build_object('action','read','id',pool))->>'status'<>'success' THEN RAISE EXCEPTION 'archive broke snapshot'; END IF;
  INSERT INTO app.card_definition(oracle_ref,name) VALUES('pool-test-basic','Plains') RETURNING id INTO card;
  INSERT INTO app.printing(definition_id,set_id,external_printing_ref,rarity,finish,is_universes_beyond)
