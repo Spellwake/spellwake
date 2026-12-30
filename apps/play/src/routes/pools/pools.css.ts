@@ -402,3 +402,11 @@ globalStyle(
     borderRadius: 24,
   },
 );
+
+export const linkedIcon = style({
+  display: "inline-flex",
+  verticalAlign: "middle",
+  marginInlineStart: "0.35em",
+  fontSize: "0.75em",
+  color: t.ink.muted,
+});

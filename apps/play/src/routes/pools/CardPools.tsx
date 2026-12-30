@@ -254,6 +254,23 @@ export function OpenFormatSelector({
   );
 }
 
+function LinkIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      width="1em"
+      height="1em"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.5"
+      strokeLinecap="round"
+    >
+      <path d="M9 15l6-6M10 7l3-3a5 5 0 0 1 7 7l-3 3M14 17l-3 3a5 5 0 0 1-7-7l3-3" />
+    </svg>
+  );
+}
+
 export function FormatsPage() {
   const base = useDeckFormats();
   const {
@@ -360,20 +377,7 @@ export function FormatsPage() {
         />
       }
       importLabel="Link format"
-      importIcon={
-        <svg
-          aria-hidden="true"
-          width="1em"
-          height="1em"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2.5"
-          strokeLinecap="round"
-        >
-          <path d="M9 15l6-6M10 7l3-3a5 5 0 0 1 7 7l-3 3M14 17l-3 3a5 5 0 0 1-7-7l3-3" />
-        </svg>
-      }
+      importIcon={<LinkIcon />}
       importDisabled={!library.data}
       onImportClick={() => {
         setCode("");
@@ -394,6 +398,18 @@ export function FormatsPage() {
           key={p.id}
           index={index}
           title={p.name}
+          titleEnd={
+            !p.owned && (
+              <span
+                className={s.linkedIcon}
+                role="img"
+                aria-label="Linked format"
+                title="Linked format"
+              >
+                <LinkIcon />
+              </span>
+            )
+          }
           subtitle={[p.rules.baseName, p.count.toLocaleString() + " cards"]
             .filter(Boolean)
             .join(" · ")}
