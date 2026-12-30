@@ -315,6 +315,13 @@
     ]
   },
   {
+    "name": "card_pools",
+    "arguments": "p_params jsonb",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
     "name": "catalogue_source_visible",
     "arguments": "p_receipt uuid",
     "roles": [
@@ -666,6 +673,13 @@
     "roles": [
       "authenticated",
       "service_role"
+    ]
+  },
+  {
+    "name": "deck_pool_info",
+    "arguments": "p_revision uuid, p_deck uuid",
+    "roles": [
+      "authenticated"
     ]
   },
   {
@@ -1149,6 +1163,13 @@
   {
     "name": "list_uncollated_sealed_products",
     "arguments": "p_limit integer",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "lookup_format",
+    "arguments": "code text, version_number integer, card_offset integer",
     "roles": [
       "service_role"
     ]

@@ -6,19 +6,16 @@ Unlinking removes only the caller's library entry. Removing the original retires
 
 ## Read a shared format
 
-Anyone with a code can read the current rules and previous revisions without a player account. Use the project's Supabase publishable key for the gateway. No service key is needed.
+Anyone with a format code can read the current rules, revision history, and eligible card names without a player account or API key:
 
 ```sh
-curl "$SUPABASE_URL/rest/v1/rpc/lookup_format" \
-  -H "apikey: $SUPABASE_PUBLISHABLE_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{"code":"AB12CD34-1234","card_offset":0}'
+curl "https://api.spellwake.com/v1/formats/custom/AB12CD34-1234"
 ```
 
-Replace the example code with the creator's code. The response includes the format name, version, rules, card count and revision history. Unknown codes, retired codes and nonexistent versions return JSON null.
+Replace the example code with the creator's code. The response includes the format code, name, version, rules, card count, and revision history. Unknown codes, retired codes, and nonexistent versions return HTTP 404.
 
-- Omit `version_number` for the latest version. Supply a history entry's version number for that revision.
-- Omit `card_offset` for metadata only. Set it to zero to receive the first 100 eligible card names. Increment by 100 until the count is reached. Pin the version for subsequent pages so edits cannot shift the results.
+- Omit `version` for the latest version. Pass `?version=1` to read a specific historical revision.
+- Omit `offset` for metadata only. Pass `?offset=0` to receive the first 100 eligible card names, and increment by 100 until the count is reached. Pin `version` across pages so edits cannot shift results mid-pagination.
 
 ## Upgrade
 

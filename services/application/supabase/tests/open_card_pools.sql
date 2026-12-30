@@ -231,25 +231,28 @@ BEGIN
  IF res#>>'{data,code}' IS DISTINCT FROM shared_code OR
     app.card_pools(jsonb_build_object('action','read','id',shared_code))#>>'{data,id}' IS DISTINCT FROM updated::text
  THEN RAISE EXCEPTION 'code changed on edit'; END IF;
- IF public.lookup_format(lower(shared_code))#>>'{version}' IS DISTINCT FROM '2'
-    OR public.lookup_format(shared_code,1,0)#>>'{cards,0}' IS DISTINCT FROM 'Pool Test One'
-    OR public.lookup_format(shared_code)#>>'{history,1,name}' IS DISTINCT FROM 'Historic commons'
-    OR public.lookup_format('missing') IS NOT NULL
+ IF app.lookup_format(lower(shared_code))#>>'{version}' IS DISTINCT FROM '2'
+    OR app.lookup_format(lower(shared_code))#>>'{code}' IS DISTINCT FROM shared_code
+    OR app.lookup_format(shared_code,1,0)#>>'{cards,0}' IS DISTINCT FROM 'Pool Test One'
+    OR app.lookup_format(shared_code)#>>'{history,1,name}' IS DISTINCT FROM 'Historic commons'
+    OR app.lookup_format('missing') IS NOT NULL
     OR has_function_privilege('anon','app.card_pools(jsonb)','execute')
     OR has_function_privilege('authenticated','app.card_pool_snapshot(jsonb)','execute')
-    OR NOT has_function_privilege('anon','public.lookup_format(text,integer,integer)','execute')
+    OR has_function_privilege('anon','app.lookup_format(text,integer,integer)','execute')
+    OR has_function_privilege('authenticated','app.lookup_format(text,integer,integer)','execute')
+    OR NOT has_function_privilege('service_role','app.lookup_format(text,integer,integer)','execute')
  THEN RAISE EXCEPTION 'lookup or grant failure'; END IF;
  PERFORM set_config('test.pool_actor',friend::text,true);
  IF app.card_pools('{"action":"list"}')#>>'{data,pools,0,id}' IS DISTINCT FROM updated::text
     OR app.card_pools(jsonb_build_object('action','remember','id',pool))->>'status' IS DISTINCT FROM 'fail'
  THEN RAISE EXCEPTION 'link did not follow revision'; END IF;
  PERFORM app.card_pools(jsonb_build_object('action','archive','id',updated));
- IF app.card_pools('{"action":"list"}')#>'{data,pools}' IS DISTINCT FROM '[]'::jsonb OR public.lookup_format(shared_code) IS NULL
+ IF app.card_pools('{"action":"list"}')#>'{data,pools}' IS DISTINCT FROM '[]'::jsonb OR app.lookup_format(shared_code) IS NULL
  THEN RAISE EXCEPTION 'unlink affected owner'; END IF;
  PERFORM app.card_pools(jsonb_build_object('action','remember','id',updated));
  PERFORM set_config('test.pool_actor',actor::text,true);
  PERFORM app.card_pools(jsonb_build_object('action','archive','id',res#>>'{data,id}'));
- IF public.lookup_format(shared_code) IS NOT NULL OR EXISTS(SELECT FROM app.saved_card_pool WHERE revision_id=updated)
+ IF app.lookup_format(shared_code) IS NOT NULL OR EXISTS(SELECT FROM app.saved_card_pool WHERE revision_id=updated)
  THEN RAISE EXCEPTION 'removed code still active'; END IF;
  IF app.card_pools('{"action":"list"}')#>'{data,pools}' <> '[]' OR app.card_pools(jsonb_build_object('action','read','id',pool))->>'status'<>'success' THEN RAISE EXCEPTION 'archive broke snapshot'; END IF;
  IF app.card_pools(jsonb_build_object('action','read','id',shared_code))->>'status' IS DISTINCT FROM 'fail'

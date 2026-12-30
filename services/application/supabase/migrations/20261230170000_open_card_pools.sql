@@ -18,7 +18,8 @@ CREATE TABLE app.saved_card_pool (
  PRIMARY KEY(account_id,revision_id)
 );
 ALTER TABLE app.saved_card_pool ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON app.saved_card_pool FROM PUBLIC,anon,authenticated;
+ALTER TABLE app.saved_card_pool FORCE ROW LEVEL SECURITY;
+REVOKE ALL ON app.saved_card_pool FROM PUBLIC, anon, authenticated, service_role, supabase_auth_admin;
 
 CREATE TABLE app.card_pool_member (
   revision_id uuid NOT NULL REFERENCES app.card_pool_revision(id),
@@ -26,12 +27,14 @@ CREATE TABLE app.card_pool_member (
   PRIMARY KEY(revision_id,definition_id)
 );
 ALTER TABLE app.card_pool_revision ENABLE ROW LEVEL SECURITY;
+ALTER TABLE app.card_pool_revision FORCE ROW LEVEL SECURITY;
 ALTER TABLE app.card_pool_member ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON app.card_pool_revision, app.card_pool_member FROM PUBLIC, anon, authenticated;
+ALTER TABLE app.card_pool_member FORCE ROW LEVEL SECURITY;
+REVOKE ALL ON app.card_pool_revision, app.card_pool_member FROM PUBLIC, anon, authenticated, service_role, supabase_auth_admin;
 ALTER TABLE app.event ADD COLUMN card_pool_revision_id uuid REFERENCES app.card_pool_revision(id),
   ADD CONSTRAINT open_pool_only CHECK (card_pool_revision_id IS NULL OR
     (origin='player' AND play_mode='open' AND card_source='constructed' AND NOT is_ranked AND NOT allow_custom_cards));
-GRANT SELECT (card_pool_revision_id) ON app.event TO authenticated;
+GRANT SELECT (card_pool_revision_id) ON app.event TO authenticated, service_role;
 
 CREATE FUNCTION app.pool_accepts(pool uuid, revision uuid) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
@@ -42,7 +45,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
     AND NOT EXISTS (SELECT FROM app.card_pool_member m WHERE m.revision_id=pool AND m.definition_id=e.definition_id)
   ))
 $$;
-REVOKE ALL ON FUNCTION app.pool_accepts(uuid,uuid) FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON FUNCTION app.pool_accepts(uuid,uuid) FROM PUBLIC, anon, authenticated, service_role, supabase_auth_admin;
 
 -- Restrict catalogue search before ranking and pagination. Preserve the normal
 -- rich search contract including alternate printings and format checks.
@@ -56,7 +59,7 @@ BEGIN
  IF position('pm.revision_id' in src)=0 OR position('app.search_pool_cards' in src)=0 THEN RAISE EXCEPTION 'search shape changed'; END IF;
  EXECUTE src;
 END $$;
-REVOKE ALL ON FUNCTION app.search_pool_cards(uuid,text,uuid,text,uuid,uuid,integer,boolean) FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON FUNCTION app.search_pool_cards(uuid,text,uuid,text,uuid,uuid,integer,boolean) FROM PUBLIC, anon, authenticated, service_role, supabase_auth_admin;
 
 CREATE FUNCTION app.card_pools(p_params jsonb) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
@@ -187,7 +190,7 @@ BEGIN
 EXCEPTION WHEN data_exception THEN
  RETURN jsonb_build_object('status','fail','data',jsonb_build_object('pool','Check the format code, dates and card list.'));
 END $$;
-REVOKE ALL ON FUNCTION app.card_pools(jsonb) FROM PUBLIC,anon;
+REVOKE ALL ON FUNCTION app.card_pools(jsonb) FROM PUBLIC, anon, service_role, supabase_auth_admin;
 GRANT EXECUTE ON FUNCTION app.card_pools(jsonb) TO authenticated;
 
 -- Cover loans, tournament submissions and seat changes, even if a client
@@ -204,7 +207,7 @@ BEGIN
  END IF;
  RETURN NEW;
 END $$;
-REVOKE ALL ON FUNCTION app.enforce_event_pool() FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON FUNCTION app.enforce_event_pool() FROM PUBLIC, anon, authenticated, service_role, supabase_auth_admin;
 CREATE TRIGGER participant_pool BEFORE INSERT OR UPDATE OF event_id,deck_revision_id ON app.event_participant
  FOR EACH ROW EXECUTE FUNCTION app.enforce_event_pool();
 CREATE TRIGGER loan_pool BEFORE INSERT OR UPDATE OF event_id,deck_revision_id ON app.event_lent_deck
@@ -257,14 +260,14 @@ END $patch$;
 -- rules engine key for legality, matchmaking and ordinary deck consumers.
 ALTER TABLE app.deck ADD COLUMN card_pool_revision_id uuid REFERENCES app.card_pool_revision(id),
   ADD CONSTRAINT deck_pool_open CHECK (card_pool_revision_id IS NULL OR mode='open');
-GRANT SELECT(card_pool_revision_id) ON app.deck TO authenticated;
+GRANT SELECT(card_pool_revision_id) ON app.deck TO authenticated, service_role;
 CREATE FUNCTION app.deck_pool_info(p_revision uuid, p_deck uuid) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
  SELECT jsonb_build_object('id',p.id,'name',p.name,'eligible',app.pool_accepts(p.id,d.current_revision_id))
  FROM app.card_pool_revision p JOIN app.deck d ON d.card_pool_revision_id=p.id
  WHERE p.id=p_revision AND d.id=p_deck AND d.account_id=app.current_account_id()
 $$;
-REVOKE ALL ON FUNCTION app.deck_pool_info(uuid,uuid) FROM PUBLIC,anon;
+REVOKE ALL ON FUNCTION app.deck_pool_info(uuid,uuid) FROM PUBLIC, anon, service_role, supabase_auth_admin;
 GRANT EXECUTE ON FUNCTION app.deck_pool_info(uuid,uuid) TO authenticated;
 
 -- Commands use the selected UUID in their existing request and receipt.
@@ -275,7 +278,7 @@ LANGUAGE sql STABLE SET search_path='' AS $$
    (SELECT (rules->>'baseFormatId')::uuid FROM app.card_pool_revision
     WHERE id=selected AND play_mode='open'))
 $$;
-REVOKE ALL ON FUNCTION app.deck_base_format(uuid,text) FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON FUNCTION app.deck_base_format(uuid,text) FROM PUBLIC, anon, authenticated, service_role, supabase_auth_admin;
 DO $migration$
 DECLARE src text; f regprocedure;
 BEGIN

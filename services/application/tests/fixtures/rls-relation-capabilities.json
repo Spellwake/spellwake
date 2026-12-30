@@ -867,6 +867,26 @@
     }
   },
   {
+    "relation": "card_pool_member",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [],
+      "service_role": [],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "card_pool_revision",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [],
+      "service_role": [],
+      "supabase_auth_admin": []
+    }
+  },
+  {
     "relation": "card_ruling",
     "kind": "table",
     "reads": {
@@ -1711,7 +1731,8 @@
         "face_definition_id",
         "face_custom_card_revision_id",
         "face_printing_id",
-        "pet_disabled"
+        "pet_disabled",
+        "card_pool_revision_id"
       ],
       "service_role": [
         "id",
@@ -1731,7 +1752,8 @@
         "face_definition_id",
         "face_custom_card_revision_id",
         "face_printing_id",
-        "pet_disabled"
+        "pet_disabled",
+        "card_pool_revision_id"
       ],
       "supabase_auth_admin": []
     }
@@ -1953,7 +1975,8 @@
         "conspiracy_enabled",
         "pack_mix",
         "pack_mix_label",
-        "countdown_ends_at"
+        "countdown_ends_at",
+        "card_pool_revision_id"
       ],
       "service_role": [
         "id",
@@ -2014,7 +2037,8 @@
         "draft_pick_mode",
         "pod_seeding_mode",
         "phantom_product_id",
-        "continuous_construction"
+        "continuous_construction",
+        "card_pool_revision_id"
       ],
       "supabase_auth_admin": []
     }
@@ -4511,6 +4535,16 @@
         "retired_at",
         "ai_tier"
       ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "saved_card_pool",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [],
+      "service_role": [],
       "supabase_auth_admin": []
     }
   },

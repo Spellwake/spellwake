@@ -1223,6 +1223,10 @@ fn router_with_state(state: ApiState) -> Router {
             get(automation_routes::crucible_manifest),
         )
         .route(
+            "/v1/formats/custom/{code}",
+            get(event_routes::public_format),
+        )
+        .route(
             "/v1/formats/canadian-highlander/points",
             get(automation_routes::canlander_points),
         )
@@ -1673,14 +1677,20 @@ fn router_with_state(state: ApiState) -> Router {
                     }
                     let is_public_format_manifest =
                         method == Method::GET && path == "/v1/formats/crucible";
-                    let is_private = path != "/health" && !is_public_format_manifest;
+                    let is_public_custom_format =
+                        method == Method::GET && path.starts_with("/v1/formats/custom/");
+                    let is_private = path != "/health"
+                        && !is_public_format_manifest
+                        && !is_public_custom_format;
                     let started = Instant::now();
                     if path != "/health"
                         && let Some(ip) = client_ip_key(&request, limiter.proxy_trust)
                     {
                         let tier = if is_public_format_manifest {
                             RateLimitTier::PublicFormatManifest
-                        } else if path == "/v1/account/deletion/observe" {
+                        } else if is_public_custom_format
+                            || path == "/v1/account/deletion/observe"
+                        {
                             RateLimitTier::UnauthSensitive
                         } else {
                             RateLimitTier::General

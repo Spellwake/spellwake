@@ -12,7 +12,7 @@ CREATE INDEX linked_format_accounts ON app.saved_card_pool(revision_id);
 
 -- Keep the original card validation and deck eligibility implementation private.
 ALTER FUNCTION app.card_pools(jsonb) RENAME TO card_pool_snapshot;
-REVOKE ALL ON FUNCTION app.card_pool_snapshot(jsonb) FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON FUNCTION app.card_pool_snapshot(jsonb) FROM PUBLIC, anon, authenticated, service_role, supabase_auth_admin;
 
 CREATE FUNCTION app.card_pools(p_params jsonb) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
@@ -75,15 +75,16 @@ BEGIN
 EXCEPTION WHEN data_exception THEN
   RETURN jsonb_build_object('status','fail','data',jsonb_build_object('pool','Check the format code.'));
 END $$;
-REVOKE ALL ON FUNCTION app.card_pools(jsonb) FROM PUBLIC,anon;
+REVOKE ALL ON FUNCTION app.card_pools(jsonb) FROM PUBLIC, anon, service_role, supabase_auth_admin;
 GRANT EXECUTE ON FUNCTION app.card_pools(jsonb) TO authenticated;
 
--- Read-only PostgREST lookup. A code grants access to the format only.
--- No account IDs, deck information or list of other codes is exposed.
-CREATE FUNCTION public.lookup_format(code text, version_number integer DEFAULT NULL,
+-- Read-only service lookup backed by GET /v1/formats/custom/{code}.
+-- A code grants read-only access to the format only. No account IDs, deck
+-- information, or list of other codes is exposed.
+CREATE FUNCTION app.lookup_format(code text, version_number integer DEFAULT NULL,
   card_offset integer DEFAULT NULL) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
-  SELECT jsonb_build_object('name',r.name,'version',r.version,'rules',r.rules,
+  SELECT jsonb_build_object('code',root.share_code,'name',r.name,'version',r.version,'rules',r.rules,
     'count',r.card_count,'history',(
       SELECT jsonb_agg(jsonb_build_object('version',v.version,'name',v.name,
         'createdAt',v.created_at) ORDER BY v.version DESC)
@@ -99,6 +100,6 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
   JOIN app.card_pool_revision r ON r.first_revision=root.id AND r.version=coalesce(version_number,current_format.version)
   WHERE root.share_code=upper(btrim(code)) AND length(code)<=64;
 $$;
-REVOKE ALL ON FUNCTION public.lookup_format(text,integer,integer) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.lookup_format(text,integer,integer) TO anon,authenticated;
+REVOKE ALL ON FUNCTION app.lookup_format(text,integer,integer) FROM PUBLIC, anon, authenticated, supabase_auth_admin;
+GRANT EXECUTE ON FUNCTION app.lookup_format(text,integer,integer) TO service_role;
 COMMIT;
