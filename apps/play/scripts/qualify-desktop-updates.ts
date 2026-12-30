@@ -151,11 +151,12 @@ await withPlayE2eRuntime(
             name: "Update ready",
           });
           const runIdleCheck = async (ms: number) => {
-            const queued = check("/v1/queue");
-            const checkedSession = check("/v1/me/active-session");
+            const both = Promise.all([
+              check("/v1/queue"),
+              check("/v1/me/active-session"),
+            ]);
             await page.clock.fastForward(ms);
-            await queued;
-            await checkedSession;
+            await both;
           };
           // The rejoin dialog itself prevents the idle check from starting.
           await page.clock.fastForward(6_000);

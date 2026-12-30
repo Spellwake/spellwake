@@ -325,10 +325,29 @@ export class ApplicationApi {
         return { status: "fail", data: { update: "required" } };
       }
     }
-    // Best-effort presence heartbeats run on a background timer and must never
-    // block desktop auto-update idle checks as pending user mutations.
+    // Best-effort presence heartbeats and read-only card-pool POST queries run
+    // on background timers and must never block desktop auto-update idle checks
+    // as pending user mutations.
+    const cardPoolAction =
+      path === "/v1/card-pools" &&
+      typeof input === "object" &&
+      input !== null &&
+      typeof (input as { action?: unknown }).action === "string"
+        ? (input as { action: string }).action
+        : null;
+    const isReadOnlyCardPoolPost =
+      cardPoolAction === "list" ||
+      cardPoolAction === "read" ||
+      cardPoolAction === "preview" ||
+      cardPoolAction === "search" ||
+      cardPoolAction === "check" ||
+      cardPoolAction === "outside";
     const finishWrite =
-      method === "GET" || path === "/v1/social/presence" ? null : trackWrite();
+      method === "GET" ||
+      path === "/v1/social/presence" ||
+      isReadOnlyCardPoolPost
+        ? null
+        : trackWrite();
     try {
       const response = await this.transport(this.origin + path, {
         method,
