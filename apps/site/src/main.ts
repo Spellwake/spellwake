@@ -124,16 +124,25 @@ let policyOpen = false;
 const overlayOpen = () => menu.open || downloads.open || policyOpen;
 const stopped = () => paused || overlayOpen() || document.hidden;
 const markActive = () => (p === 0 && target === 0 && time < MARK_RELEASE) || (p >= 3.8 && target >= 3.8);
+const INTRO_SKIP_THRESHOLD = 0.35;
 const skip = () => {
   markPress.clear();
   time = SWEEP;
   dirty = true;
 };
 function scroll() {
-  target = clamp(scrollY / height()) * 4;
-  requestPainting(Math.floor(target));
-  requestPainting(Math.ceil(target));
-  if (target > 0 && time < SWEEP) skip();
+  const next = clamp(scrollY / height()) * 4;
+  requestPainting(Math.floor(next));
+  requestPainting(Math.ceil(next));
+  if (time < SWEEP) {
+    if (next < INTRO_SKIP_THRESHOLD) {
+      target = 0;
+      dirty = true;
+      return;
+    }
+    skip();
+  }
+  target = next;
   if (target > 0) trail.release();
   if (!markActive()) markPress.clear();
   dirty = true;
@@ -360,6 +369,7 @@ reduced.addEventListener("change", () => {
   updatePause();
 });
 skipButton.addEventListener("click", () => {
+  if (target === 0 && scrollY > 0) scrollTo({ top: 0, behavior: "instant" });
   skip();
   renderScene();
   brand.focus({ preventScroll: true });
@@ -379,6 +389,7 @@ for (const action of all(".action")) {
 }
 advance.addEventListener("click", () => {
   if (time < 6.49) {
+    if (target === 0 && scrollY > 0) scrollTo({ top: 0, behavior: "instant" });
     skip();
     updateFilm();
   } else {
@@ -472,6 +483,7 @@ menu.addEventListener("click", (e) => {
 addEventListener("keydown", (e) => {
   if (overlayOpen() || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key === "Escape" && time < SWEEP) {
+    if (target === 0 && scrollY > 0) scrollTo({ top: 0, behavior: "instant" });
     skip();
     renderScene();
     return;
@@ -522,6 +534,16 @@ function animate(now: number) {
   if (!dirty && movement === 0) {
     if (resting) return;
     if (time === SWEEP && p === 0 && presentation !== "effect") {
+      // Advance post-opening model preloading even while the page stays still at chapter 0.
+      if (engine && !modelsRequested && playbackStarted >= 0) {
+        clockTime += dt;
+        if (clockTime - playbackStarted >= 0.25) {
+          modelsRequested = true;
+          preloadModels(() => {
+            dirty = true;
+          });
+        }
+      }
       // Only submit newly decoded video frames while the page is otherwise still.
       if (presentation === "playback" && engine?.hasNewFrame()) drawCanvas(0, null);
       return;
@@ -536,6 +558,9 @@ function animate(now: number) {
     if (before < 3.67 && time >= 3.67) audio.accent(220, 2.3);
     if (before < 4.98 && time >= 4.98) audio.accent(55, 3.1);
     if (before < MARK_RELEASE && time >= MARK_RELEASE) markPress.clear();
+    if (before < SWEEP && time >= SWEEP && target === 0 && scrollY > 0) {
+      scrollTo({ top: 0, behavior: "instant" });
+    }
     wake(dt, now);
   }
   renderScene();
@@ -543,12 +568,13 @@ function animate(now: number) {
 function renderScene() {
   updateControls();
   updateFilm();
-  // Keep the opening animation and initial video handoff free of chapter asset
-  // decoding, Three.js startup, and shader compilation.
+  // Decode responsive chapter artwork once the opening strands are underway.
+  if (time >= 2.5 || p > 0) queuePaintings();
+  // Keep the opening animation and initial video handoff free of Three.js startup
+  // and shader compilation, then warm chapter models before the user scrolls.
   if (p > 0 || time >= SWEEP) {
     if (playbackStarted < 0) playbackStarted = clockTime;
-    queuePaintings();
-    if (engine && !modelsRequested && p < 3.7 && (p > 0 || reduced.matches || clockTime - playbackStarted >= 0.5)) {
+    if (engine && !modelsRequested && p < 3.7 && (p > 0 || reduced.matches || clockTime - playbackStarted >= 0.25)) {
       modelsRequested = true;
       preloadModels(() => {
         dirty = true;

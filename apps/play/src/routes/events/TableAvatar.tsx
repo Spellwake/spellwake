@@ -62,7 +62,12 @@ export function TableHostAvatar({
 
   return (
     <span className={s.portraitWrap} aria-hidden="true">
-      <Portrait portrait={portrait} sealId={sealId} diameter={diameter} />
+      <Portrait
+        portrait={portrait}
+        sealId={sealId}
+        diameter={diameter}
+        seed={accountId}
+      />
     </span>
   );
 }
@@ -103,6 +108,7 @@ export function TableSeatAvatar({
         sealId={sealId}
         diameter={diameter}
         interactive3D={interactive3D}
+        seed={accountId}
       />
     </span>
   );

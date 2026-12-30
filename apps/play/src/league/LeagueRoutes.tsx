@@ -96,9 +96,10 @@ function Standings({
 /** League · Standings, backed by the application API. */
 export function StandingsRoute(): ReactElement {
   const { wanted, choose } = useStandingsFormat();
+  const { portrait } = useConnectedIdentity();
   return (
     <Standings
-      source={useConnectedLeague(wanted)}
+      source={useConnectedLeague(wanted, portrait)}
       wanted={wanted}
       choose={choose}
     />

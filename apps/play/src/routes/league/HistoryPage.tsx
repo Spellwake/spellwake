@@ -90,7 +90,12 @@ const OpponentCell = memo(function OpponentCell({
           if (primary?.playerId) onProfile(primary.playerId);
         }}
       >
-        <Portrait portrait={identity.portrait} sealId={sealId} diameter={40} />
+        <Portrait
+          portrait={identity.portrait}
+          sealId={sealId}
+          diameter={40}
+          seed={primary?.playerId}
+        />
         <span className={h.opponentName}>{label}</span>
       </button>
     </span>

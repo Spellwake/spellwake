@@ -208,7 +208,12 @@ function ChatAvatar({
         accountId && onOpenProfile ? () => onOpenProfile(accountId) : undefined
       }
     >
-      <Portrait portrait={portrait} sealId={sealId} diameter={30} />
+      <Portrait
+        portrait={portrait}
+        sealId={sealId}
+        diameter={30}
+        seed={accountId}
+      />
     </ChatAvatarTooltip>
   );
 }

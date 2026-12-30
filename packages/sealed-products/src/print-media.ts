@@ -64,6 +64,41 @@ export function pouchPrint(skin: SealedProductSkin, media?: Media): PackPrint {
     serif: "Book",
   };
 }
+export function cleanDeckLabel(label: string, fallback: string): string {
+  const cleaned = label
+    .trim()
+    .replace(
+      /^(?:(?:60-card|100-card)\s+)?(?:commander|planeswalker|starter|welcome|theme|event|challenger|intro|brawl)?\s*decks?\s*[:–-]?\s*/i,
+      "",
+    )
+    .replace(/\s+minimal packaging$/i, "")
+    .trim();
+  return cleaned || fallback;
+}
+
+export function cleanSecretLairTitle(
+  setName: string,
+  label: string,
+): { title: string; subtitle: string } {
+  const rawLabel = label.trim();
+  const isGenericSldSet = /^secret lair(?:\s+drop)?$/i.test(setName.trim());
+  const isBundle = /\bbundle\b/i.test(rawLabel);
+  if (isGenericSldSet && rawLabel && !/^secret lair(?:\s+(?:drop|bundle))?$/i.test(rawLabel)) {
+    const cleaned = rawLabel
+      .replace(/^secret lair(?:\s+(?:drop|bundle|promo))?\s*(?:x\s*)?/i, "")
+      .replace(/\s+(?:rainbow\s+foil|non\s*foil|foil(?:\s+edition)?|everything\s+bundle|bundle)$/i, "")
+      .trim();
+    return {
+      title: cleaned || rawLabel,
+      subtitle: isBundle ? "Secret Lair Bundle" : "Drop Series",
+    };
+  }
+  return {
+    title: setName,
+    subtitle: isBundle ? "Secret Lair Bundle" : "Drop Series",
+  };
+}
+
 export function panelCopy(
   i: number,
   skin: SealedProductSkin,
@@ -71,7 +106,10 @@ export function panelCopy(
 ) {
   const sku = edition?.sku;
   const label = skin.retailBadgeOverride?.trim() || "";
-  const name = edition?.title ?? skin.title;
+  const rawName = edition?.title ?? skin.title;
+  const secretLair =
+    i === 9 && !edition ? cleanSecretLairTitle(rawName, label) : null;
+  const name = secretLair ? secretLair.title : rawName;
   const qty =
     sku?.quantity ??
     ([2, 3, 4, 5, 10, 15].includes(i) ? skin.packCount : undefined) ??
@@ -87,18 +125,30 @@ export function panelCopy(
   const theme = (
     edition?.variant ?? label.replace(/theme booster( pack)?/i, "")
   ).trim();
+  const inferredDeckKind =
+    i === 13 && !edition
+      ? /\bwelcome deck\b/i.test(label)
+        ? "Welcome Deck"
+        : /\btheme deck\b/i.test(label)
+          ? "Theme Deck"
+          : /\bevent deck\b/i.test(label)
+            ? "Event Deck"
+            : /\bchallenger deck\b/i.test(label)
+              ? "Challenger Deck"
+              : "Starter Deck"
+      : null;
   const kind =
     i === 1
       ? (theme + " Theme Booster").trim()
-      : edition
-        ? labels[i]!
-        : label || labels[i]!;
+      : secretLair
+        ? secretLair.subtitle
+        : inferredDeckKind
+          ? inferredDeckKind
+          : edition
+            ? labels[i]!
+            : label || labels[i]!;
   const deckName =
-    sku?.decks[0] ??
-    (label
-      .replace(/^(commander |planeswalker )?deck\s*[:–-]?\s*/i, "")
-      .trim() ||
-      name);
+    sku?.decks[0] ?? cleanDeckLabel(label, name);
   const count =
     skin.contentsLineOverride ||
     (sku?.cardCount

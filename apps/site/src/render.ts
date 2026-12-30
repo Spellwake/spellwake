@@ -230,9 +230,9 @@ export function createRenderer(
   const hasNewFrame = () => videoFrame() !== lastFrame;
   function draw(state: Scene) {
     const { time, clockTime, chapter, finish, pointer } = state;
-    // Start compiling the launch shaders asynchronously once the opening strands are running.
+    // Start compiling the launch and scroll-burn shaders asynchronously once the opening strands are running.
     if (!particles && time > 0.6 && time < SWEEP) ensurePhase1();
-    if (!spread && time >= SWEEP) ensurePhase2();
+    if (!spread && (time > 2.0 || time >= SWEEP)) ensurePhase2();
     // Spread contour sampling and target upload across separate frames well before launch,
     // waiting for fonts so control labels are only rasterized once.
     if (!contoursWarmed && time > 1.2 && time < SWEEP) {

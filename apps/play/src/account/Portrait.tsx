@@ -121,7 +121,11 @@ export function Portrait({
   /** Stable identifier (`accountId`, `seatId`, or username) for deterministic default art. */
   seed?: string | null | undefined;
 }): ReactElement {
-  const defaultPortrait = useDefaultPortraitArt(!portrait?.artUrl, seed ?? label);
+  const resolvedSeed = seed?.trim() || null;
+  const defaultPortrait = useDefaultPortraitArt(
+    !portrait?.artUrl && resolvedSeed !== null,
+    resolvedSeed,
+  );
   const resolvedPortrait = portrait?.artUrl ? portrait : defaultPortrait;
   const isCompact = diameter < 52;
   const is3D = interactive3D === true || interactive3D === "preview";

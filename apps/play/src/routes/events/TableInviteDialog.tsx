@@ -43,6 +43,7 @@ function FriendPortrait({
       portrait={identity.portrait}
       sealId={identity.sealId}
       diameter={diameter}
+      seed={personId}
     />
   );
 }
