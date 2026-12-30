@@ -123,6 +123,7 @@ export const routeLoaders = {
   deckBuilder: loadWithRetry(() => import("./builder/DeckBuilderPage")),
   moderation: loadWithRetry(() => import("./moderation/ModerationPage")),
   crucibleFormat: loadWithRetry(() => import("./formats/CrucibleFormatPage")),
+  publicFormat: loadWithRetry(() => import("./pools/PublicFormatPage")),
   policy: loadWithRetry(() => import("./policy/PolicyCommitmentDialog")),
 } as const;
 

@@ -1,4 +1,4 @@
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { ObjectShelfLayout, ShelfTile } from "../../components/stage";
 import { StageEmpty } from "../../components/StageEmpty";
 import { useDeckFormats } from "../../data/deck-commands";
@@ -18,7 +18,14 @@ import {
   TextField,
   toast,
 } from "@spellwake/ui";
-import { Plus, Check, Globe, X, Pencil } from "@spellwake/ui/icons";
+import {
+  ArrowUpRightFromSquare,
+  Plus,
+  Check,
+  Globe,
+  X,
+  Pencil,
+} from "@spellwake/ui/icons";
 import {
   type Rules,
   empty,
@@ -30,6 +37,13 @@ import {
   type Pool,
 } from "./pool-data";
 import { type FanSlot, resolveFanSlots } from "./fan-slots";
+import {
+  diffFormatRevisions,
+  formatCardListUrl,
+  publicFormatPageUrl,
+} from "./format-links";
+import { FormatApiDialog } from "./FormatApiPanel";
+import { usePublicFormat } from "./public-format-data";
 import {
   resolveFormatShowcaseCard,
   resolveFormatShowcaseSet,
@@ -52,7 +66,7 @@ function useSets() {
     ) ?? [];
   return { ...catalog, data: { sets } };
 }
-function SlotArt({ slot, className }: { slot: FanSlot; className: string }) {
+export function SlotArt({ slot, className }: { slot: FanSlot; className: string }) {
   const catalog = useAllSets();
   const [failed, setFailed] = useState("");
   const setCode =
@@ -82,7 +96,7 @@ function SlotArt({ slot, className }: { slot: FanSlot; className: string }) {
     (slot.artIndex > 0 ||
       (!usablePrimary &&
         (slot.kind === "format" ||
-          (!catalog.isPending && !catalog.hasNextPage))));
+          (!catalog.isFetching && !catalog.hasNextPage))));
   const showcase = useSetShowcaseArt(setCode, needsShowcase);
   const centerArt =
     slot.kind === "format"
@@ -105,44 +119,52 @@ function SlotArt({ slot, className }: { slot: FanSlot; className: string }) {
 const codeOf = (option: string) => option.split(" · ")[0] ?? option;
 const nameOf = (option: string) =>
   option.split(" · ").slice(1).join(" · ") || option;
+export function FormatFan({ rules }: { rules: Rules }) {
+  const slots = resolveFanSlots(rules);
+  return (
+    <span className={s.fan} aria-hidden="true">
+      {slots.map((slot) => (
+        <span
+          key={slot.position}
+          className={s.card}
+          data-slot={slot.position}
+          data-muted={slot.muted ? "true" : undefined}
+        >
+          <SlotArt slot={slot} className={s.crop} />
+          {slot.showSeal && (
+            <span className={s.seal}>
+              {slot.kind === "set" ? (
+                <SetBadge setCode={slot.code} />
+              ) : (
+                <img alt="" src={import.meta.env.BASE_URL + "logo.svg"} />
+              )}
+            </span>
+          )}
+        </span>
+      ))}
+    </span>
+  );
+}
+
 function Portrait({
   tile = false,
   rules,
   count,
+  links,
   children,
 }: {
   tile?: boolean;
   rules: Rules;
   count: number | undefined;
+  links?: React.ReactNode;
   children: React.ReactNode;
 }) {
-  const slots = resolveFanSlots(rules);
-  const centerSlot = slots[1];
+  const centerSlot = resolveFanSlots(rules)[1];
 
   return (
     <span className={tile ? s.tileArt : s.portrait}>
       {!tile && <SlotArt slot={centerSlot} className={s.sky} />}
-      <span className={s.fan} aria-hidden="true">
-        {slots.map((slot) => (
-          <span
-            key={slot.position}
-            className={s.card}
-            data-slot={slot.position}
-            data-muted={slot.muted ? "true" : undefined}
-          >
-            <SlotArt slot={slot} className={s.crop} />
-            {slot.showSeal && (
-              <span className={s.seal}>
-                {slot.kind === "set" ? (
-                  <SetBadge setCode={slot.code} />
-                ) : (
-                  <img alt="" src={import.meta.env.BASE_URL + "logo.svg"} />
-                )}
-              </span>
-            )}
-          </span>
-        ))}
-      </span>
+      <FormatFan rules={rules} />
       {!tile && (
         <span className={s.caption}>
           {children}
@@ -158,14 +180,79 @@ function Portrait({
                 (rules.sets.length === 1 ? "set" : "sets")
               : "All sets"}
           </span>
+          {links && <span className={s.portraitLinks}>{links}</span>}
         </span>
       )}
     </span>
   );
 }
+
+function FormatLinksRow({
+  rules,
+  code,
+  onOpenApi,
+}: {
+  rules: Rules;
+  code?: string | undefined;
+  onOpenApi?: (() => void) | undefined;
+}) {
+  const cardListHref = formatCardListUrl(rules);
+  const pageHref = code
+    ? publicFormatPageUrl(
+        code,
+        typeof window !== "undefined"
+          ? new URL(import.meta.env.BASE_URL, window.location.origin).href
+          : undefined,
+      )
+    : null;
+  return (
+    <>
+      <a
+        className={s.portraitLink}
+        href={cardListHref}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label="Card List on Scryfall (opens in a new tab)"
+      >
+        Card List <ArrowUpRightFromSquare size="0.8em" aria-hidden="true" />
+      </a>
+      {pageHref && (
+        <a
+          className={s.portraitLink}
+          href={pageHref}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="Public format page (opens in a new tab)"
+        >
+          Page <ArrowUpRightFromSquare size="0.8em" aria-hidden="true" />
+        </a>
+      )}
+      {code && onOpenApi && (
+        <button type="button" className={s.portraitLink} onClick={onOpenApi}>
+          API
+        </button>
+      )}
+    </>
+  );
+}
+
+const HISTORY_DATE = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  day: "numeric",
+  timeZone: "UTC",
+});
+
+function shortDate(iso: string): string {
+  const ts = Date.parse(iso);
+  return Number.isFinite(ts) ? HISTORY_DATE.format(ts) : iso;
+}
+
 function Summary({ pool }: { pool: Pool }) {
   const { rules: r } = pool;
   const sets = useSets();
+  const publicLookup = usePublicFormat(pool.code, Boolean(pool.code));
+  const history = publicLookup.format?.history ?? [];
+  const byVersion = new Map(history.map((rev) => [rev.version, rev]));
   const names = new Map(sets.data?.sets.map((o) => [codeOf(o), nameOf(o)]));
   const rows = [
     ["Base format", r.baseName],
@@ -221,6 +308,46 @@ function Summary({ pool }: { pool: Pool }) {
           </div>
         );
       })}
+      {history.length > 0 && (
+        <div className={s.fact}>
+          <span className={s.label}>History</span>
+          {history.length === 1 ? (
+            <span>
+              v{history[0]!.version}
+              {history[0]!.createdAt
+                ? ` · ${shortDate(history[0]!.createdAt)}`
+                : ""}
+            </span>
+          ) : (
+            <details>
+              <summary className={s.expand}>
+                v{history[0]!.version} · {history.length} versions
+              </summary>
+              <div className={s.historyList}>
+                {history.map((rev) => {
+                  const prev = byVersion.get(rev.version - 1);
+                  const changes = prev ? diffFormatRevisions(prev, rev) : null;
+                  return (
+                    <div key={rev.version} className={s.historyEntry}>
+                      <div className={s.historyHead}>
+                        <span className={s.historyVersion}>v{rev.version}</span>
+                        <span>
+                          {rev.createdAt ? shortDate(rev.createdAt) : ""}
+                        </span>
+                      </div>
+                      <div className={s.historyNote}>
+                        {changes
+                          ? changes.map((c) => c.text).join(" · ")
+                          : "Initial version"}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </details>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -326,6 +453,7 @@ export function FormatsPage() {
   const [filter, setFilter] = useState("all");
   const scroll = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const saved = library.data?.pools.find((p) => p.code === active);
   const visible = (library.data?.pools ?? [])
     .filter(
@@ -341,6 +469,7 @@ export function FormatsPage() {
   const [dialog, setDialog] = useState<
     "create" | "edit" | "link" | "view" | null
   >(null);
+  const [apiPool, setApiPool] = useState<Pool | null>(null);
   const [confirming, setConfirming] = useState(false);
   useEffect(() => {
     if (!saved && (dialog === "view" || dialog === "edit")) {
@@ -352,6 +481,16 @@ export function FormatsPage() {
   const [removing, setRemoving] = useState(false);
   const [code, setCode] = useState("");
   const [linkError, setLinkError] = useState("");
+  const linkParam = searchParams.get("link");
+  useEffect(() => {
+    if (!linkParam) return;
+    setCode(linkParam.trim().toUpperCase());
+    setLinkError("");
+    setDialog("link");
+    const next = new URLSearchParams(searchParams);
+    next.delete("link");
+    setSearchParams(next, { replace: true });
+  }, [linkParam, searchParams, setSearchParams]);
   async function linkFormat() {
     const value = code.trim().toUpperCase();
     if (linking || !value) return;
@@ -544,7 +683,17 @@ export function FormatsPage() {
           }
         >
           <div className={s.split}>
-            <Portrait rules={saved.rules} count={saved.count}>
+            <Portrait
+              rules={saved.rules}
+              count={saved.count}
+              links={
+                <FormatLinksRow
+                  rules={saved.rules}
+                  code={saved.code}
+                  onOpenApi={() => setApiPool(saved)}
+                />
+              }
+            >
               <span className={s.detailName}>{saved.name}</span>
             </Portrait>
             <div className={s.overview}>
@@ -556,6 +705,9 @@ export function FormatsPage() {
       {(dialog === "create" || (dialog === "edit" && saved?.owned)) && (
         <Editor
           remove={dialog === "edit" ? () => setConfirming(true) : undefined}
+          openApi={
+            dialog === "edit" && saved ? () => setApiPool(saved) : undefined
+          }
           formats={formats}
           initial={
             dialog === "edit" && saved
@@ -571,6 +723,11 @@ export function FormatsPage() {
           }}
         />
       )}
+      <FormatApiDialog
+        open={Boolean(apiPool)}
+        pool={apiPool}
+        onClose={() => setApiPool(null)}
+      />
       {confirming && saved && (
         <ConfirmationDialog
           open
@@ -658,6 +815,7 @@ export function FormatsPage() {
 
 function Editor({
   remove,
+  openApi,
   formats,
   initial,
   close,
@@ -666,6 +824,7 @@ function Editor({
   formats: readonly Choice[];
 
   remove: (() => void) | undefined;
+  openApi: (() => void) | undefined;
   initial: Partial<Pool>;
   close: () => void;
   saved: (pool: Pool) => void;
@@ -795,6 +954,13 @@ function Editor({
         <Portrait
           rules={rules}
           count={ready === key ? preview.data?.count : undefined}
+          links={
+            <FormatLinksRow
+              rules={rules}
+              code={initial.code}
+              onOpenApi={openApi}
+            />
+          }
         >
           <label className={s.editName}>
             <input

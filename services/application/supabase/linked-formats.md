@@ -15,7 +15,7 @@ curl "https://api.spellwake.com/v1/formats/custom/AB12CD34-1234"
 Replace the example code with the creator's code. The response includes the format code, name, version, rules, card count, and revision history. Unknown codes, retired codes, and nonexistent versions return HTTP 404.
 
 - Omit `version` for the latest version. Pass `?version=1` to read a specific historical revision.
-- Omit `offset` for metadata only. Pass `?offset=0` to receive the first 100 eligible card names, and increment by 100 until the count is reached. Pin `version` across pages so edits cannot shift results mid-pagination.
+- Omit `offset` for metadata only. Pass `?offset=0` to receive the first 500 eligible card names, and increment by 500 until the count is reached. Pin `version` across pages so edits cannot shift results mid-pagination.
 
 ## Upgrade
 

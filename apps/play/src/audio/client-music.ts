@@ -69,7 +69,7 @@ const MATCH_ROUTE_RE =
 const LOBBY_ROUTE_RE =
   /^\/(?:lobby|spectate)(?:\/|$)|^\/(?:open-play|collection)\/tables(?:\/|$)|^\/events\/[^/]+/;
 const SILENT_ROUTE_RE =
-  /^\/(?:auth|claim|patreon|agreement|privacy|terms|policy|crucible)(?:\/|$)/;
+  /^\/(?:auth|claim|patreon|agreement|privacy|terms|policy|crucible|formats)(?:\/|$)/;
 
 /** Map the active app screen + match tension to one cohesive soundtrack tier. */
 export function resolveClientMusicSelection(

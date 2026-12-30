@@ -47,6 +47,9 @@ export function pageTitleFor(
   if (first?.toLowerCase() === "crucible") {
     return "Crucible \u2013 Where worlds collide";
   }
+  if (first?.toLowerCase() === "formats" && second) {
+    return formatPageTitle("Format");
+  }
   if (first === "agreement") {
     return formatPageTitle("Community Agreement");
   }

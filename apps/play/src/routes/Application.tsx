@@ -111,6 +111,9 @@ const ModerationPage = lazy(() =>
 const CrucibleFormatPage = lazy(() =>
   routeLoaders.crucibleFormat().then((m) => ({ default: m.CrucibleFormatPage })),
 );
+const PublicFormatPage = lazy(() =>
+  routeLoaders.publicFormat().then((m) => ({ default: m.PublicFormatPage })),
+);
 const PolicyPage = lazy(() =>
   routeLoaders.policy().then((m) => ({ default: m.PolicyPage })),
 );
@@ -283,6 +286,11 @@ const router = createBrowserRouter(
           path: "crucible",
           handle: immersive,
           element: lazyRoute(<CrucibleFormatPage />),
+        },
+        {
+          path: "formats/:code",
+          handle: immersive,
+          element: lazyRoute(<PublicFormatPage />),
         },
         {
           path: "agreement",

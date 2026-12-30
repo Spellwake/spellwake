@@ -420,7 +420,7 @@ globalStyle(`${tileButton}:active ${fan}`, {
 });
 const narrowHeader = "(max-width: 600px)";
 export const formatCode = style({
-  width: "236px",
+  width: "256px",
   "@media": { [narrowHeader]: { order: 2, width: "100%" } },
 });
 globalStyle(`${dialog} > header:has(${formatCode})`, {
@@ -489,4 +489,76 @@ export const linkedIcon = style({
   marginInlineStart: "0.35em",
   fontSize: "0.75em",
   color: t.ink.muted,
+});
+
+export const portraitLinks = style({
+  display: "flex",
+  flexWrap: "wrap",
+  justifyContent: "center",
+  gap: t.space.xs,
+  marginTop: t.space.md,
+});
+
+export const portraitLink = style({
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "5px",
+  padding: `5px ${t.space.sm}`,
+  borderRadius: t.radius.pill,
+  border: `1px solid ${t.glass.border}`,
+  background: t.glass.control,
+  color: t.ink.secondary,
+  font: `500 ${t.type.xs}/1.2 ${t.font.face}`,
+  textDecoration: "none",
+  cursor: "pointer",
+  "@media": {
+    [standardMotion]: {
+      transition: `color ${pressTransition}, border-color ${pressTransition}, background-color ${pressTransition}`,
+    },
+  },
+  ":hover": {
+    color: t.ink.goldBright,
+    borderColor: t.ink.gold,
+    background: t.glass.elevated,
+  },
+  ":focus-visible": {
+    outline: `2px solid ${t.color.focus}`,
+    outlineOffset: "2px",
+  },
+});
+
+export const historyList = style({
+  display: "grid",
+  gap: t.space.sm,
+  marginTop: t.space.sm,
+  maxHeight: "180px",
+  overflowY: "auto",
+  scrollbarWidth: "thin",
+});
+
+export const historyEntry = style({
+  display: "grid",
+  gap: "2px",
+  paddingLeft: t.space.sm,
+  borderLeft: `2px solid ${t.glass.border}`,
+});
+
+export const historyHead = style({
+  display: "flex",
+  alignItems: "center",
+  gap: t.space.xs,
+  fontSize: t.type.xs,
+  color: t.ink.muted,
+});
+
+export const historyVersion = style({
+  fontFamily: t.font.mono,
+  fontWeight: 600,
+  color: t.ink.goldBright,
+});
+
+export const historyNote = style({
+  fontSize: t.type.xs,
+  color: t.ink.secondary,
+  lineHeight: 1.4,
 });

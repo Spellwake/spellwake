@@ -85,15 +85,15 @@ CREATE FUNCTION app.lookup_format(code text, version_number integer DEFAULT NULL
   card_offset integer DEFAULT NULL) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
   SELECT jsonb_build_object('code',root.share_code,'name',r.name,'version',r.version,'rules',r.rules,
-    'count',r.card_count,'history',(
+    'count',r.card_count,'createdAt',r.created_at,'history',(
       SELECT jsonb_agg(jsonb_build_object('version',v.version,'name',v.name,
-        'createdAt',v.created_at) ORDER BY v.version DESC)
+        'count',v.card_count,'rules',v.rules,'createdAt',v.created_at) ORDER BY v.version DESC)
       FROM app.card_pool_revision v WHERE v.first_revision=root.id
     ),'cards',CASE WHEN card_offset IS NOT NULL THEN (
       SELECT coalesce(jsonb_agg(page.name ORDER BY page.name),'[]'::jsonb)
       FROM (SELECT d.name FROM app.card_pool_member m
         JOIN app.card_definition d ON d.id=m.definition_id
-        WHERE m.revision_id=r.id ORDER BY d.name LIMIT 100 OFFSET greatest(0,card_offset)) page
+        WHERE m.revision_id=r.id ORDER BY d.name LIMIT 500 OFFSET greatest(0,card_offset)) page
     ) END)
   FROM app.card_pool_revision root
   JOIN app.card_pool_revision current_format ON current_format.first_revision=root.id AND NOT current_format.archived
