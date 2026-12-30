@@ -14,7 +14,7 @@ import { CoinPayoutRowsView } from "../events/PrizeBreakdown";
 import * as prizeCss from "../events/prize-breakdown.css";
 import type { LimitedPackOption } from "../events/HostTableDialog";
 import { JoinTableDialog } from "../events/JoinTableDialog";
-import type { LobbyDeckOption } from "../events/TableLobbyView";
+
 import {
   computeCoinPayoutRows,
   type PayoutModelKind,
@@ -40,7 +40,7 @@ import {
   useAllowsControlMotion,
 } from "@spellwake/ui";
 import { useAccount } from "../../auth/AccountProvider";
-import { ownerBearer, useAccountSummary, useDeckLibrary } from "../../data/account";
+import { ownerBearer, useAccountSummary } from "../../data/account";
 import { refreshEconomyQueries } from "../../data/economy-cache";
 import {
   friendlyErrorMessage,
@@ -86,7 +86,6 @@ export type DisplayEvent = {
   state: string;
   unifiedEventId: string | null;
   limitedEventId: string | null;
-  swissTournamentId: string | null;
   maxPlayers: number | null;
   participantCount: number;
   myParticipantId: string | null;
@@ -101,7 +100,7 @@ export type DisplayEvent = {
 };
 
 export type ActiveHold = {
-  kind: "unified_event" | "limited_enrollment" | "swiss_registration";
+  kind: "unified_event" | "limited_enrollment";
   targetId: string;
   eventId: string;
 };
@@ -375,7 +374,6 @@ function mapServerOccurrence(o: CollectionCalendarOccurrence): DisplayEvent {
     state: o.state,
     unifiedEventId: o.unifiedEventId ?? null,
     limitedEventId: o.limitedEventId,
-    swissTournamentId: o.swissTournamentId,
     maxPlayers: o.maxPlayers ?? null,
     participantCount: o.participantCount ?? 0,
     myParticipantId: o.myParticipantId ?? null,
@@ -800,17 +798,6 @@ export function EventsPage(): ReactElement {
       : null;
   const queries = useQueryClient();
   const { data: accountSummary } = useAccountSummary();
-  const decks = useDeckLibrary();
-  const {
-    hasNextPage: hasMoreDecks,
-    isFetchingNextPage: fetchingMoreDecks,
-    fetchNextPage: fetchMoreDecks,
-  } = decks;
-
-  useEffect(() => {
-    if (hasMoreDecks && !fetchingMoreDecks) void fetchMoreDecks();
-  }, [hasMoreDecks, fetchingMoreDecks, fetchMoreDecks]);
-
   const [nowMs, setNowMs] = useState(() => Date.now());
   useEffect(() => {
     const timer = window.setInterval(() => setNowMs(Date.now()), 30_000);
@@ -1147,26 +1134,6 @@ export function EventsPage(): ReactElement {
     liveUnitPackQuoteQuery.data,
   ]);
 
-  const joinTableDecks = useMemo<LobbyDeckOption[]>(() => {
-    if (!joinTargetEvent || isLimitedEvent(joinTargetEvent)) return [];
-    const target = normalizeFormatSlug(joinTargetEvent.formatKey);
-    return (decks.data?.pages ?? [])
-      .flatMap((page) => page.items)
-      .filter((d) => d.mode === "collection")
-      .map((d) => ({
-        id: d.id,
-        revisionId: d.id,
-        name: d.name,
-        formatId:
-          normalizeFormatSlug(d.format.key) === target ||
-          normalizeFormatSlug(d.format.name) === target
-            ? target
-            : normalizeFormatSlug(d.format.key),
-        formatName: d.format.name,
-        hasIssues: false,
-      }));
-  }, [decks.data, joinTargetEvent]);
-
   const joinTablePacks = useMemo<LimitedPackOption[]>(() => {
     if (!joinTargetEvent || !joinTargetNeedsPacks) return [];
     const quoteData = liveUnitPackQuoteQuery.data;
@@ -1355,62 +1322,6 @@ export function EventsPage(): ReactElement {
             res.status === "fail"
               ? friendlyFailMessage(res.data, "Couldn’t enroll in event.")
               : friendlyErrorMessage(res.message, "Couldn’t enroll in event."),
-          ),
-        );
-      }
-    } catch {
-      toast.error("Couldn’t connect. Check your connection and try again.");
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const registerSwiss = async (ev: DisplayEvent) => {
-    if (!owner || !services || !ev.swissTournamentId) return;
-    const target = normalizeFormatSlug(ev.formatKey);
-    const firstDeck = (decks.data?.pages ?? [])
-      .flatMap((page) => page.items)
-      .find(
-        (d) =>
-          d.mode === "collection" &&
-          (normalizeFormatSlug(d.format.key) === target ||
-            normalizeFormatSlug(d.format.name) === target),
-      );
-    if (!firstDeck) return;
-    setBusyId(ev.id);
-    try {
-      const bearer = await ownerBearer(services, owner);
-      const detail = await services.api.deck(bearer, firstDeck.id);
-      if (detail.status !== "success" || !detail.data.revision) {
-        toast.error("Save your deck before registering.");
-        return;
-      }
-      const res = await services.api.registerSwissTournament(
-        bearer,
-        ev.swissTournamentId,
-        {
-          deckRevisionId: detail.data.revision.id,
-          requestId: crypto.randomUUID(),
-        },
-      );
-      if (res.status === "success") {
-        setHoldsByEvent((prev) => ({
-          ...prev,
-          [ev.id]: {
-            kind: "swiss_registration",
-            targetId: res.data.resourceId,
-            eventId: ev.id,
-          },
-        }));
-        setJoinTargetEvent(null);
-        toast.success(`Registered for ${ev.title}.`);
-        await refreshAfterEventMutation();
-      } else {
-        toast.error(
-          formatCoinText(
-            res.status === "fail"
-              ? friendlyFailMessage(res.data, "Couldn’t register for event.")
-              : friendlyErrorMessage(res.message, "Couldn’t register for event."),
           ),
         );
       }
@@ -1637,7 +1548,6 @@ export function EventsPage(): ReactElement {
             : null
         }
         packs={joinTablePacks}
-        ownDecks={joinTableDecks}
         coinBalance={
           Number.isSafeInteger(Number(accountSummary?.wallet.available))
             ? Number(accountSummary?.wallet.available)
@@ -1645,10 +1555,6 @@ export function EventsPage(): ReactElement {
         }
         joining={isJoining}
         onClose={() => setJoinTargetEvent(null)}
-        onOpenDecks={() => {
-          setJoinTargetEvent(null);
-          navigate("/collection/decks");
-        }}
         onConfirm={(_table, payload) => {
           if (!joinTargetEvent) return;
           void (joinTargetEvent.unifiedEventId
@@ -1659,7 +1565,7 @@ export function EventsPage(): ReactElement {
               )
             : isLimitedEvent(joinTargetEvent)
               ? enrollLimited(joinTargetEvent)
-              : registerSwiss(joinTargetEvent));
+              : toast.error("This event has no active lobby."));
         }}
       />
     </div>
@@ -1876,9 +1782,7 @@ export function LeagueEventModal({
           ) : null;
         const canJoinSelected = Boolean(
           selectedEvent.unifiedEventId ||
-            (limited
-              ? selectedEvent.limitedEventId
-              : selectedEvent.swissTournamentId),
+          (limited ? selectedEvent.limitedEventId : null),
         );
 
         return (

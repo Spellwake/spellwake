@@ -558,7 +558,7 @@ fn filtered_name_ai_fallback_preserves_public_face_and_private_decision() {
         );
         assert!(sc.propose(&invalid).is_err());
     }
-    let fallback = crate::ai_runtime::affordances::fallback_command(&restored).unwrap();
+    let fallback = crate::ai_runtime::affordances::fixture_command(&restored).unwrap();
     decision
         .validate_response(&fallback, viewer_a(), &roster, &[])
         .unwrap();
@@ -1137,7 +1137,7 @@ fn resolution_mana_color_non_split_projects_round_trips_and_advances() {
     let mut scope = NativeScope::new(&pending_state, binding(&pending_state, viewer_a())).unwrap();
     let snap = project(&mut scope, &vocab);
     assert_eq!(snap.decisions.len(), 1);
-    let fallback = crate::ai_runtime::affordances::fallback_command(&snap)
+    let fallback = crate::ai_runtime::affordances::fixture_command(&snap)
         .expect("fallback command for ResolutionManaColor");
     let prepared = scope
         .propose(&fallback)
@@ -1234,8 +1234,8 @@ fn full_stack_bot_vs_bot_soak_projects_compacts_validates_and_round_trips_every_
 
         let cmd = if !snap.decisions.is_empty() {
             decisions_answered += 1;
-            crate::ai_runtime::affordances::fallback_command(&snap)
-                .expect("fallback_command must answer every projected decision")
+            crate::ai_runtime::affordances::fixture_command(&snap)
+                .expect("fixture_command must answer every projected decision")
         } else if let Some(land_play) = surface
             .basic_actions
             .iter()
@@ -1260,11 +1260,11 @@ fn full_stack_bot_vs_bot_soak_projects_compacts_validates_and_round_trips_every_
             {
                 command(&scope, mana_act)
             } else {
-                crate::ai_runtime::affordances::fallback_command(&snap)
+                crate::ai_runtime::affordances::fixture_command(&snap)
                     .expect("fallback priority pass")
             }
         } else {
-            crate::ai_runtime::affordances::fallback_command(&snap).expect("fallback priority pass")
+            crate::ai_runtime::affordances::fixture_command(&snap).expect("fallback priority pass")
         };
 
         let prepared = scope
@@ -1407,8 +1407,8 @@ fn wave7_winter_orb_untap_keep_tapped_projects_constraints_and_bot_never_stalls(
             );
             assert_eq!(uc.untap_caps.len(), 1);
             assert_eq!(uc.default_keep_tapped.len(), 2);
-            let cmd = crate::ai_runtime::affordances::fallback_command(&snap)
-                .expect("fallback_command must answer Winter Orb UntapKeepTapped");
+            let cmd = crate::ai_runtime::affordances::fixture_command(&snap)
+                .expect("fixture_command must answer Winter Orb UntapKeepTapped");
             let prepared = scope
                 .propose(&cmd)
                 .expect("projected Winter Orb default_keep_tapped must be accepted by engine");
@@ -1417,7 +1417,7 @@ fn wave7_winter_orb_untap_keep_tapped_projects_constraints_and_bot_never_stalls(
             assert!(state.pending_decision().is_none());
             break;
         }
-        let cmd = crate::ai_runtime::affordances::fallback_command(&snap).expect("fallback");
+        let cmd = crate::ai_runtime::affordances::fixture_command(&snap).expect("fallback");
         let prepared = scope.propose(&cmd).expect("propose");
         super::input_codec::verify(&scope, &prepared);
         state = prepared.into_parts().3.into_state();
@@ -1785,8 +1785,8 @@ fn wave7_four_player_commander_multi_archetype_full_stack_soak() {
             ) {
                 untap_decisions_answered += 1;
             }
-            crate::ai_runtime::affordances::fallback_command(&snap)
-                .expect("fallback_command must answer every 4P decision including Winter Orb")
+            crate::ai_runtime::affordances::fixture_command(&snap)
+                .expect("fixture_command must answer every 4P decision including Winter Orb")
         } else if let Some(land_play) = surface
             .basic_actions
             .iter()
@@ -1810,10 +1810,10 @@ fn wave7_four_player_commander_multi_archetype_full_stack_soak() {
             {
                 command(&scope, mana_act)
             } else {
-                crate::ai_runtime::affordances::fallback_command(&snap).expect("pass")
+                crate::ai_runtime::affordances::fixture_command(&snap).expect("pass")
             }
         } else {
-            crate::ai_runtime::affordances::fallback_command(&snap).expect("pass")
+            crate::ai_runtime::affordances::fixture_command(&snap).expect("pass")
         };
 
         let prepared = scope

@@ -202,15 +202,6 @@ describe("resolveClientMusicSelection", () => {
   test("maps every client tier to its cohesive soundtrack bed", () => {
     expect(
       resolveClientMusicSelection({
-        pathname: "/sign-in",
-        isEntering: true,
-        isRestricted: false,
-        matchIntensity: null,
-      }).track,
-    ).toBe("signature");
-
-    expect(
-      resolveClientMusicSelection({
         pathname: "/collection/decks",
         isEntering: false,
         isRestricted: false,
@@ -283,8 +274,8 @@ describe("resolveClientMusicSelection", () => {
     ).toBe("match-escalation");
   });
 
-  test("stays silent on auth callback and legal policy routes", () => {
-    for (const pathname of ["/auth/callback", "/privacy", "/terms", "/agreement"]) {
+  test("stays silent on standalone, entry, restricted, and legal routes without music controls", () => {
+    for (const pathname of ["/auth/callback", "/privacy", "/terms", "/agreement", "/crucible"]) {
       expect(
         resolveClientMusicSelection({
           pathname,
@@ -294,6 +285,30 @@ describe("resolveClientMusicSelection", () => {
         }).track,
       ).toBeNull();
     }
+    expect(
+      resolveClientMusicSelection({
+        pathname: "/crucible",
+        isEntering: true,
+        isRestricted: false,
+        matchIntensity: null,
+      }).track,
+    ).toBeNull();
+    expect(
+      resolveClientMusicSelection({
+        pathname: "/sign-in",
+        isEntering: true,
+        isRestricted: false,
+        matchIntensity: null,
+      }).track,
+    ).toBeNull();
+    expect(
+      resolveClientMusicSelection({
+        pathname: "/collection/decks",
+        isEntering: false,
+        isRestricted: true,
+        matchIntensity: null,
+      }).track,
+    ).toBeNull();
   });
 });
 

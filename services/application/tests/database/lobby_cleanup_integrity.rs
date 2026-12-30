@@ -224,3 +224,54 @@ async fn deletion_waits_for_inflight_invitation_source_then_preserves_its_commit
     );
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires isolated migrated Postgres"]
+async fn deleting_players_cleans_discarded_event_preparation_room_without_room_create_receipt()
+-> TestResult {
+    let c = connection().await?;
+    let f = lobbies::lobby(&c).await?;
+    let (host, _) = account(&c).await?;
+    let (guest, _) = account(&c).await?;
+    // Simulate a discarded pre-match single-match preparation room: closed with
+    // launch_event_id cleared, no match, no AI bindings, and no room_create receipt.
+    let prep_room: Uuid = c
+        .query_one(
+            "INSERT INTO app.room(host_id, format_id, profile_id, mode, competitive, visibility, structure, state, revision)
+             VALUES($1, $2, $3, 'collection', false, 'private', 'bo1', 'closed', 1)
+             RETURNING id",
+            &[&host, &f.format, &f.profile],
+        )
+        .await?
+        .get(0);
+    c.execute(
+        "INSERT INTO app.room_slot(room_id, account_id, seat_index, controller_kind, ready)
+         VALUES($1, $2, 0, 'human', true), ($1, $3, 1, 'human', true)",
+        &[&prep_room, &host, &guest],
+    )
+    .await?;
+
+    deletion::request(&c, guest, Uuid::new_v4()).await?;
+    let guest_retired: serde_json::Value = c
+        .query_one("SELECT app.retire_account($1)", &[&guest])
+        .await?
+        .get(0);
+    assert_eq!(guest_retired["data"]["state"], "retired");
+
+    deletion::request(&c, host, Uuid::new_v4()).await?;
+    let host_retired: serde_json::Value = c
+        .query_one("SELECT app.retire_account($1)", &[&host])
+        .await?
+        .get(0);
+    assert_eq!(host_retired["data"]["state"], "retired");
+    assert_eq!(
+        c.query_one(
+            "SELECT count(*)::bigint FROM app.room WHERE id=$1",
+            &[&prep_room]
+        )
+        .await?
+        .get::<_, i64>(0),
+        0
+    );
+    Ok(())
+}

@@ -96,6 +96,21 @@ describe("a finished match as its row shows it", () => {
   const single = summary(1, "completed", "2026-11-20T10:00:00Z");
   const series = summary(1, "completed", "2026-11-20T10:00:00Z", "bo3", true);
 
+  test("keeps the hosted format title in history", () => {
+    const record = detail(single, "win", [ME]);
+    expect(
+      historyMatch(
+        {
+          ...record,
+          match: { ...record.match, customFormatName: "Lorwyn meets Theros" },
+        },
+        seats,
+        [],
+        "Commander",
+      ).formatName,
+    ).toBe("Lorwyn meets Theros");
+  });
+
   test("is won or lost by who the match names as its winner", () => {
     expect(
       historyMatch(detail(single, "win", [ME]), seats, [], "Modern"),

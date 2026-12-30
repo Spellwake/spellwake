@@ -423,6 +423,12 @@ impl Error for AiProviderError {}
 
 /// Pluggable backend for invoking an LLM on a compact game prompt.
 pub trait AiDecisionProvider: Send + Sync {
+    /// Providers with session-based authentication must establish it before
+    /// advertising new seats. This check never sends a gameplay request.
+    fn ready_for_new_seats(&self) -> bool {
+        true
+    }
+
     /// Request one structured JSON decision for a live AI boundary.
     /// # Errors
     /// Returns a safe `AiProviderError` if transport, auth, timeout, or parsing fails.
@@ -1599,6 +1605,11 @@ impl HybridTierProvider {
 }
 
 impl AiDecisionProvider for HybridTierProvider {
+    fn ready_for_new_seats(&self) -> bool {
+        // The event service exposes one availability flag across both tiers.
+        self.normal.ready_for_new_seats() && self.advanced.ready_for_new_seats()
+    }
+
     fn decide(&self, request: &AiModelRequest) -> Result<AiModelResponse, AiProviderError> {
         self.select_provider(request).decide(request)
     }
@@ -1935,7 +1946,7 @@ mod tests {
                 .model,
             "antigravity"
         );
-        // Jev fallback uses Normal tier + gpt-6-luna override -> ChatGPT backend
+        // Jev configured-model triage uses Normal tier + gpt-6-luna override -> ChatGPT backend
         assert_eq!(
             router
                 .decide(&make_req(AiTier::Normal, Some("gpt-6-luna")))

@@ -28,6 +28,7 @@ const text = z.string().refine((s) => {
 const nonblank = text;
 export const matchSummarySchema = z
   .strictObject({
+    customFormatName: z.string().min(1).max(60).optional(),
     id: identifierSchema,
     formatId: identifierSchema,
     profileId: identifierSchema,

@@ -44,6 +44,7 @@ export const destinations: readonly Destination[] = [
         label: "Custom Cards",
         icon: <CardsIcon />,
       },
+      { path: "/open-play/formats", label: "Formats", icon: <Scale /> },
       {
         path: "/open-play/tables",
         label: "Tables",

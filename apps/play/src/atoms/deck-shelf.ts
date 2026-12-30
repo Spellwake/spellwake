@@ -3,6 +3,7 @@ import { atomWithStorage } from "jotai/utils";
 /** Cached per-deck legality issues written by DeckBuilderPage and shown on DeckShelfPage. */
 export type CachedDeckIssues = {
   formatId: string;
+  revisionId: string | null;
   issues: string[];
 };
 

@@ -1,5 +1,7 @@
+import { useFormatName } from "../pools/pool-data";
+import { OpenFormatSelector } from "../pools/CardPools";
 import { COIN_ICON_SRC } from "../../lib/coin-asset";
-import { formatOption } from "../../data/formats";
+import { FormatSelector } from "../../components/FormatSelector";
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { ArrowRight, ArrowUpDown, ChevronDown, Lock, X } from "@spellwake/ui/icons";
@@ -111,6 +113,7 @@ export interface HostTablePayload {
   tournamentStructure: EventTournamentStructure;
   tableProfileRevisionId: string;
   formatId?: string;
+  cardPoolId?: string;
   commanderBracket?: number;
   cubeRevisionId?: string;
   limitedOwnership?: EventLimitedOwnership;
@@ -407,6 +410,7 @@ export function HostTableDialog({
   profiles,
   formats,
   initialFormat = null,
+  initialPoolId = null,
   initialCubeId = null,
   packs,
   supplyLoading,
@@ -426,6 +430,7 @@ export function HostTableDialog({
   formats: readonly FormatOption[];
   /** Optional deck format name to pre-select when opened from a deck's Play dialog. */
   initialFormat?: string | null;
+  initialPoolId?: string | null;
   /** Optional cube ID to pre-select when opened from the Cube Library Host button. */
   initialCubeId?: string | null;
   packs: readonly LimitedPackOption[];
@@ -481,6 +486,9 @@ export function HostTableDialog({
   const [title, setTitle] = useState("");
   const [hasCustomTitle, setHasCustomTitle] = useState(false);
   const [visibility, setVisibility] = useState<EventVisibility>("open");
+  const [selectedPoolName, setPoolName] = useState<string | null>(null);
+  const [poolId, setPoolId] = useState<string | null>(initialPoolId);
+  const poolName = useFormatName({cardPoolId:poolId,cardPoolName:selectedPoolName},null);
   const [formatId, setFormatId] = useState(defaultFormat?.id ?? "");
   const [profileId, setProfileId] = useState(defaultProfile?.id ?? "");
   const [hasCustomProfile, setHasCustomProfile] = useState(false);
@@ -831,13 +839,6 @@ export function HostTableDialog({
         .sort((a, b) => a.label.localeCompare(b.label)),
     [availableProfiles],
   );
-  const formatOptions = useMemo<SelectOption[]>(
-    () =>
-      formats
-        .map((f) => formatOption(f.name, f.id))
-        .sort((a, b) => a.label.localeCompare(b.label)),
-    [formats],
-  );
   const eligibleEntryPacks = useMemo(
     () =>
       limitedType === "sealed_deck"
@@ -1130,7 +1131,7 @@ export function HostTableDialog({
   const suggestedTitle = useMemo(() => {
     const base =
       topMode === "constructed"
-        ? (selectedFormat?.name ?? "Constructed")
+        ? ((mode === "open" ? poolName : null) ?? selectedFormat?.name ?? "Constructed")
         : limitedType === "booster_draft"
           ? "Booster Draft"
           : limitedType === "sealed_deck"
@@ -1167,6 +1168,8 @@ export function HostTableDialog({
     packTray,
     selectedCube,
     selectedFormat?.name,
+    mode,
+    poolName,
     topMode,
   ]);
 
@@ -1280,6 +1283,9 @@ export function HostTableDialog({
       tableProfileRevisionId: resolvedProfileId,
       ...(topMode === "constructed" && selectedFormat
         ? { formatId: selectedFormat.id }
+        : {}),
+      ...(mode === "open" && topMode === "constructed" && poolId
+        ? { cardPoolId: poolId }
         : {}),
       ...(isCommander && commanderBracket !== "none"
         ? { commanderBracket: Number(commanderBracket) }
@@ -1520,16 +1526,27 @@ export function HostTableDialog({
                 <div className={s.collapsibleInner}>
               <div className={s.modalFormGrid} data-wide-profile={selectedProfile?.key === "alternating_teams"}>
             {topMode === "constructed" ? (
-              <div className={s.modalField}>
+              <div className={s.modalField} style={mode === "open" ? { gridColumn: "1 / -1" } : undefined}>
                 <span className={s.modalFieldLabel}>Format</span>
-                <SelectMenu
-                  label="Format"
-                  searchable
-                  searchPlaceholder="Search formats…"
-                  value={selectedFormat?.id ?? ""}
-                  options={formatOptions}
-                  onValueChange={setFormatId}
-                />
+                {mode === "open" ? (
+                  <OpenFormatSelector
+                    formats={formats}
+                    baseId={selectedFormat?.id ?? ""}
+                    value={poolId}
+                    onChange={(base, pool) => {
+                      setFormatId(base);
+                      setPoolId(pool?.id ?? null);
+                      setPoolName(pool?.name ?? null);
+                    }}
+                  />
+                ) : (
+                  <FormatSelector
+                    formats={formats}
+                    scope="constructed"
+                    value={selectedFormat?.id ?? ""}
+                    onValueChange={setFormatId}
+                  />
+                )}
               </div>
             ) : (
               <div className={s.modalField}>
@@ -1543,7 +1560,7 @@ export function HostTableDialog({
               </div>
             )}
 
-            <div className={s.modalField}>
+            <div className={s.modalField} style={mode === "open" && topMode === "constructed" ? { gridColumn: "1 / -1" } : undefined}>
               <span className={s.modalFieldLabel}>Game Mode</span>
               <SelectMenu
                 label="Game Mode"

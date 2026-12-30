@@ -23,6 +23,7 @@ export function DestinationNav<Id extends string>({
   prefetchRoute,
   notifications,
   activeSystemEvent,
+  onJoinSystemEvent,
 }: {
   items: readonly { id: Id; label: string; path: string }[];
   label: string;
@@ -30,6 +31,7 @@ export function DestinationNav<Id extends string>({
   prefetchRoute?: (path: string) => void;
   notifications?: Partial<Record<Id, boolean>> | undefined;
   activeSystemEvent?: ActiveSystemEventSummary | null | undefined;
+  onJoinSystemEvent?: ((event: ActiveSystemEventSummary) => void) | undefined;
 }): ReactElement {
   const animate = useAllowsControlMotion();
   return (
@@ -77,15 +79,25 @@ export function DestinationNav<Id extends string>({
           </Link>
         );
       })}
-      {activeSystemEvent && (
-        <Link
-          to={activeSystemEvent.to ?? `/events/${activeSystemEvent.id}#join`}
-          className={s.liveEventBadge}
-        >
-          <span className={s.liveEventLabel}>{activeSystemEvent.title}</span>
-          <span className={s.liveEventAction}>Join</span>
-        </Link>
-      )}
+      {activeSystemEvent &&
+        (onJoinSystemEvent && !activeSystemEvent.to ? (
+          <button
+            type="button"
+            className={s.liveEventBadge}
+            onClick={() => onJoinSystemEvent(activeSystemEvent)}
+          >
+            <span className={s.liveEventLabel}>{activeSystemEvent.title}</span>
+            <span className={s.liveEventAction}>Join</span>
+          </button>
+        ) : (
+          <Link
+            to={activeSystemEvent.to ?? `/events/${activeSystemEvent.id}#join`}
+            className={s.liveEventBadge}
+          >
+            <span className={s.liveEventLabel}>{activeSystemEvent.title}</span>
+            <span className={s.liveEventAction}>Join</span>
+          </Link>
+        ))}
     </nav>
   );
 }
@@ -139,6 +151,7 @@ export function AppHeader({
   coins,
   destinationNotifications,
   activeSystemEvent,
+  onJoinSystemEvent,
   onSignOut,
   hasDestinations,
   children,
@@ -149,6 +162,8 @@ export function AppHeader({
   destinationNotifications?: Partial<Record<Destination["id"], boolean>>;
   /** Active joinable system event surfaced as a quick-join badge beside League. */
   activeSystemEvent?: ActiveSystemEventSummary | null;
+  /** Opens the join confirmation dialog in-place over the current screen. */
+  onJoinSystemEvent?: ((event: ActiveSystemEventSummary) => void) | undefined;
   /** Null where there is no account to leave, which keeps Sign out off the menu. */
   onSignOut: (() => void) | null;
   /** False on compact layouts, where the dock carries the destinations. */
@@ -167,6 +182,7 @@ export function AppHeader({
           prefetchRoute={prefetchRoute}
           notifications={destinationNotifications}
           activeSystemEvent={activeSystemEvent}
+          onJoinSystemEvent={onJoinSystemEvent}
         />
       )}
       {children}

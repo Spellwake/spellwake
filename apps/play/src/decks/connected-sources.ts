@@ -275,16 +275,25 @@ export function useConnectedDeckShelf(mode: PlayMode): DeckShelfSource {
     () =>
       modeDecks.map((deck) => {
         const cached = issuesCache[deck.id];
+        const baseIssues = !deck.currentRevisionId
+          ? ["Empty deck."]
+          : cached &&
+              cached.revisionId === deck.currentRevisionId &&
+              cached.formatId === deck.format.id
+            ? cached.issues
+            : [];
         const issues =
-          !deck.currentRevisionId
-            ? ["Empty deck."]
-            : cached && cached.formatId === deck.format.id
-              ? cached.issues
-              : [];
+          deck.cardPool?.eligible === false
+            ? [
+                ...baseIssues,
+                "Contains cards outside " + deck.cardPool.name + ".",
+              ]
+            : baseIssues;
         return {
           id: deck.id,
           name: deck.name,
           format: { id: deck.format.id, name: deck.format.name },
+          cardPool: deck.cardPool ?? null,
           // Deck colors are computed server-side in `app.read_my_deck_library` (WUBRG order)
           // so the shelf renders immediately without an N+1+M client waterfall.
           appearance: {
@@ -378,7 +387,7 @@ export function useConnectedDeckShelf(mode: PlayMode): DeckShelfSource {
         let importedCount = found.importedCount;
         let totalCount = found.totalCount;
         let missingCount = found.missingCount;
-        let missingNames: string[] = [...(found.missingNames ?? [])];
+        const missingNames: string[] = [...(found.missingNames ?? [])];
         if (
           mode === "collection" &&
           collectionCardsForImport.status === "ready"
@@ -439,7 +448,10 @@ export function useConnectedDeckShelf(mode: PlayMode): DeckShelfSource {
                   (f) => f.name.toLowerCase() === deckMeta.format!.toLowerCase(),
                 )
               : undefined;
-        if (formatFromMeta) {
+        const importedPool =
+          mode === "open" && !options?.explicitFormat && deckMeta?.cardPoolId;
+        if (importedPool) resolvedFormatId = importedPool;
+        else if (formatFromMeta) {
           resolvedFormatId = formatFromMeta.id;
         }
         const metaByDef = new Map<string, BuilderCard>();
@@ -455,7 +467,11 @@ export function useConnectedDeckShelf(mode: PlayMode): DeckShelfSource {
               for (const meta of metaRes.data.definitions) {
                 metaByDef.set(meta.definitionId, builderCardFromMetadata(meta));
               }
-              if (!options?.explicitFormat && !formatFromMeta) {
+              if (
+                !options?.explicitFormat &&
+                !formatFromMeta &&
+                !importedPool
+              ) {
                 const inferred = inferDeckFormat({
                   entries: entriesToImport,
                   formats,
@@ -687,6 +703,9 @@ export function useConnectedDeckBuilder(
   const draftMode: PlayMode =
     searchParams.get("mode") === "open" ? "open" : "collection";
   const requestedFormatId = searchParams.get("format");
+  const requestedPool = searchParams.get("pool");
+  const initialPoolId = draftMode === "open" && identifierSchema.safeParse(requestedPool).success
+    ? requestedPool : null;
   const accountGap = useAccountGap();
   const { state: accountState, services } = useAccount();
   const queries = useQueryClient();
@@ -714,6 +733,7 @@ export function useConnectedDeckBuilder(
   const [sent, setSent] = useState("");
   const [colorFilter, setColorFilter] = useState<MtgColorFilterValue>("All");
   const [typeFilter, setTypeFilter] = useState("All");
+  const [poolId, setPoolId] = useState<string | null>(null);
   const [activeFormatName, setActiveFormatName] = useState("");
   const trimmedQuery = query.trim();
   const hasSearchQuery = trimmedQuery.length >= MIN_SEARCH_CHARS;
@@ -789,6 +809,7 @@ export function useConnectedDeckBuilder(
   const richSearch = useQuery({
     queryKey: [
       "deck-builder-rich-search",
+      poolId,
       owner?.accountId,
       owner?.sessionId,
       sent,
@@ -803,11 +824,19 @@ export function useConnectedDeckBuilder(
     retry: 1,
     queryFn: async ({ signal }): Promise<CardMetadata[]> => {
       if (!owner || !services) return [];
-      const res = await services.api.searchCardsRich(
-        await ownerBearer(services, owner),
-        { query: sent, limit: 60, uniqueCards: true },
-        signal,
-      );
+      const res =
+        poolId && isOpenPlayDeck
+          ? await services.api.searchPool(
+              await ownerBearer(services, owner),
+              poolId,
+              sent,
+              signal,
+            )
+          : await services.api.searchCardsRich(
+              await ownerBearer(services, owner),
+              { query: sent, limit: 60, uniqueCards: true },
+              signal,
+            );
       if (res.status !== "success") {
         throw new Error("Couldn’t search card metadata.");
       }
@@ -1188,7 +1217,7 @@ export function useConnectedDeckBuilder(
     const richItems = richSearch.data ?? [];
     const seenDefinitions = new Set<string>();
     const officialMatches =
-      richItems.length > 0
+      poolId || richItems.length > 0
         ? richItems
             .filter((meta) => {
               if (seenDefinitions.has(meta.definitionId)) return false;
@@ -1240,8 +1269,9 @@ export function useConnectedDeckBuilder(
                   matchesBuilderColorFilter(entry.facts, colorFilter) &&
                   matchesBuilderTypeFilter(entry.facts, typeFilter)),
             );
-    return [...customMatches, ...officialMatches];
+    return poolId ? officialMatches : [...customMatches, ...officialMatches];
   }, [
+    poolId,
     isCollectionDeck,
     collectionCards,
     matchesUnlimitedBasicQuery,
@@ -1314,15 +1344,21 @@ export function useConnectedDeckBuilder(
         : collectionCards.status === "unavailable"
           ? "failed"
           : "ready"
-      : found.isError && richSearch.isError
-        ? "failed"
-        : sent !== trimmedQuery ||
-            (richSearch.isPending && found.isPending) ||
-            (!richSearch.data?.length && found.isPending)
+      : poolId
+        ? sent !== trimmedQuery || richSearch.isPending
           ? "loading"
-          : !richSearch.data?.length && found.isError
+          : richSearch.isError
             ? "failed"
-            : "ready";
+            : "ready"
+        : found.isError && richSearch.isError
+          ? "failed"
+          : sent !== trimmedQuery ||
+              (richSearch.isPending && found.isPending) ||
+              (!richSearch.data?.length && found.isPending)
+            ? "loading"
+            : !richSearch.data?.length && found.isError
+              ? "failed"
+              : "ready";
 
   const stableShowsOnBox = useCallback(() => true, []);
   const stableFacts = useCallback(
@@ -1361,6 +1397,7 @@ export function useConnectedDeckBuilder(
         id: "new",
         name: "Untitled",
         formatId: initialFormatId,
+        poolId: initialPoolId,
         mode: draftMode,
         lines: [],
         printings: [],
@@ -1378,6 +1415,7 @@ export function useConnectedDeckBuilder(
         query,
         setQuery,
         setFormat: setActiveFormatName,
+        setPoolId,
         filters: {
           color: colorFilter,
           setColor: setColorFilter,
@@ -1409,7 +1447,7 @@ export function useConnectedDeckBuilder(
           command: {
             name: draft.name.trim() || "Untitled",
             mode: draftMode,
-            formatId: draft.formatId,
+            formatId: draft.poolId ?? draft.formatId,
           },
         });
         if (created.status === "fail") return created;
@@ -1429,7 +1467,7 @@ export function useConnectedDeckBuilder(
             const wanted = {
               ...held,
               name: draft.name.trim() || "Untitled",
-              formatId: draft.formatId,
+              formatId: draft.poolId ?? draft.formatId,
               appearance: appearanceForSettings(chosen, held.appearance),
             };
             if (!sameAppearance(wanted.appearance, held.appearance)) {
@@ -1572,8 +1610,10 @@ export function useConnectedDeckBuilder(
     status: "ready",
     deck: {
       id: opened.deck.id,
+      revisionId: opened.deck.currentRevisionId,
       name: opened.deck.name,
       formatId: opened.deck.format.id,
+      poolId: opened.deck.cardPool?.id ?? null,
       mode: opened.deck.mode,
       lines,
       printings: names.printings,
@@ -1598,6 +1638,7 @@ export function useConnectedDeckBuilder(
       query,
       setQuery,
       setFormat: setActiveFormatName,
+      setPoolId,
       filters: {
         color: colorFilter,
         setColor: setColorFilter,
@@ -1628,7 +1669,7 @@ export function useConnectedDeckBuilder(
       const wanted = {
         ...held,
         name: draft.name.trim(),
-        formatId: draft.formatId,
+        formatId: draft.poolId ?? draft.formatId,
         appearance: appearanceForSettings(chosen, held.appearance),
       };
       if (

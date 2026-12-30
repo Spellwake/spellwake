@@ -81,7 +81,10 @@ const endsOf = (endAt: string): string =>
  * counts span every format and season, so they are not shown as this
  * format's record.
  */
-export function useConnectedLeague(format: string | null): LeagueSource {
+export function useConnectedLeague(
+  format: string | null,
+  ownPortrait: PortraitData | null = null,
+): LeagueSource {
   const gap = useInventoryGap();
   const { owner, services } = useOwner();
   const formatsRead = useDeckFormats();
@@ -205,7 +208,9 @@ export function useConnectedLeague(format: string | null): LeagueSource {
         offset: pageParam,
         items: result.data.items.map((entry) => {
           const art = artProfile.safeParse(entry.cardArtProfile);
-          const ref = art.success ? refs.get(art.data.printingId) : undefined;
+          const ref = art.success
+            ? (refs.get(art.data.printingId) ?? art.data.printingId)
+            : undefined;
           const url = ref ? scryfallImage(ref, "art_crop") : null;
           const portrait: PortraitData | null =
             art.success && url
@@ -318,7 +323,7 @@ export function useConnectedLeague(format: string | null): LeagueSource {
               ? {
                   playerId: owner.accountId,
                   name: "You",
-                  portrait: null,
+                  portrait: ownPortrait,
                   // Not yet read down to your row, or not placed this season.
                   place: null,
                   rating: ratingOf(selected.id),

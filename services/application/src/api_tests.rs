@@ -1089,6 +1089,39 @@ async fn account_summary_and_library_preserve_caller_scope_and_reject_bad_balanc
     }
     backend.finish();
 }
+fn test_jev_moderation_config() -> crate::username_moderation::JevModerationConfig {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::sync::OnceLock;
+
+    static ENDPOINT: OnceLock<String> = OnceLock::new();
+    let endpoint = ENDPOINT.get_or_init(|| {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind test jev server");
+        let addr = listener.local_addr().expect("test jev addr");
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let mut stream = stream;
+                let mut buf = [0u8; 4096];
+                let _ = stream.read(&mut buf);
+                let body = r#"{"model":"jev-latest","answers":{"decision":{"type":"choice","choice":"allow","confidence":0.99}}}"#;
+                let reply = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(reply.as_bytes());
+            }
+        });
+        format!("http://{addr}/v1/systemone")
+    });
+    crate::username_moderation::JevModerationConfig::new(
+        "test-typesafe-key".to_owned(),
+        endpoint,
+        "jev-latest".to_owned(),
+        Duration::from_secs(5),
+    )
+    .expect("test jev config")
+}
+
 pub(super) fn config(base: &str) -> ApiConfig {
     ApiConfig::new(
         base.into(),
@@ -1099,6 +1132,7 @@ pub(super) fn config(base: &str) -> ApiConfig {
         vec!["http://localhost:5188".into()],
     )
     .unwrap()
+    .with_moderation(Some(test_jev_moderation_config()))
 }
 fn identity() -> (String, Value) {
     let claims = json!({"sub":Uuid::new_v4(),"session_id":Uuid::new_v4(),"iss":ISSUER,
@@ -1517,6 +1551,30 @@ async fn operational_and_business_failures_are_distinct() {
         );
         mock.finish();
     }
+}
+
+#[tokio::test]
+async fn registration_fails_closed_when_typesafe_moderation_is_unavailable() {
+    let (token, session) = identity();
+    let mock = Mock::new(vec![caller_step(
+        "/rest/v1/rpc/read_current_session",
+        &token,
+        session,
+    )]);
+    let response = router(config(&mock.base).with_moderation(None))
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/account")
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(r#"{"username":"Planeswalker"}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(mock.finish().len(), 1);
 }
 #[tokio::test]
 async fn inventory_rejects_replayed_page_and_requires_cursor_field() {

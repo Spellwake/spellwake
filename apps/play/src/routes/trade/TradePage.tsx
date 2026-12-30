@@ -813,7 +813,7 @@ function Room({
       >
         {source.holdingsState === "loading" ? (
           <div className={s.emptyStateWrap}>
-            <EmptyState title="Loading your collection…" />
+            <EmblemLoader label="Loading your collection" />
           </div>
         ) : filteredHoldings.length === 0 ? (
           <div className={s.emptyStateWrap}>

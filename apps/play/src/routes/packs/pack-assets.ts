@@ -67,6 +67,7 @@ export type SetShowcaseArt = {
   isSettled: boolean;
   artUrl: string | null;
   secondaryArtUrl: string | null;
+  artUrls: readonly string[];
   commanderCardUrl: string | null;
   dropCardUrls: readonly string[];
 };
@@ -75,6 +76,7 @@ const EMPTY_SHOWCASE: SetShowcaseArt = {
   isSettled: true,
   artUrl: null,
   secondaryArtUrl: null,
+  artUrls: [],
   commanderCardUrl: null,
   dropCardUrls: [],
 };
@@ -390,10 +392,37 @@ export const FORMAT_SHOWCASE_PRINTINGS: Readonly<
 
 const FORMAT_SHOWCASE_ALIASES: Readonly<Record<string, string>> = {
   "pre-fire-modern": "modern",
+  "pre-fire modern": "modern",
   "canadian-highlander": "vintage",
+  "canadian highlander": "vintage",
   "future-standard": "future",
+  "future standard": "future",
   "tiny-leaders-reborn": "tlr",
+  "tiny leaders reborn": "tlr",
+  "tiny leaders": "tlr",
+  "duel commander": "duel",
+  "pauper commander": "paupercommander",
+  "old school 93/94": "oldschool",
+  "penny dreadful": "penny",
 };
+
+function resolveFormatShowcasePrinting(
+  scryfallFormat: string | null | undefined,
+): FormatShowcasePrinting | null {
+  const normalized = scryfallFormat?.trim().toLowerCase() ?? "";
+  if (!normalized) return null;
+  const canonicalKey = FORMAT_SHOWCASE_ALIASES[normalized] ?? normalized;
+  return FORMAT_SHOWCASE_PRINTINGS[canonicalKey] ?? null;
+}
+
+/**
+ * Returns the canonical set code for a Constructed format's showcase printing.
+ */
+export function resolveFormatShowcaseSet(
+  scryfallFormat: string | null | undefined,
+): string | null {
+  return resolveFormatShowcasePrinting(scryfallFormat)?.set ?? null;
+}
 
 /**
  * Synchronously resolves the hardcoded era-accurate showcase card (normal face +
@@ -402,10 +431,7 @@ const FORMAT_SHOWCASE_ALIASES: Readonly<Record<string, string>> = {
 export function resolveFormatShowcaseCard(
   scryfallFormat: string | null | undefined,
 ): FormatShowcaseCard {
-  const normalized = scryfallFormat?.trim().toLowerCase() ?? "";
-  if (!normalized) return EMPTY_FORMAT_CARD;
-  const canonicalKey = FORMAT_SHOWCASE_ALIASES[normalized] ?? normalized;
-  const printing = FORMAT_SHOWCASE_PRINTINGS[canonicalKey];
+  const printing = resolveFormatShowcasePrinting(scryfallFormat);
   if (!printing) return EMPTY_FORMAT_CARD;
   return {
     isSettled: true,
@@ -462,7 +488,7 @@ function fetchSetShowcaseArt(
 
     for (const card of cards) {
       const { artCrop, normal } = extractCardUris(card);
-      if (artCrop && artCrops.length < 2 && !artCrops.includes(artCrop)) {
+      if (artCrop && artCrops.length < 3 && !artCrops.includes(artCrop)) {
         artCrops.push(artCrop);
       }
       if (normal && normals.length < 5 && !normals.includes(normal)) {
@@ -476,7 +502,7 @@ function fetchSetShowcaseArt(
       ) {
         commanderCardUrl = normal;
       }
-      if (artCrops.length >= 2 && normals.length >= 5 && commanderCardUrl) {
+      if (artCrops.length >= 3 && normals.length >= 5 && commanderCardUrl) {
         break;
       }
     }
@@ -485,6 +511,7 @@ function fetchSetShowcaseArt(
       isSettled: true,
       artUrl: artCrops[0] ?? null,
       secondaryArtUrl: artCrops[1] ?? artCrops[0] ?? null,
+      artUrls: artCrops,
       commanderCardUrl: commanderCardUrl ?? normals[0] ?? null,
       dropCardUrls: normals,
     };
