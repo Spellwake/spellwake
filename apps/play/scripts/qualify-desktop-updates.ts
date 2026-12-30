@@ -151,9 +151,11 @@ await withPlayE2eRuntime(
             name: "Update ready",
           });
           const runIdleCheck = async (ms: number) => {
-            const checked = check("/v1/queue");
+            const queued = check("/v1/queue");
+            const checkedSession = check("/v1/me/active-session");
             await page.clock.fastForward(ms);
-            await checked;
+            await queued;
+            await checkedSession;
           };
           // The rejoin dialog itself prevents the idle check from starting.
           await page.clock.fastForward(6_000);
@@ -184,7 +186,9 @@ await withPlayE2eRuntime(
           assert(await rejoin.isVisible());
           playing = false;
           inTournament = true;
-          await page.clock.fastForward(11_000);
+          const refreshedSession = check("/v1/me/active-session");
+          await page.clock.fastForward(4_500);
+          await refreshedSession;
           await rejoin.waitFor({ state: "hidden" });
           await page
             .getByText("Weekly tournament", { exact: true })
