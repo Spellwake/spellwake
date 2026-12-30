@@ -57,7 +57,6 @@ export const field = style({
 });
 export const error = style({ color: "#ffb5aa", overflowWrap: "anywhere" });
 
-export const results = style({ maxHeight: "45vh", overflowY: "auto" });
 const phone = "(max-width: 740px)";
 const rule = `1px solid ${t.color.edge}`;
 export const dialog = style({

@@ -6,7 +6,7 @@ CREATE OR REPLACE FUNCTION app.lock_session_account(p_subject uuid,p_session uui
 CREATE OR REPLACE FUNCTION app.has_cosmetic(p_actor uuid,p_cosmetic uuid,p_kind text) RETURNS boolean LANGUAGE sql AS $$ SELECT true $$;
 DO $test$
 DECLARE
- shared_code text; updated uuid; deck_id uuid; held jsonb; friend uuid:=gen_random_uuid(); friend_subject uuid:=gen_random_uuid();
+ friend_deck uuid; shared_code text; updated uuid; deck_id uuid; held jsonb; friend uuid:=gen_random_uuid(); friend_subject uuid:=gen_random_uuid();
  actor uuid:=gen_random_uuid(); subject uuid:=gen_random_uuid();
  legality_id uuid; origin_kind text; seat uuid; legalrev uuid; oldset uuid; newset uuid; card uuid; other uuid; pool uuid;
  cfg jsonb := '{"sets":["swpx","swpy"],"from":"","until":"2015-12-31","bans":[],"allow":[],"rarities":["common"],"noUB":true,"noCommander":true}';
@@ -93,12 +93,37 @@ BEGIN
  IF res#>>'{data,pools,0,owned}' IS DISTINCT FROM 'false' OR jsonb_array_length(res#>'{data,pools}')<>1 THEN RAISE EXCEPTION 'shared membership %',res; END IF;
  res:=app.card_pools(jsonb_build_object('action','save','replaceId',pool,'name','No edit','rules',cfg));
  IF res->>'status' IS DISTINCT FROM 'fail' THEN RAISE EXCEPTION 'shared edit %',res; END IF;
+ INSERT INTO app.profile(account_id,default_back_id,default_dice_id)
+ VALUES(friend,(SELECT id FROM app.cosmetic WHERE kind='back' LIMIT 1),(SELECT id FROM app.cosmetic WHERE kind='dice' LIMIT 1));
+ friend_deck:=(app.create_deck(friend,'Linked deck','open',pool,gen_random_uuid())#>>'{data,resourceId}')::uuid;
  PERFORM app.card_pools(jsonb_build_object('action','archive','id',pool));
- IF app.card_pools('{"action":"list"}')#>'{data,pools}' IS DISTINCT FROM '[]'::jsonb OR EXISTS(SELECT FROM app.card_pool_revision WHERE id=pool AND archived) THEN RAISE EXCEPTION 'shared removal'; END IF;
+ IF app.card_pools('{"action":"list"}')#>'{data,pools}' IS DISTINCT FROM '[]'::jsonb OR EXISTS(SELECT FROM app.card_pool_revision WHERE id=pool AND archived) OR app.read_my_deck(friend_deck)#>>'{data,deck,cardPool,id}' IS DISTINCT FROM pool::text THEN RAISE EXCEPTION 'shared removal'; END IF;
  PERFORM set_config('test.pool_actor',actor::text,true);
  params:=jsonb_build_object('title','Pool test','cardPoolId',pool,'playMode','open','cardSource','constructed','tournamentStructure','swiss','targetSeats',8,'totalRounds',3,
  'tableProfileRevisionId',(SELECT id FROM app.table_profile_revision WHERE key='duel_1v1' LIMIT 1),
  'formatId',(SELECT id FROM app.format WHERE key='premodern' LIMIT 1));
+ -- A stale host dialog cannot create a new table after unlinking.
+ PERFORM set_config('test.pool_actor',friend::text,true);
+ IF app.create_event_lobby(params)#>>'{data,pool}' IS DISTINCT FROM 'Select an available Open Play format.'
+ THEN RAISE EXCEPTION 'unlinked hosting not rejected'; END IF;
+ BEGIN
+   PERFORM app.card_pools(jsonb_build_object('action','remember','id',pool));
+   res:=app.create_event_lobby(params);
+   IF res->>'status' IS DISTINCT FROM 'success' THEN RAISE EXCEPTION 'linked hosting failed'; END IF;
+   PERFORM app.card_pools(jsonb_build_object('action','archive','id',pool));
+   IF NOT EXISTS (SELECT FROM app.event WHERE id=(res#>>'{data,eventId}')::uuid AND card_pool_revision_id=pool)
+   THEN RAISE EXCEPTION 'unlink broke hosted event'; END IF;
+   RAISE SQLSTATE 'ZX005';
+ EXCEPTION WHEN SQLSTATE 'ZX005' THEN NULL;
+ END;
+ PERFORM set_config('test.pool_actor',actor::text,true);
+ BEGIN
+   PERFORM app.card_pools(jsonb_build_object('action','archive','id',pool));
+   IF app.create_event_lobby(params)#>>'{data,pool}' IS DISTINCT FROM 'Select an available Open Play format.'
+   THEN RAISE EXCEPTION 'retired hosting not rejected'; END IF;
+   RAISE SQLSTATE 'ZX006';
+ EXCEPTION WHEN SQLSTATE 'ZX006' THEN NULL;
+ END;
  res:=app.create_event_lobby(params||'{"playMode":"collection"}');
  IF res->>'status'<>'fail' THEN RAISE EXCEPTION 'collection accepted pool %',res; END IF;
  res:=app.create_event_lobby(params||jsonb_build_object('formatId',(SELECT id FROM app.format WHERE key='pauper' LIMIT 1)));
@@ -227,6 +252,12 @@ BEGIN
  IF public.lookup_format(shared_code) IS NOT NULL OR EXISTS(SELECT FROM app.saved_card_pool WHERE revision_id=updated)
  THEN RAISE EXCEPTION 'removed code still active'; END IF;
  IF app.card_pools('{"action":"list"}')#>'{data,pools}' <> '[]' OR app.card_pools(jsonb_build_object('action','read','id',pool))->>'status'<>'success' THEN RAISE EXCEPTION 'archive broke snapshot'; END IF;
+ IF app.card_pools(jsonb_build_object('action','read','id',shared_code))->>'status' IS DISTINCT FROM 'fail'
+ OR app.card_pools(jsonb_build_object('action','remember','id',updated))->>'status' IS DISTINCT FROM 'fail'
+ OR app.read_my_deck(deck_id)#>>'{data,deck,cardPool,id}' IS DISTINCT FROM pool::text
+ OR NOT EXISTS(SELECT FROM app.event WHERE id=evt AND card_pool_revision_id=pool)
+ OR NOT app.pool_accepts(pool,legalrev)
+ THEN RAISE EXCEPTION 'retired format lifecycle'; END IF;
  INSERT INTO app.card_definition(oracle_ref,name) VALUES('pool-test-basic','Plains') RETURNING id INTO card;
  INSERT INTO app.printing(definition_id,set_id,external_printing_ref,rarity,finish,is_universes_beyond)
  VALUES(card,newset,'pool-print-basic','rare','nonfoil',false);

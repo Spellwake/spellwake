@@ -37,72 +37,6 @@ import { SetBadge } from "../../components/SetBadge";
 import * as s from "./pools.css";
 export { useOutsidePool } from "./pool-data";
 
-function Browse({ pool, close }: { pool: Pool; close: () => void }) {
-  const [query, setQuery] = useState("");
-  const [offset, setOffset] = useState(0);
-  const result = usePoolQuery(
-    { action: "browse", id: pool.id, query, offset },
-    z.object({ names: z.array(z.string()) }),
-    true,
-  );
-  const names = result.data?.names ?? [];
-  return (
-    <Dialog
-      open
-      title={pool.name}
-      onClose={close}
-      actions={
-        <div className={s.row}>
-          <ActionButton
-            disabled={!offset}
-            onClick={() => setOffset(offset - 50)}
-          >
-            Previous
-          </ActionButton>
-          {names.length > 0 && (
-            <span>
-              {offset + 1}–{offset + Math.min(names.length, 50)}
-            </span>
-          )}
-          <ActionButton
-            disabled={names.length <= 50}
-            onClick={() => setOffset(offset + 50)}
-          >
-            Next
-          </ActionButton>
-        </div>
-      }
-    >
-      <div className={s.stack}>
-        <TextField
-          type="search"
-          label="Filter cards"
-          hideLabel
-          placeholder="Search cards"
-          value={query}
-          onValueChange={(v) => {
-            setQuery(v);
-            setOffset(0);
-          }}
-        />
-        <div className={s.results} key={offset + query}>
-          {result.isError
-            ? "Couldn’t load cards."
-            : result.isPending
-              ? "Loading cards…"
-              : names.length === 0
-                ? "No matching cards."
-                : names.slice(0, 50).map((name) => (
-                    <div className={s.line} key={name}>
-                      {name}
-                    </div>
-                  ))}
-        </div>
-      </div>
-    </Dialog>
-  );
-}
-
 function useSets() {
   const catalog = useAllSets();
   const sets =
@@ -198,30 +132,6 @@ function Portrait({
     </span>
   );
 }
-function FormatDetails({
-  pool,
-  browse,
-}: {
-  pool: Pool;
-  browse: (pool: Pool) => void;
-}) {
-  return (
-    <div className={s.split}>
-      <Portrait rules={pool.rules} count={pool.count}>
-        <span className={s.detailName}>{pool.name}</span>
-      </Portrait>
-      <div className={s.overview}>
-        <Summary pool={pool} />
-        <div className={s.row}>
-          <ActionButton treatment="compact-form" onClick={() => browse(pool)}>
-            Browse cards
-          </ActionButton>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 function Summary({ pool }: { pool: Pool }) {
   const { rules: r } = pool;
   const sets = useSets();
@@ -381,21 +291,46 @@ export function FormatsPage() {
   const cache = useQueryClient();
   const api = usePoolApi();
   const [dialog, setDialog] = useState<
-    "create" | "edit" | "link" | "remove" | "view" | null
+    "create" | "edit" | "link" | "view" | null
   >(null);
-  const [browsing, setBrowsing] = useState<Pool>();
+  const [confirming, setConfirming] = useState(false);
+  useEffect(() => {
+    if (!saved && (dialog === "view" || dialog === "edit")) {
+      setConfirming(false);
+      setDialog(null);
+    }
+  }, [saved, dialog]);
   const [linking, setLinking] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [code, setCode] = useState("");
-  const [lookup, setLookup] = useState("");
-  const previewed = usePoolQuery(
-    { action: "read", id: lookup },
-    poolSchema,
-    !!lookup,
-  );
-  const existing = library.data?.pools.find(
-    (p) => p.code === previewed.data?.code,
-  );
+  const [linkError, setLinkError] = useState("");
+  async function linkFormat() {
+    const value = code.trim().toUpperCase();
+    if (linking || !value) return;
+    setLinking(true);
+    setLinkError("");
+    try {
+      if (!/^[A-F0-9]{8}-[A-F0-9]{4}$/.test(value)) {
+        setLinkError("Check the format code.");
+        return;
+      }
+      const pool = await api.call({ action: "read", id: value }, poolSchema);
+      const existing = library.data?.pools.some((p) => p.code === pool.code);
+      if (!pool.owned)
+        await api.call({ action: "remember", id: pool.id }, z.object({}));
+      await library.refetch();
+      choose(pool);
+      if (!existing && !pool.owned)
+        toast.success(`${pool.name} linked.`, {
+          id: "format-linked",
+          duration: 1800,
+        });
+    } catch (e) {
+      setLinkError(e instanceof Error ? e.message : "Couldn’t link format.");
+    } finally {
+      setLinking(false);
+    }
+  }
   const choose = (pool: Pool) => {
     setQuery("");
     setFilter("all");
@@ -442,7 +377,7 @@ export function FormatsPage() {
       importDisabled={!library.data}
       onImportClick={() => {
         setCode("");
-        setLookup("");
+        setLinkError("");
         setDialog("link");
       }}
       createLabel="Create format"
@@ -478,10 +413,11 @@ export function FormatsPage() {
             <button
               type="button"
               className={s.tileButton}
-              aria-label={"View " + p.name}
+              aria-label={(p.owned ? "Edit " : "View ") + p.name}
               onClick={() => {
+                toast.dismiss("format-linked");
                 setActive(p.code);
-                setDialog("view");
+                setDialog(p.owned ? "edit" : "view");
               }}
             >
               <Portrait tile rules={p.rules} count={p.count}>
@@ -552,31 +488,27 @@ export function FormatsPage() {
           size="wide"
           onClose={() => setDialog(null)}
           actions={
-            <div className={s.footer}>
-              <ActionButton
-                treatment="compact-form"
-                onClick={() => setDialog("remove")}
-              >
-                {saved.owned ? "Remove format" : "Unlink format"}
-              </ActionButton>
-              {saved.owned && (
-                <ActionButton
-                  treatment="form"
-                  emphasis="primary"
-                  disabled={!formats.length}
-                  onClick={() => setDialog("edit")}
-                >
-                  Edit format
-                </ActionButton>
-              )}
-            </div>
+            <ActionButton
+              treatment="compact-form"
+              onClick={() => setConfirming(true)}
+            >
+              Unlink format
+            </ActionButton>
           }
         >
-          <FormatDetails browse={setBrowsing} pool={saved} />
+          <div className={s.split}>
+            <Portrait rules={saved.rules} count={saved.count}>
+              <span className={s.detailName}>{saved.name}</span>
+            </Portrait>
+            <div className={s.overview}>
+              <Summary pool={saved} />
+            </div>
+          </div>
         </Dialog>
       )}
-      {(dialog === "create" || dialog === "edit") && (
+      {(dialog === "create" || (dialog === "edit" && saved?.owned)) && (
         <Editor
+          remove={dialog === "edit" ? () => setConfirming(true) : undefined}
           formats={formats}
           initial={
             dialog === "edit" && saved
@@ -592,7 +524,7 @@ export function FormatsPage() {
           }}
         />
       )}
-      {dialog === "remove" && saved && (
+      {confirming && saved && (
         <ConfirmationDialog
           open
           appearance="lobby"
@@ -606,7 +538,7 @@ export function FormatsPage() {
           cancelLabel="Cancel"
           confirmLabel={saved.owned ? "Remove" : "Unlink"}
           pending={removing}
-          onCancel={() => setDialog(null)}
+          onCancel={() => setConfirming(false)}
           onConfirm={async () => {
             if (removing) return;
             setRemoving(true);
@@ -616,6 +548,7 @@ export function FormatsPage() {
                 queryKey: ["card-pools", api.key, { action: "list" }],
               });
 
+              setConfirming(false);
               setDialog(null);
             } catch {
               toast.error(
@@ -633,89 +566,51 @@ export function FormatsPage() {
         <Dialog
           open
           title="Link format"
-          size={previewed.data ? "wide" : "standard"}
+          size="compact"
           className={s.dialog}
           busy={linking}
           onClose={() => setDialog(null)}
           actions={
             <ActionButton
-              emphasis="primary"
               treatment="form"
-              disabled={!code.trim() || !!existing}
-              pending={linking || previewed.isFetching}
-              onClick={async () => {
-                const pool = previewed.isError ? undefined : previewed.data;
-                if (!pool) {
-                  setLookup(code.trim());
-                  void (lookup && previewed.refetch());
-                  return;
-                }
-                setLinking(true);
-                try {
-                  await api.call(
-                    { action: "remember", id: pool.id },
-                    z.object({}),
-                  );
-                  await cache.invalidateQueries({
-                    queryKey: ["card-pools", api.key, { action: "list" }],
-                  });
-                  choose(pool);
-                  toast.success(`${pool.name} linked.`);
-                } catch (e) {
-                  toast.error(
-                    e instanceof Error ? e.message : "Couldn’t link format.",
-                  );
-                } finally {
-                  setLinking(false);
-                }
-              }}
+              emphasis="primary"
+              pending={linking}
+              disabled={!code.trim()}
+              onClick={linkFormat}
             >
-              {existing
-                ? existing.owned
-                  ? "Your format"
-                  : "Already linked"
-                : previewed.data
-                  ? "Link format"
-                  : "Preview"}
+              Link format
             </ActionButton>
           }
         >
-          <div className={s.stack}>
-            <TextField
-              label="Format code"
-              value={code}
-              placeholder="Paste a shared code"
-              disabled={linking}
-              onValueChange={(v) => {
-                setCode(v);
-                setLookup("");
-              }}
-            />
-            {lookup && previewed.isError && (
-              <span role="alert">
-                {previewed.error?.message ?? "Couldn’t load format."}
-              </span>
-            )}
-            {lookup && !previewed.isError && previewed.data && (
-              <FormatDetails browse={setBrowsing} pool={previewed.data} />
-            )}
-            {!existing && (
-              <span className={s.hint}>
-                Linking adds this format to your account and keeps it up to date
-                with the creator’s changes.
-              </span>
-            )}
-          </div>
+          <TextField
+            label="Format code"
+            hideLabel
+            placeholder="Format code"
+            value={code}
+            autoFocus
+            autoComplete="off"
+            spellCheck={false}
+            disabled={linking}
+            error={linkError}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                void linkFormat();
+              }
+            }}
+            onValueChange={(v) => {
+              setCode(v);
+              setLinkError("");
+            }}
+          />
         </Dialog>
-      )}
-      {browsing && (
-        <Browse pool={browsing} close={() => setBrowsing(undefined)} />
       )}
     </ObjectShelfLayout>
   );
 }
 
 function Editor({
+  remove,
   formats,
   initial,
   close,
@@ -723,6 +618,7 @@ function Editor({
 }: {
   formats: readonly Choice[];
 
+  remove: (() => void) | undefined;
   initial: Partial<Pool>;
   close: () => void;
   saved: (pool: Pool) => void;
@@ -807,9 +703,9 @@ function Editor({
           <ActionButton
             treatment="compact-form"
             disabled={busy}
-            onClick={close}
+            onClick={remove ?? close}
           >
-            Cancel
+            {remove ? "Remove format" : "Cancel"}
           </ActionButton>
           {names.length > 0 && tab !== "cards" && (
             <ActionButton onClick={() => setTab("cards")}>
