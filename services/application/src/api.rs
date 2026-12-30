@@ -1679,17 +1679,15 @@ fn router_with_state(state: ApiState) -> Router {
                         method == Method::GET && path == "/v1/formats/crucible";
                     let is_public_custom_format =
                         method == Method::GET && path.starts_with("/v1/formats/custom/");
-                    let is_private = path != "/health"
-                        && !is_public_format_manifest
-                        && !is_public_custom_format;
+                    let is_private =
+                        path != "/health" && !is_public_format_manifest && !is_public_custom_format;
                     let started = Instant::now();
                     if path != "/health"
                         && let Some(ip) = client_ip_key(&request, limiter.proxy_trust)
                     {
                         let tier = if is_public_format_manifest {
                             RateLimitTier::PublicFormatManifest
-                        } else if is_public_custom_format
-                            || path == "/v1/account/deletion/observe"
+                        } else if is_public_custom_format || path == "/v1/account/deletion/observe"
                         {
                             RateLimitTier::UnauthSensitive
                         } else {

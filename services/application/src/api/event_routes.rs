@@ -228,9 +228,11 @@ pub(super) async fn public_format(
             let Ok(backend_cfg) = config.backend_config() else {
                 return unavailable();
             };
-            let Ok(client) =
-                BackendClient::new(backend_cfg, "spellwake-public-format", Duration::from_secs(10))
-            else {
+            let Ok(client) = BackendClient::new(
+                backend_cfg,
+                "spellwake-public-format",
+                Duration::from_secs(10),
+            ) else {
                 return unavailable();
             };
             let result: Result<Value, _> = client.rpc(
