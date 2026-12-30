@@ -29,7 +29,12 @@ import {
   usePoolQuery,
   type Pool,
 } from "./pool-data";
-import { useSetShowcaseArt } from "../packs/pack-assets";
+import { type FanSlot, resolveFanSlots } from "./fan-slots";
+import {
+  resolveFormatShowcaseCard,
+  resolveFormatShowcaseSet,
+  useSetShowcaseArt,
+} from "../packs/pack-assets";
 import { useAllSets } from "../../market/connected-supply";
 import { FormatSelector } from "../../components/FormatSelector";
 import { type SelectOption } from "@spellwake/ui";
@@ -47,18 +52,47 @@ function useSets() {
     ) ?? [];
   return { ...catalog, data: { sets } };
 }
-function SetArt({ code, className }: { code: string; className: string }) {
+function SlotArt({ slot, className }: { slot: FanSlot; className: string }) {
   const catalog = useAllSets();
-  const keyArt = catalog.data?.pages
-    .find((page) => page.items.some((set) => set.code?.toUpperCase() === code))
-    ?.items.find((set) => set.code?.toUpperCase() === code)?.keyArtUrl;
   const [failed, setFailed] = useState("");
-  const primary = keyArt && keyArt !== failed ? keyArt : null;
-  const showcase = useSetShowcaseArt(
-    code,
-    !!code && !primary && !catalog.isPending && !catalog.hasNextPage,
-  );
-  const url = primary ?? showcase.artUrl;
+  const setCode =
+    slot.kind === "set"
+      ? slot.code
+      : resolveFormatShowcaseSet(slot.baseName) ?? "";
+  const formatPrimary =
+    slot.kind === "format"
+      ? resolveFormatShowcaseCard(slot.baseName).artUrl
+      : null;
+  const catalogKeyArt =
+    slot.kind === "set"
+      ? (catalog.data?.pages
+          .find((page) =>
+            page.items.some((set) => set.code?.toUpperCase() === slot.code),
+          )
+          ?.items.find((set) => set.code?.toUpperCase() === slot.code)
+          ?.keyArtUrl ?? null)
+      : null;
+  const primary =
+    slot.artIndex === 0
+      ? (slot.kind === "format" ? formatPrimary : catalogKeyArt)
+      : null;
+  const usablePrimary = primary && primary !== failed ? primary : null;
+  const needsShowcase =
+    !!setCode &&
+    (slot.artIndex > 0 ||
+      (!usablePrimary &&
+        (slot.kind === "format" ||
+          (!catalog.isPending && !catalog.hasNextPage))));
+  const showcase = useSetShowcaseArt(setCode, needsShowcase);
+  const centerArt =
+    slot.kind === "format"
+      ? (formatPrimary ?? showcase.artUrls[0] ?? showcase.artUrl)
+      : (catalogKeyArt ?? showcase.artUrls[0] ?? showcase.artUrl);
+  const distinctExtras = showcase.artUrls.filter((u) => u && u !== centerArt);
+  const url =
+    slot.artIndex === 0
+      ? (usablePrimary ?? showcase.artUrls[0] ?? showcase.artUrl)
+      : (distinctExtras[slot.artIndex - 1] ?? null);
   return url && url !== failed ? (
     <img
       className={className}
@@ -82,35 +116,32 @@ function Portrait({
   count: number | undefined;
   children: React.ReactNode;
 }) {
-  const codes = rules.sets.length ? rules.sets.slice(-3) : [""];
+  const slots = resolveFanSlots(rules);
+  const centerSlot = slots[1];
 
   return (
     <span className={tile ? s.tileArt : s.portrait}>
-      {!tile && <SetArt code={codes.at(-1) ?? ""} className={s.sky} />}
+      {!tile && <SlotArt slot={centerSlot} className={s.sky} />}
       <span className={s.fan} aria-hidden="true">
-        {codes.map((code, i) => {
-          const n = i - (codes.length - 1) / 2;
-          return (
-            <span
-              key={code}
-              className={s.card}
-              style={{
-                zIndex: 3 - Math.ceil(Math.abs(n)),
-                transform: `translate(${n * 62}%,${Math.abs(n) * 9}%) rotate(${n * 14}deg)`,
-              }}
-            >
-              <SetArt code={code} className={s.crop} />
+        {slots.map((slot) => (
+          <span
+            key={slot.position}
+            className={s.card}
+            data-slot={slot.position}
+            data-muted={slot.muted ? "true" : undefined}
+          >
+            <SlotArt slot={slot} className={s.crop} />
+            {slot.showSeal && (
               <span className={s.seal}>
-                {code ? (
-                  <SetBadge setCode={code} />
+                {slot.kind === "set" ? (
+                  <SetBadge setCode={slot.code} />
                 ) : (
                   <img alt="" src={import.meta.env.BASE_URL + "logo.svg"} />
                 )}
               </span>
-              {n === 0 && <span className={s.cardCode}>{code || "✦"}</span>}
-            </span>
-          );
-        })}
+            )}
+          </span>
+        ))}
       </span>
       {!tile && (
         <span className={s.caption}>

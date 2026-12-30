@@ -1,6 +1,12 @@
 import { dividerTokens } from "@spellwake/ui/dividers";
 import { globalStyle, style } from "@vanilla-extract/css";
 import { controlTokens as t } from "@spellwake/ui/tokens";
+import {
+  controlMotion,
+  cssEase,
+  motionLanguage,
+  standardMotion,
+} from "@spellwake/ui/motion";
 export const stack = style({
   display: "grid",
   gap: 16,
@@ -99,6 +105,9 @@ globalStyle(`${portrait}::after`, {
   background:
     "linear-gradient(to top,#0c1017 0%,#0c1017dd 22%,#0c101733 75%),radial-gradient(ellipse,transparent,#080a1099)",
 });
+const fanTransition = `${motionLanguage.duration.marker}s ${cssEase(motionLanguage.ease.arrive)}`;
+const pressTransition = `${controlMotion.feedback}s ${cssEase(motionLanguage.ease.arrive)}`;
+
 export const fan = style({
   position: "relative",
   width: "35%",
@@ -107,7 +116,12 @@ export const fan = style({
   display: "grid",
   placeItems: "center",
   margin: "30px auto 44px",
-  "@media": { [phone]: { width: 75, margin: "16px auto 25px" } },
+  "@media": {
+    [phone]: { width: 75, margin: "16px auto 25px" },
+    [standardMotion]: {
+      transition: `transform ${pressTransition}`,
+    },
+  },
 });
 export const card = style({
   position: "absolute",
@@ -119,13 +133,33 @@ export const card = style({
   borderRadius: "7% / 5%",
   boxShadow:
     "0 0 0 1px #ceae7777, 0 10px 22px #0009, inset 0 0 0 1px #e3c78aaa",
-  backgroundColor: "#222",
+  background:
+    "radial-gradient(ellipse at 50% 28%, #262c3a 0%, #121620 70%, #090b10 100%)",
   overflow: "hidden",
   display: "grid",
   placeItems: "center",
+  selectors: {
+    '&[data-slot="left"]': {
+      zIndex: 2,
+      transform: "translate(-58%, 8%) rotate(-13deg)",
+      filter: "brightness(0.9)",
+    },
+    '&[data-slot="center"]': {
+      zIndex: 3,
+      transform: "translate(0%, 0%) rotate(0deg)",
+    },
+    '&[data-slot="right"]': {
+      zIndex: 2,
+      transform: "translate(58%, 8%) rotate(13deg)",
+      filter: "brightness(0.9)",
+    },
+    '&[data-muted="true"]': {
+      filter: "brightness(0.74) saturate(0.84)",
+    },
+  },
   "@media": {
-    "(prefers-reduced-motion: no-preference)": {
-      transition: "transform 240ms ease-out",
+    [standardMotion]: {
+      transition: `transform ${fanTransition}, box-shadow ${fanTransition}, filter ${fanTransition}`,
     },
   },
 });
@@ -142,7 +176,7 @@ globalStyle(`${card}::before`, {
 export const seal = style({
   position: "relative",
   width: "29%",
-  top: "21%",
+  top: "24%",
   aspectRatio: "1",
   display: "grid",
   placeItems: "center",
@@ -158,14 +192,6 @@ globalStyle(`${seal} img`, {
   filter: "brightness(0) invert(.89) sepia(.45)",
 });
 globalStyle(`${seal} > span`, { width: "100%", height: "100%" });
-export const cardCode = style({
-  position: "absolute",
-  bottom: "7%",
-  font: `600 12px ${t.font.display}`,
-  letterSpacing: 2,
-  color: "#fbe5b5",
-  "@media": { [phone]: { fontSize: 9 } },
-});
 export const caption = style({
   width: "90%",
   textAlign: "center",
@@ -325,18 +351,72 @@ export const tileButton = style({
   ":focus-visible": { outline: "2px solid " + t.color.focus },
 });
 export const tileArt = style({
+  position: "relative",
+  isolation: "isolate",
   display: "grid",
   placeItems: "center",
   width: "100%",
   paddingBlock: 12,
 });
+globalStyle(`${tileArt}::before`, {
+  content: '""',
+  position: "absolute",
+  inset: "4% 6% 2%",
+  borderRadius: "50%",
+  background:
+    "radial-gradient(ellipse at 50% 58%, rgba(226, 194, 134, 0.30) 0%, rgba(215, 183, 124, 0.08) 46%, transparent 72%)",
+  opacity: 0.22,
+  pointerEvents: "none",
+  zIndex: 0,
+  "@media": {
+    [standardMotion]: {
+      transition: `opacity ${fanTransition}, transform ${fanTransition}`,
+    },
+  },
+});
 globalStyle(`${tileArt} ${fan}`, {
   width: "40%",
   maxWidth: 132,
-  transition: "transform 180ms ease",
+  zIndex: 1,
 });
-globalStyle(`${tileButton}:is(:hover,:focus-visible) ${fan}`, {
-  transform: "translateY(-5px)",
+globalStyle(`${tileButton}:is(:hover,:focus-visible) ${tileArt}::before`, {
+  opacity: 0.92,
+  transform: "scale(1.06)",
+});
+globalStyle(
+  `${tileButton}:is(:hover,:focus-visible) ${card}[data-slot="left"]`,
+  {
+    transform: "translate(-74%, 5%) rotate(-18deg)",
+    boxShadow:
+      "0 0 0 1px #e0c18899, 0 14px 26px #000b, inset 0 0 0 1px #ebd39ccc",
+    filter: "brightness(1)",
+  },
+);
+globalStyle(
+  `${tileButton}:is(:hover,:focus-visible) ${card}[data-slot="center"]`,
+  {
+    transform: "translate(0%, -10%) scale(1.045)",
+    boxShadow:
+      "0 0 0 1px #f0d295cc, 0 18px 34px #000c, inset 0 0 0 1px #f8e2b2dd",
+  },
+);
+globalStyle(
+  `${tileButton}:is(:hover,:focus-visible) ${card}[data-slot="right"]`,
+  {
+    transform: "translate(74%, 5%) rotate(18deg)",
+    boxShadow:
+      "0 0 0 1px #e0c18899, 0 14px 26px #000b, inset 0 0 0 1px #ebd39ccc",
+    filter: "brightness(1)",
+  },
+);
+globalStyle(
+  `${tileButton}:is(:hover,:focus-visible) ${card}[data-muted="true"]`,
+  {
+    filter: "brightness(0.9) saturate(0.94)",
+  },
+);
+globalStyle(`${tileButton}:active ${fan}`, {
+  transform: "scale(0.985)",
 });
 const narrowHeader = "(max-width: 600px)";
 export const formatCode = style({
