@@ -29,6 +29,7 @@ import type {
   MessageReactionSummary,
 } from "@spellwake/application-contracts";
 import { useAccount } from "../../auth/AccountProvider";
+import { EmblemLoader } from "../../components/shell/EmblemLoader";
 import { usePageTitle } from "../../atoms/page-title";
 import { eventDetailInterval } from "./lobby-countdown";
 import { ownerBearer, useDeckLibrary } from "../../data/account";
@@ -544,7 +545,7 @@ export function TournamentHubPage(): ReactElement {
             }
           />
         ) : (
-          <EmptyState title="Loading tournament…" />
+          <EmblemLoader label="Loading tournament" />
         )}
       </StageEmpty>
     );

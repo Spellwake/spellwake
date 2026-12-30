@@ -23,6 +23,7 @@ import {
 } from "@spellwake/ui";
 import type { EventPlayMode } from "@spellwake/application-contracts";
 import { StageEmpty } from "../../components/StageEmpty";
+import { EmblemLoader } from "../../components/shell/EmblemLoader";
 import { InspectorStage, stageStyles } from "../../components/stage";
 import { COIN_ICON_SRC } from "../../lib/coin-asset";
 import { useShellLayout } from "../../lib/display-scale";
@@ -729,6 +730,7 @@ export function TablesBrowserPage({
             label="Search tables"
             hideLabel
             type="search"
+            treatment="compact-form"
             placeholder="Search tables, hosts, formats…"
             value={query.q}
             onValueChange={(value) => void setQuery({ q: value })}
@@ -917,20 +919,22 @@ export function TablesBrowserPage({
               </InspectorStage>
             )}
           </>
+        ) : loading ? (
+          <StageEmpty>
+            <EmblemLoader label="Loading tables" />
+          </StageEmpty>
         ) : (
           <StageEmpty>
             <EmptyState
               illustration="tables"
               title={
-                loading
-                  ? "Loading tables…"
-                  : loadError
-                    ? "Couldn’t load tables"
-                    : hasActiveFilter
-                      ? "No matching tables"
-                      : "No open tables yet"
+                loadError
+                  ? "Couldn’t load tables"
+                  : hasActiveFilter
+                    ? "No matching tables"
+                    : "No open tables yet"
               }
-              {...(!loading && loadError && onRetryLoad
+              {...(loadError && onRetryLoad
                 ? {
                     action: (
                       <ActionButton
@@ -942,7 +946,7 @@ export function TablesBrowserPage({
                       </ActionButton>
                     ),
                   }
-                : !loading && !loadError && !hostDisabled
+                : !loadError && !hostDisabled
                   ? {
                       action: (
                         <ActionButton

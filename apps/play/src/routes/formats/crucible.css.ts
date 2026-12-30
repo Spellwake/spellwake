@@ -573,8 +573,6 @@ export const cardDialog = style({
   selectors: {
     ':root[data-shell="wide"] &': {
       width: "min(860px, 92vw)",
-      // The native dialog already inherits the page's desktop scale.
-      zoom: 1.14,
     },
     ':root[data-shell="compact"] &[data-presentation="drawer"]': {
       width: "100%",
@@ -584,13 +582,15 @@ export const cardDialog = style({
 });
 globalStyle(`${cardDialog} [data-dialog-body]`, { overflowY: "auto" });
 globalStyle(`${cardDialog} [data-card-face]`, {
-  width: "auto",
-  maxWidth: "100%",
-  height: "126%",
+  width: "min(290px, 100%)",
+  maxHeight: "430px",
+  height: "auto",
   cursor: "grab",
 });
 globalStyle(`:root[data-shell="compact"] ${cardDialog} [data-card-face]`, {
-  height: "108%",
+  width: "min(210px, 100%)",
+  maxHeight: "300px",
+  height: "auto",
 });
 export const review = style({
   display: "flex",

@@ -1,6 +1,7 @@
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { ObjectShelfLayout, ShelfTile } from "../../components/stage";
 import { StageEmpty } from "../../components/StageEmpty";
+import { EmblemLoader } from "../../components/shell/EmblemLoader";
 import { useDeckFormats } from "../../data/deck-commands";
 import { filterFormatsByScope } from "../../data/formats";
 import { CopyField } from "../../components/CopyField";
@@ -12,14 +13,18 @@ import {
   ActionButton,
   EmptyState,
   SelectMenu,
+  SplitStageDialog,
   TabBar,
   Dialog,
   SettingSwitch,
   TextField,
   toast,
+  useAllowsControlMotion,
 } from "@spellwake/ui";
+import { AnimatePresence, motion } from "motion/react";
 import {
   ArrowUpRightFromSquare,
+  ChevronDown,
   Plus,
   Check,
   Globe,
@@ -66,9 +71,8 @@ function useSets() {
     ) ?? [];
   return { ...catalog, data: { sets } };
 }
-export function SlotArt({ slot, className }: { slot: FanSlot; className: string }) {
+function useSlotArtUrl(slot: FanSlot): string | null {
   const catalog = useAllSets();
-  const [failed, setFailed] = useState("");
   const setCode =
     slot.kind === "set"
       ? slot.code
@@ -90,11 +94,10 @@ export function SlotArt({ slot, className }: { slot: FanSlot; className: string 
     slot.artIndex === 0
       ? (slot.kind === "format" ? formatPrimary : catalogKeyArt)
       : null;
-  const usablePrimary = primary && primary !== failed ? primary : null;
   const needsShowcase =
     !!setCode &&
     (slot.artIndex > 0 ||
-      (!usablePrimary &&
+      (!primary &&
         (slot.kind === "format" ||
           (!catalog.isFetching && !catalog.hasNextPage))));
   const showcase = useSetShowcaseArt(setCode, needsShowcase);
@@ -103,10 +106,14 @@ export function SlotArt({ slot, className }: { slot: FanSlot; className: string 
       ? (formatPrimary ?? showcase.artUrls[0] ?? showcase.artUrl)
       : (catalogKeyArt ?? showcase.artUrls[0] ?? showcase.artUrl);
   const distinctExtras = showcase.artUrls.filter((u) => u && u !== centerArt);
-  const url =
-    slot.artIndex === 0
-      ? (usablePrimary ?? showcase.artUrls[0] ?? showcase.artUrl)
-      : (distinctExtras[slot.artIndex - 1] ?? null);
+  return slot.artIndex === 0
+    ? (primary ?? showcase.artUrls[0] ?? showcase.artUrl)
+    : (distinctExtras[slot.artIndex - 1] ?? null);
+}
+
+export function SlotArt({ slot, className }: { slot: FanSlot; className: string }) {
+  const [failed, setFailed] = useState("");
+  const url = useSlotArtUrl(slot);
   return url && url !== failed ? (
     <img
       className={className}
@@ -229,10 +236,68 @@ function FormatLinksRow({
       )}
       {code && onOpenApi && (
         <button type="button" className={s.portraitLink} onClick={onOpenApi}>
-          API
+          Public API
         </button>
       )}
     </>
+  );
+}
+
+function AnimatedDisclosure({
+  label,
+  children,
+}: {
+  label: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const animate = useAllowsControlMotion();
+  const rootRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const timer = window.setTimeout(() => {
+      rootRef.current?.scrollIntoView({
+        block: "nearest",
+        behavior: animate ? "smooth" : "auto",
+      });
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [open, animate]);
+  return (
+    <div ref={rootRef} className={s.disclosure}>
+      <button
+        type="button"
+        className={s.disclosureTrigger}
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <span>{label}</span>
+        <ChevronDown
+          size={14}
+          className={s.disclosureChevron}
+          data-open={open ? "true" : undefined}
+          aria-hidden="true"
+        />
+      </button>
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.div
+            key="body"
+            initial={animate ? { height: 0, opacity: 0 } : false}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={animate ? { height: 0, opacity: 0 } : { opacity: 0 }}
+            transition={
+              animate
+                ? { duration: 0.2, ease: [0.22, 0.8, 0.24, 1] }
+                : { duration: 0 }
+            }
+            className={s.disclosureBody}
+          >
+            {children}
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
   );
 }
 
@@ -292,16 +357,15 @@ function Summary({ pool }: { pool: Pool }) {
             {typeof value === "string" ? (
               value
             ) : long ? (
-              <details>
-                <summary className={s.expand}>
-                  {value.length} {key === "Sets" ? "sets" : "cards"}
-                </summary>
+              <AnimatedDisclosure
+                label={`${value.length} ${key === "Sets" ? "sets" : "cards"}`}
+              >
                 <div className={s.longList}>
                   {value.map((v) => (
                     <div key={v}>{v}</div>
                   ))}
                 </div>
-              </details>
+              </AnimatedDisclosure>
             ) : (
               value.join(", ")
             )}
@@ -319,10 +383,14 @@ function Summary({ pool }: { pool: Pool }) {
                 : ""}
             </span>
           ) : (
-            <details>
-              <summary className={s.expand}>
-                v{history[0]!.version} · {history.length} versions
-              </summary>
+            <AnimatedDisclosure
+              label={
+                <>
+                  <span className={s.historyPill}>v{history[0]!.version}</span>
+                  <span>{history.length} versions</span>
+                </>
+              }
+            >
               <div className={s.historyList}>
                 {history.map((rev) => {
                   const prev = byVersion.get(rev.version - 1);
@@ -344,11 +412,71 @@ function Summary({ pool }: { pool: Pool }) {
                   );
                 })}
               </div>
-            </details>
+            </AnimatedDisclosure>
           )}
         </div>
       )}
     </div>
+  );
+}
+
+function FormatDetailsDialog({
+  pool,
+  onClose,
+  onUnlink,
+  onOpenApi,
+}: {
+  pool: Pool;
+  onClose: () => void;
+  onUnlink: () => void;
+  onOpenApi: () => void;
+}) {
+  const centerSlot = resolveFanSlots(pool.rules)[1];
+  const backdropArtUrl = useSlotArtUrl(centerSlot);
+  return (
+    <SplitStageDialog
+      open
+      title={pool.name}
+      backdropArtUrl={backdropArtUrl}
+      className={s.detailsSplitDialog}
+      onClose={onClose}
+      showcase={
+        <div className={s.stageShowcase}>
+          <FormatFan rules={pool.rules} />
+          <div className={s.stageCaption}>
+            <span className={s.detailName}>{pool.name}</span>
+            <span className={s.count}>
+              {pool.count.toLocaleString()} cards <span>·</span>{" "}
+              {pool.rules.sets.length
+                ? `${pool.rules.sets.length} ${pool.rules.sets.length === 1 ? "set" : "sets"}`
+                : "All sets"}
+            </span>
+            <span className={s.portraitLinks}>
+              <FormatLinksRow
+                rules={pool.rules}
+                code={pool.code}
+                onOpenApi={onOpenApi}
+              />
+            </span>
+          </div>
+        </div>
+      }
+    >
+      <div className={s.stagePane}>
+        <div className={s.stageHeader}>
+          <h2 className={s.stageTitle}>Format details</h2>
+          <FormatCode code={pool.code} />
+        </div>
+        <div className={s.stageBody}>
+          <Summary pool={pool} />
+        </div>
+        <div className={s.stageFooter}>
+          <ActionButton treatment="compact-form" onClick={onUnlink}>
+            Unlink format
+          </ActionButton>
+        </div>
+      </div>
+    </SplitStageDialog>
   );
 }
 function FormatCode({ code }: { code: string }) {
@@ -630,7 +758,7 @@ export function FormatsPage() {
               }
             />
           ) : library.isPending ? (
-            <span role="status">Loading formats…</span>
+            <EmblemLoader label="Loading formats" />
           ) : (
             <EmptyState
               title={
@@ -666,41 +794,12 @@ export function FormatsPage() {
       }
     >
       {dialog === "view" && saved && (
-        <Dialog
-          open
-          title="Format details"
-          headerEnd={<FormatCode code={saved.code} />}
-          className={s.dialog}
-          size="wide"
+        <FormatDetailsDialog
+          pool={saved}
           onClose={() => setDialog(null)}
-          actions={
-            <ActionButton
-              treatment="compact-form"
-              onClick={() => setConfirming(true)}
-            >
-              Unlink format
-            </ActionButton>
-          }
-        >
-          <div className={s.split}>
-            <Portrait
-              rules={saved.rules}
-              count={saved.count}
-              links={
-                <FormatLinksRow
-                  rules={saved.rules}
-                  code={saved.code}
-                  onOpenApi={() => setApiPool(saved)}
-                />
-              }
-            >
-              <span className={s.detailName}>{saved.name}</span>
-            </Portrait>
-            <div className={s.overview}>
-              <Summary pool={saved} />
-            </div>
-          </div>
-        </Dialog>
+          onUnlink={() => setConfirming(true)}
+          onOpenApi={() => setApiPool(saved)}
+        />
       )}
       {(dialog === "create" || (dialog === "edit" && saved?.owned)) && (
         <Editor

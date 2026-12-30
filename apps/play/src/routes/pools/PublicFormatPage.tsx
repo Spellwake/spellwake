@@ -3,6 +3,7 @@ import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ActionButton, EmptyState, SelectMenu } from "@spellwake/ui";
 import { ArrowUpRightFromSquare } from "@spellwake/ui/icons";
 import { HeaderFrame, DestinationNav } from "../../components/shell/AppHeader";
+import { EmblemLoader } from "../../components/shell/EmblemLoader";
 import { CopyField } from "../../components/CopyField";
 import { SetBadge } from "../../components/SetBadge";
 import { formatPageTitle } from "../page-title";
@@ -265,7 +266,7 @@ export function PublicFormatPage() {
       <div className={s.scroll}>
         {lookup.isPending ? (
           <div className={s.centerState}>
-            <span role="status">Loading format…</span>
+            <EmblemLoader label="Loading format" />
           </div>
         ) : lookup.notFound || !format ? (
           <div className={s.centerState}>

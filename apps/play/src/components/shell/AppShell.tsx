@@ -1,5 +1,14 @@
 import { DECK_BOX_MODEL_URL } from "../../lib/deck-box-model";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactElement,
+} from "react";
 import { useAtomValue } from "jotai";
 import { preloadCubeBoxAssets, preloadDeckBoxAssets } from "@spellwake/deck-box";
 import { OverlayPresentation, toast } from "@spellwake/ui";
@@ -49,8 +58,20 @@ import { Backdrop } from "./Backdrop";
 import { CompactNavigation, CompactSections } from "./CompactNavigation";
 import { SectionRail } from "./SectionRail";
 import { useShellNotifications } from "./use-shell-notifications";
-import { useActiveSystemEvent } from "./use-active-system-event";
+import {
+  useActiveSystemEvent,
+  type ActiveSystemEventSummary,
+} from "./use-active-system-event";
 import { SystemAnnouncements } from "./SystemAnnouncements";
+import { loadWithRetry } from "../../routes/route-preload";
+
+const LazySystemEventJoinOverlay = lazy(
+  loadWithRetry(() =>
+    import("./SystemEventJoinOverlay").then((m) => ({
+      default: m.SystemEventJoinOverlay,
+    })),
+  ),
+);
 import { useGlobalGamepad } from "./use-global-gamepad";
 import { useClientMusic } from "../../audio/use-client-music";
 import * as s from "./shell.css";
@@ -123,6 +144,18 @@ export function AppShell(): ReactElement {
     !isEntering && !isRestricted,
   );
   const activeSystemEvent = useActiveSystemEvent(hasChrome);
+  const [joiningSystemEvent, setJoiningSystemEvent] =
+    useState<ActiveSystemEventSummary | null>(null);
+  const onJoinSystemEvent = useCallback(
+    (event: ActiveSystemEventSummary) => {
+      if (event.table?.isMember) {
+        void navigate(`/events/${event.id}`);
+        return;
+      }
+      setJoiningSystemEvent(event);
+    },
+    [navigate],
+  );
   const destination = destinationFor(location.pathname);
   const pageTitleOverride = useAtomValue(pageTitleOverrideAtom);
   useEffect(() => {
@@ -237,6 +270,7 @@ export function AppShell(): ReactElement {
                     shellNotifications.destinationNotifications
                   }
                   activeSystemEvent={activeSystemEvent}
+                  onJoinSystemEvent={onJoinSystemEvent}
                   onSignOut={onSignOut}
                   hasDestinations={!isCompact}
                 >
@@ -314,6 +348,14 @@ export function AppShell(): ReactElement {
             )}
             {hasChrome && destination && !isMessagesOpen && (
               <SystemAnnouncements />
+            )}
+            {joiningSystemEvent && (
+              <Suspense fallback={null}>
+                <LazySystemEventJoinOverlay
+                  event={joiningSystemEvent}
+                  onClose={() => setJoiningSystemEvent(null)}
+                />
+              </Suspense>
             )}
           </div>
         </OverlayPresentation>

@@ -15,14 +15,18 @@ import { SetBadge } from "../../components/SetBadge";
 import { COIN_ICON_SRC } from "../../lib/coin-asset";
 import { SealedProductStill } from "../packs/SealedProductStill";
 import type { LimitedPackOption } from "./HostTableDialog";
-import { PrizeSummaryInline } from "./PrizeBreakdown";
+import { CoinPayoutRowsView } from "./PrizeBreakdown";
 import {
   cardSourceLabel,
+  computeCoinPayoutRows,
+  effectivePrizePoolSeats,
   limitedOwnershipLabel,
+  resolveTablePayoutModel,
   totalEntryCoins,
   totalPrizePoolCoins,
   type TableSummary,
 } from "./tables-types";
+import * as prizeCss from "./prize-breakdown.css";
 import * as tl from "./table-lobby.css";
 import * as s from "./join-table-dialog.css";
 
@@ -203,14 +207,18 @@ export function JoinTableDialog({
       ? limitedOwnershipLabel(table.limitedOwnership)
       : null;
 
+  const kindLabel = table
+    ? isConstructed
+      ? (displayFormat ?? "Constructed")
+      : cardSourceLabel(table.cardSource)
+    : null;
   const metaParts: string[] = [];
   if (table) {
-    metaParts.push(table.title);
-    const kindLabel = isConstructed
-      ? (displayFormat ?? "Constructed")
-      : cardSourceLabel(table.cardSource);
-    if (kindLabel.toLowerCase() !== table.title.toLowerCase()) {
+    if (kindLabel && kindLabel.toLowerCase() !== table.title.toLowerCase()) {
       metaParts.push(kindLabel);
+    }
+    if (table.commanderBracket !== null) {
+      metaParts.push(`Bracket ${table.commanderBracket}`);
     }
     metaParts.push(`${table.filledSeats}/${table.targetSeats} seats`);
     if (ownership) metaParts.push(ownership);
@@ -231,10 +239,74 @@ export function JoinTableDialog({
   );
   const modelKind = resolveSealedModelKind(productLine, resolvedPackName);
 
-  const hasPrizes =
-    table !== null &&
-    (totalPrizePoolCoins(table) > 0 || (table.prizeSlotCount ?? 0) > 0);
-  const showEntry = showPackSubsidy || baseTotalCoins === 0;
+  const prizePoolCoins = table ? totalPrizePoolCoins(table) : 0;
+  const prizeSlotCount = table?.prizeSlotCount ?? 0;
+  const payoutModel = table ? resolveTablePayoutModel(table) : "swiss_place";
+  const payoutSeats = table ? effectivePrizePoolSeats(table) : 2;
+  const isSystemFlight = Boolean(table && table.origin !== "player");
+  const isVariableSystemSwiss = isSystemFlight && payoutModel === "swiss_place";
+  const coinRows = useMemo(
+    () =>
+      table && prizePoolCoins > 0
+        ? computeCoinPayoutRows({
+            prizePoolCoins,
+            targetSeats: payoutSeats,
+            payoutModel,
+            groupTiedRanks: true,
+          })
+        : [],
+    [table, prizePoolCoins, payoutSeats, payoutModel],
+  );
+  const hasPrizes = coinRows.length > 0 || prizeSlotCount > 0;
+  const houseBonus = table?.systemHouseBonusCoins ?? 0;
+  const prizeHeaderMeta =
+    prizePoolCoins <= 0
+      ? prizeSlotCount > 0
+        ? `${prizeSlotCount} ${prizeSlotCount === 1 ? "prize" : "prizes"}`
+        : null
+      : isVariableSystemSwiss
+        ? houseBonus > 0
+          ? (
+              <>
+                <span>{payoutSeats} players · +</span>
+                <img
+                  src={COIN_ICON_SRC}
+                  alt="Coins"
+                  className={prizeCss.prizeMetaCoinIcon}
+                />
+                <span>{houseBonus.toLocaleString()} / player</span>
+              </>
+            )
+          : (
+              <span>{payoutSeats} players</span>
+            )
+        : payoutModel === "record_pod" ||
+            payoutModel === "pod_winner" ||
+            payoutModel === "team_winner"
+          ? (
+              <span>{payoutSeats}-player pod</span>
+            )
+          : (
+              <>
+                <img
+                  src={COIN_ICON_SRC}
+                  alt="Coins"
+                  className={prizeCss.prizeMetaCoinIcon}
+                />
+                <span>{prizePoolCoins.toLocaleString()} pool</span>
+                {prizeSlotCount > 0 && (
+                  <span>
+                    · +{prizeSlotCount} {prizeSlotCount === 1 ? "prize" : "prizes"}
+                  </span>
+                )}
+              </>
+            );
+  const prizeFootnote =
+    prizePoolCoins > 0 && isVariableSystemSwiss
+      ? prizeSlotCount > 0
+        ? `Payouts scale as more players join · Plus ${prizeSlotCount} hosted ${prizeSlotCount === 1 ? "prize" : "prizes"}.`
+        : "Payouts scale as more players join."
+      : null;
 
   function handleConfirm() {
     if (!table || !canConfirm) return;
@@ -252,7 +324,7 @@ export function JoinTableDialog({
       open={table !== null}
       onClose={onClose}
       busy={joining}
-      title="Join Table"
+      title={table?.title || "Join Table"}
       className={s.dialog}
       actions={
         <div className={s.footerBar}>
@@ -272,7 +344,7 @@ export function JoinTableDialog({
                   )}
                 </div>
                 {insufficientCoins && coinBalance !== null && (
-                  <span className={s.dueLabel}>
+                  <span className={s.dueError}>
                     Not enough coins · {coinBalance.toLocaleString()} available
                   </span>
                 )}
@@ -311,86 +383,107 @@ export function JoinTableDialog({
     >
       {table && (
         <div className={s.body}>
-          <p className={s.subtitle}>{metaParts.join(" · ")}</p>
-          {(showEntry || hasPrizes) && (
-            <div className={s.summaryGroup}>
-              {showEntry && (
-                <div className={s.entrySummaryRow}>
-                  <span>Entry fee</span>
-                  <span className={tl.entryFeeValueGroup}>
-                    {baseTotalCoins > 0 ? (
-                      <CoinAmount
-                        amount={baseTotalCoins}
-                        iconSrc={COIN_ICON_SRC}
-                        className={tl.entryEstimateCoin}
-                      />
-                    ) : (
-                      <span className={s.freeLabel}>Free</span>
-                    )}
-                    {showPackSubsidy && (
-                      <span className={tl.entryBreakdownInline}>
-                        <span>(</span>
-                        {isMultiPack ? (
-                          multiPackLines.map((line, idx) => (
-                            <span
-                              key={line.sealedProductId}
-                              className={tl.entryBreakdownPart}
-                            >
-                              {idx > 0 && (
-                                <span className={tl.entryBreakdownOp}>+</span>
-                              )}
-                              <span>{line.requiredQty}</span>
-                              <X size={9} aria-hidden="true" />
-                              <span className={tl.entryBreakdownSetWrap}>
-                                <SetBadge
-                                  setCode={line.setCode}
-                                  setName={line.setName}
-                                  size="md"
-                                />
-                              </span>
-                            </span>
-                          ))
-                        ) : (
-                          <span className={tl.entryBreakdownPart}>
-                            <span>{requiredQty}</span>
-                            <X size={9} aria-hidden="true" />
-                            {resolvedSetCode ? (
-                              <span className={tl.entryBreakdownSetWrap}>
-                                <SetBadge
-                                  setCode={resolvedSetCode}
-                                  setName={
-                                    matchedPack?.setName ?? resolvedPackName
-                                  }
-                                  size="md"
-                                />
-                              </span>
-                            ) : (
-                              <span>packs</span>
-                            )}
-                          </span>
-                        )}
-                        {nonPackCoins > 0 && (
-                          <span className={tl.entryBreakdownPart}>
+          {metaParts.length > 0 && (
+            <p className={s.subtitle}>{metaParts.join(" · ")}</p>
+          )}
+          <dl className={s.summaryCard}>
+            <div className={s.summaryRow}>
+              <dt>Entry</dt>
+              <dd className={s.summaryVal}>
+                {baseTotalCoins > 0 ? (
+                  <CoinAmount
+                    amount={baseTotalCoins}
+                    iconSrc={COIN_ICON_SRC}
+                    className={tl.entryEstimateCoin}
+                  />
+                ) : (
+                  <span className={s.freeLabel}>Free</span>
+                )}
+                {showPackSubsidy && (
+                  <span className={tl.entryBreakdownInline}>
+                    <span>(</span>
+                    {isMultiPack ? (
+                      multiPackLines.map((line, idx) => (
+                        <span
+                          key={line.sealedProductId}
+                          className={tl.entryBreakdownPart}
+                        >
+                          {idx > 0 && (
                             <span className={tl.entryBreakdownOp}>+</span>
-                            <img
-                              src={COIN_ICON_SRC}
-                              alt="Spellwake coins"
-                              className={tl.entryBreakdownCoinIcon}
+                          )}
+                          <span>{line.requiredQty}</span>
+                          <X size={9} aria-hidden="true" />
+                          <span className={tl.entryBreakdownSetWrap}>
+                            <SetBadge
+                              setCode={line.setCode}
+                              setName={line.setName}
+                              size="md"
                             />
-                            <span>{nonPackCoins.toLocaleString()}</span>
                           </span>
+                        </span>
+                      ))
+                    ) : (
+                      <span className={tl.entryBreakdownPart}>
+                        <span>{requiredQty}</span>
+                        <X size={9} aria-hidden="true" />
+                        {resolvedSetCode ? (
+                          <span className={tl.entryBreakdownSetWrap}>
+                            <SetBadge
+                              setCode={resolvedSetCode}
+                              setName={matchedPack?.setName ?? resolvedPackName}
+                              size="md"
+                            />
+                          </span>
+                        ) : (
+                          <span>packs</span>
                         )}
-                        <span>)</span>
                       </span>
                     )}
+                    {nonPackCoins > 0 && (
+                      <span className={tl.entryBreakdownPart}>
+                        <span className={tl.entryBreakdownOp}>+</span>
+                        <img
+                          src={COIN_ICON_SRC}
+                          alt="Spellwake coins"
+                          className={tl.entryBreakdownCoinIcon}
+                        />
+                        <span>{nonPackCoins.toLocaleString()}</span>
+                      </span>
+                    )}
+                    <span>)</span>
                   </span>
-                </div>
-              )}
-              {hasPrizes && (
-                <div className={s.entrySummaryRow}>
-                  <span>Prizes</span>
-                  <PrizeSummaryInline table={table} />
-                </div>
+                )}
+              </dd>
+            </div>
+            {ownership && (
+              <div className={s.summaryRow}>
+                <dt>Cards</dt>
+                <dd className={s.summaryVal}>{ownership}</dd>
+              </div>
+            )}
+          </dl>
+
+          {hasPrizes && (
+            <div className={s.prizeSection}>
+              <div className={prizeCss.prizeHeader}>
+                <span className={prizeCss.prizeTitle}>Prizes</span>
+                {prizeHeaderMeta && (
+                  <span className={prizeCss.prizeMeta}>{prizeHeaderMeta}</span>
+                )}
+              </div>
+              {coinRows.length > 0 ? (
+                <CoinPayoutRowsView
+                  rows={coinRows}
+                  showCoins
+                  showSharePercent={isVariableSystemSwiss}
+                  footnote={prizeFootnote}
+                />
+              ) : (
+                <p className={prizeCss.prizeFootnote}>
+                  {prizeSlotCount === 1
+                    ? "1 hosted prize awarded after the event."
+                    : `${prizeSlotCount} hosted prizes awarded after the event.`}
+                </p>
               )}
             </div>
           )}

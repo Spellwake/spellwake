@@ -7,6 +7,7 @@ import {
   marketQueryOptions,
   type EconomyReadScope,
 } from "../data/economy-queries";
+import { fetchSupplyBallot } from "../market/connected-supply";
 
 const CHUNK_RETRY_DELAYS_MS = [300, 800, 1600] as const;
 
@@ -245,6 +246,17 @@ export function usePrefetchRoute(): (path: string) => void {
               throw new Error("Supply catalog unavailable.");
             }
             return result.data.pools;
+          },
+        });
+        void queryClient.prefetchQuery({
+          queryKey: ["supply-ballot", session.accountId, session.sessionId],
+          staleTime: 60_000,
+          queryFn: async ({ signal }) => {
+            const payload = await fetchSupplyBallot(services, session, signal);
+            if (!isCurrentSession(session)) {
+              throw new Error("Session changed during ballot prefetch.");
+            }
+            return payload;
           },
         });
       }

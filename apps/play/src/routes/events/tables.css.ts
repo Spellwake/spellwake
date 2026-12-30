@@ -13,7 +13,7 @@ const focus = {
 export const toolbar = style({
   display: "flex",
   alignItems: "center",
-  gap: "12px",
+  gap: "10px",
   flexWrap: "wrap",
   minHeight: "48px",
   selectors: {
@@ -22,12 +22,30 @@ export const toolbar = style({
 });
 
 export const searchField = style({
-  flex: "1 1 260px",
-  maxWidth: "420px",
-  minWidth: "200px",
+  flex: "1 1 280px",
+  maxWidth: "440px",
+  minWidth: "220px",
   selectors: {
     [phone]: { flex: "1 1 100%", maxWidth: "none" },
   },
+});
+globalStyle(`${searchField} > div > div`, {
+  height: "48px",
+  minHeight: "48px",
+  borderRadius: t.radius.md,
+  backgroundColor: t.glass.control,
+  backdropFilter: t.glass.blurControl,
+  WebkitBackdropFilter: t.glass.blurControl,
+  borderColor: t.glass.border,
+  boxShadow: "none",
+});
+globalStyle(`${searchField} input`, {
+  height: "100%",
+  border: 0,
+  backgroundColor: "transparent",
+  fontFamily: t.font.face,
+  fontSize: t.type.md,
+  boxShadow: "none",
 });
 
 export const filterSelect = style({

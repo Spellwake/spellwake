@@ -527,25 +527,102 @@ export const portraitLink = style({
   },
 });
 
+export const disclosure = style({
+  display: "grid",
+  minWidth: 0,
+});
+
+export const disclosureTrigger = style({
+  appearance: "none",
+  display: "inline-flex",
+  alignItems: "center",
+  gap: t.space.xs,
+  width: "fit-content",
+  padding: `3px ${t.space.sm}`,
+  marginLeft: `calc(-1 * ${t.space.sm})`,
+  border: "1px solid transparent",
+  borderRadius: t.radius.sm,
+  background: "transparent",
+  color: t.ink.goldBright,
+  font: `500 ${t.type.sm}/1.35 ${t.font.face}`,
+  cursor: "pointer",
+  "@media": {
+    [standardMotion]: {
+      transition: `background-color ${pressTransition}, border-color ${pressTransition}, color ${pressTransition}`,
+    },
+  },
+  ":hover": {
+    background: t.glass.control,
+    borderColor: t.glass.border,
+  },
+  ":focus-visible": {
+    outline: `2px solid ${t.color.focus}`,
+    outlineOffset: "2px",
+  },
+});
+
+globalStyle(`${disclosureTrigger} > span`, {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: t.space.xs,
+});
+
+export const disclosureChevron = style({
+  color: t.ink.muted,
+  flexShrink: 0,
+  "@media": {
+    [standardMotion]: {
+      transition: `transform ${fanTransition}, color ${pressTransition}`,
+    },
+  },
+  selectors: {
+    '&[data-open="true"]': {
+      transform: "rotate(180deg)",
+      color: t.ink.goldBright,
+    },
+  },
+});
+
+export const disclosureBody = style({
+  overflow: "hidden",
+});
+
+export const historyPill = style({
+  display: "inline-flex",
+  alignItems: "center",
+  padding: "1px 6px",
+  borderRadius: t.radius.pill,
+  background: t.status.warningFill,
+  color: t.ink.goldBright,
+  fontFamily: t.font.mono,
+  fontSize: t.type.xs,
+  fontWeight: 600,
+});
+
 export const historyList = style({
   display: "grid",
-  gap: t.space.sm,
+  gap: t.space.xs,
   marginTop: t.space.sm,
-  maxHeight: "180px",
+  paddingTop: t.space.xs,
+  maxHeight: "196px",
   overflowY: "auto",
   scrollbarWidth: "thin",
+  scrollbarColor: `${t.color.edge} transparent`,
 });
 
 export const historyEntry = style({
   display: "grid",
-  gap: "2px",
-  paddingLeft: t.space.sm,
-  borderLeft: `2px solid ${t.glass.border}`,
+  gap: "3px",
+  padding: `${t.space.xs} ${t.space.sm}`,
+  borderRadius: t.radius.sm,
+  background: t.glass.control,
+  border: `1px solid ${t.glass.border}`,
 });
 
 export const historyHead = style({
   display: "flex",
   alignItems: "center",
+  justifyContent: "space-between",
   gap: t.space.xs,
   fontSize: t.type.xs,
   color: t.ink.muted,
@@ -561,4 +638,84 @@ export const historyNote = style({
   fontSize: t.type.xs,
   color: t.ink.secondary,
   lineHeight: 1.4,
+});
+
+export const detailsSplitDialog = style({
+  selectors: {
+    ':root[data-shell="wide"] &': {
+      width: "min(860px, 92vw)",
+    },
+    ':root[data-shell="compact"] &[data-presentation="drawer"]': {
+      width: "100%",
+      marginInline: "auto",
+    },
+  },
+});
+
+export const stageShowcase = style({
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
+  justifyContent: "center",
+  width: "100%",
+  gap: t.space.sm,
+});
+
+globalStyle(`${stageShowcase} ${fan}`, {
+  width: "44%",
+  maxWidth: 132,
+  margin: "12px auto 26px",
+});
+
+export const stageCaption = style({
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
+  textAlign: "center",
+  width: "100%",
+  gap: "2px",
+});
+
+export const stagePane = style({
+  display: "flex",
+  flexDirection: "column",
+  height: "100%",
+  minHeight: 0,
+});
+
+export const stageHeader = style({
+  display: "flex",
+  flexDirection: "column",
+  gap: t.space.sm,
+  paddingRight: "36px",
+  paddingBottom: t.space.md,
+  borderBottom: "1px solid transparent",
+  borderImage: dividerTokens.cutX + " 1",
+});
+
+export const stageTitle = style({
+  margin: 0,
+  fontFamily: t.font.display,
+  fontSize: t.type.xl,
+  fontWeight: 500,
+  color: t.ink.primary,
+  lineHeight: 1.2,
+});
+
+export const stageBody = style({
+  flex: 1,
+  minHeight: 0,
+  overflowY: "auto",
+  paddingBlock: t.space.sm,
+  scrollbarWidth: "thin",
+  scrollbarColor: `${t.color.edge} transparent`,
+});
+
+export const stageFooter = style({
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "flex-end",
+  paddingTop: t.space.md,
+  borderTop: "1px solid transparent",
+  borderImage: dividerTokens.cutX + " 1",
 });
