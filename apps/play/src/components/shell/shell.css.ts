@@ -485,6 +485,7 @@ export const accountDot = style({
 
 /** Pill badge beside League for joining an active system event immediately. */
 export const liveEventBadge = style({
+  appearance: "none",
   position: "relative",
   overflow: "hidden",
   isolation: "isolate",
@@ -507,6 +508,7 @@ export const liveEventBadge = style({
   textDecoration: "none",
   whiteSpace: "nowrap",
   maxWidth: "280px",
+  cursor: "pointer",
   boxShadow: `inset 0 1px 0 rgba(255, 244, 218, 0.16), 0 0 14px ${shellTokens.glow}24`,
   transition:
     "border-color 180ms ease, background 180ms ease, box-shadow 180ms ease, transform 180ms ease",

@@ -11,6 +11,7 @@ import {
 
 } from "@spellwake/application-contracts";
 import { useAccount } from "../auth/AccountProvider";
+import type { ApplicationServices } from "../auth/services";
 import { ownerBearer, useAccountSummary } from "../data/account";
 import { journalIntentSchema, type JournalIntent } from "../data/economy-journal";
 import { useEconomyCommand } from "../data/economy-commands";
@@ -152,6 +153,103 @@ export function useAllSets() {
     }
   }, [hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage]);
   return read;
+}
+
+export type SupplyBallotPayload = {
+  seasonId: string;
+  seasonStartAt: string | null;
+  page: BallotPage;
+};
+
+export async function fetchSupplyBallot(
+  services: ApplicationServices,
+  session: Parameters<typeof ownerBearer>[1],
+  signal?: AbortSignal,
+): Promise<SupplyBallotPayload | null> {
+  const bearer = await ownerBearer(services, session);
+  const rawItems: Array<Record<string, unknown>> = [];
+  let seasonCursor: string | null = null;
+  for (let pageIndex = 0; pageIndex < 20; pageIndex++) {
+    const seasonsRes = await services.api.seasons(
+      bearer,
+      seasonCursor,
+      100,
+      signal,
+    );
+    if (seasonsRes.status !== "success") {
+      if (pageIndex === 0) return null;
+      throw new Error("seasons_page_read_failed");
+    }
+    const batch = Array.isArray(seasonsRes.data["items"])
+      ? (seasonsRes.data["items"] as Array<Record<string, unknown>>)
+      : [];
+    rawItems.push(...batch);
+    seasonCursor =
+      typeof seasonsRes.data["nextCursor"] === "string"
+        ? seasonsRes.data["nextCursor"]
+        : null;
+    if (!seasonCursor) break;
+  }
+
+  // Only show upcoming seasons whose drop hasn't landed yet; once a quarter starts,
+  // the banner disappears cleanly during the 1-week breather until the next ballot opens.
+  const nowMs = Date.now();
+  const candidates = rawItems
+    .filter(
+      (s) =>
+        typeof s["id"] === "string" &&
+        isUpcomingBallotSeason(
+          typeof s["startAt"] === "string" ? s["startAt"] : null,
+          nowMs,
+        ),
+    )
+    .sort((a, b) => {
+      const aStart = typeof a["startAt"] === "string" ? a["startAt"] : "";
+      const bStart = typeof b["startAt"] === "string" ? b["startAt"] : "";
+      return aStart.localeCompare(bStart);
+    });
+
+  for (const entry of candidates) {
+    const seasonId = entry["id"] as string;
+    const seasonStartAt =
+      typeof entry["startAt"] === "string" ? entry["startAt"] : null;
+    const firstRes = await services.api.seasonBallot(
+      bearer,
+      seasonId,
+      signal,
+      null,
+      100,
+    );
+    if (firstRes.status !== "success") continue;
+    const firstParsed = ballotPageSchema.safeParse(firstRes.data);
+    if (!firstParsed.success) continue;
+    const allItems = [...firstParsed.data.items];
+    let cursor = firstParsed.data.nextCursor;
+    while (cursor) {
+      const nextRes = await services.api.seasonBallot(
+        bearer,
+        seasonId,
+        signal,
+        cursor,
+        100,
+      );
+      if (nextRes.status !== "success") {
+        throw new Error("ballot_page_read_failed");
+      }
+      const nextParsed = ballotPageSchema.safeParse(nextRes.data);
+      if (!nextParsed.success) {
+        throw new Error("ballot_page_parse_failed");
+      }
+      allItems.push(...nextParsed.data.items);
+      cursor = nextParsed.data.nextCursor;
+    }
+    return {
+      seasonId,
+      seasonStartAt,
+      page: { ...firstParsed.data, items: allItems, nextCursor: null },
+    };
+  }
+  return null;
 }
 
 /**
@@ -533,98 +631,9 @@ export function useConnectedSupply(): SupplySource {
     enabled: !!session && !!services,
     staleTime: 60_000,
     retry: READ_ATTEMPTS - 1,
-    queryFn: async ({
-      signal,
-    }): Promise<{
-      seasonId: string;
-      seasonStartAt: string | null;
-      page: BallotPage;
-    } | null> => {
+    queryFn: async ({ signal }): Promise<SupplyBallotPayload | null> => {
       if (!session || !services) return null;
-      const bearer = await ownerBearer(services, session);
-      const rawItems: Array<Record<string, unknown>> = [];
-      let seasonCursor: string | null = null;
-      for (let pageIndex = 0; pageIndex < 20; pageIndex++) {
-        const seasonsRes = await services.api.seasons(
-          bearer,
-          seasonCursor,
-          100,
-          signal,
-        );
-        if (seasonsRes.status !== "success") {
-          if (pageIndex === 0) return null;
-          throw new Error("seasons_page_read_failed");
-        }
-        const batch = Array.isArray(seasonsRes.data["items"])
-          ? (seasonsRes.data["items"] as Array<Record<string, unknown>>)
-          : [];
-        rawItems.push(...batch);
-        seasonCursor =
-          typeof seasonsRes.data["nextCursor"] === "string"
-            ? seasonsRes.data["nextCursor"]
-            : null;
-        if (!seasonCursor) break;
-      }
-
-      // Only show upcoming seasons whose drop hasn't landed yet; once a quarter starts,
-      // the banner disappears cleanly during the 1-week breather until the next ballot opens.
-      const nowMs = Date.now();
-      const candidates = rawItems
-        .filter(
-          (s) =>
-            typeof s["id"] === "string" &&
-            isUpcomingBallotSeason(
-              typeof s["startAt"] === "string" ? s["startAt"] : null,
-              nowMs,
-            ),
-        )
-        .sort((a, b) => {
-          const aStart = typeof a["startAt"] === "string" ? a["startAt"] : "";
-          const bStart = typeof b["startAt"] === "string" ? b["startAt"] : "";
-          return aStart.localeCompare(bStart);
-        });
-
-      for (const entry of candidates) {
-        const seasonId = entry["id"] as string;
-        const seasonStartAt =
-          typeof entry["startAt"] === "string" ? entry["startAt"] : null;
-        const firstRes = await services.api.seasonBallot(
-          bearer,
-          seasonId,
-          signal,
-          null,
-          100,
-        );
-        if (firstRes.status !== "success") continue;
-        const firstParsed = ballotPageSchema.safeParse(firstRes.data);
-        if (!firstParsed.success) continue;
-        const allItems = [...firstParsed.data.items];
-        let cursor = firstParsed.data.nextCursor;
-        while (cursor) {
-          const nextRes = await services.api.seasonBallot(
-            bearer,
-            seasonId,
-            signal,
-            cursor,
-            100,
-          );
-          if (nextRes.status !== "success") {
-            throw new Error("ballot_page_read_failed");
-          }
-          const nextParsed = ballotPageSchema.safeParse(nextRes.data);
-          if (!nextParsed.success) {
-            throw new Error("ballot_page_parse_failed");
-          }
-          allItems.push(...nextParsed.data.items);
-          cursor = nextParsed.data.nextCursor;
-        }
-        return {
-          seasonId,
-          seasonStartAt,
-          page: { ...firstParsed.data, items: allItems, nextCursor: null },
-        };
-      }
-      return null;
+      return fetchSupplyBallot(services, session, signal);
     },
   });
 

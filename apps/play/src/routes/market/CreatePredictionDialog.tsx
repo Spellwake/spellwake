@@ -62,6 +62,20 @@ const MONTH_NAMES = [
   "December",
 ];
 const monthOf = (ymd: string) => ymd.slice(0, 7);
+const CLOSE_DATE_TIME_FMT = new Intl.DateTimeFormat(undefined, {
+  month: "short",
+  day: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+  timeZoneName: "short",
+});
+function formatCloseDateTime(iso: string): string {
+  const date = new Date(iso);
+  if (!Number.isFinite(date.getTime())) {
+    return `${shortDay(utcDay(iso))} · UTC`;
+  }
+  return CLOSE_DATE_TIME_FMT.format(date);
+}
 const shiftMonth = (month: string, by: number) => {
   const [year, index] = month.split("-").map(Number);
   const date = new Date(Date.UTC(year!, index! - 1 + by, 1));
@@ -604,11 +618,6 @@ export function CreatePredictionDialog({
                 {visibleFinishLabel(card.finish) && (
                   <span>{`· ${visibleFinishLabel(card.finish)}`}</span>
                 )}
-                {price?.state === "ready" && price.currentUsd ? (
-                  <span>{`· Now ${usd(price.currentUsd)}`}</span>
-                ) : price?.state === "checking" ? (
-                  <span>· Checking price…</span>
-                ) : null}
               </p>
               <h3 className={`${m.splitTitle} ${s.createQuestionTitle}`}>
                 {liveQuestion}
@@ -708,7 +717,7 @@ export function CreatePredictionDialog({
             )}
 
             <p className={s.createMetaNote}>
-              {`Trading closes ${shortDay(utcDay(schedule.closesAt))} · UTC`}
+              {`Trading closes ${formatCloseDateTime(schedule.closesAt)}`}
             </p>
 
             <div className={m.splitFooter}>

@@ -188,6 +188,7 @@ export function useConnectedReplay(
   if (!match.data) return { status: "unavailable" };
   if (!ownSeat || match.data.games.length === 0) return { status: "missing" };
   const format =
+    match.data.detail.match.customFormatName ??
     (formats.data?.pages ?? [])
       .flatMap((page) => page.items)
       .find((item) => item.id === match.data.detail.match.formatId)?.name ??

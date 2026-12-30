@@ -27,6 +27,7 @@ import { useToastFeedback } from "../../lib/use-toast-feedback";
 import { useAccount } from "../../auth/AccountProvider";
 import { usePageTitle } from "../../atoms/page-title";
 import { StageEmpty } from "../../components/StageEmpty";
+import { EmblemLoader } from "../../components/shell/EmblemLoader";
 import { movePoolCopies, poolKey, type PoolCard } from "./limited-pool";
 import { phantomSeatView } from "./phantom";
 import { limitedRegistration, parseHubDeckCards, registeredSection } from "./tournament-hub-data";
@@ -1321,7 +1322,9 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
               </div>
             }
           />
-        ) : <EmptyState title="Loading registered deck…" />}
+        ) : (
+          <EmblemLoader label="Loading registered deck" />
+        )}
       </StageEmpty>
     );
   }

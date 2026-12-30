@@ -147,7 +147,7 @@ export function historyMatch(
     opponents: opponentDetails.map((o) => o.username),
     opponentDetails,
     formatId: match.formatId,
-    formatName,
+    formatName: match.customFormatName ?? formatName,
     ranked: match.competitive,
     games: match.structure === "bo3" && others.length === 1 ? tally : null,
     startedAt: match.startedAt,

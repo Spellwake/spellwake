@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   FORMAT_SHOWCASE_PRINTINGS,
   resolveFormatShowcaseCard,
+  resolveFormatShowcaseSet,
 } from "./pack-assets";
 
 const EXPECTED_PRINTINGS: ReadonlyArray<
@@ -52,9 +53,19 @@ describe("hardcoded era-accurate format showcase printings", () => {
 
   test("resolves computed and display-name aliases synchronously", () => {
     expect(resolveFormatShowcaseCard("pre-fire-modern").name).toBe("Snapcaster Mage");
+    expect(resolveFormatShowcaseCard("Pre-FIRE Modern").name).toBe("Snapcaster Mage");
     expect(resolveFormatShowcaseCard("canadian-highlander").name).toBe("Black Lotus");
+    expect(resolveFormatShowcaseCard("Canadian Highlander").name).toBe("Black Lotus");
     expect(resolveFormatShowcaseCard("tiny-leaders-reborn").name).toBe("Geist of Saint Traft");
+    expect(resolveFormatShowcaseCard("Tiny Leaders Reborn").name).toBe("Geist of Saint Traft");
     expect(resolveFormatShowcaseCard("future-standard").name).toBe("Omniscience");
+    expect(resolveFormatShowcaseCard("Old School 93/94").name).toBe("Shivan Dragon");
+    expect(resolveFormatShowcaseCard("Pauper Commander").name).toBe("Gray Merchant of Asphodel");
+    expect(resolveFormatShowcaseCard("Duel Commander").name).toBe("Aragorn, King of Gondor");
+    expect(resolveFormatShowcaseCard("Penny Dreadful").name).toBe("Storm Crow");
+    expect(resolveFormatShowcaseSet("Modern")).toBe("ISD");
+    expect(resolveFormatShowcaseSet("Commander")).toBe("CMD");
+    expect(resolveFormatShowcaseSet("unknown-format")).toBeNull();
   });
 
   test("returns settled empty showcase for unknown or blank formats", () => {

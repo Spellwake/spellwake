@@ -186,6 +186,98 @@ pub(super) async fn list(
         .await
 }
 
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+pub(super) struct PublicFormatQuery {
+    #[serde(default)]
+    version: Option<i32>,
+    #[serde(default)]
+    offset: Option<i32>,
+}
+
+/// `GET /v1/formats/custom/{code}`: public unauthenticated read of a shared
+/// Open Play format by code. A code grants read-only access to the format's
+/// rules, revision history, and optional paginated eligible card list.
+pub(super) async fn public_format(
+    State(state): State<ApiState>,
+    Path(code): Path<String>,
+    Query(query): Query<PublicFormatQuery>,
+) -> Response {
+    let trimmed = code.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > 64
+        || !trimmed.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
+    {
+        return fail(StatusCode::BAD_REQUEST, "code", "invalid");
+    }
+    if let Some(version) = query.version
+        && version <= 0
+    {
+        return fail(StatusCode::BAD_REQUEST, "version", "invalid");
+    }
+    if let Some(offset) = query.offset
+        && offset < 0
+    {
+        return fail(StatusCode::BAD_REQUEST, "offset", "invalid");
+    }
+    let normalized = trimmed.to_ascii_uppercase();
+    let version = query.version;
+    let offset = query.offset;
+    state
+        .blocking(move |config| {
+            let Ok(backend_cfg) = config.backend_config() else {
+                return unavailable();
+            };
+            let Ok(client) = BackendClient::new(
+                backend_cfg,
+                "spellwake-public-format",
+                Duration::from_secs(10),
+            ) else {
+                return unavailable();
+            };
+            let result: Result<Value, _> = client.rpc(
+                "lookup_format",
+                &json!({
+                    "code": normalized,
+                    "version_number": version,
+                    "card_offset": offset,
+                }),
+            );
+            match result {
+                Ok(Value::Null) => fail(StatusCode::NOT_FOUND, "format", "not_found"),
+                Ok(data) => {
+                    let mut response =
+                        (StatusCode::OK, Json(ApiResponse::Success { data })).into_response();
+                    response.headers_mut().insert(
+                        header::CACHE_CONTROL,
+                        HeaderValue::from_static("public, max-age=30"),
+                    );
+                    response
+                }
+                Err(_) => unavailable(),
+            }
+        })
+        .await
+}
+
+pub(super) async fn card_pools(State(state): State<ApiState>, request: Request) -> Response {
+    let (token, params): (String, Value) = match parse_event_body(request, 32 * 1024).await {
+        Ok(value) => value,
+        Err(response) => return response,
+    };
+    state
+        .blocking(move |config| {
+            relay_event_rpc(
+                config.actor().and_then(|c| {
+                    c.authenticated_rpc(&token, "card_pools", &json!({ "p_params": params }))
+                }),
+                &[],
+                StatusCode::OK,
+            )
+        })
+        .await
+}
+
 /// `POST /v1/events`: create a new unified player-hosted event lobby via `app.create_event_lobby`.
 pub(super) async fn create(State(state): State<ApiState>, request: Request) -> Response {
     let (token, params): (String, Value) =
@@ -497,6 +589,11 @@ pub(super) async fn detail(
             };
             // Enrich host & participant display handles while preserving blind-pod privacy.
             if let ApiResponse::Success { data: handle_data } = handle_resp {
+                for key in ["card_pool_revision_id", "card_pool_name"] {
+                    if let Some(value) = handle_data.get(key).filter(|v| v.is_string()) {
+                        event_row[key] = value.clone();
+                    }
+                }
                 if handle_data.get("botsOnline") == Some(&Value::Bool(false)) {
                     event_row["allow_ai_bots"] = Value::Bool(false);
                 }

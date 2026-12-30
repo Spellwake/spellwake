@@ -205,6 +205,20 @@ describe("totalPrizePoolCoins & parseTableSummary", () => {
     expect(totalPrizePoolCoins(swiss80)).toBe(80 * 500 + 64 * 150);
   });
 
+  test("keeps the shared format name separate from the deck eligibility format", () => {
+    const table = parseTableSummary({
+      id: "evt-format",
+      play_mode: "open",
+      card_source: "constructed",
+      format_id: "commander",
+      card_pool_revision_id: "revision-1",
+      card_pool_name: "Lorwyn meets Theros",
+    });
+    expect(table.cardPoolName).toBe("Lorwyn meets Theros");
+    expect(table.cardPoolId).toBe("revision-1");
+    expect(table.formatId).toBe("commander");
+  });
+
   test("resolves pod models and parses house bonus fields from raw API rows", () => {
     const parsed = parseTableSummary({
       id: "evt-cmdr",

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { deckSummarySchema } from "@spellwake/application-contracts";
 import type {
   CatalogueLabels,
   DeckDetail,
@@ -186,6 +187,17 @@ describe("account decks in the builder", () => {
     expect(exportDeckText(lines, (line) => printingLabel(line, labels))).toBe(
       "Commander\n1 Krenko, Mob Boss\n\nDeck\n4 Lightning Bolt (MSC) 806",
     );
+  });
+
+  test("a shared format survives decoding and becomes the settings baseline", () => {
+    const deck = deckSummarySchema.parse({
+      ...detail.deck,
+      mode: "open",
+      cardPool: { id: id(20), name: "Merfolk League" },
+    });
+    expect(deck.format.id).toBe(FORMAT);
+    expect(settingsOf(deck).formatId).toBe(id(20));
+    expect(settingsOf({ ...deck, cardPool: null }).formatId).toBe(FORMAT);
   });
 
   test("settings carry everything the server compares", () => {

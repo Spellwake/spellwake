@@ -96,6 +96,16 @@ pub struct FormatSummary {
 }
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SavedFormat {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub eligible: Option<bool>,
+    #[serde(deserialize_with = "crate::identifiers::uuid")]
+    pub id: Uuid,
+    pub name: String,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DeckSummary {
     #[serde(deserialize_with = "crate::identifiers::uuid")]
     pub id: Uuid,
@@ -105,6 +115,12 @@ pub struct DeckSummary {
     pub current_revision_id: Option<Uuid>,
     #[serde(deserialize_with = "crate::provider_json::object")]
     pub format: FormatSummary,
+    #[serde(
+        default,
+        deserialize_with = "crate::provider_json::optional_object",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub card_pool: Option<SavedFormat>,
     #[serde(deserialize_with = "crate::provider_json::object")]
     pub appearance: AppearanceSelection,
     /// The card shown on the deck box, or null for a deck without cards.
@@ -235,6 +251,12 @@ impl DeckSummary {
             || !(1..=120).contains(&self.name.chars().count())
             || self.name.trim_matches(' ') != self.name
             || self.current_revision_id.is_some_and(|id| id.is_nil())
+            || self.card_pool.as_ref().is_some_and(|pool| {
+                !matches!(self.mode, PlayMode::Open)
+                    || pool.id.is_nil()
+                    || pool.name.trim().is_empty()
+                    || pool.name.chars().count() > 60
+            })
             || self.format.id.is_nil()
             || self.format.key.is_empty()
             || self.format.name.is_empty()

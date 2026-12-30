@@ -117,10 +117,13 @@ globalStyle(largeRow, {
   },
 });
 globalStyle(`${largeRow} ${s.thumb}`, { width: "100%", height: "48px" });
-globalStyle(`${board} ${s.listRow}[data-editable] ${s.rowEnd}`, {
-  paddingRight: "26px",
-  "@container": { "deck-list (inline-size < 31rem)": { paddingRight: 0 } },
-});
+globalStyle(
+  `${board} ${s.listRow}[data-editable]:is(:hover,:focus-within,:has([data-open])) ${s.rowEnd}`,
+  {
+    paddingRight: "26px",
+    "@container": { "deck-list (inline-size < 31rem)": { paddingRight: 0 } },
+  },
+);
 export const selectionCount = style({
   display: "flex",
   alignItems: "center",

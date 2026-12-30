@@ -47,6 +47,7 @@ export type ShelfDeck = {
   id: string;
   name: string;
   format: FormatChoice;
+  cardPool?: FormatChoice | null;
   appearance: BoxAppearance;
   /** Non-empty when the deck has format legality issues (banned cards, wrong size, etc.). */
   issues?: readonly string[];
@@ -96,6 +97,7 @@ export type DeckShelfSource =
 export type DeckDraft = {
   name: string;
   formatId: string;
+  poolId?: string | null;
   lines: DeckLine[];
   /** The card shown on the deck box, by name. Null for plain leather. */
   faceCard: string | null;
@@ -117,6 +119,7 @@ export type CardSearch = {
   query: string;
   setQuery: (query: string) => void;
   /** Optional hook so the search source scopes results to the active format. */
+  setPoolId?: (id: string | null) => void;
   setFormat?: (formatName: string) => void;
   /** Colour, type, and Universes Beyond filters, or null where the source cannot filter by them. */
   filters: {
@@ -137,8 +140,10 @@ export type DeckBuilderSource =
       /** The deck as last saved. A new object each time a save lands. */
       deck: {
         id: string;
+        revisionId?: string | null;
         name: string;
         formatId: string;
+        poolId?: string | null;
         mode: PlayMode;
         lines: readonly DeckLine[];
         /** Exact saved printings, available before the printing picker loads. */
