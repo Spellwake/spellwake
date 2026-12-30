@@ -117,6 +117,8 @@ pub struct ApiConfig {
     event_bots: bool,
     ai_wake: Option<Arc<tokio::sync::Notify>>,
     ai_runtime: Option<Arc<crate::ai_runtime::AiRuntimeService>>,
+    moderation: Option<crate::username_moderation::JevModerationConfig>,
+    moderation_alerts: bool,
     read_cache_enabled: bool,
     verified_actors: Option<crate::actor::VerifiedActorCache>,
 }
@@ -229,9 +231,21 @@ impl ApiConfig {
             event_bots: true,
             ai_wake: None,
             ai_runtime: None,
+            moderation: None,
+            moderation_alerts: true,
             read_cache_enabled: false,
             verified_actors: None,
         })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_moderation(
+        mut self,
+        moderation: Option<crate::username_moderation::JevModerationConfig>,
+    ) -> Self {
+        self.moderation = moderation;
+        self.moderation_alerts = false;
+        self
     }
 
     pub fn from_env() -> Result<Self, ActorError> {
@@ -256,6 +270,7 @@ impl ApiConfig {
             origins,
         )?;
         config.min_play_version = Some(client_version::Version::from_env()?);
+        config.moderation = crate::username_moderation::JevModerationConfig::from_env().ok();
         // A separate worker may serve the table even without a co-located runner.
         config.event_bots = std::env::var("SPELLWAKE_EVENT_BOTS").as_deref() != Ok("off");
         if std::env::var_os("SPELLWAKE_STRIPE_SECRET_KEY").is_some() {
@@ -2175,14 +2190,21 @@ async fn register(State(state): State<ApiState>, request: Request) -> Response {
             if actor.state() == ActorState::DeletionPending {
                 return fail(StatusCode::CONFLICT, "account", "unavailable");
             }
-            if matches!(
-                crate::username_moderation::moderate_username(
-                    &input.username,
-                    config.backend_config().ok(),
-                ),
-                crate::username_moderation::UsernameModerationVerdict::Rejected(_)
+            match crate::username_moderation::moderate_username(
+                &input.username,
+                config.moderation.as_ref(),
+                config
+                    .moderation_alerts
+                    .then(|| config.backend_config().ok())
+                    .flatten(),
             ) {
-                return fail(StatusCode::BAD_REQUEST, "username", "inappropriate");
+                crate::username_moderation::UsernameModerationVerdict::Allowed => {}
+                crate::username_moderation::UsernameModerationVerdict::Rejected(_) => {
+                    return fail(StatusCode::BAD_REQUEST, "username", "inappropriate");
+                }
+                crate::username_moderation::UsernameModerationVerdict::Unavailable => {
+                    return unavailable();
+                }
             }
             let client = BackendConfig::new(&config.base, &config.secret_key).and_then(|config| {
                 BackendClient::new(config, "spellwake-application-api", Duration::from_secs(60))

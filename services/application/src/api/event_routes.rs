@@ -238,19 +238,25 @@ pub(super) async fn create(State(state): State<ApiState>, request: Request) -> R
     let cache = state.read_cache.clone();
     state
         .blocking(move |config| {
-            let verdict = crate::username_moderation::moderate_table_title(
+            match crate::username_moderation::moderate_table_title(
                 &title,
-                config.backend_config().ok(),
-            );
-            if matches!(
-                verdict,
-                crate::username_moderation::UsernameModerationVerdict::Rejected(_)
+                config.moderation.as_ref(),
+                config
+                    .moderation_alerts
+                    .then(|| config.backend_config().ok())
+                    .flatten(),
             ) {
-                return fail(
-                    StatusCode::UNPROCESSABLE_ENTITY,
-                    "title",
-                    "Choose an appropriate table name.",
-                );
+                crate::username_moderation::UsernameModerationVerdict::Allowed => {}
+                crate::username_moderation::UsernameModerationVerdict::Rejected(_) => {
+                    return fail(
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        "title",
+                        "Choose an appropriate table name.",
+                    );
+                }
+                crate::username_moderation::UsernameModerationVerdict::Unavailable => {
+                    return unavailable();
+                }
             }
             let created = config.actor().and_then(|c| {
                 if request_id.is_some() {
