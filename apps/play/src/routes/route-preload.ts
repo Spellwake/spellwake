@@ -105,6 +105,7 @@ export const routeLoaders = {
   market: loadWithRetry(() => import("../market/MarketRoutes")),
   league: loadWithRetry(() => import("../league/LeagueRoutes")),
   milestones: loadWithRetry(() => import("./league/MilestonesPage")),
+  formats: loadWithRetry(() => import("./pools/CardPools")),
   cubesShelf: loadWithRetry(() => import("./cubes/CubeShelfRoute")),
   cubesBuilder: loadWithRetry(() => import("./cubes/CubeBuilderRoute")),
   customCards: loadWithRetry(
@@ -122,6 +123,7 @@ export const routeLoaders = {
   deckBuilder: loadWithRetry(() => import("./builder/DeckBuilderPage")),
   moderation: loadWithRetry(() => import("./moderation/ModerationPage")),
   crucibleFormat: loadWithRetry(() => import("./formats/CrucibleFormatPage")),
+  publicFormat: loadWithRetry(() => import("./pools/PublicFormatPage")),
   policy: loadWithRetry(() => import("./policy/PolicyCommitmentDialog")),
 } as const;
 
@@ -149,6 +151,8 @@ export function preloadRouteChunk(path: string): void {
     warmChunk("milestones");
   } else if (clean.startsWith("/league")) {
     warmChunk("league");
+  } else if (clean === "/open-play/formats") {
+    warmChunk("formats");
   } else if (clean.startsWith("/cubes/")) {
     warmChunk("cubesBuilder");
   } else if (clean.includes("/cubes")) {
@@ -241,6 +245,20 @@ export function usePrefetchRoute(): (path: string) => void {
               throw new Error("Supply catalog unavailable.");
             }
             return result.data.pools;
+          },
+        });
+        void queryClient.prefetchQuery({
+          queryKey: ["supply-ballot", session.accountId, session.sessionId],
+          staleTime: 60_000,
+          queryFn: async ({ signal }) => {
+            const { fetchSupplyBallot } = await import(
+              "../market/connected-supply"
+            );
+            const payload = await fetchSupplyBallot(services, session, signal);
+            if (!isCurrentSession(session)) {
+              throw new Error("Session changed during ballot prefetch.");
+            }
+            return payload;
           },
         });
       }

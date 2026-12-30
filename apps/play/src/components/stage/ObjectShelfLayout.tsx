@@ -21,6 +21,7 @@ export function ObjectShelfLayout({
   searchRegionRef,
   filterControl,
   importLabel,
+  importIcon = <Upload />,
   importDisabled,
   onImportClick,
   createLabel,
@@ -43,6 +44,7 @@ export function ObjectShelfLayout({
   searchRegionRef?: RefObject<HTMLDivElement | null>;
   filterControl: ReactNode;
   importLabel: string;
+  importIcon?: ReactNode;
   importDisabled: boolean;
   onImportClick: () => void;
   createLabel: string;
@@ -71,7 +73,7 @@ export function ObjectShelfLayout({
         </div>
         <div className={`${s.format} ${s.formatWide}`}>{filterControl}</div>
         <ActionButton
-          icon={<Upload />}
+          icon={importIcon}
           disabled={importDisabled}
           onClick={onImportClick}
         >
@@ -133,6 +135,7 @@ export function IssueTooltipList({
 export function ShelfTile({
   index,
   title,
+  titleEnd,
   subtitle,
   subtitleClassName,
   actionLabel,
@@ -144,6 +147,7 @@ export function ShelfTile({
 }: {
   index: number;
   title: string;
+  titleEnd?: ReactNode;
   subtitle: string;
   subtitleClassName?: string;
   actionLabel: string;
@@ -172,7 +176,7 @@ export function ShelfTile({
       <div className={s.caption}>
         <div className={s.title}>
           <h2 className={s.name}>
-            {title}
+            {title}{titleEnd}
           </h2>
           <p
             className={

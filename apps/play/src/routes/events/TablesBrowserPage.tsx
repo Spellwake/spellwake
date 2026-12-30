@@ -1,3 +1,4 @@
+import { formatOptions as customFormatOptions } from "../pools/pool-data";
 import { formatOption } from "../../data/formats";
 import {
   memo,
@@ -22,6 +23,7 @@ import {
 } from "@spellwake/ui";
 import type { EventPlayMode } from "@spellwake/application-contracts";
 import { StageEmpty } from "../../components/StageEmpty";
+import { EmblemLoader } from "../../components/shell/EmblemLoader";
 import { InspectorStage, stageStyles } from "../../components/stage";
 import { COIN_ICON_SRC } from "../../lib/coin-asset";
 import { useShellLayout } from "../../lib/display-scale";
@@ -120,7 +122,7 @@ const TableRowItem = memo(function TableRowItem({
             <span className={s.rowTitle}>{table.title}</span>
           </div>
           <div className={s.rowMeta}>
-            <span>{formatName ?? cardSourceLabel(table.cardSource)}</span>
+            <span>{table.cardPoolName ?? formatName ?? cardSourceLabel(table.cardSource)}</span>
             <span className={s.metaDot} aria-hidden="true">·</span>
             <span>{structureLabel(table.tournamentStructure, table.totalRounds)}</span>
           </div>
@@ -303,7 +305,7 @@ function TableInspectorContent({
     formatParts.push(cardSourceLabel(table.cardSource));
     if (ownershipText) formatParts.push(ownershipText);
   } else {
-    formatParts.push(formatName ?? cardSourceLabel(table.cardSource));
+    formatParts.push(table.cardPoolName ?? formatName ?? cardSourceLabel(table.cardSource));
     if (table.commanderBracket !== null) {
       formatParts.push(`B${table.commanderBracket}`);
     }
@@ -554,7 +556,20 @@ export function TablesBrowserPage({
 
   const formatOptions = useMemo<SelectOption[]>(() => {
     const seen = new Map<string, string>();
+    const custom = new Map<
+      string,
+      { id: string; name: string; baseName?: string }
+    >();
     for (const table of tables) {
+      if (table.cardPoolId && table.cardPoolName) {
+        const baseName = table.formatId && formatNameById.get(table.formatId);
+        custom.set(table.cardPoolId, {
+          id: table.cardPoolId,
+          name: table.cardPoolName,
+          ...(baseName ? { baseName } : {}),
+        });
+        continue;
+      }
       if (table.formatId) {
         const name = formatNameById.get(table.formatId);
         if (name) seen.set(table.formatId, name);
@@ -565,6 +580,10 @@ export function TablesBrowserPage({
       ...Array.from(seen.entries())
         .sort((a, b) => a[1].localeCompare(b[1]))
         .map(([value, label]) => formatOption(label, value)),
+      ...customFormatOptions(
+        Array.from(custom.values()),
+        Array.from(seen.values(), (name) => ({ name })),
+      ).map((choice, index) => ({ ...choice, dividerBefore: index === 0 })),
     ];
   }, [tables, formatNameById]);
 
@@ -576,11 +595,15 @@ export function TablesBrowserPage({
   const filtered = useMemo(() => {
     const q = deferredSearch.trim().toLowerCase();
     return tables.filter((table) => {
-      if (query.format !== "all" && table.formatId !== query.format) return false;
+      if (query.format !== "all" && (table.cardPoolName ? table.cardPoolId : table.formatId) !== query.format) return false;
       if (query.type !== "all" && table.cardSource !== query.type) return false;
       if (q) {
-        const fmt = (table.formatId ? formatNameById.get(table.formatId) : "") ?? "";
-        const hay = `${table.title} ${table.hostUsername} ${fmt} ${cardSourceLabel(table.cardSource)}`.toLowerCase();
+        const fmt =
+          table.cardPoolName ??
+          (table.formatId ? formatNameById.get(table.formatId) : "") ??
+          "";
+        const hay =
+          `${table.title} ${table.hostUsername} ${fmt} ${cardSourceLabel(table.cardSource)}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -707,13 +730,14 @@ export function TablesBrowserPage({
             label="Search tables"
             hideLabel
             type="search"
+            treatment="compact-form"
             placeholder="Search tables, hosts, formats…"
             value={query.q}
             onValueChange={(value) => void setQuery({ q: value })}
           />
         </div>
 
-        <div className={s.filterSelect}>
+        <div className={mode === "open" ? s.formatSelect : s.filterSelect}>
           <SelectMenu
             label="Format"
             searchable={isLongOptionList(formatOptions.length - 1)}
@@ -895,20 +919,22 @@ export function TablesBrowserPage({
               </InspectorStage>
             )}
           </>
+        ) : loading ? (
+          <StageEmpty>
+            <EmblemLoader label="Loading tables" />
+          </StageEmpty>
         ) : (
           <StageEmpty>
             <EmptyState
               illustration="tables"
               title={
-                loading
-                  ? "Loading tables…"
-                  : loadError
-                    ? "Couldn’t load tables"
-                    : hasActiveFilter
-                      ? "No matching tables"
-                      : "No open tables yet"
+                loadError
+                  ? "Couldn’t load tables"
+                  : hasActiveFilter
+                    ? "No matching tables"
+                    : "No open tables yet"
               }
-              {...(!loading && loadError && onRetryLoad
+              {...(loadError && onRetryLoad
                 ? {
                     action: (
                       <ActionButton
@@ -920,7 +946,7 @@ export function TablesBrowserPage({
                       </ActionButton>
                     ),
                   }
-                : !loading && !loadError && !hostDisabled
+                : !loadError && !hostDisabled
                   ? {
                       action: (
                         <ActionButton

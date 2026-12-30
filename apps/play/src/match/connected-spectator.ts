@@ -181,9 +181,11 @@ export function useConnectedSpectator(
   if (!game || !snapshot) return { status: "loading" };
 
   const formatName =
+    match.data.detail.match.customFormatName ??
     (formats.data?.pages ?? [])
       .flatMap((page) => page.items)
-      .find((item) => item.id === match.data?.detail.match.formatId)?.name ?? "";
+      .find((item) => item.id === match.data?.detail.match.formatId)?.name ??
+    "";
 
   const tableTitle =
     activeSessionQuery.data?.activeSyncEvent?.title?.trim() || formatName;

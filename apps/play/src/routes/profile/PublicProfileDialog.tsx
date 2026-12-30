@@ -16,7 +16,6 @@ import {
   EmptyState,
   LoadingShape,
   LoadingState,
-  RankIdentity,
   SplitStageDialog,
   toast,
   type MenuCommand,
@@ -27,15 +26,37 @@ import type {
 } from "../../account/account-sources";
 import { Portrait } from "../../account/Portrait";
 import { useShellLayout } from "../../lib/display-scale";
-import { seal2dUrl } from "../../account/seal-assets";
 import { useCommand } from "../account/operation";
 import { ReportPlayerDialog } from "../moderation/ReportPlayerDialog";
 import * as s from "./profile.css";
 
-const UNRANKED = seal2dUrl("default-unbadged");
 const count = new Intl.NumberFormat("en-US");
 const plural = (amount: number, one: string, many: string): string =>
   `${count.format(amount)} ${amount === 1 ? one : many}`;
+
+type TierTone =
+  | "bronze"
+  | "silver"
+  | "gold"
+  | "platinum"
+  | "diamond"
+  | "mythic"
+  | "unranked";
+
+function tierToneOf(tierName: string | null | undefined): TierTone {
+  const base = tierName?.trim().toLowerCase().split(/\s+/)[0];
+  switch (base) {
+    case "bronze":
+    case "silver":
+    case "gold":
+    case "platinum":
+    case "diamond":
+    case "mythic":
+      return base;
+    default:
+      return "unranked";
+  }
+}
 
 /** A season record in words, and by letter for a narrow table. */
 export function recordText(record: RankRow["record"]): {
@@ -58,92 +79,63 @@ export function recordText(record: RankRow["record"]): {
   };
 }
 
-function peakRankOf(rows: readonly RankRow[]): RankRow | null {
-  if (rows.length === 0) return null;
-  return rows.reduce((best, row) => (row.rating > best.rating ? row : best));
-}
-
-function heroSubtitleOf(
-  sealId: string,
-  ranks: readonly RankRow[] | null,
-): string | null {
+function patronSubtitleOf(sealId: string): string | null {
   if (sealId.startsWith("patreon-")) {
     const tier = sealId.slice("patreon-".length);
     return `Patron · ${tier.charAt(0).toUpperCase()}${tier.slice(1)}`;
   }
-  const peak = ranks ? peakRankOf(ranks) : null;
-  if (peak?.tier?.name) {
-    return `${peak.tier.name} · ${count.format(peak.rating)}`;
-  }
   return null;
+}
+
+function overallRecordLine(
+  record: { wins: number; losses: number; draws: number } | null | undefined,
+): { short: string; long: string } | null {
+  if (!record) return null;
+  const totalGames = record.wins + record.losses + record.draws;
+  if (totalGames === 0) return null;
+  const winRate = Math.round((record.wins / totalGames) * 100);
+  const formatted = recordText(record);
+  return {
+    short: `${formatted.short} · ${winRate}% win rate`,
+    long: `${formatted.long}, ${winRate}% win rate`,
+  };
 }
 
 function Ranks({
   ranks,
-  overallRecord,
 }: {
   ranks: readonly RankRow[] | null;
-  overallRecord?: { wins: number; losses: number; draws: number } | null;
 }): ReactElement {
   const rows = ranks ?? [];
-  const peak = peakRankOf(rows);
-  const seasonRecord = overallRecord ?? peak?.record ?? rows[0]?.record ?? null;
-  const totalGames = seasonRecord
-    ? seasonRecord.wins + seasonRecord.losses + seasonRecord.draws
-    : 0;
-  const winRate =
-    seasonRecord && totalGames > 0
-      ? `${Math.round((seasonRecord.wins / totalGames) * 100)}%`
-      : "No matches";
 
   return (
     <div className={s.ranks} role="region" aria-label="Ranks" tabIndex={0}>
       {rows.length > 0 && (
-        <>
-          <div className={s.summaryStrip}>
-            <div className={s.summaryCell}>
-              <span className={s.summaryLabel}>Peak rank</span>
-              <span className={s.summaryValueAccent}>
-                {peak?.tier?.name ?? "Unplaced"}
-              </span>
-            </div>
-            <div className={s.summaryCell}>
-              <span className={s.summaryLabel}>Record</span>
-              <span className={s.summaryValue}>
-                {seasonRecord ? recordText(seasonRecord).short : "No matches"}
-              </span>
-            </div>
-            <div className={s.summaryCell}>
-              <span className={s.summaryLabel}>Win rate</span>
-              <span className={s.summaryValue}>{winRate}</span>
-            </div>
-          </div>
-          <ul className={s.rankList}>
-            {rows.map((row) => {
-              const text = row.record ? recordText(row.record) : null;
-              return (
-                <li className={s.rankRow} key={row.format}>
-                  <div className={s.rankFormat}>
-                    <span className={s.formatName}>{row.format}</span>
-                    {text && (
-                      <span className={s.record} aria-label={text.long}>
-                        {text.short}
-                      </span>
-                    )}
-                  </div>
-                  <div className={s.rankMeta}>
-                    <RankIdentity
-                      presentation="profile"
-                      tier={row.tier?.name ?? "Unranked"}
-                      emblemSrc={row.tier?.emblemUrl ?? UNRANKED}
-                    />
-                    <span className={s.rating}>{count.format(row.rating)}</span>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        </>
+        <ul className={s.rankList}>
+          {rows.map((row) => {
+            const text = row.record ? recordText(row.record) : null;
+            const tierLabel = row.tier?.name ?? "Unranked";
+            const tone = tierToneOf(row.tier?.name);
+            return (
+              <li className={s.rankRow} key={row.format}>
+                <div className={s.rankFormat}>
+                  <span className={s.formatName}>{row.format}</span>
+                  {text && (
+                    <span className={s.record} aria-label={text.long}>
+                      {text.short}
+                    </span>
+                  )}
+                </div>
+                <div className={s.rankMeta}>
+                  <span className={s.tierPill} data-tier={tone}>
+                    {tierLabel}
+                  </span>
+                  <span className={s.rating}>{count.format(row.rating)}</span>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
       )}
       {ranks === null ? (
         <p className={s.note}>Ranks unavailable</p>
@@ -202,9 +194,7 @@ export function PublicProfileDialog({
   const ready = source.status === "ready" ? source : null;
   const message = ready?.message ?? null;
   const social = ready?.social ?? null;
-  const rankSubtitle = ready
-    ? heroSubtitleOf(ready.sealId, ready.ranks)
-    : null;
+  const patronSubtitle = ready ? patronSubtitleOf(ready.sealId) : null;
   const statusSubtitle = social?.isBlocked
     ? "Blocked"
     : social?.relationship === "incoming"
@@ -212,8 +202,7 @@ export function PublicProfileDialog({
       : social?.relationship === "outgoing"
         ? "Request sent"
         : null;
-  const formatCount =
-    ready && ready.ranks && ready.ranks.length > 0 ? ready.ranks.length : 0;
+  const recordSummary = ready ? overallRecordLine(ready.overallRecord) : null;
 
   const runSocial = (
     action:
@@ -344,13 +333,14 @@ export function PublicProfileDialog({
           sealId={ready.sealId}
           diameter={portraitDiameter}
           interactive3D
+          seed={ready.accountId}
           label={`${ready.username}’s portrait seal`}
         />
         <h3 className={s.username}>{ready.username}</h3>
         {statusSubtitle ? (
           <p className={s.heroSubtitleMuted}>{statusSubtitle}</p>
-        ) : rankSubtitle ? (
-          <p className={s.heroSubtitle}>{rankSubtitle}</p>
+        ) : patronSubtitle ? (
+          <p className={s.heroSubtitle}>{patronSubtitle}</p>
         ) : null}
         {(message || social) && (
           <div className={s.heroActions}>
@@ -473,13 +463,16 @@ export function PublicProfileDialog({
               <h2 className={s.sectionTitle}>
                 {ready?.season ? `Season ${ready.season}` : "Season ranks"}
               </h2>
-              {formatCount > 0 && (
-                <span className={s.sectionCount}>
-                  {plural(formatCount, "format", "formats")}
-                </span>
+              {recordSummary && (
+                <p
+                  className={s.recordSummary}
+                  aria-label={recordSummary.long}
+                >
+                  <span aria-hidden="true">{recordSummary.short}</span>
+                </p>
               )}
             </header>
-            <Ranks ranks={source.ranks} overallRecord={source.overallRecord ?? null} />
+            <Ranks ranks={source.ranks} />
           </>
         )}
       </div>

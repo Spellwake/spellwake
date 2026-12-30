@@ -87,6 +87,7 @@ export type BuilderShellProps = {
   headerPills?: ReactNode;
   /** Domain-specific controls inside the wide-only header cluster (Format selector, Draft rules). */
   wideHeaderControls?: ReactNode;
+  compactHeader?: ReactNode;
   /** Extra compact-only commands to mirror wideHeaderControls inside the overflow menu. */
   compactMenuCommands?: readonly BuilderMenuCommand[];
   onCompactMenuCommand?: (id: string) => void;
@@ -135,6 +136,7 @@ export function BuilderShell({
   onDuplicate,
   headerPills,
   wideHeaderControls,
+  compactHeader,
   compactMenuCommands,
   onCompactMenuCommand,
   appearance,
@@ -267,11 +269,13 @@ export function BuilderShell({
       }}
     >
       <TaskHeader
-        {...(backLabel ? { back: { label: backLabel, onActivate: onBack ?? leave } } : {})}
+        {...(backLabel
+          ? { back: { label: backLabel, onActivate: onBack ?? leave } }
+          : {})}
         title={name}
         {...(onRename ? { onRename } : {})}
       >
-        {headerPills}
+        {!(isCompact && compactHeader) && headerPills}
 
         <span className={s.wideOnly}>
           {wideHeaderControls}
@@ -301,7 +305,9 @@ export function BuilderShell({
           emphasis="primary"
           pending={isSaving}
           pendingPlacement="center"
-          disabled={canSave !== undefined ? !canSave || isSaving : !isDirty || isSaving}
+          disabled={
+            canSave !== undefined ? !canSave || isSaving : !isDirty || isSaving
+          }
           onClick={() => void onSave()}
         >
           {saveLabel}
@@ -337,6 +343,12 @@ export function BuilderShell({
           />
         )}
       </TaskHeader>
+      {isCompact && compactHeader && pane === "deck" && (
+        <div className={s.compactHeader}>
+          {compactHeader}
+          {headerPills}
+        </div>
+      )}
 
       <div className={s.workbench}>
         <div className={s.panes} data-pane={pane}>
@@ -394,7 +406,9 @@ export function BuilderShell({
         <AppearanceDialog
           initial={appearance ?? EMPTY_BUILDER_APPEARANCE}
           optional={appearanceOptions.optional}
-          {...(showcaseCardFaceUrl !== undefined ? { showcaseCardFaceUrl } : {})}
+          {...(showcaseCardFaceUrl !== undefined
+            ? { showcaseCardFaceUrl }
+            : {})}
           onConfirm={(next) => {
             onAppearanceChange(next);
             return Promise.resolve(succeeded(undefined));

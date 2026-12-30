@@ -1,9 +1,10 @@
+import { OpenFormatSelector, useOutsidePool } from "../pools/CardPools";
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { useNavigate } from "react-router-dom";
 import type { DeckView, Density } from "../../components/builder/DeckBoard";
 import { useDeckHistory } from "../../components/builder/use-deck-history";
 import * as boardStyle from "../../components/builder/deck-board.css";
-import { Circle, Gauge, RotateCcw, RotateCw } from "@spellwake/ui/icons";
+import { Circle, Gauge } from "@spellwake/ui/icons";
 import {
   ActionButton,
   EmptyState,
@@ -226,13 +227,13 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
   const [saved, setSaved] = useState<DeckDraft>(() => ({
     name: deck.name,
     formatId: deck.formatId,
+    poolId: deck.poolId ?? null,
     lines: [...deck.lines],
     appearance: deck.appearance,
     faceCard: deck.faceCard,
     facePrintingId: deck.facePrintingId ?? null,
   }));
-  const { draft, setDraft, canUndo, canRedo, travel, reconcile } =
-    useDeckHistory(saved);
+  const { draft, setDraft, travel, reconcile } = useDeckHistory(saved);
   const [density, setDensity] = useState<Density>("Standard");
   const [mana, setMana] = useState("MV");
   const [markedIds, mark] = useState<string[] | null>(null);
@@ -533,6 +534,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
     () =>
       draft.name !== saved.name ||
       draft.formatId !== saved.formatId ||
+      draft.poolId !== saved.poolId ||
       JSON.stringify(draft.lines) !== JSON.stringify(saved.lines) ||
       JSON.stringify(draft.appearance) !== JSON.stringify(saved.appearance) ||
       draft.faceCard !== saved.faceCard ||
@@ -544,6 +546,13 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
     (choice) => choice.id === draft.formatId,
   ) ?? { id: draft.formatId, name: "" };
 
+  const poolId = draft.poolId ?? null;
+  const setSearchPool = search.setPoolId;
+  useEffect(() => {
+    setSearchPool?.(poolId);
+    return () => setSearchPool?.(null);
+  }, [poolId, setSearchPool]);
+  const { issues: poolIssues, excluded } = useOutsidePool(poolId, draft.lines);
   const setSearchFormat = source.search.setFormat;
   useEffect(() => {
     setSearchFormat?.(format.name);
@@ -589,7 +598,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
     };
   }, [isCommanderDeck, draft.lines, sourceFacts, commanderManifest]);
 
-  const legalityReport = useMemo(
+  const baseReport = useMemo(
     () =>
       evaluateDeckLegality({
         entries: draft.lines,
@@ -605,14 +614,18 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
     [draft.lines, format, sourceFacts, sourceLegality, canlander],
   );
 
+  const legalityReport = poolIssues.length
+    ? { isLegal: false, issues: [...baseReport.issues, ...poolIssues] }
+    : baseReport;
   const setIssuesCache = useSetAtom(deckIssuesCacheAtom);
   useEffect(() => {
     if (deck.id === "new" || (isDirty && !hasAutoTrimmed)) return;
     setIssuesCache((prev) => {
-      const nextIssues = [...legalityReport.issues];
+      const nextIssues = [...baseReport.issues];
       const existing = prev[deck.id];
       if (
         existing &&
+        existing.revisionId === deck.revisionId &&
         existing.formatId === format.id &&
         existing.issues.length === nextIssues.length &&
         existing.issues.every((item, idx) => item === nextIssues[idx])
@@ -621,15 +634,20 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
       }
       return {
         ...prev,
-        [deck.id]: { formatId: format.id, issues: nextIssues },
+        [deck.id]: {
+          formatId: format.id,
+          revisionId: deck.revisionId ?? null,
+          issues: nextIssues,
+        },
       };
     });
   }, [
     deck.id,
+    deck.revisionId,
     isDirty,
     hasAutoTrimmed,
     format.id,
-    legalityReport.issues,
+    baseReport.issues,
     setIssuesCache,
   ]);
 
@@ -1252,7 +1270,15 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
       : "Game Changer (Bracket 3+)";
 
   const invalidMark = (entry: DeckLine): ReactElement | null =>
-    source.legality?.(entry.name, format) === "not-legal" ? (
+    excluded.has(entry.id) ? (
+      <Tooltip
+        className={s.invalid}
+        text="Outside the selected format."
+        aria-label={entry.name + " is outside the selected format"}
+      >
+        !
+      </Tooltip>
+    ) : source.legality?.(entry.name, format) === "not-legal" ? (
       <Tooltip
         className={s.invalid}
         text={
@@ -1405,6 +1431,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
         })),
       [
         shownGroups,
+        excluded,
         find,
         deckPrintings,
         search.results,
@@ -1644,9 +1671,39 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
 
   usePageTitle(draft.name.trim() || (deck.id === "new" ? "New Deck" : null));
 
+  const formatControl = (
+    <span className={s.formatBox}>
+      {deck.mode === "open" ? (
+        <OpenFormatSelector
+          compact
+          formats={source.formats}
+          baseId={format.id}
+          value={poolId}
+          onChange={(formatId, pool) =>
+            setDraft((current) => ({
+              ...current,
+              formatId,
+              poolId: pool?.id ?? null,
+            }))
+          }
+        />
+      ) : (
+        <FormatSelector
+          formats={source.formats}
+          scope="constructed"
+          size="compact"
+          value={format.id}
+          onValueChange={(formatId) =>
+            setDraft((current) => ({ ...current, formatId }))
+          }
+        />
+      )}
+    </span>
+  );
   return (
     <BuilderShell
       kind="deck"
+      compactHeader={isCompact && deck.mode === "open" ? formatControl : null}
       isNew={deck.id === "new"}
       backLabel="Decks"
       shelfPath={shelfPath}
@@ -1803,54 +1860,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
             })()}
         </>
       }
-      compactMenuCommands={[
-        {
-          id: "undo",
-          label: "Undo",
-          disabled: !canUndo,
-          leading: <RotateCcw />,
-        },
-        {
-          id: "redo",
-          label: "Redo",
-          disabled: !canRedo,
-          leading: <RotateCw />,
-        },
-      ]}
-      onCompactMenuCommand={(id) => {
-        if (id === "undo" || id === "redo") changeHistory(id);
-      }}
-      wideHeaderControls={
-        <>
-          <ActionButton
-            treatment="compact-form"
-            className={s.iconOnly}
-            icon={<RotateCcw />}
-            aria-label="Undo"
-            disabled={!canUndo}
-            onClick={() => changeHistory("undo")}
-          />
-          <ActionButton
-            treatment="compact-form"
-            className={s.iconOnly}
-            icon={<RotateCw />}
-            aria-label="Redo"
-            disabled={!canRedo}
-            onClick={() => changeHistory("redo")}
-          />
-          <span className={s.formatBox}>
-            <FormatSelector
-              formats={source.formats}
-              scope="constructed"
-              size="compact"
-              value={format.id}
-              onValueChange={(formatId) =>
-                setDraft((current) => ({ ...current, formatId }))
-              }
-            />
-          </span>
-        </>
-      }
+      wideHeaderControls={!isCompact && formatControl}
       appearance={draft.appearance}
       appearanceOptions={source.appearanceOptions}
       onAppearanceChange={(appearance) =>
@@ -1884,6 +1894,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
           name: draft.name,
           format: format.name,
           formatId: format.id,
+          ...(poolId ? { cardPoolId: poolId } : {}),
           ...(faceCard
             ? {
                 faceCard: {
@@ -1904,12 +1915,12 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
       onPaneChange={setPane}
       onModalOpenChange={setIsShellModalOpen}
       extraDialogs={
-        <CardZoomOverlay
-          card={promotedZoom?.card ?? null}
-          origin={null}
-          sourceElement={promotedZoom?.sourceElement ?? null}
-          onClose={() => setPromotedZoom(null)}
-        />
+          <CardZoomOverlay
+            card={promotedZoom?.card ?? null}
+            origin={null}
+            sourceElement={promotedZoom?.sourceElement ?? null}
+            onClose={() => setPromotedZoom(null)}
+          />
       }
     >
       <div ref={inspectorContainerRef} style={{ display: "contents" }}>

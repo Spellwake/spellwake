@@ -778,10 +778,21 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
     liveBallot && (liveBallot.isOpen || liveBallot.results != null),
   );
 
+  const ballotStillLoading =
+    source.status === "ready" && ballot?.status === "loading";
+  const [ballotTimedOut, setBallotTimedOut] = useState(false);
+  useEffect(() => {
+    if (!ballotStillLoading) return;
+    const timer = window.setTimeout(() => setBallotTimedOut(true), 1200);
+    return () => window.clearTimeout(timer);
+  }, [ballotStillLoading]);
+  const waitForBallot = ballotStillLoading && !ballotTimedOut;
+
   const isDataLoading =
-    shown.length === 0 &&
-    (source.status === "loading" ||
-      (ready?.isAppending && ready.tiles.length === 0));
+    waitForBallot ||
+    (shown.length === 0 &&
+      (source.status === "loading" ||
+        (ready?.isAppending && ready.tiles.length === 0)));
   const firstFoldProductIds = useMemo(
     () =>
       pagedShown

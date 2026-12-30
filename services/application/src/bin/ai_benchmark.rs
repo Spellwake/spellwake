@@ -19,8 +19,8 @@ use spellwake_application::{
         },
         diagnose_rejection,
         driver::seat_must_act,
-        dynamic_effort_enabled, effort_for_complexity, fallback_command,
-        probe_priority_affordances, provider_from_env,
+        dynamic_effort_enabled, effort_for_complexity, probe_priority_affordances,
+        provider_from_env,
         scheduler::{StateSummary, WakeCondition},
     },
     native_game::{
@@ -543,7 +543,6 @@ struct SeatStats {
     codec_rejections: u64,
     engine_rejections: u64,
     provider_errors: u64,
-    fallback_actions: u64,
     exhausted_boundaries: u64,
     latencies_ms: Vec<u64>,
     input_tokens: u64,
@@ -595,7 +594,6 @@ impl SeatStats {
             codec_rejections: self.codec_rejections,
             engine_rejections: self.engine_rejections,
             provider_errors: self.provider_errors,
-            fallback_actions: self.fallback_actions,
             exhausted_boundaries: self.exhausted_boundaries,
             latency_mean_ms: mean,
             latency_p50_ms: p50,
@@ -629,7 +627,6 @@ struct SeatSummary {
     codec_rejections: u64,
     engine_rejections: u64,
     provider_errors: u64,
-    fallback_actions: u64,
     exhausted_boundaries: u64,
     latency_mean_ms: u64,
     latency_p50_ms: u64,
@@ -1171,6 +1168,10 @@ fn run_game(
             && JevTriageGate::is_eligible(&snap, &affordances)
         {
             match gate.evaluate(&snap, &affordances) {
+                TriageDecision::Unavailable => {
+                    termination = format!("triage_unavailable_seat_{seat_idx}");
+                    break;
+                }
                 TriageDecision::Pass => {
                     let cmd = PlayerCommand {
                         request_id: Uuid::new_v4(),
@@ -1416,22 +1417,6 @@ fn run_game(
             transcript.push(line);
         } else {
             stats[seat_idx].exhausted_boundaries += 1;
-            let fb_cand = fallback_command(&snap)
-                .and_then(|cmd| scope.propose(&cmd).ok())
-                .map(|p| p.into_parts().3);
-            drop(scope);
-            if let Some(candidate) = fb_cand {
-                knowledge.advance(&state, &candidate);
-                state = candidate.into_state();
-                seq += 1;
-                schedulers[seat_idx].revoke();
-                queues[seat_idx].clear();
-                stats[seat_idx].fallback_actions += 1;
-                transcript.push(format!(
-                    "[step={steps:04} {turn_str} S{seat_idx}] EXHAUSTED retries -> SAFE_FALLBACK"
-                ));
-                continue;
-            }
             termination = format!("stuck_seat_{seat_idx}_at_{turn_str}");
             transcript.push(format!(
                 "[step={steps:04} {turn_str} S{seat_idx}] EXHAUSTED {MAX_RETRIES_PER_BOUNDARY} retries -> STUCK"

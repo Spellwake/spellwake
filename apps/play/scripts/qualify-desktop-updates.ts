@@ -52,6 +52,8 @@ await withPlayE2eRuntime(
           return apiError("Unexpected request", 403);
         if (method === "POST" && url.pathname === "/v1/social/presence")
           return apiSuccess({ accountId, status: "online" });
+        if (method === "POST" && url.pathname === "/v1/card-pools")
+          return apiSuccess({ pools: [] });
         if (method !== "GET")
           return apiError("Unexpected request", 403);
         switch (url.pathname) {
@@ -127,14 +129,15 @@ await withPlayE2eRuntime(
       "stage during play, cancel a restart on rejoin, then install once",
       async () => {
         await runtime.withAuthedPage(desktop, async ({ page, sent }) => {
-          const check = (path: string) =>
+          const check = (path: string, timeout?: number) =>
             page.waitForResponse(
               (r) =>
                 r.request().method() === "GET" &&
                 new URL(r.url()).pathname === path,
+              timeout ? { timeout } : undefined,
             );
           await page.clock.install();
-          const session = check("/v1/me/active-session");
+          const session = check("/v1/me/active-session", 45_000);
           await page.goto(runtime.origin + "/open-play/decks");
           await session;
           const rejoin = page.getByText("Rejoin active match", {
@@ -148,9 +151,12 @@ await withPlayE2eRuntime(
             name: "Update ready",
           });
           const runIdleCheck = async (ms: number) => {
-            const checked = check("/v1/queue");
+            const both = Promise.all([
+              check("/v1/queue"),
+              check("/v1/me/active-session"),
+            ]);
             await page.clock.fastForward(ms);
-            await checked;
+            await both;
           };
           // The rejoin dialog itself prevents the idle check from starting.
           await page.clock.fastForward(6_000);
@@ -181,7 +187,9 @@ await withPlayE2eRuntime(
           assert(await rejoin.isVisible());
           playing = false;
           inTournament = true;
-          await page.clock.fastForward(11_000);
+          const refreshedSession = check("/v1/me/active-session");
+          await page.clock.fastForward(4_500);
+          await refreshedSession;
           await rejoin.waitFor({ state: "hidden" });
           await page
             .getByText("Weekly tournament", { exact: true })

@@ -25,7 +25,7 @@ class InteractionPipeline(unittest.TestCase):
             ("translation", "PlayerPromptReply::Targets", "PlayerPromptReply::Targets"),
             ("contract", '"artist-excluding"', "PlayerPromptDomain::ArtistExcluding"),
             ("route", '"cascade-cast"', "PlayerDomain::CascadeCast"),
-            ("fallback", "PlayerDomain::LibraryTop", "PlayerDomain::LibraryTop"),
+            ("fixture", "PlayerDomain::LibraryTop", "PlayerDomain::LibraryTop"),
             ("schema", "PlayerPromptDomain::Artist", "PlayerPromptDomain::Artist"),
         ]:
             with self.subTest(boundary=boundary, symbol=symbol):

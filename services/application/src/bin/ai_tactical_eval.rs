@@ -4508,6 +4508,9 @@ fn main() -> Result<(), String> {
             resolved_model = outcome.model.clone();
             latencies.push(outcome.latency_ms);
             let (predicted_wake, complexity) = match outcome.decision {
+                TriageDecision::Unavailable => {
+                    return Err("triage evaluation unavailable".to_owned());
+                }
                 TriageDecision::Pass => (false, "routine".to_owned()),
                 TriageDecision::Wake(c) => (
                     true,

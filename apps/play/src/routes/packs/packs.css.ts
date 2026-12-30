@@ -50,7 +50,7 @@ export const toolbar = style({
   display: "flex",
   alignItems: "center",
   flexWrap: "wrap",
-  gap: "12px 16px",
+  gap: "10px",
 });
 globalStyle(`${toolbar} > *`, { minWidth: 0 });
 export const search = style({
@@ -67,11 +67,11 @@ export const search = style({
 globalStyle(`${search} > div > div`, {
   height: "48px",
   minHeight: "48px",
-  borderRadius: "12px",
-  backgroundColor: "rgba(14, 15, 20, 0.74)",
-  backdropFilter: "blur(14px)",
-  WebkitBackdropFilter: "blur(14px)",
-  borderColor: "rgba(255, 255, 255, 0.11)",
+  borderRadius: t.radius.md,
+  backgroundColor: t.glass.control,
+  backdropFilter: t.glass.blurControl,
+  WebkitBackdropFilter: t.glass.blurControl,
+  borderColor: t.glass.border,
   boxShadow: "none",
 });
 globalStyle(`${search} input`, {
@@ -79,7 +79,7 @@ globalStyle(`${search} input`, {
   border: 0,
   backgroundColor: "transparent",
   fontFamily: t.font.face,
-  fontSize: "16px",
+  fontSize: t.type.md,
   boxShadow: "none",
 });
 export const filterControls = style({

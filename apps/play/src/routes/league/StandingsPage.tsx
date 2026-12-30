@@ -93,7 +93,12 @@ const StandingTableRow = memo(function StandingTableRow({
           aria-haspopup="dialog"
           onClick={() => onProfile(row.playerId)}
         >
-          <Portrait portrait={row.portrait} sealId={sealId} diameter={50} />
+          <Portrait
+            portrait={row.portrait}
+            sealId={sealId}
+            diameter={50}
+            seed={row.playerId}
+          />
           <span className={s.playerName}>{row.name}</span>
         </button>
       </span>

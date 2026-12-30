@@ -202,6 +202,34 @@ impl CodexAppServerProvider {
 }
 
 impl AiDecisionProvider for CodexAppServerProvider {
+    fn ready_for_new_seats(&self) -> bool {
+        // Never wait behind a running turn while renewing the worker lease.
+        // A rejected login on *any* slot invalidates the shared account.
+        if !self
+            .login
+            .0
+            .lock()
+            .is_ok_and(|t| t.is_none_or(|until| Instant::now() >= until))
+        {
+            return false;
+        }
+        let Ok(mut slot) = self.sessions[0].try_lock() else {
+            return false;
+        };
+        if slot.is_none() {
+            match self.login.start(|| {
+                AppServerSession::spawn(&self.cli_path, &self.fixed_cwd, self.codex_home.as_deref())
+            }) {
+                Ok(session) => *slot = Some(session),
+                Err(error) => {
+                    tracing::error!(%error, "AI login unavailable; withholding new bot seats");
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
     fn decide(&self, request: &AiModelRequest) -> Result<AiModelResponse, AiProviderError> {
         let tier_cfg = self.catalog.for_tier(request.tier);
         let model = request

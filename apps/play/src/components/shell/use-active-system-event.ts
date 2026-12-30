@@ -4,11 +4,16 @@ import { z } from "zod";
 import { useAccount } from "../../auth/AccountProvider";
 import { ownerBearer } from "../../data/account";
 import { SYSTEM_EVENT_OPEN_WINDOW_MS } from "../../league/event-calendar";
+import {
+  parseTableSummary,
+  type TableSummary,
+} from "../../routes/events/tables-types";
 
 export type ActiveSystemEventSummary = {
   readonly id: string;
   readonly title: string;
   readonly to?: string;
+  readonly table?: TableSummary;
 };
 
 type QueriedSystemEvent = ActiveSystemEventSummary & {
@@ -105,7 +110,16 @@ export function useActiveSystemEvent(
           const startsAt = ev.startsAt ?? ev.starts_at ?? null;
           const win = resolveLobbyWindow(startsAt, expiresAt, nowMs);
           if (!win.open) continue;
-          return { id: ev.id, title: ev.title, lobbyExpiresMs: win.expiresMs };
+          const table =
+            raw && typeof raw === "object"
+              ? parseTableSummary(raw as Record<string, unknown>)
+              : undefined;
+          return {
+            id: ev.id,
+            title: ev.title,
+            ...(table ? { table } : {}),
+            lobbyExpiresMs: win.expiresMs,
+          };
         }
       }
       return null;
@@ -143,5 +157,9 @@ export function useActiveSystemEvent(
   if (queried.lobbyExpiresMs !== null && queried.lobbyExpiresMs <= Date.now()) {
     return null;
   }
-  return { id: queried.id, title: queried.title };
+  return {
+    id: queried.id,
+    title: queried.title,
+    ...(queried.table ? { table: queried.table } : {}),
+  };
 }
