@@ -188,7 +188,7 @@ export function ReportBugDialog({
   const actions = (
     <div className={s.footer}>
       <p className={s.note}>
-        Includes current page and recent error logs automatically.
+        Already includes current page and recent logs.
       </p>
       <div className={s.footerActions}>
         <button

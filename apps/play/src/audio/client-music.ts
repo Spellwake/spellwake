@@ -67,20 +67,17 @@ export type ClientMusicRouteContext = {
 const MATCH_ROUTE_RE =
   /^\/match(?:\/|$)|^\/spectate\/[^/]+|^\/league\/history\/[^/]+/;
 const LOBBY_ROUTE_RE =
-  /^\/(?:lobby|crucible|spectate)(?:\/|$)|^\/(?:open-play|collection)\/tables(?:\/|$)|^\/events\/[^/]+/;
+  /^\/(?:lobby|spectate)(?:\/|$)|^\/(?:open-play|collection)\/tables(?:\/|$)|^\/events\/[^/]+/;
 const SILENT_ROUTE_RE =
-  /^\/(?:auth|claim|patreon|agreement|privacy|terms|policy)(?:\/|$)/;
+  /^\/(?:auth|claim|patreon|agreement|privacy|terms|policy|crucible)(?:\/|$)/;
 
 /** Map the active app screen + match tension to one cohesive soundtrack tier. */
 export function resolveClientMusicSelection(
   context: ClientMusicRouteContext,
 ): ClientMusicSelection {
   const path = context.pathname || "/";
-  if (SILENT_ROUTE_RE.test(path)) {
+  if (SILENT_ROUTE_RE.test(path) || context.isEntering || context.isRestricted) {
     return { track: null, trim: 0 };
-  }
-  if (context.isEntering || context.isRestricted) {
-    return { track: "signature", trim: 0.78 };
   }
   if (MATCH_ROUTE_RE.test(path)) {
     if (context.matchIntensity === "escalation") {

@@ -1,16 +1,25 @@
 import { contours, generator } from "./fields";
 
+const yieldFrame = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
 // Bake a fine drawing for the front card once. The print rides on its sleeve during the gather.
-export async function etchCard(canvas: HTMLCanvasElement, source: HTMLImageElement) {
+export async function etchCard(
+  canvas: HTMLCanvasElement,
+  source: HTMLImageElement,
+  signal?: AbortSignal,
+) {
   try {
     await source.decode();
   } catch {
     return;
   }
+  if (signal?.aborted) return;
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
   const { w, h, dx, dy, seeds } = contours(source, 480),
     random = generator(390);
+  await yieldFrame();
+  if (signal?.aborted) return;
   canvas.width = w;
   canvas.height = h;
   ctx.fillStyle = "#110f0e";
@@ -23,6 +32,10 @@ export async function etchCard(canvas: HTMLCanvasElement, source: HTMLImageEleme
   ctx.globalCompositeOperation = "lighter";
   ctx.strokeStyle = color;
   for (let group = 0; group < 32; group++) {
+    if (group > 0 && group % 4 === 0) {
+      await yieldFrame();
+      if (signal?.aborted) return;
+    }
     ctx.lineWidth = group < 3 ? 3 : 0.92;
     ctx.globalAlpha = group < 3 ? 0.07 : 0.24;
     ctx.beginPath();

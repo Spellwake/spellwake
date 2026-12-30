@@ -1,6 +1,143 @@
 import * as T from "three";
 import { strike, pressPlates } from "@spellwake/booster-pack/three";
 import type { Media } from "./print-media";
+export type PanelTextLayout = {
+  readonly lines: readonly string[];
+  readonly size: number;
+};
+
+/**
+ * Compute balanced multi-line wrapping and proportional font scaling so long
+ * product names never get crushed horizontally into narrow distorted text.
+ */
+export function layoutPanelText(
+  raw: string,
+  maxWidth: number,
+  baseSize: number,
+  measure: (text: string, size: number) => number,
+  options?: { maxLines?: number; minScale?: number; maxCompress?: number },
+): PanelTextLayout {
+  const text = raw.trim().replace(/\s+/g, " ");
+  if (!text) return { lines: [], size: baseSize };
+  const maxLines = Math.max(1, options?.maxLines ?? 1);
+  const minScale = options?.minScale ?? 0.52;
+  const maxCompress = options?.maxCompress ?? 0.92;
+  const fitWidth = maxWidth / maxCompress;
+
+  const singleW = measure(text, baseSize);
+  if (singleW <= fitWidth || maxLines === 1) {
+    const scale =
+      singleW > fitWidth
+        ? Math.max(minScale, maxWidth / Math.max(1, singleW))
+        : 1;
+    return { lines: [text], size: baseSize * scale };
+  }
+
+  const tokens = text.split(" ");
+  if (tokens.length <= 1) {
+    const scale = Math.max(minScale, maxWidth / Math.max(1, singleW));
+    return { lines: [text], size: baseSize * scale };
+  }
+
+  // Evaluate balanced 2-line splits minimizing the wider line.
+  let best2: { lines: [string, string]; widest: number } | null = null;
+  for (let split = 1; split < tokens.length; split++) {
+    const a = tokens.slice(0, split).join(" ");
+    const b = tokens.slice(split).join(" ");
+    const widest = Math.max(measure(a, baseSize), measure(b, baseSize));
+    if (!best2 || widest < best2.widest) {
+      best2 = { lines: [a, b], widest };
+    }
+  }
+
+  const singleScale = Math.max(minScale, maxWidth / Math.max(1, singleW));
+  const twoScale = best2
+    ? Math.min(1, Math.max(minScale, maxWidth / Math.max(1, best2.widest)))
+    : 0;
+
+  if (best2 && (best2.widest * twoScale <= fitWidth || maxLines < 3)) {
+    if (twoScale >= singleScale * 1.05 || singleW * singleScale > fitWidth) {
+      return { lines: best2.lines, size: baseSize * twoScale };
+    }
+    return { lines: [text], size: baseSize * singleScale };
+  }
+
+  // Optional 3-line balanced split for very long titles (e.g., 80+ char Secret Lairs).
+  let best3: { lines: [string, string, string]; widest: number } | null = null;
+  if (maxLines >= 3 && tokens.length >= 3) {
+    for (let i = 1; i < tokens.length - 1; i++) {
+      const a = tokens.slice(0, i).join(" ");
+      const wa = measure(a, baseSize);
+      for (let j = i + 1; j < tokens.length; j++) {
+        const b = tokens.slice(i, j).join(" ");
+        const c = tokens.slice(j).join(" ");
+        const widest = Math.max(wa, measure(b, baseSize), measure(c, baseSize));
+        if (!best3 || widest < best3.widest) {
+          best3 = { lines: [a, b, c], widest };
+        }
+      }
+    }
+  }
+  if (best3) {
+    const threeScale = Math.min(
+      1,
+      Math.max(minScale, maxWidth / Math.max(1, best3.widest)),
+    );
+    if (!best2 || threeScale > twoScale * 1.05) {
+      return { lines: best3.lines, size: baseSize * threeScale };
+    }
+  }
+  if (best2) {
+    return { lines: best2.lines, size: baseSize * twoScale };
+  }
+  return { lines: [text], size: baseSize * singleScale };
+}
+
+/**
+ * Only apply the Alpha/Revised/Unlimited split ("LIMITED" big, "EDITION" small)
+ * to classic edition titles; modern sets like "Star Trek" stay unified.
+ */
+export function splitAntiqueTitle(
+  name: string,
+  deckName: string,
+): { primary: string; secondary: string } {
+  const cleanName = name.trim();
+  const classic = cleanName.match(/^(\S+)\s+((?:edition\b.*|alpha|beta))$/i);
+  if (classic) {
+    return { primary: classic[1]!, secondary: classic[2]! };
+  }
+  const cleanDeck = deckName.trim();
+  const secondary =
+    cleanDeck && cleanDeck.toLowerCase() !== cleanName.toLowerCase()
+      ? cleanDeck
+      : "";
+  return { primary: cleanName, secondary };
+}
+
+/**
+ * Compute Secret Lair "paper" panel mark bounds and title anchor so the set
+ * symbol never overlaps the title regardless of canvas aspect ratio.
+ */
+export function secretLairPaperGeometry(aspect: number): {
+  markY: number;
+  markW: number;
+  markBottomY: number;
+  titleY: number;
+  subtitleY: number;
+} {
+  const markY = 0.325;
+  const markW = Math.min(0.36, 0.25 / Math.max(0.25, aspect));
+  // strike() pads the square die by 12.5% on each side for embossing/shadow.
+  const markBottomY = markY + (markW * aspect * 0.5) * 1.125;
+  return {
+    markY,
+    markW,
+    markBottomY,
+    titleY: 0.585,
+    subtitleY: 0.715,
+  };
+}
+
 function foldedPaper(media: Media, textures: Set<T.Texture>, side: number) {
   const { pic, theme } = media;
   const cool = theme.toLowerCase() === "blue";
@@ -268,8 +405,26 @@ export function inkFactory(i: number, media: Media, textures: Set<T.Texture>) {
       space = 0,
       press = false,
       shade = true,
+      maxLines = 1,
     ) {
-      const size = h * H;
+      const baseSize = h * H;
+      const maxWidthPx = limit * W;
+      const measure = (text: string, size: number) => {
+        g.save();
+        g.font = size + "px " + f;
+        g.letterSpacing = space * size + "px";
+        const width = g.measureText(text).width;
+        g.restore();
+        return width;
+      };
+      const layout = layoutPanelText(str, maxWidthPx, baseSize, measure, {
+        maxLines,
+        minScale: maxLines > 1 ? 0.46 : 0.56,
+      });
+      if (layout.lines.length === 0) return;
+      const size = layout.size;
+      const lineStep = size * 1.14;
+      const blockSpan = lineStep * (layout.lines.length - 1);
       if (press) marked = true;
       for (const ctx of press ? [g, mask] : [g]) {
         ctx.save();
@@ -277,25 +432,32 @@ export function inkFactory(i: number, media: Media, textures: Set<T.Texture>) {
         ctx.letterSpacing = space * size + "px";
         ctx.textAlign = "center";
         ctx.textBaseline = "alphabetic";
-        const m = ctx.measureText(str),
-          width = Math.min(m.width, limit * W);
-        const Y =
-          y * H +
-          0.5 * (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent);
         ctx.translate(space * size * 0.5, 0);
-        if (ctx === g && shade) {
-          ctx.lineJoin = "round";
-          ctx.lineWidth = 0.052 * size;
-          ctx.strokeStyle = dark + "b8";
-          ctx.shadowColor = "#020a0f";
-          ctx.shadowOffsetY = size * 0.045;
-          ctx.shadowBlur = 0.103 * size;
-          ctx.strokeText(str, x * W, Y, limit * W);
-          ctx.shadowColor = "transparent";
+        for (const [lineIdx, line] of layout.lines.entries()) {
+          const m = ctx.measureText(line),
+            width = Math.min(m.width, maxWidthPx);
+          const centerY = y * H - blockSpan * 0.5 + lineIdx * lineStep;
+          const Y =
+            centerY +
+            0.5 * (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent);
+          if (ctx === g && shade) {
+            ctx.lineJoin = "round";
+            ctx.lineWidth = 0.052 * size;
+            ctx.strokeStyle = dark + "b8";
+            ctx.shadowColor = "#020a0f";
+            ctx.shadowOffsetY = size * 0.045;
+            ctx.shadowBlur = 0.103 * size;
+            ctx.strokeText(line, x * W, Y, maxWidthPx);
+            ctx.shadowColor = "transparent";
+          }
+          ctx.fillStyle =
+            ctx === mask
+              ? "#fff"
+              : press
+                ? foil(x, centerY / H, width / W, size / H)
+                : col;
+          ctx.fillText(line, x * W, Y, maxWidthPx);
         }
-        ctx.fillStyle =
-          ctx === mask ? "#fff" : press ? foil(x, y, width / W, h) : col;
-        ctx.fillText(str, x * W, Y, limit * W);
         ctx.restore();
       }
     }
@@ -316,7 +478,8 @@ export function inkFactory(i: number, media: Media, textures: Set<T.Texture>) {
       h: number,
       w = 0.88,
       gilt = false,
-    ) => words(t, x, y, h, w, "Caps", paper, 0.005, gilt);
+      maxLines = 2,
+    ) => words(t, x, y, h, w, "Caps", paper, 0.005, gilt, true, maxLines);
     function mark(x: number, y: number, w: number, how = "foil") {
       const d = Math.round(w * W),
         left = Math.round(x * W - d / 2),
@@ -568,9 +731,9 @@ export function inkFactory(i: number, media: Media, textures: Set<T.Texture>) {
           [1, "#021115"],
         ]),
       );
-      words(name, 0.5, 0.086, 0.078, 0.796, "Caps", paper, 0.016, true);
-      crest(0.5, 0.633, 0.206, 0.823);
-      display(deckName, 0.5, 0.758, 0.087, 0.89);
+      words(name, 0.5, 0.086, 0.072, 0.82, "Caps", paper, 0.016, true, true, 2);
+      crest(0.5, 0.623, 0.198, 0.823);
+      display(deckName, 0.5, 0.745, 0.078, 0.88, false, 2);
       caps(
         media.count +
           (sku.hasSampler ? "   •   " + packType + " sample pack" : ""),
@@ -642,9 +805,22 @@ export function inkFactory(i: number, media: Media, textures: Set<T.Texture>) {
           g.lineTo((a + (a < 0.5 ? -0.013 : 0.013)) * W, (y + 0.042) * H);
           g.stroke();
         }
-      mark(0.5, 0.391, 0.464);
-      words(name, 0.5, 0.524, 0.079, 0.61, "Caps", dark, 0.005, false, false);
-      caps("Drop Series", 0.5, 0.584, 0.026, 0.56, dark, 0.28);
+      const sl = secretLairPaperGeometry(aspect);
+      mark(0.5, sl.markY, sl.markW);
+      words(
+        name,
+        0.5,
+        sl.titleY,
+        0.066,
+        0.66,
+        "Caps",
+        dark,
+        0.005,
+        false,
+        false,
+        3,
+      );
+      caps(kind || "Drop Series", 0.5, sl.subtitleY, 0.025, 0.58, dark, 0.24);
       caps(skin.setCode, 0.5, 0.929, 0.015, 0.26, dark);
     } else if (style === "label") {
       rect(0, 0, 1, 1, "#f5f0e4");
@@ -747,18 +923,21 @@ export function inkFactory(i: number, media: Media, textures: Set<T.Texture>) {
       g.lineWidth = 0.006 * W;
       g.stroke();
       g.restore();
-      mark(0.5, 0.496, 0.212);
-      display(name.split(" ")[0]!, 0.5, 0.658, 0.109, 0.716, true);
-      caps(
-        name.split(" ").slice(1).join(" "),
-        0.5,
-        0.741,
-        0.029,
-        0.54,
-        metal[0],
-        0.29,
-      );
-      caps("Starter Deck", 0.5, 0.92, 0.028, 0.702);
+      mark(0.5, 0.456, 0.202);
+      const antique = splitAntiqueTitle(name, deckName);
+      display(antique.primary, 0.5, antique.secondary ? 0.648 : 0.684, 0.092, 0.716, true, 2);
+      if (antique.secondary) {
+        caps(
+          antique.secondary,
+          0.5,
+          0.768,
+          0.026,
+          0.62,
+          metal[0],
+          0.22,
+        );
+      }
+      caps(kind || "Starter Deck", 0.5, 0.92, 0.028, 0.702);
     } else if (style === "night") {
       cover(pic);
       edge(0.72);

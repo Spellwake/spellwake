@@ -390,7 +390,7 @@ export const tzLabel = style({
  * -------------------------------------------------------------------------- */
 export const calendarShell = style({
   position: "relative",
-  flex: 1,
+  flex: "1 0 auto",
   minHeight: "420px",
   display: "flex",
   flexDirection: "column",
@@ -764,6 +764,7 @@ export const modalSection = style({
   display: "flex",
   flexDirection: "column",
   gap: "8px",
+  marginTop: "8px",
 });
 
 export const modalSectionLabel = style({

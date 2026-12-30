@@ -345,10 +345,9 @@ export const rightPane = style({
 
 export const rightHeader = style({
   display: "flex",
-  alignItems: "baseline",
-  justifyContent: "space-between",
-  gap: "12px",
-  paddingRight: "36px",
+  flexDirection: "column",
+  gap: "6px",
+  paddingRight: "40px",
 });
 
 export const sectionTitle = style({
@@ -357,57 +356,12 @@ export const sectionTitle = style({
   color: shellTokens.ink,
 });
 
-export const sectionCount = style({
-  font: `400 ${t.type.xs}/1 ${t.font.face}`,
-  color: t.color.muted,
-});
-
-export const summaryStrip = style({
-  display: "grid",
-  gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
-  borderRadius: "12px",
-  border: "1px solid rgba(255, 255, 255, 0.08)",
-  background: "rgba(255, 255, 255, 0.03)",
-  overflow: "hidden",
-  flexShrink: 0,
-  marginBottom: "14px",
-});
-
-export const summaryCell = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "4px",
-  padding: "11px 14px",
-  minWidth: 0,
-  selectors: {
-    "& + &": {
-      borderLeft: "1px solid rgba(255, 255, 255, 0.07)",
-    },
-  },
-});
-
-export const summaryLabel = style({
-  font: `500 ${t.type.xs}/1 ${t.font.face}`,
-  letterSpacing: "0.05em",
-  textTransform: "uppercase",
-  color: t.color.muted,
-});
-
-export const summaryValue = style({
-  font: `600 ${t.type.md}/1.2 ${t.font.face}`,
+export const recordSummary = style({
+  margin: 0,
+  font: `500 ${t.type.sm}/1.3 ${t.font.face}`,
   fontVariantNumeric: "tabular-nums",
-  color: shellTokens.ink,
-  whiteSpace: "nowrap",
-  overflow: "hidden",
-  textOverflow: "ellipsis",
+  color: t.color.muted,
 });
-
-export const summaryValueAccent = style([
-  summaryValue,
-  {
-    color: "#e6c98e",
-  },
-]);
 
 export const ranks = style({
   flex: 1,
@@ -471,18 +425,66 @@ export const record = style({
 export const rankMeta = style({
   display: "flex",
   alignItems: "center",
-  gap: "14px",
+  gap: "12px",
   flexShrink: 0,
 });
 
+export const tierPill = style({
+  flexShrink: 0,
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  height: "28px",
+  padding: "0 11px",
+  borderRadius: "999px",
+  font: `600 ${t.type.xs}/1 ${t.font.face}`,
+  border: "1px solid rgba(255, 255, 255, 0.12)",
+  backgroundColor: "rgba(255, 255, 255, 0.05)",
+  color: shellTokens.ink,
+  selectors: {
+    '&[data-tier="bronze"]': {
+      borderColor: "rgba(227, 166, 115, 0.38)",
+      backgroundColor: "rgba(205, 133, 74, 0.14)",
+      color: "#ebb485",
+    },
+    '&[data-tier="silver"]': {
+      borderColor: "rgba(206, 218, 232, 0.36)",
+      backgroundColor: "rgba(186, 202, 224, 0.12)",
+      color: "#dce6f2",
+    },
+    '&[data-tier="gold"]': {
+      borderColor: "rgba(240, 204, 124, 0.44)",
+      backgroundColor: "rgba(232, 188, 98, 0.15)",
+      color: "#f5d78c",
+    },
+    '&[data-tier="platinum"]': {
+      borderColor: "rgba(142, 224, 207, 0.42)",
+      backgroundColor: "rgba(114, 204, 186, 0.14)",
+      color: "#9ef2df",
+    },
+    '&[data-tier="diamond"]': {
+      borderColor: "rgba(144, 200, 255, 0.44)",
+      backgroundColor: "rgba(110, 178, 245, 0.15)",
+      color: "#a8d8ff",
+    },
+    '&[data-tier="mythic"]': {
+      borderColor: "rgba(228, 166, 255, 0.46)",
+      backgroundColor: "rgba(214, 134, 242, 0.16)",
+      color: "#f0beff",
+    },
+    '&[data-tier="unranked"]': {
+      borderColor: "rgba(255, 255, 255, 0.10)",
+      backgroundColor: "rgba(255, 255, 255, 0.04)",
+      color: t.color.muted,
+      fontWeight: 500,
+    },
+  },
+});
+
 export const rating = style({
-  minWidth: "60px",
-  padding: "6px 10px",
-  borderRadius: "7px",
-  border: "1px solid rgba(255, 255, 255, 0.08)",
-  background: "rgba(255, 255, 255, 0.04)",
+  minWidth: "56px",
   textAlign: "right",
-  font: `600 ${t.type.sm}/1 ${t.font.face}`,
+  font: `600 ${t.type.md}/1 ${t.font.face}`,
   fontVariantNumeric: "tabular-nums",
   color: shellTokens.ink,
 });

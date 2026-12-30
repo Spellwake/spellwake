@@ -7,7 +7,17 @@ import {
   DEFAULT_PRODUCT_SKIN,
   SEALED_PRODUCT_MODEL_KINDS,
 } from "./product-spec";
-import { panelCopy, pouchPrint } from "./print-media";
+import {
+  cleanDeckLabel,
+  cleanSecretLairTitle,
+  panelCopy,
+  pouchPrint,
+} from "./print-media";
+import {
+  layoutPanelText,
+  secretLairPaperGeometry,
+  splitAntiqueTitle,
+} from "./panels";
 import { layoutPouches } from "./product-geometry";
 import { frameProduct } from "./product-studio";
 
@@ -175,6 +185,86 @@ describe("sealed print registration", () => {
           .project(camera);
         expect(Math.max(Math.abs(p.x), Math.abs(p.y))).toBeLessThan(0.9);
       }
+    }
+  });
+
+  it("cleans plural deck prefixes, Secret Lair titles, and starter framing without awkward splits", () => {
+    expect(
+      cleanDeckLabel("COMMANDER DECKS COLLECTOR'S EDITION SET OF 4", "Final Fantasy"),
+    ).toBe("COLLECTOR'S EDITION SET OF 4");
+    expect(
+      cleanDeckLabel("COMMANDER DECK WE ARE THE BORG COLLECTOR'S EDITION", "Star Trek"),
+    ).toBe("WE ARE THE BORG COLLECTOR'S EDITION");
+    expect(
+      cleanDeckLabel("COMMANDER DECK DRACONIC DISSENT MINIMAL PACKAGING", "Baldur's Gate"),
+    ).toBe("DRACONIC DISSENT");
+
+    // Classic editions keep the Alpha two-tier split; modern sets stay unified.
+    expect(splitAntiqueTitle("Limited Edition", "Starter Deck")).toEqual({
+      primary: "Limited",
+      secondary: "Edition",
+    });
+    expect(splitAntiqueTitle("Star Trek", "Welcome Deck")).toEqual({
+      primary: "Star Trek",
+      secondary: "Welcome Deck",
+    });
+
+    expect(cleanSecretLairTitle("Reality Fracture", "SECRET LAIR BUNDLE")).toEqual({
+      title: "Reality Fracture",
+      subtitle: "Secret Lair Bundle",
+    });
+    expect(
+      cleanSecretLairTitle(
+        "Secret Lair Drop",
+        "SECRET LAIR DROP STAR TREK LOWER DECKS FOIL",
+      ),
+    ).toEqual({
+      title: "STAR TREK LOWER DECKS",
+      subtitle: "Drop Series",
+    });
+
+    // Welcome/Starter deck panel copy infers clean badge rather than raw deck label.
+    const welcome = panelCopy(13, {
+      ...DEFAULT_PRODUCT_SKIN,
+      title: "Star Trek",
+      retailBadgeOverride: "WELCOME DECK",
+    });
+    expect(welcome.kind).toBe("Welcome Deck");
+    expect(welcome.name).toBe("Star Trek");
+  });
+
+  it("wraps and scales long sealed titles cleanly and keeps Secret Lair icon above title", () => {
+    const fakeMeasure = (text: string, size: number) => text.length * size * 0.56;
+    const borg = layoutPanelText(
+      "WE ARE THE BORG COLLECTOR'S EDITION",
+      420,
+      72,
+      fakeMeasure,
+      { maxLines: 2, minScale: 0.46 },
+    );
+    expect(borg.lines.length).toBe(2);
+    expect(borg.lines.join(" ")).toBe("WE ARE THE BORG COLLECTOR'S EDITION");
+    expect(borg.size).toBeGreaterThanOrEqual(72 * 0.46);
+    for (const line of borg.lines) {
+      expect(fakeMeasure(line, borg.size)).toBeLessThanOrEqual(420 / 0.92 + 1);
+    }
+
+    const longSld = layoutPanelText(
+      "Death is in the Eyes of the Beholder II Rainbow Foil",
+      420,
+      64,
+      fakeMeasure,
+      { maxLines: 3, minScale: 0.46 },
+    );
+    expect(longSld.lines.length).toBeGreaterThanOrEqual(2);
+    expect(longSld.lines.length).toBeLessThanOrEqual(3);
+
+    // Guarantee Secret Lair icon bottom never overlaps title top across panel aspect ratios.
+    for (const aspect of [0.5, 0.65, 0.72, 0.85, 1.0]) {
+      const geo = secretLairPaperGeometry(aspect);
+      const titleTopEstimate = geo.titleY - 0.066 * 1.15;
+      expect(geo.markBottomY).toBeLessThan(titleTopEstimate);
+      expect(geo.subtitleY).toBeGreaterThan(geo.titleY + 0.066);
     }
   });
 });
