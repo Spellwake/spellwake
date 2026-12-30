@@ -532,7 +532,7 @@ export function FormatsPage() {
           title={saved.owned ? "Remove format?" : "Unlink format?"}
           description={
             saved.owned
-              ? `Remove ${saved.name} for everyone who linked it? Existing decks and events keep their rules.`
+              ? `Remove ${saved.name} for everyone? Existing decks and events keep their rules.`
               : `Unlink ${saved.name} from your account? Your decks and events keep their rules.`
           }
           cancelLabel="Cancel"
