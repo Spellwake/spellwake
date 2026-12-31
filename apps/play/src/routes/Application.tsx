@@ -60,6 +60,9 @@ const StandingsRoute = lazy(() =>
 const MilestonesPage = lazy(() =>
   routeLoaders.milestones().then((m) => ({ default: m.MilestonesPage })),
 );
+const FormatsPage = lazy(() =>
+  routeLoaders.formats().then((m) => ({ default: m.FormatsPage })),
+);
 const CubeShelfRoute = lazy(() =>
   routeLoaders.cubesShelf().then((m) => ({ default: m.CubeShelfRoute })),
 );
@@ -108,6 +111,9 @@ const ModerationPage = lazy(() =>
 const CrucibleFormatPage = lazy(() =>
   routeLoaders.crucibleFormat().then((m) => ({ default: m.CrucibleFormatPage })),
 );
+const PublicFormatPage = lazy(() =>
+  routeLoaders.publicFormat().then((m) => ({ default: m.PublicFormatPage })),
+);
 const PolicyPage = lazy(() =>
   routeLoaders.policy().then((m) => ({ default: m.PolicyPage })),
 );
@@ -149,7 +155,10 @@ const router = createBrowserRouter(
       children: [
         webHost && standalone()
           ? { index: true, handle: entry, element: gated(<InstalledHome />) }
-          : { index: true, element: <Navigate to="/collection/decks" replace /> },
+          : {
+              index: true,
+              element: <Navigate to="/collection/decks" replace />,
+            },
         {
           path: "open-play",
           element: <Navigate to="/open-play/decks" replace />,
@@ -157,6 +166,10 @@ const router = createBrowserRouter(
         {
           path: "open-play/decks",
           element: gated(<DeckShelfRoute mode="open" />),
+        },
+        {
+          path: "open-play/formats",
+          element: gated(<FormatsPage />),
         },
         {
           path: "open-play/cubes",
@@ -273,6 +286,11 @@ const router = createBrowserRouter(
           path: "crucible",
           handle: immersive,
           element: lazyRoute(<CrucibleFormatPage />),
+        },
+        {
+          path: "formats/:code",
+          handle: immersive,
+          element: lazyRoute(<PublicFormatPage />),
         },
         {
           path: "agreement",

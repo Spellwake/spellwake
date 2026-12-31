@@ -286,8 +286,9 @@ export const openSlotDashed = style({
   textAlign: "center",
   gap: "6px",
   width: "min(420px, 100%)",
+  minHeight: "152px",
   marginInline: "auto",
-  padding: "22px 28px 24px",
+  padding: "24px 28px",
   borderRadius: "16px",
   border: "1.5px dashed rgba(255, 255, 255, 0.18)",
   backgroundColor: t.glass.recessed,
@@ -332,35 +333,6 @@ export const openSlotSubtitle = style({
   fontSize: t.type.sm,
   color: "#9f9a8e",
   lineHeight: 1.4,
-});
-
-export const openSlotAction = style({
-  marginTop: "8px",
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  minHeight: t.size.compact,
-  border: "1px solid rgba(255, 250, 236, 0.45)",
-  borderRadius: "999px",
-  padding: "0 30px",
-  backgroundColor: "#efe7d6",
-  color: "#15130f",
-  fontFamily: t.font.face,
-  fontSize: t.type.md,
-  fontWeight: 600,
-  lineHeight: 1.2,
-  boxShadow: "0 6px 18px rgba(0, 0, 0, 0.34)",
-  transition:
-    "background-color 150ms ease, transform 150ms ease, box-shadow 150ms ease",
-  selectors: {
-    [`${openSlotDashed}:hover:not(:disabled) &`]: {
-      backgroundColor: "#f7f1e3",
-      boxShadow: "0 8px 22px rgba(226, 196, 137, 0.24)",
-    },
-    [`${openSlotDashed}:disabled &`]: {
-      opacity: 0.45,
-    },
-  },
 });
 
 /* -------------------------------------------------------------------------- */

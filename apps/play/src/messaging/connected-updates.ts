@@ -63,6 +63,7 @@ const POLL_MS = 90_000;
 export function useConnectedUpdates(
   enrichDetails = true,
   enabled = true,
+  onJoinTable?: (eventId: string) => void,
 ): UpdatesSource {
   const gap = useInventoryGap();
   const navigate = useNavigate();
@@ -423,7 +424,13 @@ export function useConnectedUpdates(
         return;
       }
       if (target.to === "table") {
-        void navigate(tableInviteLocation({ eventId: target.eventId, inviteCode: null }));
+        if (onJoinTable) {
+          onJoinTable(target.eventId);
+        } else {
+          void navigate(
+            tableInviteLocation({ eventId: target.eventId, inviteCode: null }),
+          );
+        }
         return;
       }
       if (target.to === "game") {
@@ -462,7 +469,7 @@ export function useConnectedUpdates(
         }
       })();
     },
-    [owner, services, navigate, dismissIds],
+    [owner, services, navigate, dismissIds, onJoinTable],
   );
   if (gap) return { status: gap };
   if (read.isPending) return { status: "loading" };

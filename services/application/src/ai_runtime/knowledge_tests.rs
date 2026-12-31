@@ -1766,7 +1766,7 @@ fn hand_reveal_tracks_remaining_cards_and_invalidates_discarded_and_played_cards
 }
 
 #[test]
-fn opening_policy_uses_only_current_seat_offers_and_stops_at_four_cards() {
+fn even_an_all_land_hand_leaves_the_mulligan_choice_to_the_model() {
     let mut cards = Vec::new();
     for (seat, start) in [(SEAT_A, 1), (SEAT_B, 21)] {
         for i in start..start + 12 {
@@ -1778,59 +1778,18 @@ fn opening_policy_uses_only_current_seat_offers_and_stops_at_four_cards() {
             ));
         }
     }
-    let mut h = Harness::opening(cards);
-    let mut bottoms = Vec::new();
-    for _ in 0..16 {
-        let Some(pending) = h.state.pending_decision() else {
-            break;
-        };
-        let (actor, idle) = if pending.chooser() == SEAT_A {
-            (uuid_a(), uuid_b())
-        } else {
-            (uuid_b(), uuid_a())
-        };
-        let (inactive, _, _) = h.project_and_knowledge(idle);
-        assert!(super::opening::opening_command(&inactive).is_none());
-        let mut scope = h.scope(actor);
-        let snapshot = scope
-            .project(
-                &NativeProjectionMetadata {
-                    through_event_sequence: h.seq.into(),
-                    deadline_at: None,
-                    disclosure: NativeDisclosure::LiveParticipant,
-                },
-                &h.display,
-            )
-            .unwrap();
-        let cmd = super::opening::opening_command(&snapshot).expect("ordinary opening offer");
-        if let PlayerAction::Choose {
-            response: PlayerChoice::Objects { objects },
-            ..
-        } = &cmd.action
-        {
-            bottoms.push(objects.len());
-        }
-        let prepared = scope.propose(&cmd).expect("valid native response");
-        let candidate = prepared.into_parts().3;
-        drop(scope);
-        h.apply_candidate(candidate);
-    }
-    // Each player bottoms cards once, after keeping the final London mulligan.
-    assert_eq!(bottoms, [3, 3]);
-    for seat in [SEAT_A, SEAT_B] {
-        let kept = h
-            .state
-            .execution()
-            .window()
-            .cards()
-            .iter()
-            .filter(|card| card.zone() == ObjectZone::Hand(seat))
-            .count();
-        assert_eq!(kept, 4);
-    }
-    assert!(h.state.pending_decision().is_none());
-    let (playing, _, _) = h.project_and_knowledge(uuid_a());
-    assert!(super::opening::opening_command(&playing).is_none());
+    let h = Harness::opening(cards);
+    let pending = h.state.pending_decision().expect("mulligan decision");
+    let (actor, idle) = if pending.chooser() == SEAT_A {
+        (uuid_a(), uuid_b())
+    } else {
+        (uuid_b(), uuid_a())
+    };
+    let (inactive, _, _) = h.project_and_knowledge(idle);
+    assert!(super::opening::forced_opening_command(&inactive).is_none());
+    let (snapshot, _, _) = h.project_and_knowledge(actor);
+    assert!(!snapshot.decisions.is_empty());
+    assert!(super::opening::forced_opening_command(&snapshot).is_none());
 }
 
 #[test]

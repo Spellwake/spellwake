@@ -337,6 +337,10 @@ BEGIN
       RAISE EXCEPTION 'join_event_lobby failed for player % on Event B: %', v_i, v_res;
     END IF;
     IF v_i <= 6 THEN
+      v_res := app.select_event_deck(v_ev_b, v_revs[v_i]);
+      IF v_res->>'status' IS DISTINCT FROM 'success' THEN
+        RAISE EXCEPTION 'select_event_deck failed for player % on Event B: %', v_i, v_res;
+      END IF;
       v_res := app.set_event_ready(v_ev_b, true);
       IF v_res->>'status' IS DISTINCT FROM 'success' THEN
         RAISE EXCEPTION 'set_event_ready failed for player % on Event B: %', v_i, v_res;
@@ -350,6 +354,8 @@ BEGIN
   SET LOCAL ROLE authenticated;
   v_res := app.join_event_lobby(v_ev_c, NULL, v_revs[11], 0::smallint, NULL, NULL);
   IF v_res->>'status' IS DISTINCT FROM 'success' THEN RAISE EXCEPTION 'join_event_lobby failed for player 11: %', v_res; END IF;
+  v_res := app.select_event_deck(v_ev_c, v_revs[11]);
+  IF v_res->>'status' IS DISTINCT FROM 'success' THEN RAISE EXCEPTION 'select_event_deck failed for player 11: %', v_res; END IF;
   v_res := app.set_event_ready(v_ev_c, true);
   IF v_res->>'status' IS DISTINCT FROM 'success' THEN RAISE EXCEPTION 'set_event_ready failed for player 11: %', v_res; END IF;
   RESET ROLE;

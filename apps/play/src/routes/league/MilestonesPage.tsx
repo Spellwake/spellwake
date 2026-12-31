@@ -969,14 +969,13 @@ function DailyOfferCard({
             <span>Starting…</span>
           ) : (
             <>
-              <span>Start for</span>
+              <span>Start for {offer.buyInCoins.toLocaleString()}</span>
               <img
                 src={COIN_ICON_SRC}
                 alt=""
                 className={s.coinIcon}
                 aria-hidden="true"
               />
-              <span>{offer.buyInCoins.toLocaleString()}</span>
             </>
           )}
         </button>
@@ -1201,9 +1200,6 @@ export function MilestonesPage(): ReactElement {
             >
               <span className={s.openSlotTitle}>Add milestone</span>
               <span className={s.openSlotSubtitle}>{availableLabel}</span>
-              <span className={s.openSlotAction} aria-hidden="true">
-                Open
-              </span>
             </motion.button>
           ) : null}
         </AnimatePresence>

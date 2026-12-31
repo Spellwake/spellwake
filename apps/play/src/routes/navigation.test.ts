@@ -13,6 +13,7 @@ describe("pageTitleFor & formatPageTitle", () => {
     expect(pageTitleFor("/collection/decks")).toBe("Decks \u2013 Spellwake");
     expect(pageTitleFor("/collection/cards")).toBe("Cards \u2013 Spellwake");
     expect(pageTitleFor("/collection/packs")).toBe("Packs \u2013 Spellwake");
+    expect(pageTitleFor("/open-play/formats")).toBe("Formats \u2013 Spellwake");
     expect(pageTitleFor("/open-play/custom-cards")).toBe("Custom Cards \u2013 Spellwake");
     expect(pageTitleFor("/open-play/custom-cards/new")).toBe("New Custom Card \u2013 Spellwake");
     expect(pageTitleFor("/open-play/custom-cards/abc")).toBe("Custom Card \u2013 Spellwake");

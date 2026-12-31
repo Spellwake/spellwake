@@ -152,7 +152,6 @@ export const chips = style({
   flexWrap: "wrap",
   alignItems: "center",
   gap: "14px 18px",
-  paddingTop: "18px",
   selectors: {
     [phone]: {
       flexWrap: "nowrap",
@@ -807,9 +806,7 @@ export const panel = style({
   flexDirection: "column",
   border: `1px solid ${t.glass.border}`,
   borderRadius: "16px",
-  backgroundColor: t.glass.elevated,
-  backdropFilter: t.glass.blurPanel,
-  WebkitBackdropFilter: t.glass.blurPanel,
+  backgroundColor: t.glass.opaque,
   boxShadow: "0 24px 64px rgba(0, 0, 0, 0.64)",
 });
 export const panelHead = style([

@@ -479,7 +479,7 @@ export function CreateListingDialog({
             )}
 
             <div className={s.splitHeader}>
-              <h3 className={s.splitTitle}>Select product</h3>
+              <h3 className={s.splitTitle}>Select item</h3>
             </div>
 
             <div className={s.modalPickerSearch}>

@@ -337,7 +337,8 @@ impl PlayerSearchMode {
 }
 
 /// The order of a required battlefield batch covers the whole offered batch.
-/// Use the same bounds for fallback construction and response validation.
+/// Used by response validation tests to verify search selection bounds.
+#[cfg(test)]
 pub(crate) fn search_selection_bounds(
     eligible_count: usize,
     required: bool,

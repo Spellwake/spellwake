@@ -707,3 +707,263 @@ async fn invitation_routes_preserve_caller_and_wrap_raw_json() {
         assert_eq!(backend.finish().len(), 1);
     }
 }
+
+#[tokio::test]
+async fn catalogue_search_and_printings_cache_across_callers_and_reject_unauth() {
+    let (token_a, session_a) = active_identity();
+    let (token_b, session_b) = active_identity();
+    let (token_unauth, _) = identity();
+    let def_id = Uuid::new_v4();
+    let printing_id = Uuid::new_v4();
+    let set_id = Uuid::new_v4();
+    let custom_def_id = Uuid::new_v4();
+    let custom_printing_id = Uuid::new_v4();
+
+    let rich_page = json!({
+        "status": "success",
+        "data": {
+            "items": [{ "printingId": printing_id, "name": "Sol Ring" }],
+            "nextCursor": null
+        }
+    });
+    let standard_printings = json!({
+        "status": "success",
+        "data": {
+            "items": [{
+                "id": printing_id,
+                "definitionId": def_id,
+                "externalPrintingRef": "scryfall:sol-ring-1",
+                "rarity": "uncommon",
+                "finish": "nonfoil",
+                "collectorNumber": "1",
+                "language": "en",
+                "set": { "id": set_id, "name": "Foundations", "code": "fdn" }
+            }],
+            "nextCursor": null
+        }
+    });
+    let custom_printings = json!({
+        "status": "success",
+        "data": {
+            "items": [{
+                "id": custom_printing_id,
+                "definitionId": custom_def_id,
+                "externalPrintingRef": "custom:printing-1",
+                "rarity": "rare",
+                "finish": "nonfoil",
+                "collectorNumber": "001",
+                "language": "en",
+                "set": { "id": set_id, "name": "Custom", "code": "cst" }
+            }],
+            "nextCursor": null
+        }
+    });
+    let sets_page = json!({
+        "status": "success",
+        "data": {
+            "items": [{
+                "id": set_id,
+                "name": "Foundations",
+                "code": "fdn"
+            }],
+            "nextCursor": null
+        }
+    });
+    let cards_page = json!({
+        "status": "success",
+        "data": {
+            "items": [{
+                "id": def_id,
+                "name": "Sol Ring",
+                "oracleRef": "scryfall:oracle-sol-ring"
+            }],
+            "nextCursor": null
+        }
+    });
+
+    let backend = Mock::new(vec![
+        // 1. Caller A misses search_cards_rich -> populates shared cache
+        caller_step("/rest/v1/rpc/search_cards_rich", &token_a, rich_page),
+        // 2. Caller B hits search_cards_rich -> verifies session once, 0 search RPCs
+        caller_step(
+            "/rest/v1/rpc/read_current_session",
+            &token_b,
+            session_b.clone(),
+        ),
+        // 3. Unauthorized caller -> verifies session, rejected 401
+        caller_step(
+            "/rest/v1/rpc/read_current_session",
+            &token_unauth,
+            json!({"status":"fail","data":{"session":"unauthorized"}}),
+        ),
+        // 4. Caller A misses /v1/cards/:id/printings -> populates shared cache
+        caller_step(
+            "/rest/v1/rpc/read_my_printings",
+            &token_a,
+            standard_printings,
+        ),
+        // 5 & 6. Custom printing is never cached globally (hits backend twice)
+        caller_step(
+            "/rest/v1/rpc/read_my_printings",
+            &token_a,
+            custom_printings.clone(),
+        ),
+        caller_step("/rest/v1/rpc/read_my_printings", &token_a, custom_printings),
+        // 7. Caller A session check when Caller A hits cached /v1/cards/:id/printings
+        caller_step(
+            "/rest/v1/rpc/read_current_session",
+            &token_a,
+            session_a.clone(),
+        ),
+        // 8. Caller A seeds /v1/sets -> Caller B hits shared cache (0 extra RPCs)
+        caller_step("/rest/v1/rpc/read_my_sets", &token_a, sets_page),
+        // 9. Caller A seeds /v1/cards -> Caller B hits shared cache (0 extra RPCs)
+        caller_step("/rest/v1/rpc/read_my_cards", &token_a, cards_page),
+    ]);
+
+    let app = router(config(&backend.base).with_read_cache(true));
+
+    // 1. Caller A seeds search_cards_rich cache
+    let r1 = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/v1/catalogue/cards?query=Sol%20Ring&limit=60&uniqueCards=true")
+                .header(header::AUTHORIZATION, format!("Bearer {token_a}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r1.status(), StatusCode::OK);
+    assert_eq!(
+        body(r1).await["data"]["items"][0]["name"],
+        json!("Sol Ring")
+    );
+
+    // 2. Caller B with different casing hits the same normalized cache key (0 search RPCs)
+    let r2 = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/v1/catalogue/cards?query=sol%20ring&limit=60&uniqueCards=true")
+                .header(header::AUTHORIZATION, format!("Bearer {token_b}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r2.status(), StatusCode::OK);
+    assert_eq!(
+        body(r2).await["data"]["items"][0]["name"],
+        json!("Sol Ring")
+    );
+
+    // 3. Unauthorized caller never sees cached search results
+    let r3 = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/v1/catalogue/cards?query=sol%20ring&limit=60&uniqueCards=true")
+                .header(header::AUTHORIZATION, format!("Bearer {token_unauth}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r3.status(), StatusCode::UNAUTHORIZED);
+
+    // 4. Caller A seeds /v1/cards/:id/printings; Caller B (already verified) hits async fast path
+    let p1 = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/v1/cards/{def_id}/printings"))
+                .header(header::AUTHORIZATION, format!("Bearer {token_a}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(p1.status(), StatusCode::OK);
+
+    let p2 = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/v1/cards/{def_id}/printings"))
+                .header(header::AUTHORIZATION, format!("Bearer {token_b}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(p2.status(), StatusCode::OK);
+    assert_eq!(body(p2).await["data"]["items"][0]["id"], json!(printing_id));
+
+    // 5 & 6. Custom printings never enter global cache
+    for _ in 0..2 {
+        let pc = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/v1/cards/{custom_def_id}/printings"))
+                    .header(header::AUTHORIZATION, format!("Bearer {token_a}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(pc.status(), StatusCode::OK);
+    }
+
+    // 7. Caller A hitting cached /v1/cards/:id/printings verifies token_a once
+    let p3 = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/v1/cards/{def_id}/printings"))
+                .header(header::AUTHORIZATION, format!("Bearer {token_a}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(p3.status(), StatusCode::OK);
+
+    // 8. Caller A seeds /v1/sets; Caller B (already verified) hits shared cache
+    for token in [&token_a, &token_b] {
+        let s = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/v1/sets")
+                    .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(s.status(), StatusCode::OK);
+        assert_eq!(body(s).await["data"]["items"][0]["code"], json!("fdn"));
+    }
+
+    // 9. Caller A seeds /v1/cards; Caller B hits normalized shared cache
+    for (token, query) in [(&token_a, "Sol%20Ring"), (&token_b, "sol%20ring")] {
+        let c = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/v1/cards?query={query}"))
+                    .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(c.status(), StatusCode::OK);
+        assert_eq!(body(c).await["data"]["items"][0]["name"], json!("Sol Ring"));
+    }
+
+    assert_eq!(backend.finish().len(), 9);
+}

@@ -1767,6 +1767,8 @@ export function useConnectedMatch(
   });
 
   const formatName = useMemo(() => {
+    if (matchMetaQuery.data?.customFormatName)
+      return matchMetaQuery.data.customFormatName;
     const syncTitle = activeSessionQuery.data?.activeSyncEvent?.title?.trim();
     const matchesCurrent =
       !activeSessionQuery.data?.activeMatch?.matchId ||
@@ -1782,6 +1784,7 @@ export function useConnectedMatch(
     activeSessionQuery.data?.activeMatch?.matchId,
     target?.matchId,
     formats.data?.pages,
+    matchMetaQuery.data?.customFormatName,
     matchMetaQuery.data?.formatId,
   ]);
 

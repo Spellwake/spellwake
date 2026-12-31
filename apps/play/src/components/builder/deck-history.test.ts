@@ -45,3 +45,13 @@ test("history is bounded and inventory reconciliation clears stale states", () =
     future: [],
   });
 });
+
+test("changing only the custom revision is undoable with the same base format", () => {
+  const history = deckHistory(
+    { past: [], draft, future: [] },
+    { kind: "edit", change: { ...draft, poolId: "revision" } },
+  );
+  const back = deckHistory(history, { kind: "undo" });
+  expect(back.draft.poolId).toBeUndefined();
+  expect(deckHistory(back, { kind: "redo" }).draft.poolId).toBe("revision");
+});

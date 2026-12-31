@@ -3678,7 +3678,7 @@ fn trample_over_a_planeswalker_reaches_the_player_only_after_lethal_loyalty() {
                 ObjectZone::Graveyard(B)
             );
         }
-        let fallback = crate::ai_runtime::affordances::fallback_command(&snapshot).unwrap();
+        let fallback = crate::ai_runtime::affordances::fixture_command(&snapshot).unwrap();
         let done = view.propose(&fallback).unwrap().into_parts().3.into_state();
         assert_eq!(done.execution().life_total(B), Some(&18.into()));
     }
@@ -3823,7 +3823,7 @@ fn a_single_damage_point_above_the_safe_client_integer_boundary_survives_submiss
             ObjectZone::Graveyard(B)
         );
     }
-    let fallback = crate::ai_runtime::affordances::fallback_command(&snapshot).unwrap();
+    let fallback = crate::ai_runtime::affordances::fixture_command(&snapshot).unwrap();
     let done = view.propose(&fallback).unwrap().into_parts().3.into_state();
     assert_eq!(done.execution().life_total(B), Some(&18.into()));
 }
@@ -3997,7 +3997,7 @@ fn a_planeswalker_blocking_for_itself_keeps_every_blocker_assignment_reachable()
         },
     );
     assert!(view.propose(&illegal).is_err());
-    let fallback = crate::ai_runtime::affordances::fallback_command(&snapshot).unwrap();
+    let fallback = crate::ai_runtime::affordances::fixture_command(&snapshot).unwrap();
     assert!(view.propose(&fallback).is_ok());
 }
 
@@ -4149,7 +4149,7 @@ fn a_blocked_attacker_can_bypass_all_blockers_without_mixing_incompatible_routes
                 assert_eq!(pending, before);
             }
         }
-        let fallback = crate::ai_runtime::affordances::fallback_command(&snapshot).unwrap();
+        let fallback = crate::ai_runtime::affordances::fixture_command(&snapshot).unwrap();
         assert!(view.propose(&fallback).is_ok());
     }
 }

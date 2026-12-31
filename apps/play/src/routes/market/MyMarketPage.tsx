@@ -100,7 +100,31 @@ export function MyMarketPage({
 }): ReactElement {
   const ready = listingsSource.status === "ready" ? listingsSource : null;
   const reducedMotion = useReducedMotion();
-  const [activeTab, setActiveTab] = useState<TabId>("listings");
+  const [activeTab, setActiveTab] = useState<TabId>(() => {
+    if (
+      listingsSource.status === "ready" &&
+      predictionsSource.status === "ready"
+    ) {
+      if (listingsSource.listings.some((entry) => entry.isMine)) {
+        return "listings";
+      }
+      if ((listingsSource.buyOrders ?? []).some((entry) => entry.isMine)) {
+        return "orders";
+      }
+      const openPreds =
+        predictionsSource.mine.bets.items.filter(
+          (p) => phaseOf(p) !== "resolved",
+        ).length + (predictionsSource.openOrders?.length ?? 0);
+      if (openPreds > 0) {
+        return "predictions";
+      }
+    }
+    return "listings";
+  });
+  const userSelectedTabRef = useRef(false);
+  const initialTabResolvedRef = useRef(
+    listingsSource.status === "ready" && predictionsSource.status === "ready",
+  );
   const [listingStatus, setListingStatus] = useState<ListingStatus>("active");
   const [orderStatus, setOrderStatus] = useState<OrderStatus>("open");
   const [predictionStatus, setPredictionStatus] =
@@ -214,6 +238,22 @@ export function MyMarketPage({
     [myPredictions, openPredictionOrders.length],
   );
 
+  const sourcesSettled =
+    listingsSource.status !== "loading" &&
+    predictionsSource.status !== "loading";
+  useEffect(() => {
+    if (userSelectedTabRef.current || initialTabResolvedRef.current) return;
+    if (!sourcesSettled) return;
+    initialTabResolvedRef.current = true;
+    if (myListings.length > 0) {
+      setActiveTab("listings");
+    } else if (myOrders.length > 0) {
+      setActiveTab("orders");
+    } else if (openPredictionCount > 0) {
+      setActiveTab("predictions");
+    }
+  }, [sourcesSettled, myListings.length, myOrders.length, openPredictionCount]);
+
   const tabs: readonly { value: TabId; label: string; count: number }[] =
     useMemo(
       () => [
@@ -290,7 +330,10 @@ export function MyMarketPage({
             bordered={false}
             layoutId="my-listings-tab-indicator"
             value={activeTab}
-            onValueChange={setActiveTab}
+            onValueChange={(next) => {
+              userSelectedTabRef.current = true;
+              setActiveTab(next);
+            }}
             tabs={tabs}
           />
 

@@ -69,15 +69,18 @@ export function useOpeningLoad(
     if (complete && preparing) latest.current.refresh?.();
   }, [complete, preparing]);
 
+  const chooserIsAi = Boolean(
+    opening.seats.find((seat) => seat.seatId === opening.chooserSeatId)?.aiTier,
+  );
   useEffect(() => {
     if (!loaded || released || preparing) return;
-    if (!motion || !reserved || opening.firstSeatId) {
+    if (!motion || !reserved || (opening.firstSeatId && !chooserIsAi)) {
       setReleased(true);
       return;
     }
     const timeout = window.setTimeout(() => setReleased(true), readyMotionMs);
     return () => window.clearTimeout(timeout);
-  }, [loaded, released, preparing, motion, reserved, opening.firstSeatId]);
+  }, [loaded, released, preparing, motion, reserved, opening.firstSeatId, chooserIsAi]);
 
   return {
     setFraction,
