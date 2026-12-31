@@ -46,6 +46,9 @@ describe("Zero-legacy unified physical card architecture", () => {
       "apps/play/src/routes/match/use-card-move.ts",
       "apps/play/src/match/opening-deal.ts",
       "apps/play/src/match/pile-layout.ts",
+      "apps/play/src/routes/match/PermanentActions.tsx",
+      "apps/play/src/routes/match/permanent-actions.css.ts",
+      "apps/play/src/match/mana-wheel.ts",
     ];
 
     for (const rel of retiredFiles) {

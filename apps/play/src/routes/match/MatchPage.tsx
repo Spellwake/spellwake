@@ -123,7 +123,6 @@ import { DecisionStage, DecisionWorkspace } from "./DecisionStage";
 import { DecisionConnection } from "./decision-connection";
 import { parseRulesInteger } from "../../match/decision-drafts";
 import { MatchLoadingScreen } from "./MatchLoadingScreen";
-import { PermanentActions, colorChoices } from "./PermanentActions";
 import { useAbilityTarget } from "./use-ability-target";
 import { useTableChoice } from "./use-table-choice";
 import { TurnPhaseRail } from "./TurnPhaseRail";
@@ -225,6 +224,7 @@ function DecisionPanel({
   decision,
   stack,
   subjectFace,
+  manaOriginHandle,
   faceByName,
   faceOf,
   artCropFaceOf,
@@ -245,6 +245,7 @@ function DecisionPanel({
   movementFrame?: ReadyMatch["movementFrame"] | undefined;
   stack: ReadyMatch["snapshot"]["stack"];
   subjectFace: string | undefined;
+  manaOriginHandle?: string | null | undefined;
   faceByName: ReadyMatch["faceByName"];
   faceOf: (obj: PlayerObject) => string | undefined;
   /** Un-reconstructed face resolver used for trigger card artwork crops so we never nest a card frame inside a trigger frame. */
@@ -378,12 +379,30 @@ function DecisionPanel({
 
   const subjectObject =
     (decision.sectorSubject ? objects.get(decision.sectorSubject) : undefined) ??
-    (decision.castingSource ? objects.get(decision.castingSource) : undefined);
+    (decision.castingSource ? objects.get(decision.castingSource) : undefined) ??
+    (decision.kind === "mana-color" && manaOriginHandle
+      ? objects.get(manaOriginHandle)
+      : undefined) ??
+    (decision.subjectLabel
+      ? [...objects.values()].find(
+          (object) =>
+            object.identity.kind === "known" &&
+            objectName(object) === decision.subjectLabel &&
+            object.controllerSeatId === snapshot.viewerSeatId,
+        ) ??
+        [...objects.values()].find(
+          (object) =>
+            object.identity.kind === "known" &&
+            objectName(object) === decision.subjectLabel,
+        )
+      : undefined);
   const face =
     subjectObject && subjectObject.identity.kind === "known"
       ? {
           ...choiceFaceForObject(subjectObject, decision.subjectLabel || objectName(subjectObject)),
-          ...(decision.subjectLabel ? { name: decision.subjectLabel } : {}),
+          ...(decision.subjectLabel && !/^mana ability$/i.test(decision.subjectLabel.trim())
+            ? { name: decision.subjectLabel }
+            : {}),
         }
       : decision.subjectLabel
         ? { name: decision.subjectLabel, src: subjectFace }
@@ -1530,8 +1549,7 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
   // A dedicated renderer may briefly lag the snapshot during a handoff.
   // Re-read the seat once per decision. Never invent a response or reload.
   const ownerKind = activeDecision && decisionOwners[activeDecision.domain.kind];
-  const manaChoices = colorChoices(activeDecision);
-  const waitingForControls = !rail && !casting.panel && !casting.dividing && !manaChoices &&
+  const waitingForControls = !rail && !casting.panel && !casting.dividing &&
     (ownerKind === "combat" || ownerKind === "casting") ? activeDecision?.decision : undefined;
   const checkedDecision = useRef<string | undefined>(undefined);
   useEffect(() => {
@@ -1547,8 +1565,8 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
   const manaMarks = useMemo(() => new Map(decisionManaSources.map(mana => [mana.source, "teal" as const])),
     [decisionManaSources]);
   useEffect(() => {
-    if (!source.commandPending && !manaChoices) setManaOrigin(null);
-  }, [source.commandPending, manaChoices]);
+    if (!source.commandPending && activeDecision?.kind !== "mana-color") setManaOrigin(null);
+  }, [source.commandPending, activeDecision?.kind]);
   const playableNow = useCallback(
     (object: PlayerObject) =>
       canStartAction &&
@@ -1899,7 +1917,6 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
   const cameraOverlayBlocked =
     !tableReady ||
     (interrupted && !result) ||
-    !!manaChoices ||
     settingsOpen ||
     conceding !== "closed" ||
     leaveOpen ||
@@ -2270,7 +2287,7 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
         activeDecisionId={
           !tableReady
             ? null
-            : activeDecision && !manaChoices && !openingHand && !rail && !casting.dividing
+            : activeDecision && !openingHand && !rail && !casting.dividing
               ? activeDecision.decision
               : casting.panel
                 ? `casting:${casting.activeSource ?? "draft"}`
@@ -2309,7 +2326,7 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
                 : (tableChoice?.stack ?? abilityTarget.stack),
             locked:
               (!!tableChoice && !tableChoice.individualCards) || casting.ui !== null || abilityTarget.ui !== null || !!specialUi || !!releaseHeld,
-            suspended: !!releaseHeld || !!manaChoices,
+            suspended: !!releaseHeld,
             casting: !!(casting.sourceFace || abilityTarget.sourceFace),
           },
           casting: {
@@ -2473,7 +2490,7 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
               </div>
             )}
             <div className={s.sideDecisions}>
-              {tableReady && activeDecision && !manaChoices && !openingHand && !rail && !casting.dividing && (
+              {tableReady && activeDecision && !openingHand && !rail && !casting.dividing && (
                 casting.panel ?? <DecisionPanel
                   snapshot={snapshot}
                   prints={prints}
@@ -2481,6 +2498,7 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
                   stack={snapshot.stack}
                   faceByName={source.faceByName}
                   subjectFace={activeDecision.subjectLabel ? source.faceByName?.get(activeDecision.subjectLabel) : undefined}
+                  manaOriginHandle={manaOrigin?.handle ?? null}
                   key={activeDecision.decision}
                   decision={activeDecision}
                   faceOf={artFor}
@@ -2623,17 +2641,6 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
           </>
         }
       >
-        {activeDecision && manaChoices ? (
-          <PermanentActions
-            key={activeDecision.decision}
-            source={manaOrigin?.handle ?? null}
-            origin={manaOrigin?.rect ?? null}
-            follow={follow}
-            pending={source.commandPending || interrupted}
-            actions={{ kind: "color", options: manaChoices, choose: (option) =>
-              void source.sendAction({ kind: "choose", decision: activeDecision.decision, response: { kind: "option", option } }) }}
-          />
-        ) : null}
         {devEnabled && (effectiveFreeLook || showDevPerfHud) && (
           <div className={s.devOverlayBar} role="region" aria-label="Developer scene status">
             {effectiveFreeLook && (

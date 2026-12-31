@@ -1,6 +1,7 @@
 import { useFormatName } from "../pools/pool-data";
 import { OpenFormatSelector } from "../pools/CardPools";
 import { COIN_ICON_SRC } from "../../lib/coin-asset";
+import { useToastFeedback } from "../../lib/use-toast-feedback";
 import { FormatSelector } from "../../components/FormatSelector";
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { AnimatePresence, motion } from "motion/react";
@@ -513,6 +514,23 @@ export function HostTableDialog({
     resetKey: open ? "open" : "closed",
     fallbackPortalTarget: () => entrySection.current?.closest("dialog") ?? null,
   });
+
+  useToastFeedback(
+    open &&
+      topMode === "limited" &&
+      limitedType !== "cube_draft" &&
+      packTray.length === 0 &&
+      !supplyLoading &&
+      Boolean(retrySupply)
+      ? [
+          {
+            id: "host-table-supply-load-error",
+            tone: "error",
+            text: "Couldn’t load Supply packs.",
+          },
+        ]
+      : [],
+  );
 
   useEffect(() => {
     if (!open) {
@@ -1815,12 +1833,18 @@ export function HostTableDialog({
               {packTray.length === 0 && supplyLoading ? (
                 <p role="status">Loading Supply packs…</p>
               ) : packTray.length === 0 && retrySupply ? (
-                <p role="alert">
-                  Couldn’t load Supply packs.{" "}
-                  <button type="button" onClick={retrySupply}>
-                    Retry
-                  </button>
-                </p>
+                <div className={s.packTrayEmptyBooster}>
+                  <EmptyState
+                    size="compact"
+                    illustration="packs"
+                    title="Couldn’t load Supply packs"
+                    action={
+                      <ActionButton treatment="compact-form" onClick={retrySupply}>
+                        Retry
+                      </ActionButton>
+                    }
+                  />
+                </div>
               ) : packTray.length === 0 ? (
                 <div className={s.packTrayEmptyBooster}>
                   <EmptyState

@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import { ArrowLeft } from "@spellwake/ui/icons";
-import { ActionButton } from "@spellwake/ui";
+import { ActionButton, ConfirmationDialog } from "@spellwake/ui";
 import type { AccountSettingsSource } from "../../account/account-sources";
 import { useCommand, type useNotice } from "./operation";
 import * as s from "./account-modal.css";
 
 type Deletion = Extract<AccountSettingsSource, { status: "ready" }>["deletion"];
 
-/** In-place Danger Zone sub-view with inline guarded confirmation for deletion. */
+/** In-place Danger Zone sub-view with canonical ConfirmationDialog for deletion. */
 export function DangerPane({
   deletion,
   onBusyChange,
@@ -22,7 +22,7 @@ export function DangerPane({
   clear: () => void;
 }): ReactElement {
   const [isConfirming, setIsConfirming] = useState(false);
-  const cancelRef = useRef<HTMLButtonElement>(null);
+  const deleteButtonRef = useRef<HTMLButtonElement>(null);
   const command = useCommand();
 
   useEffect(() => {
@@ -32,12 +32,6 @@ export function DangerPane({
   useEffect(() => {
     return () => onBusyChange(false);
   }, [onBusyChange]);
-
-  useEffect(() => {
-    if (isConfirming) {
-      cancelRef.current?.focus({ preventScroll: true });
-    }
-  }, [isConfirming]);
 
   const handleConfirm = (): void => {
     say("Requesting deletion…", "working");
@@ -76,40 +70,30 @@ export function DangerPane({
                 Permanently removes your account, collection, packs, and coins.
               </p>
             </div>
-            {!isConfirming && (
-              <ActionButton
-                className={s.dangerAction}
-                onClick={() => setIsConfirming(true)}
-              >
-                Delete account
-              </ActionButton>
-            )}
+            <ActionButton
+              ref={deleteButtonRef}
+              className={s.dangerAction}
+              disabled={command.isBusy}
+              onClick={() => setIsConfirming(true)}
+            >
+              Delete account
+            </ActionButton>
           </div>
-
-          {isConfirming && (
-            <div className={s.dangerConfirmBar} role="alert">
-              <p className={s.bodyText}>This cannot be undone.</p>
-              <div className={s.dangerConfirmActions}>
-                <ActionButton
-                  ref={cancelRef}
-                  treatment="compact-form"
-                  disabled={command.isBusy}
-                  onClick={() => setIsConfirming(false)}
-                >
-                  Cancel
-                </ActionButton>
-                <ActionButton
-                  className={s.dangerConfirm}
-                  pending={command.isBusy}
-                  onClick={handleConfirm}
-                >
-                  Confirm delete
-                </ActionButton>
-              </div>
-            </div>
-          )}
         </div>
       </div>
+
+      <ConfirmationDialog
+        open={isConfirming}
+        title="Delete account"
+        description="Permanently removes your account, collection, packs, and coins. This cannot be undone."
+        cancelLabel="Cancel"
+        confirmLabel="Confirm delete"
+        tone="danger"
+        pending={command.isBusy}
+        returnFocusRef={deleteButtonRef}
+        onCancel={() => setIsConfirming(false)}
+        onConfirm={handleConfirm}
+      />
     </>
   );
 }

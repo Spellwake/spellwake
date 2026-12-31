@@ -1197,25 +1197,6 @@ export const quietText = style({
   color: quietInk,
 });
 
-export const dangerConfirmBar = style([
-  dividerTop,
-  {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    flexWrap: "wrap",
-    gap: "12px",
-    paddingTop: "16px",
-  },
-]);
-
-export const dangerConfirmActions = style({
-  display: "flex",
-  alignItems: "center",
-  gap: "10px",
-  marginLeft: "auto",
-});
-
 export const dangerAction = style({
   selectors: {
     "&&": {
@@ -1230,22 +1211,6 @@ export const dangerAction = style({
       borderColor: "rgba(235, 134, 118, 0.72)",
       background: "rgba(128, 34, 24, 0.54)",
       color: "#ffd6ce",
-    },
-  },
-});
-
-export const dangerConfirm = style({
-  selectors: {
-    "&&": {
-      height: t.size.compact,
-      paddingInline: "18px",
-      fontSize: t.type.md,
-      borderColor: "#e9a08f",
-      color: "#fff3ea",
-      background: "linear-gradient(180deg, #9b2a1f 0%, #7a1d15 100%)",
-    },
-    "&&:enabled:hover": {
-      background: "linear-gradient(180deg, #b03226 0%, #8b221a 100%)",
     },
   },
 });

@@ -69,6 +69,7 @@ import { TreatmentTagList } from "../../components/TreatmentTagList";
 import { formatPrintingTreatmentTags } from "../../cosmetics/card-foils";
 import { scryfallImage } from "../../data/scryfall-images";
 import { COIN_ICON_SRC } from "../../lib/coin-asset";
+import { useToastFeedback } from "../../lib/use-toast-feedback";
 import { toEventCardZoomCard } from "./event-card-inspection";
 import { EventMediaZoomOverlay, useOriginZoom } from "./EventMediaZoom";
 import {
@@ -333,6 +334,18 @@ export function TableLobbyView({
     table.tableProfileKey === "emperor" ||
     isArchenemy;
   const isLargeTournament = table.targetSeats > 8;
+
+  useToastFeedback(
+    admissionIssue
+      ? [
+          {
+            id: `table-admission-${table.id}-${admissionIssue}`,
+            tone: "error",
+            text: admissionIssue,
+          },
+        ]
+      : [],
+  );
 
   const [, setProfilePlayerId] = useQueryState("player", parseAsString);
   const openPlayerProfile = (accountId: string) => {
@@ -1313,11 +1326,6 @@ export function TableLobbyView({
         />
       )}
       <div className={c.dock}>
-        {admissionIssue && (
-          <div className={c.admissionIssue} role="alert">
-            {admissionIssue}
-          </div>
-        )}
         {(table.hostIsSpectator && isHost) ||
         (!selfParticipant && isConstructed) ? (
           <div className={s.loadoutLeft}>

@@ -6,7 +6,6 @@ import * as end from "./game-end.css";
 import * as hud from "./match-hud.css";
 import * as table from "./match-table.css";
 import * as page from "./match.css";
-import * as permanent from "./permanent-actions.css";
 
 // The board can be mounted behind the loader or dice for several seconds.
 // Start the HUD entrances on reveal, without transforming the WebGL stage
@@ -33,7 +32,6 @@ enter(['[data-frame="hud-leading"]', '[data-frame="hud-trailing"]'], nudge, 240,
 enter([hud.bottomHudDock, hud.bottomHudStatus, page.zonePill, fan.returnSeatWrap], nudge, 180);
 enter([hud.primaryActionBtn, hud.skipBtn], rise, 220);
 enter([table.pill, table.damageList], fade, 120);
-enter([permanent.wheel], nudge, 180);
 
 // Modal chrome fades in place. The title, choices and actions settle in
 // reading order without animating each card or replaying on selection.

@@ -339,24 +339,33 @@ function SupplyInspector({
       ? `/ ${totalCapacity.toLocaleString()} total`
       : null;
 
-  useToastFeedback(
-    failed
-      ? [
-          {
-            id: `supply-price-${product.id}`,
-            tone: "error",
-            text: "Couldn’t load price.",
-          },
-        ]
-      : [],
-  );
-
   const reason =
     soldOut && isWaveGated
       ? "This monthly wave is sold out; next wave unlocks soon."
       : !source.canBuy
         ? "Buying is unavailable."
         : null;
+
+  useToastFeedback([
+    ...(failed
+      ? [
+          {
+            id: `supply-price-${product.id}`,
+            tone: "error" as const,
+            text: "Couldn’t load price.",
+          },
+        ]
+      : []),
+    ...(reason
+      ? [
+          {
+            id: `supply-unavailable-${product.id}-${reason}`,
+            tone: (!source.canBuy ? "error" : "default") as "error" | "default",
+            text: reason,
+          },
+        ]
+      : []),
+  ]);
 
   const buyDisabled =
     !isUnconfirmed &&
@@ -456,12 +465,6 @@ function SupplyInspector({
             "Buy"
           )}
         </button>
-
-        {reason && (
-          <p className={m.buyAlert} role="alert">
-            {reason}
-          </p>
-        )}
       </div>
     </div>
   );
@@ -1121,9 +1124,6 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
                     <h2 className={m.inspectorTitle}>Pending purchase</h2>
                   </div>
                   <div className={m.bidAskCard}>
-                    <p className={m.buyAlert} role="alert">
-                      Purchase not confirmed.
-                    </p>
                     <button
                       type="button"
                       className={m.inspectorAction}
@@ -1185,9 +1185,6 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
               <SupplyInspector product={selectedProduct} source={ready} />
             ) : (
               <div className={m.bidAskCard}>
-                <p className={m.buyAlert} role="alert">
-                  Purchase not confirmed.
-                </p>
                 <button
                   type="button"
                   className={m.inspectorAction}

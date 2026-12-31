@@ -859,14 +859,6 @@ export const bidAskPrice = style({
   lineHeight: 1,
 });
 
-export const buyAlert = style({
-  margin: 0,
-  fontSize: t.type.sm,
-  lineHeight: 1.35,
-  color: "#e98a7a",
-  textAlign: "center",
-});
-
 export const bidAskActions = style({
   display: "grid",
   gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
