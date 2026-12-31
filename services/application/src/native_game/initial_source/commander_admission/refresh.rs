@@ -95,14 +95,17 @@ impl CommanderRelease {
             card.program = programs.get(id).ok_or("missing_approval")?.clone();
         }
         self.legality_revision_id = target_legality;
-        let seed = Sha256::digest(format!(
-            "dynamic-commander-v1/{parent}/{evidence}/{}/{}",
-            source.identity().as_str(),
-            self.legality_revision_id
-        ));
-        let mut id = [0; 16];
-        id.copy_from_slice(&seed[..16]);
-        self.release_id = uuid::Builder::from_custom_bytes(id).into_uuid();
+        let kernel = format!("sha256:{}", native_runtime_identity());
+        let rules = hash_text(source.vocabulary.rules_sha256());
+        let source_id = source.identity();
+        self.release_id = dynamic_commander_release_id(
+            parent,
+            &evidence,
+            &kernel,
+            rules.as_str(),
+            source_id.as_str(),
+            self.legality_revision_id,
+        );
         self.vocabulary = Some(
             std::str::from_utf8(source.vocabulary_input())
                 .map_err(|_| "invalid_vocabulary_encoding")?
@@ -112,20 +115,20 @@ impl CommanderRelease {
         let pin = digest(&bytes);
         let verified = Self::verified(&bytes, pin.as_str()).map_err(|_| "invalid_manifest")?;
         let result: String = backend
-            .rpc(
+            .rpc_diagnostic(
                 "register_dynamic_commander_release",
                 &json!({
-                    "p_parent":parent, "p_evidence":evidence,
-                    "p_kernel":format!("sha256:{}",native_runtime_identity()),
-                    "p_rules":hash_text(source.vocabulary.rules_sha256()),
-                    "p_source":source.identity(),
-                    "p_manifest":std::str::from_utf8(&bytes).map_err(|_|"invalid_manifest")?
+                    "p_parent": parent,
+                    "p_evidence": evidence,
+                    "p_kernel": kernel,
+                    "p_rules": rules,
+                    "p_source": source_id,
+                    "p_manifest": std::str::from_utf8(&bytes).map_err(|_| "invalid_manifest")?
                 }),
             )
             .map_err(|err| {
                 tracing::error!(
-                    error = ?err,
-                    cause = ?std::error::Error::source(&err).map(ToString::to_string),
+                    error = %err.safe_tag(),
                     parent = %parent,
                     successor = %self.release_id,
                     legality_revision_id = %self.legality_revision_id,
@@ -138,5 +141,68 @@ impl CommanderRelease {
         }
         *self = verified;
         Ok(())
+    }
+}
+
+fn dynamic_commander_release_id(
+    parent: Uuid,
+    evidence: &str,
+    kernel: &str,
+    rules: &str,
+    source: &str,
+    legality_revision_id: Uuid,
+) -> Uuid {
+    let seed = Sha256::digest(format!(
+        "dynamic-commander-v2/{parent}/{evidence}/{kernel}/{rules}/{source}/{legality_revision_id}"
+    ));
+    let mut id = [0; 16];
+    id.copy_from_slice(&seed[..16]);
+    uuid::Builder::from_custom_bytes(id).into_uuid()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::dynamic_commander_release_id;
+    use uuid::Uuid;
+
+    #[test]
+    fn dynamic_commander_release_id_varies_with_kernel_and_rules() {
+        let parent = Uuid::nil();
+        let legality = Uuid::from_u128(1);
+        let base = dynamic_commander_release_id(
+            parent,
+            "sha256:ev",
+            "sha256:kernel-a",
+            "sha256:rules-a",
+            "sha256:source-a",
+            legality,
+        );
+        let same = dynamic_commander_release_id(
+            parent,
+            "sha256:ev",
+            "sha256:kernel-a",
+            "sha256:rules-a",
+            "sha256:source-a",
+            legality,
+        );
+        let different_kernel = dynamic_commander_release_id(
+            parent,
+            "sha256:ev",
+            "sha256:kernel-b",
+            "sha256:rules-a",
+            "sha256:source-a",
+            legality,
+        );
+        let different_rules = dynamic_commander_release_id(
+            parent,
+            "sha256:ev",
+            "sha256:kernel-a",
+            "sha256:rules-b",
+            "sha256:source-a",
+            legality,
+        );
+        assert_eq!(base, same);
+        assert_ne!(base, different_kernel);
+        assert_ne!(base, different_rules);
     }
 }
