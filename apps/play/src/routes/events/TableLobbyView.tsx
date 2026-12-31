@@ -159,6 +159,7 @@ export interface LobbyDeckOption {
   showcaseArtUrl?: string | null;
   appearance?: BoxAppearance;
   hasIssues?: boolean;
+  issueMessage?: string | null;
   lentByHost?: boolean;
 }
 
@@ -232,8 +233,10 @@ export function TableLobbyView({
   busyAction,
   launchFailed = false,
   admissionIssue,
+  rejectedDeckIssues,
   preferredDeckId,
   findingDeck = false,
+  checkingDecks = false,
   sendingMessage,
   quota,
   checkingQuota,
@@ -264,8 +267,10 @@ export function TableLobbyView({
   busyAction: string | null;
   launchFailed?: boolean;
   admissionIssue?: string | null;
+  rejectedDeckIssues?: Readonly<Record<string, string>>;
   preferredDeckId?: string | null;
   findingDeck?: boolean;
+  checkingDecks?: boolean;
   sendingMessage: boolean;
   quota: AiQuotaStatus | null;
   checkingQuota: boolean;
@@ -576,14 +581,20 @@ export function TableLobbyView({
     const lentForSelf = selfParticipant
       ? lentDecks
           .filter((ld) => ld.participantId === selfParticipant.id)
-          .map((ld): LobbyDeckOption => ({
-            id: ld.deckId,
-            revisionId: ld.deckRevisionId,
-            name: `${ld.deckName} (Lent by ${table.hostUsername})`,
-            formatId: table.formatId,
-            formatName,
-            lentByHost: true,
-          }))
+          .map((ld): LobbyDeckOption => {
+            const rejectedIssue = rejectedDeckIssues?.[ld.deckRevisionId] ?? null;
+            return {
+              id: ld.deckId,
+              revisionId: ld.deckRevisionId,
+              name: `${ld.deckName} (Lent by ${table.hostUsername})`,
+              formatId: table.formatId,
+              formatName,
+              lentByHost: true,
+              ...(rejectedIssue
+                ? { hasIssues: true, issueMessage: rejectedIssue }
+                : {}),
+            };
+          })
       : [];
     const seen = new Set(ownFiltered.map((d) => d.revisionId));
     return [
@@ -594,6 +605,7 @@ export function TableLobbyView({
     formatName,
     lentDecks,
     compatible,
+    rejectedDeckIssues,
     selfParticipant,
     table.formatId,
     table.hostUsername,
@@ -641,12 +653,14 @@ export function TableLobbyView({
       isConstructed &&
       !eligibility.pending &&
       !eligibility.error &&
+      !checkingDecks &&
       initialDeck
     ) {
       autoPickedTableRef.current = table.id;
       onSelectDeck(initialDeck.revisionId);
     }
   }, [
+    checkingDecks,
     eligibility.error,
     eligibility.pending,
     initialDeck,
@@ -692,24 +706,31 @@ export function TableLobbyView({
   const readinessBlocked = blocksReadiness(busyAction);
   const autoDeck =
     !selectedDeckRevId &&
+    !checkingDecks &&
     selfParticipant &&
     (autoPickedTableRef.current !== table.id || busyAction === "deck")
       ? initialDeck
       : null;
   const selectingDeck =
     !selectedDeckRevId &&
-    (findingDeck || eligibility.pending || Boolean(autoDeck));
+    (findingDeck || eligibility.pending || checkingDecks || Boolean(autoDeck));
   const selectedDeck =
     autoDeck ?? eligibleDecks.find((d) => d.revisionId === selectedDeckRevId);
   const canReadySelf = Boolean(
     !teamIssue(table.tableProfileKey, participants) &&
     selfParticipant &&
     (!isConstructed ||
-      (selectedDeckRevId &&
+      (!checkingDecks &&
+        selectedDeckRevId &&
         selectedDeck &&
         !selectedDeck.hasIssues &&
         !eligibility.error)),
   );
+  const displayedAdmissionIssue =
+    admissionIssue ??
+    (isConstructed && !checkingDecks && selectedDeck?.hasIssues
+      ? (selectedDeck.issueMessage ?? null)
+      : null);
   const startsMs = table.startsAt ? Date.parse(table.startsAt) : null;
   const expiresMs = lobbyExpiryMs(table);
   const prizePoolCoins = totalPrizePoolCoins(table);
@@ -1313,9 +1334,9 @@ export function TableLobbyView({
         />
       )}
       <div className={c.dock}>
-        {admissionIssue && (
+        {displayedAdmissionIssue && (
           <div className={c.admissionIssue} role="alert">
-            {admissionIssue}
+            {displayedAdmissionIssue}
           </div>
         )}
         {(table.hostIsSpectator && isHost) ||
@@ -1344,7 +1365,7 @@ export function TableLobbyView({
                   >
                     Retry deck check
                   </ActionButton>
-                ) : eligibility.pending ? (
+                ) : eligibility.pending || checkingDecks ? (
                   <span role="status">Checking decks…</span>
                 ) : (
                   <TableDeckPicker

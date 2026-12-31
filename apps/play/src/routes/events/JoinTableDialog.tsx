@@ -1,4 +1,5 @@
 import { useEligibleDecks, useFormatName } from "../pools/pool-data";
+import { useLobbyDeckReadiness } from "./lobby-deck-readiness";
 import { useEffect, useMemo, useState, type ReactElement } from "react";
 import { useAtomValue } from "jotai";
 import {
@@ -252,9 +253,10 @@ export function JoinTableDialog({
         if (!matchesFormat) return [];
         const cached = deckIssuesCache[deck.id];
         const hasIssues =
-          cached?.revisionId === deck.currentRevisionId &&
-          cached?.formatId === deck.format.id &&
-          cached.issues.length > 0;
+          (cached?.revisionId === deck.currentRevisionId &&
+            cached?.formatId === deck.format.id &&
+            cached.issues.length > 0) ||
+          (!table.allowCustomCards && Boolean(deck.hasCustomCards));
         if (hasIssues) return [];
         return [{ id: deck.id, revisionId: deck.currentRevisionId }];
       }),
@@ -274,14 +276,31 @@ export function JoinTableDialog({
       : null,
     candidateDecks,
   );
+  const deckReadiness = useLobbyDeckReadiness({
+    enabled: Boolean(
+      needsDeckEligibility &&
+        !deckLibrary.isError &&
+        !poolEligibility.pending &&
+        !poolEligibility.error &&
+        poolEligibility.decks.length > 0,
+    ),
+    decks: poolEligibility.decks,
+    allowCustomCards: Boolean(table?.allowCustomCards),
+    stopOnFirstValid: true,
+  });
   const hasEligibleDeck =
-    !needsDeckEligibility || poolEligibility.decks.length > 0;
+    !needsDeckEligibility ||
+    (poolEligibility.decks.length > 0 &&
+      (deckReadiness.hasValidDeck ||
+        deckReadiness.error ||
+        deckReadiness.hadFetchError));
   const checkingDeck = Boolean(
     needsDeckEligibility &&
       !deckLibrary.isError &&
       !poolEligibility.error &&
       (deckLibrary.isPending ||
         poolEligibility.pending ||
+        deckReadiness.pending ||
         (hasNextPage && !hasEligibleDeck)),
   );
   const missingEligibleDeck = Boolean(
@@ -289,6 +308,7 @@ export function JoinTableDialog({
       !checkingDeck &&
       !deckLibrary.isError &&
       !poolEligibility.error &&
+      !deckReadiness.error &&
       !hasEligibleDeck,
   );
   const canConfirm =
