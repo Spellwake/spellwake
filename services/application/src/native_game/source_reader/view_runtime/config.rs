@@ -128,7 +128,7 @@ impl NativeGameRuntime {
                 crate::backend::BackendClient::new(
                     config,
                     "spellwake-native-views",
-                    Duration::from_secs(60),
+                    Duration::from_secs(120),
                 )
             })
             .map_err(ConfigError::Backend)?;
