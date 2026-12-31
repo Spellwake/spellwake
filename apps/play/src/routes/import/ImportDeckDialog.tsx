@@ -1,5 +1,4 @@
-import { useState, type ReactElement } from "react";
-import { SelectMenu, type SelectOption } from "@spellwake/ui";
+import type { ReactElement } from "react";
 import {
   ImportListDialog,
   type ImportListOutcome,
@@ -24,31 +23,19 @@ const PASTE_PLACEHOLDER = [
 /**
  * Import deck: thin wrapper over the shared ImportListDialog configured for
  * pasted lists, Moxfield/Archidekt links, and .txt/.dek/.cod files.
+ * Format is automatically detected from deck metadata and card legality.
  */
 export function ImportDeckDialog({
-  formats,
-  initialFormatId,
   onImport,
   onResolveLink,
   onClose,
 }: {
-  formats?: readonly SelectOption[];
-  initialFormatId?: string | undefined;
-  onImport: (
-    text: string,
-    name?: string,
-    formatId?: string,
-  ) => Promise<Outcome>;
+  onImport: (text: string, name?: string) => Promise<Outcome>;
   onResolveLink: (
     url: string,
   ) => Promise<Outcome<{ name: string | null; text: string }>>;
   onClose: () => void;
 }): ReactElement {
-  const [selectedFormatId, setSelectedFormatId] = useState<string>(
-    initialFormatId ?? formats?.[0]?.value ?? "",
-  );
-  const [hasPickedFormat, setHasPickedFormat] = useState(false);
-
   return (
     <ImportListDialog
       title="Import deck"
@@ -60,20 +47,6 @@ export function ImportDeckDialog({
       fileExtensions={DECK_FILE_TYPES}
       maxFileBytes={MAX_DECK_FILE_BYTES}
       invalidFileMessage="Choose a .txt, .dek, .cod, .dec, .dck, .mwdeck, or .csv file."
-      extraFields={
-        formats && formats.length > 0 ? (
-          <SelectMenu
-            label="Format"
-            placeholder="Select format…"
-            value={selectedFormatId}
-            options={formats}
-            onValueChange={(next) => {
-              setSelectedFormatId(next);
-              setHasPickedFormat(true);
-            }}
-          />
-        ) : undefined
-      }
       parseFile={(filename, contents) => {
         const read = deckTextFromFile(filename, contents);
         return read.status === "read"
@@ -98,11 +71,7 @@ export function ImportDeckDialog({
         },
       }}
       onImport={async (text, name): Promise<ImportListOutcome> => {
-        const outcome = await onImport(
-          text,
-          name,
-          hasPickedFormat && selectedFormatId ? selectedFormatId : undefined,
-        );
+        const outcome = await onImport(text, name);
         return outcome.status === "fail" ? outcome : { status: "ok" };
       }}
       onClose={onClose}

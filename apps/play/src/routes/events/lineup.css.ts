@@ -802,7 +802,10 @@ export const panel = style({
   right: "49px",
   bottom: "181px",
   width: "456px",
-  background: glass.elevated,
+  background: t.glass.opaque,
+  backgroundColor: t.glass.opaque,
+  backdropFilter: "none",
+  WebkitBackdropFilter: "none",
   overflow: "hidden",
   zIndex: 5,
   height: "min(661px,calc(100% - 311px))",
@@ -822,25 +825,6 @@ export const panel = style({
       bottom: "93px",
       height: "min(64dvh,674px)",
       width: "auto",
-    },
-  },
-});
-// Shift seats left of the open side panel (Table chat / Rules) on desktop so
-// Seat 4-6 are never occluded by the floating drawer.
-globalStyle(`${lineup}:has(~ ${panel})`, {
-  paddingRight: "525px",
-  transition: "padding-right 180ms ease",
-  "@media": {
-    [small]: {
-      paddingRight: "16px",
-    },
-  },
-});
-globalStyle(`${lineup}[data-dense=true]:has(~ ${panel})`, {
-  vars: { "--diameter": "160px", "--seat-width": "196px" },
-  "@media": {
-    [small]: {
-      vars: { "--diameter": "176px", "--seat-width": "218px" },
     },
   },
 });

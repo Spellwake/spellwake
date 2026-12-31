@@ -934,12 +934,57 @@ async function ensurePrivateBucket(
 }
 
 /**
+ * Apply any pending Supabase migrations to the running local Postgres stack so
+ * `bun run local:dev` stays in sync with the current branch automatically.
+ */
+async function applyPendingLocalMigrations(): Promise<void> {
+  const supabaseBin = Bun.which("supabase");
+  const npxBin = Bun.which("npx");
+  const command = supabaseBin
+    ? [supabaseBin, "migration", "up", "--workdir", APPLICATION_DIR, "--local"]
+    : npxBin
+      ? [
+          npxBin,
+          "--yes",
+          "supabase",
+          "migration",
+          "up",
+          "--workdir",
+          APPLICATION_DIR,
+          "--local",
+        ]
+      : [
+          process.execPath,
+          "x",
+          "supabase",
+          "migration",
+          "up",
+          "--workdir",
+          APPLICATION_DIR,
+          "--local",
+        ];
+  const proc = Bun.spawn(command, {
+    cwd: REPO_ROOT,
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const exitCode = await proc.exited;
+  if (exitCode !== 0) {
+    console.warn(
+      `[supabase] Warning: could not auto-apply pending migrations (exit ${exitCode}).`,
+    );
+  }
+}
+
+/**
  * Start local Supabase if it is not already healthy.
  */
 async function ensureSupabaseRunning(): Promise<Result<void>> {
   const [auth, pg] = await Promise.all([probeSupabaseAuth(), probePostgres()]);
   if (auth.isHealthy && pg.isHealthy) {
     console.log(`[supabase] Already running at ${LOCAL_SUPABASE_URL}`);
+    await applyPendingLocalMigrations();
     return { status: "success", data: undefined };
   }
 

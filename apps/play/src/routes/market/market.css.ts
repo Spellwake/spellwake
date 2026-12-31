@@ -1399,12 +1399,6 @@ export const modalHint = style({
   color: eyebrowInk,
 });
 
-export const modalError = style({
-  margin: 0,
-  fontSize: t.type.sm,
-  color: danger,
-});
-
 /** Redesigned My activity scrollable page and KPI summary strip. */
 export const activityScroll = style({
   flex: 1,

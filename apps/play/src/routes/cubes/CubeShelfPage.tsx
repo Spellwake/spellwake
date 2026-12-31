@@ -14,6 +14,10 @@ import { toArtCropUrl } from "../../data/scryfall-images";
 import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
 import { caseStatus, openCube } from "./cube-case.css";
 import { ImportCubeDialog } from "./ImportCubeDialog";
+import {
+  HostTableOverlay,
+  type HostTableOverlayTarget,
+} from "../events/HostTableOverlay";
 
 
 const ALL_KINDS = "all";
@@ -111,6 +115,7 @@ export function CubeShelfPage({
     parseAsString.withDefault(ALL_KINDS),
   );
   const [isImportOpen, setIsImportOpen] = useState(false);
+  const [hosting, setHosting] = useState<HostTableOverlayTarget | null>(null);
   const searchRegion = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -168,8 +173,6 @@ export function CubeShelfPage({
     return outcome;
   }
 
-  const tablesPath =
-    mode === "open" ? "/open-play/tables" : "/collection/tables";
   const isFiltered = query.trim() !== "" || activeKind !== "all";
 
   return (
@@ -213,9 +216,10 @@ export function CubeShelfPage({
           actionLabel="Host"
           actionAriaLabel={`Host ${cube.name}`}
           onAction={() =>
-            void navigate(
-              `${tablesPath}?cube=${encodeURIComponent(cube.id)}`,
-            )
+            setHosting({
+              mode,
+              initialCubeId: cube.id,
+            })
           }
           box={
             <CubeBox
@@ -276,6 +280,7 @@ export function CubeShelfPage({
         </StageEmpty>
       }
     >
+      <HostTableOverlay target={hosting} onClose={() => setHosting(null)} />
       {isImportOpen && ready && (
         <ImportCubeDialog
           onImport={handleImport}
