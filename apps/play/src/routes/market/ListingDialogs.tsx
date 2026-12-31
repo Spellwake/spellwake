@@ -32,6 +32,7 @@ import { SetBadge } from "../../components/SetBadge";
 import { useToastFeedback } from "../../lib/use-toast-feedback";
 import { toArtCropUrl } from "../../data/scryfall-images";
 import { CardFace } from "../cards/CardFace";
+import { useContentWarningBlurred } from "../cards/card-preview-policy";
 import { useSetShowcaseArt } from "../packs/pack-assets";
 import { SealedProductStill } from "../packs/SealedProductStill";
 import { formatDisplayTreatment } from "./order-draft";
@@ -110,12 +111,18 @@ export function ListingArt({
   return item.kind === "card" ? (
     <CardFace
       url={item.faceUrl}
+      backUrl={item.backUrl ?? null}
       name={item.name}
       finish={item.finish}
       setCode={item.setCode}
       layout={item.layout}
       collectorNumber={item.number}
       promoTypes={item.promoTypes ?? null}
+      borderColor={item.borderColor ?? null}
+      squareCorners={item.squareCorners === true}
+      serialNumber={item.serialNumber ?? null}
+      neonColor={item.neonColor}
+      patternKind={item.patternKind}
       interactiveFoil={interactiveFoil}
       hideFinishTag={hideFinishTag}
       loading={eager ? "eager" : "lazy"}
@@ -143,7 +150,10 @@ export function SplitShowcase({
   item: ListingItem | null;
   caption?: string;
 }): ReactElement {
-  const backdropUrl = showcaseBackdropUrl(item);
+  const blurred = useContentWarningBlurred(
+    item?.kind === "card" ? item.name : "",
+  );
+  const backdropUrl = blurred ? null : showcaseBackdropUrl(item);
 
   return (
     <div className={s.splitShowcase}>
@@ -250,6 +260,9 @@ export function SellToBuyOrderDialog({
     shown?.item.kind === "pack" ? (shown.item.setCode ?? null) : null,
     Boolean(shown && shown.item.kind === "pack"),
   );
+  const sellCardBlurred = useContentWarningBlurred(
+    shown?.item.kind === "card" ? shown.item.name : "",
+  );
 
   if (!shown) return null;
   const activeQty = Math.max(1, Math.min(shown.quantity, qty));
@@ -262,7 +275,9 @@ export function SellToBuyOrderDialog({
       : null;
   const backdropUrl =
     shown.item.kind === "card"
-      ? (toArtCropUrl(shown.item.faceUrl) ?? shown.item.faceUrl ?? null)
+      ? sellCardBlurred
+        ? null
+        : (toArtCropUrl(shown.item.faceUrl) ?? shown.item.faceUrl ?? null)
       : (shown.item.keyArtUrl ?? packShowcase.artUrl);
   const meta = (
     <>
@@ -317,7 +332,7 @@ export function SellToBuyOrderDialog({
           ariaLabel="Sell quantity"
           decreaseLabel="Decrease sell quantity"
           increaseLabel="Increase sell quantity"
-          treatment="pill"
+          size="lg"
           value={activeQty}
           min={1}
           max={shown.quantity}

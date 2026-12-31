@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useId,
   useLayoutEffect,
   useMemo,
@@ -36,6 +37,7 @@ import {
 import { dockedHandHeight, handShownHeight } from "../../match/table-model";
 import { useAnchors } from "./anchors";
 import { currentObject } from "../../match/automatic-payment";
+import type { ReconciledMovementFrame } from "../../match/movement-reconciler";
 import { buildCurvedArrow, resolveAnchorTargetPoint } from "./arrows";
 import { TargetArrows } from "./TargetArrows";
 import type { CardMark, SeatMark } from "./combat";
@@ -53,19 +55,45 @@ const nameOf = (object: PlayerObject | undefined): string | null =>
 /**
  * Which stack item is being read, and what that marks on the table: the
  * player or card it targets. Reading never casts, retargets or passes.
+ * Tracks selection and top-of-stack changes by `VisualCardId` when available
+ * so opaque handle rotations never drop selection.
  */
-export function useStackReading(snapshot: PlayerSnapshot): {
+export function useStackReading(
+  snapshot: PlayerSnapshot,
+  movementFrame?: ReconciledMovementFrame | null,
+): {
   selectedId: string | null;
   select: (id: string | null) => void;
   marks: ReadonlyMap<string, CardMark>;
   seatMarks: ReadonlyMap<string, SeatMark>;
 } {
-  const [chosen, select] = useState<string | null>(null);
-  const top = snapshot.stack.findLast((entry) => !entry.awaitingPayment)?.handle;
+  const [chosenKey, setChosenKey] = useState<string | null>(null);
+  const stackKeyOf = useCallback(
+    (entry: WireEntry): string =>
+      movementFrame?.stackVisualIds.get(entry.handle) ?? entry.handle,
+    [movementFrame],
+  );
+  const topEntry = snapshot.stack.findLast((entry) => !entry.awaitingPayment);
+  const topKey = topEntry ? stackKeyOf(topEntry) : undefined;
   // A new response always comes forward, even when we were reading an older spell.
-  useLayoutEffect(() => select(null), [top]);
+  useLayoutEffect(() => setChosenKey(null), [topKey]);
+  const select = useCallback(
+    (handle: string | null) => {
+      if (!handle) {
+        setChosenKey(null);
+        return;
+      }
+      const entry = snapshot.stack.find(
+        (item) => !item.awaitingPayment && item.handle === handle,
+      );
+      setChosenKey(entry ? stackKeyOf(entry) : handle);
+    },
+    [snapshot.stack, stackKeyOf],
+  );
   const selected = snapshot.stack.find(
-    (entry) => !entry.awaitingPayment && entry.handle === chosen,
+    (entry) =>
+      !entry.awaitingPayment &&
+      (entry.handle === chosenKey || stackKeyOf(entry) === chosenKey),
   );
   return useMemo(
     () => ({
@@ -82,7 +110,7 @@ export function useStackReading(snapshot: PlayerSnapshot): {
         ),
       ),
     }),
-    [selected],
+    [selected, select],
   );
 }
 
@@ -192,6 +220,7 @@ export function useStackColumn(
  */
 export function MatchStack({
   snapshot,
+  movementFrame = null,
   seatNames,
   isMultiFace,
   selectedId,
@@ -216,6 +245,7 @@ export function MatchStack({
   clearBottom = 0,
 }: {
   snapshot: PlayerSnapshot;
+  movementFrame?: ReconciledMovementFrame | null | undefined;
   seatNames: ReadonlyMap<string, string>;
   isMultiFace?: (object: PlayerObject) => boolean;
   selectedId: string | null;
@@ -358,35 +388,94 @@ export function MatchStack({
   const previous = useRef<{
     pending: PendingSpell | null;
     snapshot: PlayerSnapshot;
-  }>({ pending: null, snapshot });
-  const paymentStart = useRef<PlayerSnapshot | null>(null);
+    movementFrame: ReconciledMovementFrame | null;
+  }>({ pending: null, snapshot, movementFrame });
+  const paymentStart = useRef<{
+    snapshot: PlayerSnapshot;
+    objectVisualIds: ReadonlyMap<string, string> | undefined;
+  } | null>(null);
   const [payment, setPayment] = useState<{
-    handle: string;
+    key: string;
     paths: string[];
   } | null>(null);
+  const stackKeyOf = useCallback(
+    (entry: { handle: string }): string =>
+      movementFrame?.stackVisualIds.get(entry.handle) ?? entry.handle,
+    [movementFrame],
+  );
   useLayoutEffect(() => {
     const prior = previous.current;
     if ((pending || activationPayment) && !paymentStart.current) {
-      paymentStart.current = prior.snapshot;
+      paymentStart.current = {
+        snapshot: prior.snapshot,
+        objectVisualIds: prior.movementFrame?.objectVisualIds,
+      };
     }
-    const before = paymentStart.current ?? prior.snapshot;
+    const before = paymentStart.current?.snapshot ?? prior.snapshot;
+    const beforeVisualIds =
+      paymentStart.current?.objectVisualIds ?? prior.movementFrame?.objectVisualIds;
     if (!pending && !activationPayment) paymentStart.current = null;
-    previous.current = { pending, snapshot };
+    previous.current = { pending, snapshot, movementFrame };
+
+    if (
+      movementFrame &&
+      (movementFrame.continuityMode === "snapshot-reset" ||
+        movementFrame.continuityMode === "replay-seek")
+    ) {
+      setPayment(null);
+      return;
+    }
 
     const stage = arrowLayer.current?.getBoundingClientRect();
     if (!stage || !place || reduced) return;
     const top = entries.at(-1);
-    const priorCount = prior.snapshot.stack.filter(
-      (entry) => !entry.awaitingPayment,
-    ).length;
+    if (!top) {
+      setPayment(null);
+      return;
+    }
+    const topEnteredViaMovements = (() => {
+      if (movementFrame) {
+        if (movementFrame.continuityMode !== "forward") return false;
+        const enteredEvent = movementFrame.events.some(
+          (ev) =>
+            (ev.reason === "cast-commit" ||
+              ev.reason === "cast-announce" ||
+              ev.reason === "spell-copy-created") &&
+            ev.destinations.some(
+              (dst) =>
+                dst.zone === "stack" &&
+                (dst.stackHandle === top.handle ||
+                  (top.sourceObject && dst.handle === top.sourceObject)),
+            ),
+        );
+        if (enteredEvent) return true;
+        const topVid = movementFrame.stackVisualIds.get(top.handle);
+        if (topVid && prior.movementFrame) {
+          for (const vid of prior.movementFrame.stackVisualIds.values()) {
+            if (vid === topVid) return false;
+          }
+          return true;
+        }
+        return false;
+      }
+      const priorCount = prior.snapshot.stack.filter(
+        (entry) => !entry.awaitingPayment,
+      ).length;
+      return entries.length > priorCount;
+    })();
     const accepted =
       !entries.some((entry) => entry.newest && entry !== top) &&
       !pending &&
-      top &&
       top.controllerSeatId === snapshot.viewerSeatId &&
       top.sourceObject &&
-      entries.length > priorCount;
-    if (!accepted) return;
+      topEnteredViaMovements;
+    if (!accepted) {
+      setPayment((curr) => {
+        if (!curr) return null;
+        return entries.some((entry) => stackKeyOf(entry) === curr.key) ? curr : null;
+      });
+      return;
+    }
 
     const peeks = Math.min(Math.max(entries.length - 1, 0), PEEK.most);
     const x = place.x + (CARD.width / 2) * place.scale;
@@ -407,8 +496,14 @@ export function MatchStack({
       prior.pending?.paySources ?? activationPayment?.paySources ?? [];
     const anchors = sources.flatMap((id) => {
       const obj =
-        currentObject(before, snapshot, id) ??
-        currentObject(prior.snapshot, snapshot, id);
+        currentObject(before, snapshot, id, false, {
+          before: beforeVisualIds,
+          now: movementFrame?.objectVisualIds,
+        }) ??
+        currentObject(prior.snapshot, snapshot, id, false, {
+          before: prior.movementFrame?.objectVisualIds,
+          now: movementFrame?.objectVisualIds,
+        });
       return obj ? ["card:" + obj.handle] : [];
     });
     if (spent) anchors.push("seat-board:" + seat);
@@ -424,8 +519,8 @@ export function MatchStack({
         `M${sx} ${sy} Q${(sx + x) / 2} ${Math.min(y, sy) - 40} ${x} ${y}`,
       ];
     });
-    if (paths.length) setPayment({ handle: top.handle, paths });
-  }, [snapshot, entries, pending, activationPayment, place, reduced]);
+    if (paths.length) setPayment({ key: stackKeyOf(top), paths });
+  }, [snapshot, movementFrame, entries, pending, activationPayment, place, reduced, stackKeyOf]);
 
   const maxScroll = maxPhysicalStackScroll(entries.length, PEEK.most);
   const clampedScroll = clampPhysicalStackScroll(
@@ -593,11 +688,11 @@ export function MatchStack({
             source={rects.get(`stack:${active.handle}`)}
           />
         )}
-        {payment && !reduced && payment.handle === active?.handle && (
+        {payment && !reduced && active && payment.key === stackKeyOf(active) && (
           <svg width="100%" height="100%">
             {payment.paths.map((path, i) => (
               <motion.path
-                key={payment.handle + i}
+                key={payment.key + i}
                 d={path}
                 stroke={t.ink.goldBright}
                 strokeWidth={4}

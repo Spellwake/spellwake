@@ -1,5 +1,10 @@
 import { globalStyle, keyframes, style } from "@vanilla-extract/css";
-import { controlTokens as t } from "@spellwake/ui/tokens";
+import {
+  controlTokens as t,
+  dividerBottom,
+  dividerBottomUnlessLast,
+  dividerRight,
+} from "@spellwake/ui/tokens";
 import { standardMotion } from "@spellwake/ui/motion";
 import { shellTokens } from "../../components/shell/shell.css";
 
@@ -10,7 +15,6 @@ const phone = ':root[data-device="phone"] &';
 
 const glassSurface = t.glass.panel;
 const glassEdge = t.glass.border;
-const rowDivider = t.glass.divider;
 const champagne = t.ink.gold;
 const muted = t.ink.muted;
 const brightInk = t.ink.primary;
@@ -118,19 +122,21 @@ export const ledgerStrip = style({
   overflow: "hidden",
 });
 
-export const ledgerCell = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "6px",
-  padding: "16px 24px",
-  borderRight: `1px solid ${rowDivider}`,
-  selectors: {
-    "&:last-child": { borderRight: "none" },
-    [phone]: {
-      padding: "12px",
+export const ledgerCell = style([
+  dividerRight,
+  {
+    display: "flex",
+    flexDirection: "column",
+    gap: "6px",
+    padding: "16px 24px",
+    selectors: {
+      "&:last-child::after": { display: "none" },
+      [phone]: {
+        padding: "12px",
+      },
     },
   },
-});
+]);
 
 export const ledgerLabel = style({
   font: `600 ${t.type.xs}/1.1 ${t.font.face}`,
@@ -195,29 +201,31 @@ const matchColumns =
 const compactMatchColumns =
   "88px minmax(0, 1fr) minmax(0, 1fr) 68px 116px";
 
-export const tableHead = style({
-  "@container": {
-    [narrow]: { position: "absolute", width: "1px", height: "1px", overflow: "hidden", clipPath: "inset(50%)" },
-  },
-  flexShrink: 0,
-  display: "grid",
-  gridTemplateColumns: matchColumns,
-  alignItems: "center",
-  gap: "12px",
-  padding: "12px 28px",
-  borderBottom: `1px solid ${rowDivider}`,
-  font: `600 ${t.type.xs}/1.2 ${t.font.face}`,
-  letterSpacing: "0.09em",
-  textTransform: "uppercase",
-  color: muted,
-  selectors: {
-    [compact]: {
-      gridTemplateColumns: compactMatchColumns,
-      padding: "10px 18px",
-      gap: "8px",
+export const tableHead = style([
+  dividerBottom,
+  {
+    "@container": {
+      [narrow]: { position: "absolute", width: "1px", height: "1px", overflow: "hidden", clipPath: "inset(50%)" },
+    },
+    flexShrink: 0,
+    display: "grid",
+    gridTemplateColumns: matchColumns,
+    alignItems: "center",
+    gap: "12px",
+    padding: "12px 28px",
+    font: `600 ${t.type.xs}/1.2 ${t.font.face}`,
+    letterSpacing: "0.09em",
+    textTransform: "uppercase",
+    color: muted,
+    selectors: {
+      [compact]: {
+        gridTemplateColumns: compactMatchColumns,
+        padding: "10px 18px",
+        gap: "8px",
+      },
     },
   },
-});
+]);
 
 export const tableBody = style({
   flex: 1,
@@ -233,42 +241,41 @@ export const tableBody = style({
   },
 });
 
-export const row = style({
-  "@container": {
-    [narrow]: {
-      selectors: {
-        [compact]: {
-          gridTemplateColumns: "minmax(0, 1fr) auto",
-          gridTemplateAreas: '"opponent result" "deck played" "deck replay"',
-          gap: "4px 12px",
-          padding: "14px 18px",
+export const row = style([
+  dividerBottomUnlessLast,
+  {
+    "@container": {
+      [narrow]: {
+        selectors: {
+          [compact]: {
+            gridTemplateColumns: "minmax(0, 1fr) auto",
+            gridTemplateAreas: '"opponent result" "deck played" "deck replay"',
+            gap: "4px 12px",
+            padding: "14px 18px",
+          },
         },
       },
     },
-  },
-  display: "grid",
-  gridTemplateColumns: matchColumns,
-  alignItems: "center",
-  gap: "12px",
-  minHeight: "80px",
-  flexShrink: 0,
-  padding: "10px 28px",
-  borderBottom: `1px solid ${rowDivider}`,
-  transition: "background-color 150ms ease",
-  selectors: {
-    "&:hover": {
-      backgroundColor: "rgba(255, 255, 255, 0.035)",
-    },
-    "&:last-child": {
-      borderBottom: "none",
-    },
-    [compact]: {
-      gridTemplateColumns: compactMatchColumns,
-      padding: "10px 18px",
-      gap: "8px",
+    display: "grid",
+    gridTemplateColumns: matchColumns,
+    alignItems: "center",
+    gap: "12px",
+    minHeight: "80px",
+    flexShrink: 0,
+    padding: "10px 28px",
+    transition: "background-color 150ms ease",
+    selectors: {
+      "&:hover": {
+        backgroundColor: "rgba(255, 255, 255, 0.035)",
+      },
+      [compact]: {
+        gridTemplateColumns: compactMatchColumns,
+        padding: "10px 18px",
+        gap: "8px",
+      },
     },
   },
-});
+]);
 
 export const resultCell = style({
   "@container": { [narrow]: { gridArea: "result", justifySelf: "end" } },

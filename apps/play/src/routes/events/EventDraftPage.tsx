@@ -903,7 +903,7 @@ export function EventDraftPage(): ReactElement {
               <>
                 <QuantityControl
                   label={`${inspectedPoolEntry.name} in ${inspectedPoolEntry.section === "main" ? "Main" : "Sideboard"}`}
-                  treatment="joined"
+                  size="md"
                   value={String(inspectedPoolEntry.quantity)}
                   canDecrease
                   canIncrease={oppositeCount > 0}

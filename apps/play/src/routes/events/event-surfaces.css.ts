@@ -1,12 +1,11 @@
 // TODO(legacy-ui): Legacy UI styles — replace hard-coded hex colors and solid hairline borders with shared obsidian-glass tokens and dividerTokens.cutX/cutY.
 import { globalStyle, style } from "@vanilla-extract/css";
-import { controlTokens as t } from "@spellwake/ui/tokens";
+import { controlTokens as t, dividerBottom } from "@spellwake/ui/tokens";
 import { shellTokens } from "../../components/shell/shell.css";
 import { HAIRLINE_CUT_X } from "../../components/stage/split-stage.css";
 
 const champagne = "#e7cf9f";
 const mutedGold = "#d7b77c";
-const quietRule = "rgba(205, 196, 176, 0.16)";
 const focus = {
   outline: `2px solid ${t.color.focus}`,
   outlineOffset: "2px",
@@ -20,19 +19,21 @@ export const fullPage = style({
   overflow: "hidden",
 });
 
-export const topBar = style({
-  flexShrink: 0,
-  display: "flex",
-  flexWrap: "wrap",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "10px 16px",
-  padding: "14px 22px 12px",
-  borderBottom: `1px solid ${quietRule}`,
-  background:
-    "linear-gradient(180deg, rgba(14, 18, 26, 0.88), rgba(11, 14, 21, 0.72))",
-  backdropFilter: "blur(14px)",
-});
+export const topBar = style([
+  dividerBottom,
+  {
+    flexShrink: 0,
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: "10px 16px",
+    padding: "14px 22px 12px",
+    background:
+      "linear-gradient(180deg, rgba(14, 18, 26, 0.88), rgba(11, 14, 21, 0.72))",
+    backdropFilter: "blur(14px)",
+  },
+]);
 
 export const topLeft = style({
   display: "flex",
@@ -185,15 +186,17 @@ export const pane = style({
   overflow: "hidden",
 });
 
-export const paneHead = style({
-  flexShrink: 0,
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "10px",
-  padding: "11px 14px",
-  borderBottom: `1px solid ${quietRule}`,
-});
+export const paneHead = style([
+  dividerBottom,
+  {
+    flexShrink: 0,
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: "10px",
+    padding: "11px 14px",
+  },
+]);
 
 export const paneTitle = style({
   margin: 0,
@@ -225,16 +228,18 @@ globalStyle(`${manaCost} img`, { width: "16px", height: "16px" });
 
 /* --- Surface 3: Drafting View --- */
 
-export const podStrip = style({
-  flexShrink: 0,
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "12px",
-  padding: "8px 22px",
-  borderBottom: `1px solid ${quietRule}`,
-  background: "rgba(10, 13, 20, 0.62)",
-});
+export const podStrip = style([
+  dividerBottom,
+  {
+    flexShrink: 0,
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: "12px",
+    padding: "8px 22px",
+    background: "rgba(10, 13, 20, 0.62)",
+  },
+]);
 
 export const podSeats = style({
   display: "flex",
@@ -502,30 +507,6 @@ export const basicLandRow = style({
   background: "rgba(10, 13, 19, 0.52)",
 });
 
-export const stepper = style({
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "6px",
-});
-
-export const stepBtn = style({
-  appearance: "none",
-  width: "32px",
-  height: "32px",
-  borderRadius: "6px",
-  border: "1px solid rgba(205, 196, 176, 0.26)",
-  background: "rgba(18, 22, 31, 0.80)",
-  color: shellTokens.ink,
-  font: `600 ${t.type.sm}/1 ${t.font.face}`,
-  cursor: "pointer",
-  display: "grid",
-  placeItems: "center",
-  selectors: {
-    "&:hover": { borderColor: mutedGold, color: "#f7e2bb" },
-    "&:focus-visible": focus,
-  },
-});
-
 export const deckRow = style({
   appearance: "none",
   width: "100%",
@@ -562,18 +543,20 @@ export const deckRowName = style({
   whiteSpace: "nowrap",
 });
 
-export const groupHeading = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  padding: "7px 4px 4px",
-  marginTop: "6px",
-  borderBottom: `1px solid ${quietRule}`,
-  font: `600 ${t.type.xs}/1 ${t.font.face}`,
-  textTransform: "uppercase",
-  letterSpacing: "0.08em",
-  color: champagne,
-});
+export const groupHeading = style([
+  dividerBottom,
+  {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    padding: "7px 4px 4px",
+    marginTop: "6px",
+    font: `600 ${t.type.xs}/1 ${t.font.face}`,
+    textTransform: "uppercase",
+    letterSpacing: "0.08em",
+    color: champagne,
+  },
+]);
 
 /* --- Surface 5A: Tournament Hub --- */
 
@@ -621,21 +604,25 @@ export const table = style({
   color: shellTokens.ink,
 });
 
-export const th = style({
-  textAlign: "left",
-  padding: "8px 10px",
-  borderBottom: `1px solid ${quietRule}`,
-  font: `600 ${t.type.xs}/1 ${t.font.face}`,
-  textTransform: "uppercase",
-  letterSpacing: "0.07em",
-  color: champagne,
-});
+export const th = style([
+  dividerBottom,
+  {
+    textAlign: "left",
+    padding: "8px 10px",
+    font: `600 ${t.type.xs}/1 ${t.font.face}`,
+    textTransform: "uppercase",
+    letterSpacing: "0.07em",
+    color: champagne,
+  },
+]);
 
-export const td = style({
-  padding: "9px 10px",
-  borderBottom: "1px solid rgba(255, 255, 255, 0.06)",
-  fontVariantNumeric: "tabular-nums",
-});
+export const td = style([
+  dividerBottom,
+  {
+    padding: "9px 10px",
+    fontVariantNumeric: "tabular-nums",
+  },
+]);
 
 export const selfTr = style({
   background: "rgba(65, 48, 29, 0.28)",
@@ -669,20 +656,21 @@ export const kvRow = style({
 
 /* --- Boot-Time Active Session Resume Bar --- */
 
-export const resumeBar = style({
-  position: "relative",
-  zIndex: 2,
-  flexShrink: 0,
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "12px",
-  padding: "6px 24px",
-  borderBottom: "1px solid rgba(215, 183, 124, 0.34)",
-  background:
-    "linear-gradient(90deg, rgba(48, 36, 21, 0.88), rgba(16, 20, 29, 0.92))",
-  backdropFilter: "blur(14px)",
-});
+export const resumeBar = style([
+  dividerBottom,
+  {
+    zIndex: 2,
+    flexShrink: 0,
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: "12px",
+    padding: "6px 24px",
+    background:
+      "linear-gradient(90deg, rgba(48, 36, 21, 0.88), rgba(16, 20, 29, 0.92))",
+    backdropFilter: "blur(14px)",
+  },
+]);
 
 export const resumeLeft = style({
   display: "flex",

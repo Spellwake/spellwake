@@ -319,6 +319,13 @@ struct MovementProjector<'a> {
     /// that neither existed in `before` nor survive into `after`.
     transient_objects: BTreeMap<ObjectId, PlayerHandle>,
     transient_stack: BTreeMap<StackEntryId, PlayerHandle>,
+    /// Exact Exile `ObjectId`s associated with positively identified Meld
+    /// instructions in this batch (never broad `CardId`s, so unrelated earlier
+    /// concealed exiles of the same physical card can never match).
+    meld_exile_object_ids: BTreeSet<ObjectId>,
+    /// Exile object IDs proven to belong to a public Meld transition in this batch.
+    exiled_by_card: BTreeMap<spellwake_engine::object_identity::CardId, GameObject>,
+    meld_step_exiles: BTreeSet<ObjectId>,
     /// Libraries shuffled anywhere in this batch (pre-scanned to block pre-shuffle ->
     /// post-shuffle linkage against `after.objects` even when `ZoneChange` precedes `Shuffled`).
     batch_shuffled_libraries: BTreeSet<SeatId>,
@@ -342,12 +349,89 @@ impl<'a> MovementProjector<'a> {
             .find(|b| b.seat_id == after.viewer_seat_id)
             .map(|b| b.native_seat);
         let mut batch_shuffled_libraries = BTreeSet::new();
+        let mut meld_exile_object_ids = BTreeSet::new();
         for step in steps {
-            for record in &step.journal.records {
+            for (idx, record) in step.journal.records.iter().enumerate() {
                 if let RulesRecord::Event(ev) = record {
                     for occ in &ev.occurrences {
-                        if let RulesOccurrence::Shuffled(shuffle) = &occ.value {
-                            batch_shuffled_libraries.insert(shuffle.player);
+                        match &occ.value {
+                            RulesOccurrence::Shuffled(shuffle) => {
+                                batch_shuffled_libraries.insert(shuffle.player);
+                            }
+                            RulesOccurrence::ZoneChange(change)
+                                if change.before.object.zone() == ObjectZone::Exile
+                                    && change.after.object.zone() == ObjectZone::Battlefield =>
+                            {
+                                if let Some([c1, c2]) = change.after.object.meld_cards() {
+                                    let arrival_source_id = change.before.object.id();
+                                    // Match ONLY the single same-cause exile event that created
+                                    // `arrival_source_id` (skipping intervening events like
+                                    // melded planeswalker starting loyalty counters), then stop.
+                                    for prev_record in step.journal.records[..idx].iter().rev() {
+                                        let RulesRecord::Event(prev_ev) = prev_record else {
+                                            continue;
+                                        };
+                                        if prev_ev.cause != ev.cause {
+                                            continue;
+                                        }
+                                        let creates_arrival_source =
+                                            prev_ev.occurrences.iter().any(|prev_occ| {
+                                                matches!(
+                                                    &prev_occ.value,
+                                                    RulesOccurrence::ZoneChange(exile_change)
+                                                        if exile_change.after.object.id()
+                                                            == arrival_source_id
+                                                            && exile_change.before.object.zone()
+                                                                == ObjectZone::Battlefield
+                                                            && exile_change.after.object.zone()
+                                                                == ObjectZone::Exile
+                                                            && matches!(
+                                                                exile_change.reason,
+                                                                ZoneReason::ExiledByEffect
+                                                            )
+                                                            && exile_change
+                                                                .before
+                                                                .object
+                                                                .face_down()
+                                                                .is_none()
+                                                            && exile_change
+                                                                .after
+                                                                .object
+                                                                .face_down()
+                                                                .is_none()
+                                                )
+                                            });
+                                        if !creates_arrival_source {
+                                            continue;
+                                        }
+                                        for prev_occ in &prev_ev.occurrences {
+                                            if let RulesOccurrence::ZoneChange(exile_change) =
+                                                &prev_occ.value
+                                                && exile_change.before.object.zone()
+                                                    == ObjectZone::Battlefield
+                                                && exile_change.after.object.zone()
+                                                    == ObjectZone::Exile
+                                                && matches!(
+                                                    exile_change.reason,
+                                                    ZoneReason::ExiledByEffect
+                                                )
+                                                && exile_change.before.object.face_down().is_none()
+                                                && exile_change.after.object.face_down().is_none()
+                                                && exile_change
+                                                    .after
+                                                    .object
+                                                    .card_id()
+                                                    .is_some_and(|cid| cid == c1 || cid == c2)
+                                            {
+                                                meld_exile_object_ids
+                                                    .insert(exile_change.after.object.id());
+                                            }
+                                        }
+                                        break;
+                                    }
+                                }
+                            }
+                            _ => {}
                         }
                     }
                 }
@@ -361,6 +445,9 @@ impl<'a> MovementProjector<'a> {
             current_step_idx: 0,
             transient_objects: BTreeMap::new(),
             transient_stack: BTreeMap::new(),
+            meld_exile_object_ids,
+            exiled_by_card: BTreeMap::new(),
+            meld_step_exiles: BTreeSet::new(),
             batch_shuffled_libraries,
             shuffled_libraries: BTreeSet::new(),
             linked_previous_handles: BTreeSet::new(),
@@ -446,6 +533,14 @@ impl<'a> MovementProjector<'a> {
                 true
             }
             ObjectZone::Exile => {
+                // Positively identified Meld exile transitions within the same batch
+                // (battlefield -> exile -> melded battlefield across two RulesEvents)
+                // remain viewer-trackable even after exiting Exile in the same step.
+                // Ordinary face-down or concealed exile objects NEVER enter
+                // `meld_step_exiles` and still fail closed below.
+                if self.meld_step_exiles.contains(&obj.id()) && obj.face_down().is_none() {
+                    return true;
+                }
                 // `foretold_on` and `face_down_exile_viewer` only match while the
                 // object is still in Exile in `state`; if it already exited Exile
                 // within the same step, fail closed (`false`) so face-down exile
@@ -1358,6 +1453,24 @@ impl<'a> MovementProjector<'a> {
                         });
                     }
                 }
+                RulesOccurrence::EmblemCreated { emblem } => {
+                    if let Some(dst) = self.build_anonymous_zone_endpoint(
+                        PlayerMovementZone::Command,
+                        emblem.controller,
+                        None,
+                        1,
+                    ) {
+                        self.push_event(PlayerMovementEvent {
+                            event_sequence: seq.clone(),
+                            batch_id: batch_id.to_owned(),
+                            category: PlayerMovementCategory::Creation,
+                            reason: PlayerMovementReason::TokenCreated,
+                            sources: vec![],
+                            destinations: vec![dst],
+                            breaks_continuity: true,
+                        });
+                    }
+                }
                 _ => {}
             }
         }
@@ -1374,11 +1487,22 @@ impl<'a> MovementProjector<'a> {
         let before_obj = &change.before.object;
         let after_obj = &change.after.object;
         let is_split = !change.additional_arrivals.is_empty();
+        let meld_pair = (before_obj.zone() == ObjectZone::Exile
+            && after_obj.zone() == ObjectZone::Battlefield)
+            .then(|| after_obj.meld_cards())
+            .flatten();
 
         let (category, reason, src_hint, dst_hint) = if is_split {
             (
                 PlayerMovementCategory::Relationship,
                 PlayerMovementReason::Separate,
+                None,
+                dest_position_hint(&change.reason, after_obj.zone()),
+            )
+        } else if meld_pair.is_some() {
+            (
+                PlayerMovementCategory::Relationship,
+                PlayerMovementReason::Merge,
                 None,
                 dest_position_hint(&change.reason, after_obj.zone()),
             )
@@ -1396,6 +1520,61 @@ impl<'a> MovementProjector<'a> {
         else {
             return;
         };
+
+        let mut sources = vec![src_ep];
+        if let Some([first_card, second_card]) = meld_pair {
+            let partner_card = if before_obj.card_id() == Some(first_card) {
+                second_card
+            } else {
+                first_card
+            };
+            let partner_obj = self.exiled_by_card.get(&partner_card).cloned().or_else(|| {
+                step.before
+                    .execution()
+                    .window()
+                    .cards()
+                    .iter()
+                    .find(|obj| {
+                        obj.card_id() == Some(partner_card) && obj.zone() == ObjectZone::Exile
+                    })
+                    .cloned()
+            });
+            if let Some(partner) = partner_obj {
+                let p_h = self.resolve_source_object_handle(step.before, &partner, partner.zone());
+                if let Some(p_ep) = self.build_object_endpoint(p_h, None, &partner, None) {
+                    sources.push(p_ep);
+                }
+            }
+        }
+
+        // Record positively identified Meld exile `ObjectId`s BEFORE resolving
+        // destination handles so `intermediate_object_trackable` grants transient
+        // continuity ONLY to the exact exile incarnations created by the meld
+        // instruction — never to unrelated earlier or concealed exiles.
+        let is_verified_meld_exile = self.meld_exile_object_ids.contains(&after_obj.id())
+            && after_obj.zone() == ObjectZone::Exile
+            && before_obj.face_down().is_none()
+            && after_obj.face_down().is_none()
+            && step
+                .after
+                .execution()
+                .face_down_exile_viewer(after_obj.id())
+                .is_none()
+            && step.after.execution().foretold_on(after_obj.id()).is_none();
+        if is_verified_meld_exile {
+            self.meld_step_exiles.insert(after_obj.id());
+            if let Some(card_id) = after_obj.card_id() {
+                self.exiled_by_card.insert(card_id, after_obj.clone());
+            }
+        } else if before_obj.zone() == ObjectZone::Exile
+            && let Some(card_id) = before_obj.card_id()
+            && self
+                .exiled_by_card
+                .get(&card_id)
+                .is_some_and(|e| e.id() == before_obj.id())
+        {
+            self.exiled_by_card.remove(&card_id);
+        }
 
         let mut destinations = Vec::with_capacity(1 + change.additional_arrivals.len());
         let concealed_foretell = matches!(change.reason, ZoneReason::Foretell)
@@ -1423,7 +1602,9 @@ impl<'a> MovementProjector<'a> {
             }
         }
 
-        let source_anonymous = src_ep.visibility == PlayerMovementVisibility::Anonymous;
+        let source_anonymous = sources
+            .iter()
+            .any(|ep| ep.visibility == PlayerMovementVisibility::Anonymous);
         let any_dest_anonymous = destinations
             .iter()
             .any(|ep| ep.visibility == PlayerMovementVisibility::Anonymous);
@@ -1440,7 +1621,7 @@ impl<'a> MovementProjector<'a> {
             batch_id: batch_id.to_owned(),
             category,
             reason,
-            sources: vec![src_ep],
+            sources,
             destinations,
             breaks_continuity,
         });
@@ -1899,6 +2080,12 @@ fn classify_zone_reason(
             };
             (PlayerMovementCategory::Zone, mapped, None, dst_hint)
         }
+        ZoneReason::Conjure => (
+            PlayerMovementCategory::Creation,
+            PlayerMovementReason::TokenCreated,
+            None,
+            dst_hint,
+        ),
         ZoneReason::Opening(_)
         | ZoneReason::CommanderReturn
         | ZoneReason::LandPlay
@@ -1910,7 +2097,6 @@ fn classify_zone_reason(
         | ZoneReason::LookTopToBattlefield
         | ZoneReason::HandToBattlefield
         | ZoneReason::ExileToBattlefield
-        | ZoneReason::Conjure
         | ZoneReason::Manifest
         | ZoneReason::ReturnFromSacrifice
         | ZoneReason::ReturnFromLinkedExile
@@ -1946,7 +2132,7 @@ pub(crate) struct MovementContinuityTracker {
 
 const MAX_TRACKED_GAMES: usize = 128;
 const MAX_TRACKED_VIEWERS: usize = 512;
-const MAX_STEPS_PER_GAME: usize = 6;
+const MAX_STEPS_PER_GAME: usize = 64;
 const MAX_HISTORY_PER_VIEWER: usize = 4;
 
 impl MovementContinuityTracker {
@@ -2077,30 +2263,65 @@ impl MovementContinuityTracker {
         allow_forward: bool,
         fallback_mode: PlayerMovementContinuityMode,
     ) -> PlayerMovementBatch {
+        self.project_for_delivery_with_steps(roster, after, allow_forward, fallback_mode, &[])
+    }
+
+    /// Project a viewer-safe `PlayerMovementBatch` using optional caller-supplied
+    /// observed steps (e.g. delayed spectator walks) without mutating the live tip queue.
+    pub(crate) fn project_for_delivery_with_steps(
+        &self,
+        roster: &[NativeSeatBinding],
+        after: &ViewerHandleSnapshot,
+        allow_forward: bool,
+        fallback_mode: PlayerMovementContinuityMode,
+        extra_steps: &[RetainedMovementStep],
+    ) -> PlayerMovementBatch {
         if !allow_forward {
             return reset_movement_batch(after.through_event_sequence.clone(), fallback_mode);
         }
 
         let key = Self::viewer_key(after);
+        let prefer_equal_seq = after.spectator.is_some();
         let previous = if let Ok(mut guard) = self.viewer_handles.lock() {
             guard.get(&key).and_then(|history| {
-                // Prefer the newest strictly-earlier compatible baseline `< N`
-                // so concurrent SSE & command-view deliveries for cut `N` both
-                // project the exact `(N-1 -> N)` transitions.
-                history
-                    .iter()
-                    .rev()
-                    .find(|p| {
-                        p.compatible_predecessor_of(after)
-                            && p.through_event_sequence < after.through_event_sequence
-                    })
-                    .or_else(|| {
-                        history
-                            .iter()
-                            .rev()
-                            .find(|p| p.compatible_predecessor_of(after))
-                    })
-                    .cloned()
+                if prefer_equal_seq {
+                    // Sequential spectator polls issue fresh opaque handles at the same
+                    // sequence; prefer the already-delivered same-sequence baseline so
+                    // stationary `N -> N` handle continuity links against the live client
+                    // handles instead of already-retired `N-1` handles.
+                    history
+                        .iter()
+                        .rev()
+                        .find(|p| {
+                            p.compatible_predecessor_of(after)
+                                && p.through_event_sequence == after.through_event_sequence
+                        })
+                        .or_else(|| {
+                            history
+                                .iter()
+                                .rev()
+                                .find(|p| p.compatible_predecessor_of(after))
+                        })
+                        .cloned()
+                } else {
+                    // Prefer the newest strictly-earlier compatible baseline `< N`
+                    // so concurrent SSE & command-view deliveries for cut `N` both
+                    // project the exact `(N-1 -> N)` transitions.
+                    history
+                        .iter()
+                        .rev()
+                        .find(|p| {
+                            p.compatible_predecessor_of(after)
+                                && p.through_event_sequence < after.through_event_sequence
+                        })
+                        .or_else(|| {
+                            history
+                                .iter()
+                                .rev()
+                                .find(|p| p.compatible_predecessor_of(after))
+                        })
+                        .cloned()
+                }
             })
         } else {
             None
@@ -2113,7 +2334,16 @@ impl MovementContinuityTracker {
             return reset_movement_batch(after.through_event_sequence.clone(), fallback_mode);
         };
 
-        let retained_steps: Vec<RetainedMovementStep> = if let Ok(mut guard) = self.steps.lock() {
+        let retained_steps: Vec<RetainedMovementStep> = if !extra_steps.is_empty() {
+            extra_steps
+                .iter()
+                .filter(|s| {
+                    s.event_sequence > prev.through_event_sequence
+                        && s.event_sequence <= after.through_event_sequence
+                })
+                .cloned()
+                .collect()
+        } else if let Ok(mut guard) = self.steps.lock() {
             guard
                 .get(&(
                     after.basis.game_id,

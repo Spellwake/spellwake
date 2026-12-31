@@ -18,12 +18,15 @@ import {
   ChevronDown,
   LayerGroup,
   LayoutList,
-  Minus,
-  Plus,
   RectangleVertical,
-  Trash2,
 } from "@spellwake/ui/icons";
-import { EmptyState, RadioGroup, SelectMenu, TabBar } from "@spellwake/ui";
+import {
+  EmptyState,
+  QuantityControl,
+  RadioGroup,
+  SelectMenu,
+  TabBar,
+} from "@spellwake/ui";
 import { dividerBottom } from "@spellwake/ui/tokens";
 import { builderCurveExpandedAtom } from "../../atoms/builder-curve";
 import type { CardBorderColor } from "../../cosmetics/card-foils";
@@ -196,6 +199,7 @@ const MemoStackCard = memo(function MemoStackCard({
       <span className={s.stackCardImg}>
         <CardFace
           url={entry.faceUrl ?? null}
+          backUrl={entry.backUrl ?? null}
           name={display.inlineText}
           finish={entry.finish}
           setCode={entry.setCode}
@@ -216,46 +220,18 @@ const MemoStackCard = memo(function MemoStackCard({
       )}
       {!entry.hideStepper && (
         <span className={s.stackQuickControls}>
-          <button
-            type="button"
-            className={s.stackQuickBtn}
-            aria-label={
-              entry.removeOnDecrease
-                ? `Remove ${entry.name}`
-                : `Decrease ${entry.name}`
-            }
-            onClick={(event) => {
-              event.stopPropagation();
-              handlersRef.current.onDecreaseEntry(entry, {
-                shift: event.shiftKey,
-                ctrlOrMeta: event.ctrlKey || event.metaKey,
-              });
-            }}
-          >
-            {entry.removeOnDecrease ? (
-              <Trash2 aria-hidden="true" />
-            ) : (
-              <Minus aria-hidden="true" />
-            )}
-          </button>
-          <span className={s.stackQuickCount} aria-hidden="true">
-            {entry.quantity}
-          </span>
-          <button
-            type="button"
-            className={s.stackQuickBtn}
-            aria-label={`Increase ${entry.name}`}
-            disabled={entry.canIncrease === false}
-            onClick={(event) => {
-              event.stopPropagation();
-              handlersRef.current.onIncreaseEntry(entry, {
-                shift: event.shiftKey,
-                ctrlOrMeta: event.ctrlKey || event.metaKey,
-              });
-            }}
-          >
-            <Plus aria-hidden="true" />
-          </button>
+          <QuantityControl
+            label={entry.name}
+            value={entry.quantity}
+            size="xs"
+            surface="glass"
+            stopPropagation
+            removeOnDecrease={Boolean(entry.removeOnDecrease)}
+            canDecrease
+            canIncrease={entry.canIncrease !== false}
+            onDecrease={(mods) => handlersRef.current.onDecreaseEntry(entry, mods)}
+            onIncrease={(mods) => handlersRef.current.onIncreaseEntry(entry, mods)}
+          />
         </span>
       )}
       {(entry.invalidMark ?? entry.statusMark) && (

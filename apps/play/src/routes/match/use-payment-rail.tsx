@@ -7,6 +7,7 @@ import {
   type PaymentDraft, type ManaColor,
 } from "../../match/decision-drafts";
 import { decisionManaCost, manaOrder, toggleReversal, combatPaymentLabel } from "../../match/decision-mana";
+import { QuantityControl } from "@spellwake/ui";
 import { CastAmount, CastPrice } from "./CastSteps";
 import { manaName, type Domain } from "./DecisionCard";
 import * as hud from "./match-hud.css";
@@ -117,18 +118,35 @@ export function usePaymentRail(
     return {
       controls: <div className={hud.lotControls} data-payment-rail="combat" data-assigned={sum} data-required={required}>
         <div className={hud.castControl}>
-          <span role="status">{blocking ? "Block" : "Attack"} {required > 0 && (sum + " / " + required)}</span>
+          <span role="status">
+            {blocking ? "Block cost" : "Attack cost"}
+            {required > 0 && sum < required ? ` · ${sum}/${required}` : ""}
+          </span>
           <CastPrice cost={amount.replace(/^Pay /, "")} />
         </div>
-        {symbols > 0 && <CastAmount label="Pay with life" value={paid} cost="{W/P}"
-          less={!busy && paid > 0} more={!busy && paid < symbols}
-          onStep={by => setEdit({ ...current, paid: paid + by })} />}
+        {symbols > 0 && (
+          <div className={hud.castControl}>
+            <span className={hud.phyrexianLabel}>
+              <CastPrice cost="{W/P}" />
+              <span>Pay life</span>
+            </span>
+            <QuantityControl
+              label="Pay Phyrexian mana with life (2 life per symbol)"
+              size="xs"
+              value={paid * 2}
+              canDecrease={!busy && paid > 0}
+              canIncrease={!busy && paid < symbols}
+              onDecrease={() => setEdit({ ...current, paid: paid - 1 })}
+              onIncrease={() => setEdit({ ...current, paid: paid + 1 })}
+            />
+          </div>
+        )}
         {rowsUi}
         {objectCosts.map(({ kind, count }, i) => <div key={i} className={hud.castControl}>
           <span>{kind === "tap" ? "Tap" : kind === "sacrifice" ? "Sacrifice" : "Return"}</span>
           <span>{count} {count === 1 ? "permanent" : "permanents"}</span>
         </div>)}
-        {!!issued.length && <button type="button" className={hud.castControl} aria-pressed={false}
+        {!!issued.length && <button type="button" className={hud.castControl}
           disabled={busy} onClick={() => setEdit({ ...current, reverse: [] })}>
           <span>Manage tapped mana</span>
         </button>}
@@ -136,7 +154,7 @@ export function usePaymentRail(
       primary: { label: objectCosts.length ? "Continue" : "Pay", pending: busy,
         disabled: busy || !ready || !affordable || !reply,
         onActivate: () => { if (!busy && ready && affordable && reply) combat.pay(reply); } },
-      secondary: { label: undo || paid || issued.length ? "Undo" : "Cancel", disabled: busy, onActivate: rewind },
+      secondary: { label: undo || paid ? "Undo" : "Cancel", disabled: busy, onActivate: rewind },
       skip: null, status: null, undo: rewind,
     };
   }

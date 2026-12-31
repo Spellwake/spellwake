@@ -12,6 +12,11 @@ import {
   type Rarity,
 } from "../collection/card-sources";
 import { resolveCardDisplayName } from "../data/card-display-name";
+import type {
+  CardBorderColor,
+  NeonInkColor,
+  PatternFoilKind,
+} from "../cosmetics/card-foils";
 import type { BookSummary } from "./prediction-book-quote";
 
 export type Side = "yes" | "no";
@@ -30,6 +35,12 @@ export interface PrintingLabel {
   finish: string;
   layout?: string | null;
   promoTypes?: readonly string[] | null;
+  backUrl?: string | null;
+  borderColor?: CardBorderColor | null;
+  squareCorners?: boolean;
+  serialNumber?: string | null;
+  neonColor?: NeonInkColor;
+  patternKind?: PatternFoilKind;
   faceUrl: string | null;
   rarity?: Rarity | null;
   type?: string | null;

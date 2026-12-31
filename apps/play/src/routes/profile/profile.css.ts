@@ -2,6 +2,7 @@ import { globalStyle, style } from "@vanilla-extract/css";
 import {
   controlTokens as t,
   dividerBottom,
+  dividerLeft,
   dividerTop,
 } from "@spellwake/ui/tokens";
 import { shellTokens } from "../../components/shell/shell.css";
@@ -161,29 +162,31 @@ export const heroSplitPrimaryMain = style({
   },
 });
 
-export const heroSplitMenuPrimary = style({
-  appearance: "none",
-  flexShrink: 0,
-  width: "40px",
-  height: "100%",
-  padding: 0,
-  border: 0,
-  borderLeft: "1px solid rgba(20, 21, 26, 0.16)",
-  background: "rgba(20, 21, 26, 0.06)",
-  color: "#14151a",
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  cursor: "pointer",
-  transition: "background-color 140ms ease, opacity 140ms ease",
-  selectors: {
-    "&:hover:not(:disabled)": {
-      background: "rgba(20, 21, 26, 0.14)",
+export const heroSplitMenuPrimary = style([
+  dividerLeft,
+  {
+    appearance: "none",
+    flexShrink: 0,
+    width: "40px",
+    height: "100%",
+    padding: 0,
+    border: 0,
+    background: "rgba(20, 21, 26, 0.06)",
+    color: "#14151a",
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    cursor: "pointer",
+    transition: "background-color 140ms ease, opacity 140ms ease",
+    selectors: {
+      "&:hover:not(:disabled)": {
+        background: "rgba(20, 21, 26, 0.14)",
+      },
+      "&:focus-visible": { ...focus, outlineOffset: "-2px" },
+      "&:disabled": { opacity: 0.55, cursor: "default" },
     },
-    "&:focus-visible": { ...focus, outlineOffset: "-2px" },
-    "&:disabled": { opacity: 0.55, cursor: "default" },
   },
-});
+]);
 
 export const heroSplitGhostMain = style({
   appearance: "none",
@@ -210,29 +213,31 @@ export const heroSplitGhostMain = style({
   },
 });
 
-export const heroSplitMenuGhost = style({
-  appearance: "none",
-  flexShrink: 0,
-  width: "40px",
-  height: "100%",
-  padding: 0,
-  border: 0,
-  borderLeft: "1px solid rgba(255, 255, 255, 0.12)",
-  background: "rgba(255, 255, 255, 0.03)",
-  color: shellTokens.ink,
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  cursor: "pointer",
-  transition: "background-color 140ms ease, opacity 140ms ease",
-  selectors: {
-    "&:hover:not(:disabled)": {
-      background: "rgba(255, 255, 255, 0.1)",
+export const heroSplitMenuGhost = style([
+  dividerLeft,
+  {
+    appearance: "none",
+    flexShrink: 0,
+    width: "40px",
+    height: "100%",
+    padding: 0,
+    border: 0,
+    background: "rgba(255, 255, 255, 0.03)",
+    color: shellTokens.ink,
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    cursor: "pointer",
+    transition: "background-color 140ms ease, opacity 140ms ease",
+    selectors: {
+      "&:hover:not(:disabled)": {
+        background: "rgba(255, 255, 255, 0.1)",
+      },
+      "&:focus-visible": { ...focus, outlineOffset: "-2px" },
+      "&:disabled": { opacity: 0.55, cursor: "default" },
     },
-    "&:focus-visible": { ...focus, outlineOffset: "-2px" },
-    "&:disabled": { opacity: 0.55, cursor: "default" },
   },
-});
+]);
 
 export const heroPrimaryBtn = style({
   appearance: "none",

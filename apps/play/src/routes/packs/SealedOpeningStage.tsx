@@ -45,6 +45,7 @@ export function SealedOpeningStage({
   contentsRef,
   isResolved,
   finishRef,
+  onOpeningStart,
   onLanded,
 }: {
   modelKind: SealedProductModelKind;
@@ -61,6 +62,7 @@ export function SealedOpeningStage({
   contentsRef: RefObject<HTMLUListElement | null>;
   isResolved: boolean;
   finishRef: RefObject<(() => void) | null>;
+  onOpeningStart: () => void;
   onLanded: () => void;
 }): ReactElement {
   const [openProgress, setOpenProgress] = useState(0);
@@ -215,6 +217,7 @@ export function SealedOpeningStage({
 
   useEffect(() => {
     if (!isResolved || !modelReady || landedRef.current) return;
+    onOpeningStart();
     setStarted(true);
     let rafId = 0;
     let peakTimer: number | null = null;
@@ -241,7 +244,7 @@ export function SealedOpeningStage({
       window.cancelAnimationFrame(rafId);
       if (peakTimer !== null) window.clearTimeout(peakTimer);
     };
-  }, [isResolved, modelReady, modelKind]);
+  }, [isResolved, modelReady, modelKind, onOpeningStart]);
 
   return (
     <div

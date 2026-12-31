@@ -2,6 +2,10 @@ import { globalStyle, keyframes, style } from "@vanilla-extract/css";
 import {
   buttonSpotlight,
   controlTokens as t,
+  dividerBottom,
+  dividerBottomUnlessLast,
+  dividerTokens,
+  dividerTop,
   splitStageTokens as stage,
 } from "@spellwake/ui/tokens";
 import { standardMotion } from "@spellwake/ui/motion";
@@ -188,7 +192,7 @@ export const toolbarActions = style({
 });
 
 export const sortWrap = style({
-  width: t.size.toolbarSelectLg,
+  width: t.size.toolbarSelectMd,
   flexShrink: 0,
 });
 globalStyle(`${sortWrap} [role="option"]`, {
@@ -199,10 +203,12 @@ export const primaryPill = style([
   buttonSpotlight,
   {
     appearance: "none",
+    boxSizing: "border-box",
     display: "inline-flex",
     alignItems: "center",
     justifyContent: "center",
     gap: "8px",
+    minWidth: t.size.toolbarAction,
     minBlockSize: "48px",
     padding: "0 20px",
     borderRadius: "999px",
@@ -607,6 +613,7 @@ export const inspectorAction = style([
   buttonSpotlight,
   {
     appearance: "none",
+    boxSizing: "border-box",
     display: "inline-flex",
     alignItems: "center",
     justifyContent: "center",
@@ -678,16 +685,19 @@ globalStyle(`${productArtInner} > ${packArt}`, {
   height: "100%",
 });
 
-export const total = style({
-  display: "flex",
-  justifyContent: "space-between",
-  alignItems: "center",
-  gap: "16px",
-  padding: "12px 4px",
-  borderBlock: `1px solid ${rule}`,
-  font: `32px/1.2 ${shellTokens.serif}`,
-  color: shellTokens.ink,
-});
+export const total = style([
+  dividerTop,
+  dividerBottom,
+  {
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: "16px",
+    padding: "12px 4px",
+    font: `32px/1.2 ${shellTokens.serif}`,
+    color: shellTokens.ink,
+  },
+]);
 /** Why a held-open command cannot go on, or that its outcome is unknown. */
 export const stageLine = style({
   margin: "14px 0 0",
@@ -867,6 +877,7 @@ export const inspectorActionSecondary = style([
   buttonSpotlight,
   {
     appearance: "none",
+    boxSizing: "border-box",
     display: "inline-flex",
     alignItems: "center",
     justifyContent: "center",
@@ -953,43 +964,41 @@ export const myMarketList = style({
   overflow: "hidden",
 });
 
-export const myMarketRow = style({
-  display: "grid",
-  gridTemplateColumns: "46px minmax(0, 1fr) auto",
-  alignItems: "center",
-  gap: "14px",
-  padding: "12px 16px",
-  borderBottom: "1px solid rgba(255, 255, 255, 0.07)",
-  transition: "background-color 140ms ease",
-  minWidth: 0,
-  selectors: {
-    "&:last-child": {
-      borderBottom: "none",
-    },
-    "&:hover": {
-      backgroundColor: "rgba(255, 255, 255, 0.03)",
+export const myMarketRow = style([
+  dividerBottomUnlessLast,
+  {
+    display: "grid",
+    gridTemplateColumns: "46px minmax(0, 1fr) auto",
+    alignItems: "center",
+    gap: "14px",
+    padding: "12px 16px",
+    transition: "background-color 140ms ease",
+    minWidth: 0,
+    selectors: {
+      "&:hover": {
+        backgroundColor: "rgba(255, 255, 255, 0.03)",
+      },
     },
   },
-});
+]);
 
-export const myMarketRowPlain = style({
-  display: "grid",
-  gridTemplateColumns: "minmax(0, 1fr) auto",
-  alignItems: "center",
-  gap: "14px",
-  padding: "12px 16px",
-  borderBottom: "1px solid rgba(255, 255, 255, 0.07)",
-  transition: "background-color 140ms ease",
-  minWidth: 0,
-  selectors: {
-    "&:last-child": {
-      borderBottom: "none",
-    },
-    "&:hover": {
-      backgroundColor: "rgba(255, 255, 255, 0.03)",
+export const myMarketRowPlain = style([
+  dividerBottomUnlessLast,
+  {
+    display: "grid",
+    gridTemplateColumns: "minmax(0, 1fr) auto",
+    alignItems: "center",
+    gap: "14px",
+    padding: "12px 16px",
+    transition: "background-color 140ms ease",
+    minWidth: 0,
+    selectors: {
+      "&:hover": {
+        backgroundColor: "rgba(255, 255, 255, 0.03)",
+      },
     },
   },
-});
+]);
 
 export const myMarketEmptyLine = style({
   margin: 0,
@@ -1492,16 +1501,33 @@ export const splitShowcase = style({
   padding: "28px 22px",
   backgroundColor: stage.showcaseBg,
   background: stage.showcaseFallbackBg,
-  borderRight: `1px solid ${stage.paneDivider}`,
   overflow: "hidden",
   userSelect: "none",
   WebkitUserSelect: "none",
   selectors: {
+    "&::after": {
+      content: '""',
+      position: "absolute",
+      top: "4px",
+      bottom: "4px",
+      right: 0,
+      width: "1px",
+      zIndex: 4,
+      background: dividerTokens.cutY,
+      pointerEvents: "none",
+    },
     [compact]: {
-      borderRight: 0,
-      borderBottom: `1px solid ${stage.paneDivider}`,
       padding: "20px",
       minHeight: "220px",
+    },
+    [`${compact}::after`]: {
+      top: "auto",
+      bottom: 0,
+      left: "4px",
+      right: "4px",
+      width: "auto",
+      height: "1px",
+      background: dividerTokens.cutX,
     },
   },
 });
@@ -1770,7 +1796,7 @@ export const splitLedgerVal = style({
 export const splitLedgerDivider = style({
   height: "1px",
   width: "100%",
-  backgroundColor: "rgba(255, 255, 255, 0.08)",
+  background: dividerTokens.cutX,
   marginBlock: "4px",
 });
 

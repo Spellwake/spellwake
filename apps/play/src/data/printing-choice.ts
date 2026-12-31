@@ -4,7 +4,9 @@ import {
 } from "@spellwake/application-contracts";
 import {
   formatPrintingTreatment,
+  parseBorderColor,
   resolveBackFaceUrl,
+  type CardBorderColor,
 } from "../cosmetics/card-foils";
 import type { DeckLine } from "./deck-draft";
 import { scryfallImage } from "./scryfall-images";
@@ -21,6 +23,8 @@ export type PrintingChoice = {
   layout?: string | null;
   setName: string | null;
   collectorNumber: string | null;
+  borderColor?: CardBorderColor | null;
+  squareCorners?: boolean;
   ownedCopies: number | null;
 };
 
@@ -57,6 +61,8 @@ export function printingChoice(
     setCode,
     setName: printing.set.name?.trim() || null,
     collectorNumber: printing.collectorNumber,
+    borderColor: parseBorderColor(printing.borderColor) ?? null,
+    squareCorners: printing.squareCorners === true,
     ownedCopies,
     isUnlimitedBasic: isUnlimitedBasicLandPrinting({
       setCode,

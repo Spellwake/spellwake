@@ -88,7 +88,27 @@ describe("matchCueVoices", () => {
     expect(seat.gain).toBeGreaterThan(creature.gain);
   });
 
-  test("preserves softer physical card feel for lands, untaps, draw settle, pile fan, and inspection", () => {
+  test("draws, land plays and committed spells have one dedicated effect at the original gain", () => {
+    for (const [cue, sample, file, gain] of [
+      [{ kind: "draw" }, "draw", "card-draw", 0.528],
+      [{ kind: "play", isLand: true }, "land", "land-play", 0.4352],
+      [{ kind: "spell-cast" }, "spell-cast", "spell-cast", 0.4888],
+    ] as const) {
+      const voices = matchCueVoices(cue, fixed);
+      expect(voices).toHaveLength(1);
+      expect(voices[0]!.sample).toBe(sample);
+      expect(voices[0]!.gain).toBeCloseTo(gain);
+      expect(voices[0]!.rate).toBe(1);
+      expect(MATCH_SAMPLE_URLS[sample]).toEndWith(`/effects/${file}.wav`);
+    }
+    expect(matchCueVoices({ kind: "draw-settle" }, fixed)).toEqual([]);
+    expect(matchCueVoices({ kind: "cast-release" }, fixed)).toEqual([]);
+    expect(matchCueVoices({ kind: "spell-cast", isAbility: true }, fixed)[0]!.sample).toBe("ability");
+    expect(matchCueVoices({ kind: "inspect-enter" }, fixed)[0]!.sample).toBe("slide");
+    expect(matchCueVoices({ kind: "pile-expand" }, fixed)[0]!.sample).toBe("slide");
+  });
+
+  test("preserves softer physical card feel for lands, untaps, pile fan, and inspection", () => {
     const [land] = matchCueVoices({ kind: "play", isLand: true, tier: "subtle" }, fixed);
     const [creature] = matchCueVoices({ kind: "play", isLand: false, tier: "standard" }, fixed);
     const [heavy] = matchCueVoices({ kind: "play", isLand: false, tier: "heavy" }, fixed);
@@ -108,21 +128,17 @@ describe("matchCueVoices", () => {
 
     // Subtle tactile cues stay quieter than primary card actions.
     const [drawLeave] = matchCueVoices({ kind: "draw" }, fixed);
-    const [drawSettle] = matchCueVoices({ kind: "draw-settle" }, fixed);
     const [pileOpen] = matchCueVoices({ kind: "pile-expand" }, fixed);
     const [pileClose] = matchCueVoices({ kind: "pile-collapse" }, fixed);
     const [inspectIn] = matchCueVoices({ kind: "inspect-enter" }, fixed);
     const [inspectOut] = matchCueVoices({ kind: "inspect-return" }, fixed);
-    const [castRel] = matchCueVoices({ kind: "cast-release" }, fixed);
-    expect(drawSettle!.gain).toBeLessThan(drawLeave!.gain * 0.5);
     expect(pileOpen!.gain).toBeLessThan(drawLeave!.gain * 0.6);
     expect(pileClose!.gain).toBeLessThan(pileOpen!.gain);
     expect(inspectIn!.gain).toBeLessThan(pileOpen!.gain);
     expect(inspectOut!.gain).toBeLessThan(land!.gain * 0.5);
-    expect(castRel!.sample).toBe("bounce");
   });
 
-  test("every gameplay cue maps to its dedicated grounded sample with no silent gaps", () => {
+  test("gameplay cues retain their dedicated samples and relative levels", () => {
     expect(matchCueVoices({ kind: "spell-cast" }, fixed).map((v) => v.sample)).toEqual(["spell-cast"]);
     expect(matchCueVoices({ kind: "stack-resolve" }, fixed).map((v) => v.sample)).toEqual(["stack-resolve"]);
     expect(matchCueVoices({ kind: "counterspell" }, fixed).map((v) => v.sample)).toEqual(["counterspell"]);

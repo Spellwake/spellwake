@@ -251,13 +251,15 @@ export function DeckShelfPage({
         />
       }
       importLabel="Import deck"
-      importDisabled={!shelf || shelf.importLoading}
+      importDisabled={!shelf}
       onImportClick={() => void setIsImporting(true)}
       createLabel="Create deck"
       createDisabled={!shelf}
       onCreateClick={() => void create()}
       scrollRef={scrollRef}
       listLabel="Deck library"
+      loading={source.status === "loading"}
+      loadingLabel="Loading decks"
       hasItems={visible.length > 0}
       items={visible.map((deck, index) => (
         <ShelfTile

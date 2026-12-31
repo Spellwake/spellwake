@@ -1,5 +1,6 @@
 use super::{NativeProjectionError, Projection};
 use spellwake_engine::occurrence::TriggerInstanceId;
+use spellwake_engine::zones::ObjectId;
 
 impl Projection<'_, '_> {
     /// Only the printed modes of this exact visible ability are displayable.
@@ -22,13 +23,54 @@ impl Projection<'_, '_> {
         let Some(modal) = instance.body.triggered_modes() else {
             return Ok(Vec::new());
         };
-        Ok(instance
-            .oracle_text()
-            .map_or_else(Vec::new, |text| printed_modes(text, modal.options.len())))
+        if let Some(text) = instance.oracle_text() {
+            let labels = printed_modes(text, modal.options.len());
+            if !labels.is_empty() {
+                return Ok(labels);
+            }
+        }
+        let Some(card) = execution.window().cards().get(object.id()) else {
+            return Ok(Vec::new());
+        };
+        let Some(program) = execution.copiable_program(object.id()) else {
+            return Ok(Vec::new());
+        };
+        let rules = &self
+            .display
+            .object(card, program)?
+            .characteristics
+            .rules_text;
+        Ok(printed_modes(rules, modal.options.len()))
+    }
+
+    /// Printed mode labels for a visible modal spell offered during impulse-cast.
+    pub(super) fn spell_mode_labels(
+        &self,
+        spell: ObjectId,
+    ) -> Result<Vec<String>, NativeProjectionError> {
+        if !self.visible.contains(&spell) {
+            return Ok(Vec::new());
+        }
+        let execution = self.scope.source.execution();
+        let Some(card) = execution.window().cards().get(spell) else {
+            return Ok(Vec::new());
+        };
+        if card.face_down().is_some() {
+            return Ok(Vec::new());
+        }
+        let Some(program) = execution.copiable_program(spell) else {
+            return Ok(Vec::new());
+        };
+        let rules = &self
+            .display
+            .object(card, program)?
+            .characteristics
+            .rules_text;
+        Ok(printed_modes_single_block(rules))
     }
 }
 
-fn printed_modes(rules: &str, count: usize) -> Vec<String> {
+fn printed_modes_single_block(rules: &str) -> Vec<String> {
     let mut lines = rules.lines().map(str::trim);
     let mut labels = Vec::new();
     while let Some(line) = lines.next() {
@@ -45,6 +87,11 @@ fn printed_modes(rules: &str, count: usize) -> Vec<String> {
             break;
         }
     }
+    labels
+}
+
+fn printed_modes(rules: &str, count: usize) -> Vec<String> {
+    let labels = printed_modes_single_block(rules);
     if labels.len() == count {
         labels
     } else {

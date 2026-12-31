@@ -28,7 +28,9 @@ export { FilterChip, type FilterChipProps } from "./filters/FilterChip";
 export {
   QuantityControl,
   type QuantityControlProps,
+  type QuantityControlSize,
 } from "./amounts/QuantityControl";
+export type { HoldRepeatModifiers } from "./amounts/useHoldRepeat";
 export {
   QuantityStepper,
   type QuantityStepperProps,

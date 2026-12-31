@@ -6,6 +6,8 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { enqueueMatchmakingAckSchema } from "@spellwake/application-contracts";
+import { useSetAtom } from "jotai";
+import { matchmakingMusic } from "../audio/matchmaking-music";
 import { useAccount } from "../auth/AccountProvider";
 import { READ_ATTEMPTS } from "../collection/connected-inventory";
 import { ownerBearer, useDeckLibrary } from "../data/account";
@@ -172,6 +174,17 @@ export function useConnectedFindMatch(
   );
 
   const [phase, setPhase] = useState<FindMatchSource["phase"]>("idle");
+  const setMusic = useSetAtom(matchmakingMusic);
+  const inQueue = phase === "searching" || phase === "found";
+  useEffect(() => {
+    if (!inQueue) return;
+    setMusic({ phase: "searching" });
+    return () => {
+      setMusic((current) =>
+        current?.phase === "searching" || current?.phase === "found" ? null : current,
+      );
+    };
+  }, [inQueue, setMusic]);
   const [failure, setFailure] = useState<string | null>(null);
   const [ignoredClaimedRooms, setIgnoredClaimedRooms] = useState<
     ReadonlySet<string>
@@ -341,6 +354,11 @@ export function useConnectedFindMatch(
             stale = true;
             break;
           }
+          if (stopped) return;
+          // A recovered claim may already be closed. Only cue a confirmed seat.
+          setMusic((current) =>
+            current?.phase === "searching" ? { phase: "found", roomId: matchedRoom } : current,
+          );
           if (roomState === "started" || seat.ready) {
             ready = true;
           } else {
@@ -374,12 +392,13 @@ export function useConnectedFindMatch(
         }
         return;
       }
+      setMusic(ready ? { phase: "loading", roomId: matchedRoom } : null);
       found.current({ to: ready ? "table" : "room", roomId: matchedRoom });
     })();
     return () => {
       stopped = true;
     };
-  }, [matchedRoom, owner, services]);
+  }, [matchedRoom, owner, services, setMusic]);
 
   const refetchQueue = queue.refetch;
   const find = useCallback(

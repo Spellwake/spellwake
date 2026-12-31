@@ -458,7 +458,17 @@ fn commit_anti_rope_transition(
         .checked_add(&Amount::from(1))
         .ok()
         .map(|seq| (source.history_evidence(), seq));
-    runtime.evict_live_session(game_id);
+    runtime.invalidate_live_session_for_transition(game_id);
+    if let Some((_, ref seq)) = next_seq {
+        runtime.record_movement_step(
+            game_id,
+            context_id,
+            source.source().last_event_sequence().clone(),
+            seq.clone(),
+            checkpoint,
+            &next,
+        );
+    }
     runtime.checkpoints.record(
         game_id,
         checkpoint.initial_reference().as_str(),

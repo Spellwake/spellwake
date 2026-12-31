@@ -173,7 +173,7 @@ export function SealedProductStill({
   // Closed-box grid stills (`openProgress = 0`) never show interior dice, so
   // omit user-equipped `diceId` to maximize shared server cache hits.
   const stillKey = [
-    "sealed-product-still-v8-press",
+    "sealed-product-still-v9-press",
     localPrintFonts ? "study" : "release",
     modelKind,
     productLine,

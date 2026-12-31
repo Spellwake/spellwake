@@ -17,12 +17,13 @@ import { DecisionStage, type StageChoice } from "./DecisionStage";
 type Trigger = Domain<"trigger-modes">;
 type Mode = Trigger["modes"][number];
 
-function question({ minimum, maximum }: Trigger): string {
+function question({ minimum, maximum, optional }: Trigger): string {
   const count = (n: number) =>
     ["zero", "one", "two", "three", "four", "five"][n] ?? String(n);
-  if (minimum === maximum) return `Choose ${count(maximum)}`;
-  if (minimum === 0) return `Choose up to ${count(maximum)}`;
-  return `Choose ${count(minimum)} ${minimum + 1 === maximum ? "or" : "to"} ${count(maximum)}`;
+  const prefix = optional ? "You may choose " : "Choose ";
+  if (minimum === maximum) return `${prefix}${count(maximum)}`;
+  if (minimum === 0) return `${prefix}up to ${count(maximum)}`;
+  return `${prefix}${count(minimum)} ${minimum + 1 === maximum ? "or" : "to"} ${count(maximum)}`;
 }
 
 /** Do not infer effects when the source text is undisclosed. */
@@ -119,7 +120,7 @@ export function TriggerModes({
       />
     );
   }
-  const direct = domain.minimum === 1 && domain.maximum === 1;
+  const direct = !domain.optional && domain.minimum === 1 && domain.maximum === 1;
   const repeat = domain.allowRepeat && domain.maximum > 1;
   const selected = draft.map(({ mode }) => String(mode));
   const choices: StageChoice[] = domain.modes.map((mode) => ({
@@ -154,8 +155,12 @@ export function TriggerModes({
           ? null
           : {
               enabled:
-                draft.length >= domain.minimum &&
-                draft.length <= domain.maximum,
+                (Boolean(domain.optional) && draft.length === 0) ||
+                (draft.length >= domain.minimum &&
+                  draft.length <= domain.maximum),
+              ...(domain.optional && draft.length === 0
+                ? { label: "Decline" }
+                : {}),
               onActivate: () => advance(draft),
             }
       }

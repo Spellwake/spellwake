@@ -1,5 +1,6 @@
 import { displayListingName } from "../../market/listing-sources";
 import { SetBadge } from "../../components/SetBadge";
+import { useContentWarningBlurred } from "../cards/card-preview-policy";
 import { COIN, ListingArt } from "./ListingDialogs";
 import { formatDisplayTreatment, type BuyOrderTarget } from "./order-draft";
 import * as s from "./market.css";
@@ -25,6 +26,9 @@ export function BidProductRow({
     ? (target.thumbUrl ??
       (target.item.kind === "card" ? target.item.faceUrl : null))
     : null;
+  const thumbBlurred = useContentWarningBlurred(
+    target.item.kind === "card" ? target.item.name : "",
+  );
   return (
     <button
       type="button"
@@ -38,6 +42,11 @@ export function BidProductRow({
         {target.item.kind === "card" && thumbSrc ? (
           <img
             className={s.pickerThumbImg}
+            style={
+              thumbBlurred
+                ? { filter: "blur(10px)", transform: "scale(1.08)" }
+                : undefined
+            }
             src={thumbSrc}
             alt=""
             loading="lazy"

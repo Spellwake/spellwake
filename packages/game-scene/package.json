@@ -15,6 +15,7 @@
                     "./vfx":  "./src/vfx.ts",
                     "./dice":  "./src/cosmetic-dice-3d.ts",
                     "./harness":  "./src/harness.ts",
+                    "./physical-card/card-input":  "./src/physical-card/card-input.ts",
                     "./physical-card":  "./src/physical-card/index.ts"
                 },
     "dependencies":  {

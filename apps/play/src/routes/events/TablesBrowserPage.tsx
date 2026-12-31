@@ -761,6 +761,7 @@ export function TablesBrowserPage({
         <ActionButton
           emphasis="primary"
           treatment="toolbar"
+          className={s.toolbarAction}
           icon={hostDisabled ? undefined : <Plus size={16} />}
           disabled={hostDisabled}
           title={
@@ -768,6 +769,7 @@ export function TablesBrowserPage({
               ? "Leave your active lobby before creating another table"
               : undefined
           }
+          data-ui-sound="menu"
           onClick={onOpenHostDialog}
         >
           {hostDisabled ? "In active lobby" : "Create table"}
@@ -953,6 +955,7 @@ export function TablesBrowserPage({
                           emphasis="primary"
                           treatment="toolbar"
                           icon={<Plus size={16} />}
+                          data-ui-sound="menu"
                           onClick={onOpenHostDialog}
                         >
                           Create table

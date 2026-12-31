@@ -1,51 +1,14 @@
 import type { ReactElement, RefCallback } from "react";
 import { motion } from "motion/react";
-import { CardIcon } from "../../components/CardIcon";
-import { CommanderDamageIcon } from "./CommanderDamageIcon";
 import { useAllowsControlMotion } from "@spellwake/ui";
 import { controlMotion } from "@spellwake/ui/motion";
-import {
-  CircleDot,
-  Skull,
-  Sparkles,
-  Ticket,
-  Zap,
-} from "@spellwake/ui/icons";
 import type { PlayerSnapshot } from "@spellwake/application-contracts";
-import {
-  collectSeatResources,
-  type DisplaySeatCounter,
-} from "../../match/seat-counters";
+import { collectSeatResources } from "../../match/seat-counters";
 import type { SeatTurnClock } from "../../match/seat-turn-clock";
+import { SeatCounterIcon } from "./SeatCounterIcon";
 import { SeatSealArcFuse } from "./SeatSealArcFuse";
 import { seatManaImg, seatMicroIcon } from "./match-hud.css";
 import * as s from "./match-table.css";
-
-function CounterIcon({
-  counter,
-}: {
-  counter: DisplaySeatCounter;
-}): ReactElement {
-  const size = 12;
-  switch (counter.tone) {
-    case "poison":
-      return <Skull size={size} strokeWidth={2.2} aria-hidden="true" />;
-    case "energy":
-      return <Zap size={size} strokeWidth={2.2} aria-hidden="true" />;
-    case "experience":
-      return <Sparkles size={size} strokeWidth={2.2} aria-hidden="true" />;
-    case "rad":
-      return <CardIcon name="rad" size={size} />;
-    case "commander":
-    case "commander-danger":
-      return <CommanderDamageIcon direction={counter.direction} size={size} />;
-    default:
-      if (counter.key.includes("ticket")) {
-        return <Ticket size={size} strokeWidth={2.2} aria-hidden="true" />;
-      }
-      return <CircleDot size={size} strokeWidth={2.2} aria-hidden="true" />;
-  }
-}
 
 export interface BoardSeatCrestProps {
   player: PlayerSnapshot["players"][number] | undefined;
@@ -86,9 +49,15 @@ export function BoardSeatCrest({
   ariaLabel,
   onClick,
 }: BoardSeatCrestProps): ReactElement {
-  const { commanderDamage, counters, mana } = player
+  const { commanderDamage, counters: allCounters, mana } = player
     ? collectSeatResources(player, visibleObjects, focusedSeatId, seatNames, players)
     : { commanderDamage: [], counters: [], mana: [] };
+  // Monarch and City's Blessing are rendered as real 3D helper cards on the
+  // seat's playmat flank, so keep the crest focused on counters/status gauges
+  // (MatchSeatBar still shows them in the top strip for off-screen seats).
+  const counters = allCounters.filter(
+    (entry) => entry.key !== "monarch" && entry.key !== "city-blessing",
+  );
   const hasRightResources = commanderDamage.length > 0 || counters.length > 0;
   const animate = useAllowsControlMotion();
   const reveal = {
@@ -146,9 +115,11 @@ export function BoardSeatCrest({
                   aria-label={entry.detail ?? `${entry.count} ${entry.label}`}
                 >
                   <span className={seatMicroIcon} data-tone={entry.tone}>
-                    <CounterIcon counter={entry} />
+                    <SeatCounterIcon counter={entry} size={12} strokeWidth={2.2} />
                   </span>
-                  <span className={s.seatCrestCount}>{entry.count}</span>
+                  {entry.count !== "" && (
+                    <span className={s.seatCrestCount}>{entry.count}</span>
+                  )}
                 </motion.span>
               ))}
             </span>
@@ -168,9 +139,11 @@ export function BoardSeatCrest({
                   aria-label={counter.detail ?? `${counter.count} ${counter.label} counters`}
                 >
                   <span className={seatMicroIcon} data-tone={counter.tone}>
-                    <CounterIcon counter={counter} />
+                    <SeatCounterIcon counter={counter} size={12} strokeWidth={2.2} />
                   </span>
-                  <span className={s.seatCrestCount}>{counter.count}</span>
+                  {counter.count !== "" && (
+                    <span className={s.seatCrestCount}>{counter.count}</span>
+                  )}
                 </motion.span>
               ))}
             </span>

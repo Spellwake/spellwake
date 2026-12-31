@@ -1906,7 +1906,7 @@ export function HostTableDialog({
                         <QuantityControl
                           label={pack.title}
                           value={entry.quantity}
-                          treatment="pill"
+                          size="xs"
                           removeOnDecrease={entry.quantity <= 1}
                           canDecrease={entry.quantity > 0}
                           canIncrease={remainingPacks >= unit}
@@ -2146,7 +2146,7 @@ export function HostTableDialog({
                       <QuantityControl
                         label={itemName}
                         value={slot.quantity}
-                        treatment="pill"
+                        size="xs"
                         removeOnDecrease={slot.quantity <= 1}
                         canDecrease={slot.quantity > 0}
                         canIncrease={slot.quantity < maxQty}

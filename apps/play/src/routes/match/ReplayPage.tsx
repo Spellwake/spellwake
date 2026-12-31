@@ -1,11 +1,7 @@
 import type { ReactElement } from "react";
-import {
-  ActionButton,
-  EmptyState,
-  LoadingShape,
-  LoadingState,
-} from "@spellwake/ui";
+import { ActionButton, EmptyState } from "@spellwake/ui";
 import type { ReplaySource } from "../../match/replay-sources";
+import { MatchLoadingScreen } from "./MatchLoadingScreen";
 import { RequiredRoom } from "./RequiredRoom";
 import { WatchGame } from "./WatchGame";
 import * as s from "./replay.css";
@@ -26,6 +22,17 @@ export function ReplayPage({
         seed={matchId}
         seatCount={snapshot.players.length}
         onBack={onBack}
+        loading={
+          <MatchLoadingScreen
+            spectating
+            snapshot={snapshot}
+            seatNames={source.seatNames}
+            title={source.formatName}
+            statusLabel="Preparing table"
+            onLeave={onBack}
+            leaveLabel="Back"
+          />
+        }
       >
         {(room) => (
           <WatchGame
@@ -45,17 +52,13 @@ export function ReplayPage({
     (source.status === "ready" && !source.notice)
   )
     return (
-      <section className={s.empty} aria-label="Loading replay">
-        <LoadingState label="Reading the match…">
-          <div className={s.loadingStack}>
-            <LoadingShape width={260} height={36} />
-            <p className={s.loadingLabel} aria-hidden="true">
-              Reading the match…
-            </p>
-          </div>
-        </LoadingState>
-        <ActionButton onClick={onBack}>Back</ActionButton>
-      </section>
+      <MatchLoadingScreen
+        spectating
+        title="Replay"
+        statusLabel="Reading the match…"
+        onLeave={onBack}
+        leaveLabel="Back"
+      />
     );
   const canSwitch = source.status === "ready" && source.everyHand === true && source.steps > 0;
   return (

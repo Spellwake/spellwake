@@ -89,15 +89,36 @@ export const showcaseChamber = style({
   backgroundColor: "#10131a",
   background:
     "radial-gradient(120% 85% at 50% 34%, rgba(28, 35, 50, 0.72) 0%, rgba(16, 19, 26, 0.96) 68%, rgba(11, 13, 19, 0.99) 100%)",
-  borderRight: "1px solid rgba(255, 255, 255, 0.08)",
   overflow: "hidden",
   userSelect: "none",
   WebkitUserSelect: "none",
+  selectors: {
+    "&::after": {
+      content: '""',
+      position: "absolute",
+      top: "4px",
+      bottom: "4px",
+      right: 0,
+      width: "1px",
+      zIndex: 4,
+      background: dividerTokens.cutY,
+      pointerEvents: "none",
+    },
+  },
   "@media": {
     "(max-width: 899px)": {
-      borderRight: 0,
-      borderBottom: "1px solid rgba(255, 255, 255, 0.08)",
       paddingBlock: "20px",
+      selectors: {
+        "&::after": {
+          top: "auto",
+          bottom: 0,
+          left: "4px",
+          right: "4px",
+          width: "auto",
+          height: "1px",
+          background: dividerTokens.cutX,
+        },
+      },
     },
   },
 });

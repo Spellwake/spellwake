@@ -7,6 +7,7 @@ import type {
 import {
   CardInteractionController,
   computeOpeningHandLayout,
+  resolveCardCursor,
   type LivePhysicalOpeningHandCard,
   type LivePhysicalOpeningHandDrag,
   type LivePhysicalOpeningHandState,
@@ -19,13 +20,63 @@ import type { ReadyMatch } from "../../match/match-sources";
 import { visiblePrint, type MatchPrints } from "../../match/match-prints";
 import type { ReconciledMovementFrame } from "../../match/movement-reconciler";
 import * as s from "./opening.css";
-import * as progress from "./match-progress.css";
 import * as stage from "./decision-stage.css";
 
 type Answer = Extract<
   Parameters<ReadyMatch["sendAction"]>[0],
   { kind: "choose" }
 >["response"];
+
+function samePhysicalOpeningHandState(
+  a: LivePhysicalOpeningHandState | null,
+  b: LivePhysicalOpeningHandState | null,
+): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  if (
+    a.seatId !== b.seatId ||
+    a.mode !== b.mode ||
+    a.dealFromLibrary !== b.dealFromLibrary ||
+    a.peeking !== b.peeking ||
+    a.hoveredKey !== b.hoveredKey ||
+    a.cards.length !== b.cards.length
+  ) {
+    return false;
+  }
+  const ad = a.draggedCard;
+  const bd = b.draggedCard;
+  if (ad !== bd) {
+    if (
+      !ad ||
+      !bd ||
+      ad.key !== bd.key ||
+      ad.stageX !== bd.stageX ||
+      ad.stageY !== bd.stageY ||
+      ad.gripOffsetX !== bd.gripOffsetX ||
+      ad.gripOffsetY !== bd.gripOffsetY
+    ) {
+      return false;
+    }
+  }
+  for (let i = 0; i < a.cards.length; i++) {
+    const ac = a.cards[i]!;
+    const bc = b.cards[i]!;
+    if (
+      ac.key !== bc.key ||
+      ac.visualId !== bc.visualId ||
+      ac.faceUrl !== bc.faceUrl ||
+      ac.backFaceUrl !== bc.backFaceUrl ||
+      ac.selectable !== bc.selectable ||
+      ac.selected !== bc.selected ||
+      ac.orderIndex !== bc.orderIndex ||
+      ac.deck !== bc.deck ||
+      ac.print !== bc.print
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
 
 function homeLibraryRect(): DOMRect | null {
   if (typeof document === "undefined") return null;
@@ -185,10 +236,24 @@ export function OpeningHand({
     }
   }, [hidden, peeking]);
 
+  const lastPeekingRef = useRef(false);
   useEffect(() => {
-    onPeekingChange?.(!hidden && peeking);
-    return () => onPeekingChange?.(false);
+    const next = !hidden && peeking;
+    if (lastPeekingRef.current !== next) {
+      lastPeekingRef.current = next;
+      onPeekingChange?.(next);
+    }
   }, [hidden, peeking, onPeekingChange]);
+
+  useEffect(
+    () => () => {
+      if (lastPeekingRef.current) {
+        lastPeekingRef.current = false;
+        onPeekingChange?.(false);
+      }
+    },
+    [onPeekingChange],
+  );
 
   useEffect(() => {
     if (hidden || (!peeking && !draggedCard)) return;
@@ -307,7 +372,12 @@ export function OpeningHand({
     draggedCard,
   ]);
 
+  const lastPhysicalStateRef = useRef<LivePhysicalOpeningHandState | null>(null);
   useEffect(() => {
+    if (samePhysicalOpeningHandState(lastPhysicalStateRef.current, physicalState)) {
+      return;
+    }
+    lastPhysicalStateRef.current = physicalState;
     onPhysicalStateChange?.(physicalState);
   }, [physicalState, onPhysicalStateChange]);
 
@@ -317,7 +387,10 @@ export function OpeningHand({
         interaction.endPointer(pointer.current.id, true);
         pointer.current = null;
       }
-      onPhysicalStateChange?.(null);
+      if (lastPhysicalStateRef.current !== null) {
+        lastPhysicalStateRef.current = null;
+        onPhysicalStateChange?.(null);
+      }
       onHoverCard?.(null);
       onDragCard?.(null);
     },
@@ -416,203 +489,25 @@ export function OpeningHand({
           )}
         </div>
 
-        {/* Transparent accessible hit buttons aligned 1:1 over the real 3D Foreground cards */}
-        <div className={s.physicalHandLayer}>
-          {kingdomFace &&
-            (() => {
-              const roleKey = `${viewerSeatId}:role`;
-              const slot = layout.slotsByKey.get(roleKey);
-              if (!slot) return null;
-              return (
-                <button
-                  type="button"
-                  key={roleKey}
-                  className={s.physicalHitSlot}
-                  data-card-cursor="grab"
-                  style={{
-                    left: `${slot.stageCenterX - slot.stageWidth / 2}px`,
-                    top: `${slot.stageCenterY - slot.stageHeight / 2}px`,
-                    width: `${slot.stageWidth}px`,
-                    height: `${slot.stageHeight}px`,
-                    zIndex: slot.depthOrder,
-                    transform: `rotate(${slot.angleRad}rad)`,
-                  }}
-                  onPointerEnter={() => {
-                    setHoveredKey(roleKey);
-                    onHoverCard?.(roleKey);
-                  }}
-                  onPointerLeave={() => {
-                    setHoveredKey((cur) => (cur === roleKey ? null : cur));
-                    onHoverCard?.(null);
-                  }}
-                  onClick={(e) =>
-                    inspectRole?.(e.currentTarget.getBoundingClientRect())
-                  }
-                  aria-label={`${kingdomFace.name}, Kingdoms role. ${kingdomFace.oracleText}`}
-                />
-              );
-            })()}
-          {cards.map((card) => {
-            const id = card.handle;
-            const slot = layout.slotsByKey.get(id);
-            if (!slot) return null;
-            const index = order.indexOf(id);
-            const name =
-              card.identity.kind === "known"
-                ? card.identity.characteristics.name
-                : "Face-down card";
-            return (
-              <button
-                type="button"
-                key={id}
-                className={s.physicalHitSlot}
-                data-opening-card={id}
-                data-card-cursor={
-                  draggedCard?.key === id
-                    ? "grabbing"
-                    : pending
-                      ? "default"
-                      : "grab"
-                }
-                style={{
-                  left: `${slot.stageCenterX - slot.stageWidth / 2}px`,
-                  top: `${slot.stageCenterY - slot.stageHeight / 2}px`,
-                  width: `${slot.stageWidth}px`,
-                  height: `${slot.stageHeight}px`,
-                  zIndex: slot.depthOrder,
-                  transform: `rotate(${slot.angleRad}rad)`,
-                }}
-                aria-label={index < 0 ? name : `${name}, position ${index + 1}`}
-                aria-pressed={
-                  choosingCompanion && cards.length > 1
-                    ? selected === id
-                    : bottom
-                      ? index >= 0
-                      : undefined
-                }
-                disabled={pending}
-                data-selectable={canSelect(id) || undefined}
-                onPointerEnter={() => {
-                  if (!pointer.current) {
-                    setHoveredKey(id);
-                    onHoverCard?.(id);
-                  }
-                }}
-                onPointerLeave={() => {
-                  setHoveredKey((cur) => (cur === id ? null : cur));
-                  onHoverCard?.(null);
-                }}
-                onContextMenu={(e) => {
-                  e.preventDefault();
-                  inspect(card, e.currentTarget.getBoundingClientRect());
-                }}
-                onPointerDown={(e) => {
-                  if (!e.isPrimary || e.button !== 0) return;
-                  suppressClick.current = false;
-                  if (!canSelect(id)) return;
-                  const decision = interaction.beginPointerDown({
-                    targetKind: "card",
-                    visualId: id,
-                    pointerId: e.pointerId,
-                    pointerType: e.pointerType,
-                    clientX: e.clientX,
-                    clientY: e.clientY,
-                    thresholdPx: 6,
-                    holdDelayMs: Number.POSITIVE_INFINITY,
-                  });
-                  if (
-                    !decision.allowCardClick &&
-                    decision.owner !== "mandatory-decision" &&
-                    decision.owner !== "ordinary-card"
-                  ) {
-                    interaction.endPointer(e.pointerId, true);
-                    return;
-                  }
-                  const rect = e.currentTarget.getBoundingClientRect();
-                  pointer.current = {
-                    gripOffsetX: e.clientX - (rect.left + rect.width / 2),
-                    gripOffsetY: e.clientY - (rect.top + rect.height / 2),
-                    lastMoveMs: performance.now(),
-                    id: e.pointerId,
-                    moved: false,
-                  };
-                  try {
-                    e.currentTarget.setPointerCapture(e.pointerId);
-                  } catch {
-                    // Synthetic test events may lack active pointer capture.
-                  }
-                }}
-                onPointerMove={(e) => {
-                  const start = pointer.current;
-                  if (!start || e.pointerId !== start.id) return;
-                  const nowMs = performance.now();
-                  const dtSec = Math.min(0.05, Math.max(1 / 120, (nowMs - start.lastMoveMs) / 1000));
-                  start.lastMoveMs = nowMs;
-                  const dragStep = interaction.handlePointerMove({
-                    pointerId: e.pointerId,
-                    clientX: e.clientX,
-                    clientY: e.clientY,
-                    dtSec,
-                    cardHalfWidthPx: Math.max(40, slot.stageWidth * 0.5),
-                    reducedMotion: Boolean(reduced),
-                  });
-                  if (!dragStep?.held) return;
-                  start.moved = true;
-                  suppressClick.current = true;
-                  const tableRect = document
-                    .querySelector("[data-match-table]")
-                    ?.getBoundingClientRect();
-                  const dragPose: LivePhysicalOpeningHandDrag = {
-                    key: id,
-                    stageX: tableRect ? e.clientX - tableRect.left : e.clientX,
-                    stageY: tableRect ? e.clientY - tableRect.top : e.clientY,
-                    gripOffsetX: start.gripOffsetX,
-                    gripOffsetY: start.gripOffsetY,
-                  };
-                  setDraggedCard(dragPose);
-                  onDragCard?.(dragPose);
-                  setOver(Boolean(onTarget(e)));
-                }}
-                onPointerUp={(e) => {
-                  if (e.pointerId !== pointer.current?.id) return;
-                  if (pointer.current.moved && onTarget(e)) select(id, false);
-                  releaseDrag(false);
-                }}
-                onLostPointerCapture={() => releaseDrag(true)}
-                onPointerCancel={() => releaseDrag(true)}
-                onClick={(e) => {
-                  const keyboard = e.detail === 0;
-                  if (
-                    (!keyboard && suppressClick.current) ||
-                    !interaction.shouldAcceptCardClick(id, keyboard)
-                  ) {
-                    return;
-                  }
-                  if (choosingCompanion && selected !== id) setSelected(id);
-                  else if (bottom) select(id, true);
-                  else inspect(card, e.currentTarget.getBoundingClientRect());
-                }}
-              >
-                {index >= 0 && limit > 1 && (
-                  <span className={s.number}>{index + 1}</span>
-                )}
-              </button>
-            );
-          })}
-        </div>
+        {/* Reserves the vertical band occupied by the 3D cards so title sits above and actions sit below */}
+        <div className={s.handSpacer} aria-hidden="true" />
 
-        <div className={progress.actions} ref={drop} data-over={over}>
+        <div className={s.openingHandActions} ref={drop} data-over={over}>
           {choosingCompanion && (
             <>
               <ActionButton
-                className={progress.other}
+                treatment="form"
+                emphasis="neutral"
+                className={s.openingHandBtn}
                 disabled={pending}
                 onClick={() => answer({ kind: "objects", objects: [] })}
               >
                 Skip
               </ActionButton>
               <ActionButton
-                className={progress.next}
+                treatment="form"
+                emphasis="primary"
+                className={s.openingHandBtn}
                 disabled={pending || !selected}
                 onClick={() =>
                   selected && answer({ kind: "objects", objects: [selected] })
@@ -623,9 +518,17 @@ export function OpeningHand({
             </>
           )}
           {!domain && (
-            <span role="status" className={s.waiting}>
-              Waiting for opening decisions…
-            </span>
+            <ActionButton
+              treatment="form"
+              emphasis="neutral"
+              className={s.openingHandBtn}
+              disabled
+              role="status"
+            >
+              {seatNames && seatNames.size > 2
+                ? "Waiting for players…"
+                : "Waiting for opponent…"}
+            </ActionButton>
           )}
           {[
             ...options.filter((option) => option !== keep),
@@ -633,7 +536,9 @@ export function OpeningHand({
           ].map((option) => (
             <ActionButton
               key={option.handle}
-              className={option === keep ? progress.next : progress.other}
+              treatment="form"
+              emphasis={option === keep ? "primary" : "neutral"}
+              className={s.openingHandBtn}
               disabled={pending}
               onClick={() => answer({ kind: "option", option: option.handle })}
             >
@@ -642,7 +547,9 @@ export function OpeningHand({
           ))}
           {bottom && (
             <ActionButton
-              className={progress.next}
+              treatment="form"
+              emphasis="primary"
+              className={s.openingHandBtn}
               disabled={
                 pending ||
                 order.length < Number(bottom.minimum) ||
@@ -654,6 +561,195 @@ export function OpeningHand({
             </ActionButton>
           )}
         </div>
+      </div>
+      {/* Transparent accessible hit buttons aligned 1:1 over the real 3D Foreground cards */}
+      <div
+        className={s.physicalHandLayer}
+        aria-hidden={peeking}
+        inert={peeking}
+      >
+        {kingdomFace &&
+          (() => {
+            const roleKey = `${viewerSeatId}:role`;
+            const slot = layout.slotsByKey.get(roleKey);
+            if (!slot) return null;
+            return (
+              <button
+                type="button"
+                key={roleKey}
+                className={s.physicalHitSlot}
+                data-card-cursor={resolveCardCursor({
+                  targetKind: "card",
+                  disabled: peeking,
+                })}
+                style={{
+                  left: `${slot.stageCenterX - slot.stageWidth / 2}px`,
+                  top: `${slot.stageCenterY - slot.stageHeight / 2}px`,
+                  width: `${slot.stageWidth}px`,
+                  height: `${slot.stageHeight}px`,
+                  zIndex: slot.depthOrder,
+                  transform: `rotate(${slot.angleRad}rad)`,
+                }}
+                onPointerEnter={() => {
+                  setHoveredKey(roleKey);
+                  onHoverCard?.(roleKey);
+                }}
+                onPointerLeave={() => {
+                  setHoveredKey((cur) => (cur === roleKey ? null : cur));
+                  onHoverCard?.(null);
+                }}
+                onClick={(e) =>
+                  inspectRole?.(e.currentTarget.getBoundingClientRect())
+                }
+                aria-label={`${kingdomFace.name}, Kingdoms role. ${kingdomFace.oracleText}`}
+              />
+            );
+          })()}
+        {cards.map((card) => {
+          const id = card.handle;
+          const slot = layout.slotsByKey.get(id);
+          if (!slot) return null;
+          const index = order.indexOf(id);
+          const name =
+            card.identity.kind === "known"
+              ? card.identity.characteristics.name
+              : "Face-down card";
+          return (
+            <button
+              type="button"
+              key={id}
+              className={s.physicalHitSlot}
+              data-opening-card={id}
+              data-card-cursor={resolveCardCursor({
+                targetKind: "card",
+                held: draggedCard?.key === id,
+                disabled: pending,
+              })}
+              style={{
+                left: `${slot.stageCenterX - slot.stageWidth / 2}px`,
+                top: `${slot.stageCenterY - slot.stageHeight / 2}px`,
+                width: `${slot.stageWidth}px`,
+                height: `${slot.stageHeight}px`,
+                zIndex: slot.depthOrder,
+                transform: `rotate(${slot.angleRad}rad)`,
+              }}
+              aria-label={index < 0 ? name : `${name}, position ${index + 1}`}
+              aria-pressed={
+                choosingCompanion && cards.length > 1
+                  ? selected === id
+                  : bottom
+                    ? index >= 0
+                    : undefined
+              }
+              disabled={pending}
+              data-selectable={canSelect(id) || undefined}
+              onPointerEnter={() => {
+                if (!pointer.current) {
+                  setHoveredKey(id);
+                  onHoverCard?.(id);
+                }
+              }}
+              onPointerLeave={() => {
+                setHoveredKey((cur) => (cur === id ? null : cur));
+                onHoverCard?.(null);
+              }}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                inspect(card, e.currentTarget.getBoundingClientRect());
+              }}
+              onPointerDown={(e) => {
+                if (!e.isPrimary || e.button !== 0) return;
+                suppressClick.current = false;
+                if (!canSelect(id)) return;
+                const decision = interaction.beginPointerDown({
+                  targetKind: "card",
+                  visualId: id,
+                  pointerId: e.pointerId,
+                  pointerType: e.pointerType,
+                  clientX: e.clientX,
+                  clientY: e.clientY,
+                  thresholdPx: 6,
+                  holdDelayMs: Number.POSITIVE_INFINITY,
+                });
+                if (
+                  !decision.allowCardClick &&
+                  decision.owner !== "mandatory-decision" &&
+                  decision.owner !== "ordinary-card"
+                ) {
+                  interaction.endPointer(e.pointerId, true);
+                  return;
+                }
+                const rect = e.currentTarget.getBoundingClientRect();
+                pointer.current = {
+                  gripOffsetX: e.clientX - (rect.left + rect.width / 2),
+                  gripOffsetY: e.clientY - (rect.top + rect.height / 2),
+                  lastMoveMs: performance.now(),
+                  id: e.pointerId,
+                  moved: false,
+                };
+                try {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                } catch {
+                  // Synthetic test events may lack active pointer capture.
+                }
+              }}
+              onPointerMove={(e) => {
+                const start = pointer.current;
+                if (!start || e.pointerId !== start.id) return;
+                const nowMs = performance.now();
+                const dtSec = Math.min(0.05, Math.max(1 / 120, (nowMs - start.lastMoveMs) / 1000));
+                start.lastMoveMs = nowMs;
+                const dragStep = interaction.handlePointerMove({
+                  pointerId: e.pointerId,
+                  clientX: e.clientX,
+                  clientY: e.clientY,
+                  dtSec,
+                  cardHalfWidthPx: Math.max(40, slot.stageWidth * 0.5),
+                  reducedMotion: Boolean(reduced),
+                });
+                if (!dragStep?.held) return;
+                start.moved = true;
+                suppressClick.current = true;
+                const tableRect = document
+                  .querySelector("[data-match-table]")
+                  ?.getBoundingClientRect();
+                const dragPose: LivePhysicalOpeningHandDrag = {
+                  key: id,
+                  stageX: tableRect ? e.clientX - tableRect.left : e.clientX,
+                  stageY: tableRect ? e.clientY - tableRect.top : e.clientY,
+                  gripOffsetX: start.gripOffsetX,
+                  gripOffsetY: start.gripOffsetY,
+                };
+                setDraggedCard(dragPose);
+                onDragCard?.(dragPose);
+                setOver(Boolean(onTarget(e)));
+              }}
+              onPointerUp={(e) => {
+                if (e.pointerId !== pointer.current?.id) return;
+                if (pointer.current.moved && onTarget(e)) select(id, false);
+                releaseDrag(false);
+              }}
+              onLostPointerCapture={() => releaseDrag(true)}
+              onPointerCancel={() => releaseDrag(true)}
+              onClick={(e) => {
+                const keyboard = e.detail === 0;
+                if (
+                  (!keyboard && suppressClick.current) ||
+                  !interaction.shouldAcceptCardClick(id, keyboard)
+                ) {
+                  return;
+                }
+                if (choosingCompanion && selected !== id) setSelected(id);
+                else if (bottom) select(id, true);
+                else inspect(card, e.currentTarget.getBoundingClientRect());
+              }}
+            >
+              {index >= 0 && limit > 1 && (
+                <span className={s.number}>{index + 1}</span>
+              )}
+            </button>
+          );
+        })}
       </div>
       <ActionButton
         treatment="compact-form"

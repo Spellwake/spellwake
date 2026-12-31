@@ -29,7 +29,6 @@ export const shell = style({
 globalStyle(`${shell} > footer`, {
   justifyContent: "flex-end",
   gap: "10px",
-  borderTop: `1px solid ${stage.paneDivider}`,
 });
 
 export const body = style({

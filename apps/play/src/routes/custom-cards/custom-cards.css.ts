@@ -1,5 +1,9 @@
 import { globalStyle, keyframes, style } from "@vanilla-extract/css";
-import { controlTokens as t, dividerTokens } from "@spellwake/ui/tokens";
+import {
+  controlTokens as t,
+  dividerBottom,
+  dividerTokens,
+} from "@spellwake/ui/tokens";
 import { shellTokens } from "../../components/shell/shell.css";
 
 /* Gallery Inspector Extensions (sits cleanly inside shared InspectorStage) -- */
@@ -992,14 +996,16 @@ export const symbolPopover = style({
   overflow: "hidden",
 });
 
-export const symbolSearchWrap = style({
-  display: "flex",
-  alignItems: "center",
-  gap: "7px",
-  padding: "8px 10px",
-  borderBottom: "1px solid rgba(255, 255, 255, 0.08)",
-  color: t.color.muted,
-});
+export const symbolSearchWrap = style([
+  dividerBottom,
+  {
+    display: "flex",
+    alignItems: "center",
+    gap: "7px",
+    padding: "8px 10px",
+    color: t.color.muted,
+  },
+]);
 
 export const symbolSearchInput = style({
   flex: 1,
@@ -1030,7 +1036,7 @@ export const symbolList = style({
 export const symbolDivider = style({
   height: "1px",
   margin: "4px 6px",
-  background: "rgba(255, 255, 255, 0.08)",
+  background: dividerTokens.cutX,
   flexShrink: 0,
 });
 

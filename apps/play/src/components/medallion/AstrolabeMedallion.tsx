@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import NumberFlow from "@number-flow/react";
 import { AnimatePresence, motion } from "motion/react";
 import { useAllowsControlMotion } from "@spellwake/ui";
@@ -68,7 +69,28 @@ export function AstrolabeMedallion({
   const gradId = useId();
   const isCompleted = state === "completed";
   const isOneOff = target <= 1;
-  const isDense = objective.length > 52;
+  const isVeryDense = size === "milestone" && objective.length > 82;
+  const isDense = !isVeryDense && objective.length > 52;
+  const showReadoutPopover = size === "milestone" && objective.length > 62;
+  const dialRef = useRef<HTMLDivElement | null>(null);
+  const [popoverPos, setPopoverPos] = useState<{
+    left: number;
+    top: number;
+  } | null>(null);
+
+  const openPopover = () => {
+    if (!showReadoutPopover || !dialRef.current) return;
+    const rect = dialRef.current.getBoundingClientRect();
+    const clampedLeft = Math.min(
+      Math.max(rect.left + rect.width / 2, 160),
+      window.innerWidth - 160,
+    );
+    setPopoverPos({
+      left: clampedLeft,
+      top: Math.max(12, rect.top - 10),
+    });
+  };
+  const closePopover = () => setPopoverPos(null);
 
   const prevStateRef = useRef<AstrolabeState>(state);
   const [burstKey, setBurstKey] = useState(0);
@@ -109,13 +131,15 @@ export function AstrolabeMedallion({
       ) : null}
 
       <div
+        ref={dialRef}
         className={s.dial}
         data-state={state}
         data-tier={tier}
         data-size={size}
         data-phoenix={phoenixPhase}
         role="progressbar"
-        title={objective}
+        tabIndex={showReadoutPopover ? 0 : undefined}
+        title={showReadoutPopover ? undefined : objective}
         aria-label={
           isOneOff
             ? `${objective} (${rewardCoins} coins)`
@@ -124,6 +148,10 @@ export function AstrolabeMedallion({
         aria-valuemin={0}
         aria-valuemax={target}
         aria-valuenow={progress}
+        onPointerEnter={showReadoutPopover ? openPopover : undefined}
+        onPointerLeave={showReadoutPopover ? closePopover : undefined}
+        onFocus={showReadoutPopover ? openPopover : undefined}
+        onBlur={showReadoutPopover ? closePopover : undefined}
       >
         {overlay}
 
@@ -202,6 +230,7 @@ export function AstrolabeMedallion({
             data-size={size}
             data-one-off={isOneOff && !isCompleted ? "true" : undefined}
             data-dense={isDense ? "true" : undefined}
+            data-very-dense={isVeryDense ? "true" : undefined}
           >
             {objective}
           </p>
@@ -246,6 +275,19 @@ export function AstrolabeMedallion({
           </button>
         ) : null}
       </div>
+
+      {popoverPos && typeof document !== "undefined"
+        ? createPortal(
+            <div
+              className={s.readoutPopover}
+              role="tooltip"
+              style={{ left: `${popoverPos.left}px`, top: `${popoverPos.top}px` }}
+            >
+              {objective}
+            </div>,
+            document.body,
+          )
+        : null}
     </motion.div>
   );
 }

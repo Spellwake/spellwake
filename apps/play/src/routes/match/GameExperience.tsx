@@ -76,8 +76,10 @@ import {
   PhysicalInspectChrome,
   buildPhysicalInspectionState,
   computePhysicalInspectLayout,
+  type PhysicalHelperCard,
   type PhysicalHistoryCard,
 } from "./PhysicalInspectChrome";
+import { collectAllHelperCards } from "../../match/helper-cards";
 import { PhysicalPileChrome } from "./PhysicalPileChrome";
 import {
   PhysicalDecisionProvider,
@@ -158,10 +160,21 @@ export function useGameView(
       ? view
       : { kind: "seat", seatId: snapshot.viewerSeatId });
   const [inspection, setInspection] = useState<(
-    | { handle: string; role?: never; stack?: never; history?: never }
-    | { role: true; handle?: never; stack?: never; history?: never }
-    | { stack: string; handle?: never; role?: never; history?: never }
-    | { history: PhysicalHistoryCard; handle?: never; role?: never; stack?: never }
+    | { handle: string; role?: never; helper?: never; stack?: never; history?: never }
+    | { role: true; handle?: never; helper?: never; stack?: never; history?: never }
+    | {
+        helper: PhysicalHelperCard & {
+          key: string;
+          seatId?: string | undefined;
+          emblemIndex?: number | undefined;
+        };
+        handle?: never;
+        role?: never;
+        stack?: never;
+        history?: never;
+      }
+    | { stack: string; handle?: never; role?: never; helper?: never; history?: never }
+    | { history: PhysicalHistoryCard; handle?: never; role?: never; helper?: never; stack?: never }
   ) & {
     rect?: DOMRect | undefined;
     source?: "table" | "pile" | undefined;
@@ -266,6 +279,8 @@ type PlayBindings = {
     | "onCard"
     | "onActivatePermanent"
     | "onCardPlay"
+    | "activatableEmblemIndices"
+    | "onActivateEmblem"
     | "onRollPlanarDie"
     | "onHoldingChange"
     | "onCancelTargeting"
@@ -455,27 +470,30 @@ export function GameExperience({
       Math.max(current, 0.16 + Math.min(1, Math.max(0, fraction)) * 0.78),
     );
   }, []);
-  const reading = useStackReading(snapshot);
+  const reading = useStackReading(snapshot, movementFrame);
   const nonAwaitingStackEntries = useMemo(
     () => snapshot.stack.filter((entry) => !entry.awaitingPayment),
     [snapshot.stack],
   );
-  const prevStackTopHandleRef = useRef<string | null>(null);
+  const prevStackTopKeyRef = useRef<string | null>(null);
   useEffect(() => {
     const maxScroll = maxPhysicalStackScroll(
       nonAwaitingStackEntries.length,
       STACK_PEEK.most,
     );
-    const nextTop = nonAwaitingStackEntries.at(-1)?.handle ?? null;
-    if (nextTop !== prevStackTopHandleRef.current) {
-      prevStackTopHandleRef.current = nextTop;
+    const topEntry = nonAwaitingStackEntries.at(-1);
+    const nextTop = topEntry
+      ? (movementFrame?.stackVisualIds.get(topEntry.handle) ?? topEntry.handle)
+      : null;
+    if (nextTop !== prevStackTopKeyRef.current) {
+      prevStackTopKeyRef.current = nextTop;
       setStackScrollOffset(maxScroll);
     } else {
       setStackScrollOffset((curr) =>
         clampPhysicalStackScroll(curr, nonAwaitingStackEntries.length, STACK_PEEK.most),
       );
     }
-  }, [nonAwaitingStackEntries]);
+  }, [nonAwaitingStackEntries, movementFrame]);
 
   const stackEntry = useMemo(() => {
     if (!inspection?.stack) return undefined;
@@ -741,9 +759,11 @@ export function GameExperience({
           ? `${snapshot.viewerSeatId}:role`
           : inspected?.handle ?? null
         : !stackEntry && !pileView && inspection?.source !== "pile"
-          ? inspection?.role && view.kingdomFace
-            ? `${snapshot.viewerSeatId}:role`
-            : inspected?.handle ?? null
+          ? inspection?.helper
+            ? inspection.helper.key
+            : inspection?.role && view.kingdomFace
+              ? `${snapshot.viewerSeatId}:role`
+              : inspected?.handle ?? null
           : null;
   const inspectVisualId = isPhysicalStackInspect
     ? (movementFrame?.stackVisualIds.get(stackEntry!.handle) ?? null)
@@ -851,6 +871,29 @@ export function GameExperience({
     }
     return list;
   }, [nonAwaitingStackEntries, objectsByHandle, stackSpellHandles, faceOf, seatNames]);
+
+  const helperSpecs = useMemo((): readonly StackAbilitySpecEntry[] => {
+    return collectAllHelperCards(snapshot).map((helper) => ({
+      handle: helper.key,
+      cacheKey: `helper:${helper.key}:${helper.name}:${helper.typeLine}:${helper.oracleText}:${helper.frameAccent}:${helper.artUrl ?? ""}`,
+      spec: {
+        name: helper.name,
+        typeLine: helper.typeLine,
+        oracleText: helper.oracleText,
+        artUrl: helper.artUrl,
+        frameAccent: helper.frameAccent,
+      },
+    }));
+  }, [snapshot]);
+  const helperFaceUrlByCacheKey = useStackAbilityFaces(helperSpecs);
+  const helperFaceUrls = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const item of helperSpecs) {
+      const url = helperFaceUrlByCacheKey.get(item.cacheKey);
+      if (url) map.set(item.handle, url);
+    }
+    return map;
+  }, [helperSpecs, helperFaceUrlByCacheKey]);
 
   const stackAbilityFaceUrls = useStackAbilityFaces(stackAbilitySpecs);
   const stackAbilityKeyByHandle = useMemo(() => {
@@ -1191,20 +1234,49 @@ export function GameExperience({
             pileView?.cards.find((c) => c.id === inspectedHistoryCard.id)?.planarName,
         )),
   );
-  const physicalHasActions = Boolean(
+  const inspectedHelper = useMemo((): PhysicalHelperCard | undefined => {
+    const raw = inspection?.helper;
+    if (!raw) return undefined;
+    const canActivate =
+      !spectating &&
+      raw.seatId === snapshot.viewerSeatId &&
+      raw.emblemIndex !== undefined &&
+      Boolean(play?.table.activatableEmblemIndices?.has(raw.emblemIndex)) &&
+      Boolean(play?.table.onActivateEmblem);
+    return {
+      name: raw.name,
+      typeLine: raw.typeLine,
+      oracleText: raw.oracleText,
+      ownerName: raw.ownerName,
+      ...(canActivate && raw.emblemIndex !== undefined
+        ? {
+            actionLabel: "Activate emblem",
+            onActivate: () => play?.table.onActivateEmblem?.(raw.emblemIndex!),
+          }
+        : {}),
+    };
+  }, [
+    inspection?.helper,
+    spectating,
+    snapshot.viewerSeatId,
+    play?.table.activatableEmblemIndices,
+    play?.table.onActivateEmblem,
+  ]);
+  const physicalSideActionCount =
     isPhysicalTabletopInspect &&
-      !isPhysicalStackInspect &&
-      !isPhysicalOpeningInspect &&
-      !inspectedHistoryCard &&
-      inspected &&
-      play?.inspect.hasPriority &&
-      ((play.inspect.abilities?.length ?? 0) > 0 ||
-        Boolean(play.inspect.canCastOrPlay && play.inspect.onCastOrPlay) ||
-        ((play.inspect.specialActions?.length ?? 0) > 0 &&
-          Boolean(play.inspect.onSpecialAction))),
-  );
+    !isPhysicalStackInspect &&
+    !isPhysicalOpeningInspect &&
+    !inspectedHistoryCard &&
+    inspected &&
+    play?.inspect.hasPriority
+      ? (play.inspect.abilities?.length ?? 0) +
+        Number(Boolean(play.inspect.canCastOrPlay && play.inspect.onCastOrPlay)) +
+        (play.inspect.onSpecialAction ? (play.inspect.specialActions?.length ?? 0) : 0)
+      : 0;
+  const physicalHasActions = physicalSideActionCount >= 2;
   const physicalHasDetails = useMemo(() => {
     if (!isPhysicalTabletopInspect) return false;
+    if (inspectedHelper) return Boolean(physicalHasActions);
     if (inspectedHistoryCard) {
       return Boolean(
         inspectedHistoryCard.subtitle || inspectedHistoryCard.revealedFace,
@@ -1212,10 +1284,7 @@ export function GameExperience({
     }
     if (isPhysicalStackInspect) {
       return Boolean(
-        stackCard &&
-          (stackCard.controller ||
-            stackCard.lines.length > 0 ||
-            stackCard.entry.oracleText?.trim()),
+        stackCard && (stackCard.controller || stackCard.lines.length > 0),
       );
     }
     if (physicalHasActions) return true;
@@ -1231,6 +1300,7 @@ export function GameExperience({
     );
   }, [
     isPhysicalTabletopInspect,
+    inspectedHelper,
     inspectedHistoryCard,
     isPhysicalStackInspect,
     stackCard,
@@ -1340,6 +1410,23 @@ export function GameExperience({
       >
         <MatchTable
           kingdomFace={view.kingdomFace}
+          helperFaceUrls={helperFaceUrls}
+          onInspectHelper={(helper, rect) => {
+            const ownerName = (seatNames.get(helper.seatId) ?? "").replace(/\s*·\s*Out$/, "") || undefined;
+            view.setInspection({
+              helper: {
+                key: helper.key,
+                seatId: helper.seatId,
+                emblemIndex: helper.emblemIndex,
+                name: helper.name,
+                typeLine: helper.typeLine,
+                oracleText: helper.oracleText,
+                ownerName,
+              },
+              rect,
+              source: "table",
+            });
+          }}
           snapshot={tableSnapshot}
           spectating={!!spectating}
           view={tableView}
@@ -1391,6 +1478,7 @@ export function GameExperience({
         <CombatLines lines={combatLines} follow={follow} />
         <MatchStack
           snapshot={snapshot}
+          movementFrame={movementFrame}
           seatNames={seatNames}
           isMultiFace={object => {
             const print = visiblePrint(prints, object);
@@ -1431,6 +1519,7 @@ export function GameExperience({
           inspectKey={physicalInspectKey}
           object={physicalInspectObject}
           roleCard={inspection?.role ? view.kingdomFace : undefined}
+          helperCard={inspectedHelper}
           stackCard={isPhysicalStackInspect ? stackCard : undefined}
           historyCard={inspectedHistoryCard}
           seatNames={seatNames}

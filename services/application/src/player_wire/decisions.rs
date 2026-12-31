@@ -541,6 +541,8 @@ pub enum PlayerDomain {
         distinct_targets: bool,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         allow_repeat: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        optional: bool,
         #[serde(deserialize_with = "crate::provider_json::objects")]
         modes: Vec<PlayerImpulseMode>,
     },
@@ -648,6 +650,8 @@ pub enum PlayerDomain {
         shared_land_type: bool,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         forest_and_plains: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        distinct_land_types: Option<[String; 2]>,
         #[serde(default, skip_serializing_if = "PlayerSearchMode::is_single")]
         mode: PlayerSearchMode,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1057,8 +1061,9 @@ impl PlayerDomain {
                             && list(&spec.modes)
                             && unique(spec.modes.iter().map(|m| m.index))
                             && spec.modes.iter().all(|m| {
-                                m.label.is_none()
-                                    && targets(&m.targets)
+                                m.label.as_ref().is_none_or(|label| {
+                                    !label.trim().is_empty() && display_text(label, 1024)
+                                }) && targets(&m.targets)
                                     && (m.target_required || m.targets.is_empty())
                             })
                     })
@@ -1090,13 +1095,17 @@ impl PlayerDomain {
             Self::LibrarySearch {
                 cast_offers,
                 restriction,
+                distinct_land_types,
                 inspected,
                 eligible,
                 entry_color_offers,
                 entry_reveal_offers,
                 ..
             } => {
-                restriction.as_ref().is_none_or(|rule| {
+                distinct_land_types.as_ref().is_none_or(|pair| {
+                    pair.iter()
+                        .all(|label| !label.trim().is_empty() && display_text(label, 64))
+                }) && restriction.as_ref().is_none_or(|rule| {
                     let (PlayerSearchGroups::DifferentNames { groups }
                     | PlayerSearchGroups::DifferentPowers { groups }) = rule;
                     groups.len() == eligible.len()

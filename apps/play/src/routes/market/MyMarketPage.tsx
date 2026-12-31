@@ -38,6 +38,10 @@ import {
   formatDisplayTreatment,
   ListingArt,
 } from "./ListingDialogs";
+import {
+  shouldBlurContentWarningCard,
+  useContentWarningRevision,
+} from "../cards/card-preview-policy";
 import * as m from "./market.css";
 import * as s from "./my-market.css";
 
@@ -100,6 +104,7 @@ export function MyMarketPage({
 }): ReactElement {
   const ready = listingsSource.status === "ready" ? listingsSource : null;
   const reducedMotion = useReducedMotion();
+  useContentWarningRevision();
   const [activeTab, setActiveTab] = useState<TabId>(() => {
     if (
       listingsSource.status === "ready" &&
@@ -658,6 +663,11 @@ export function MyMarketPage({
                                   <img
                                     src={prediction.card.faceUrl}
                                     alt={prediction.card.name}
+                                    style={
+                                      shouldBlurContentWarningCard(prediction.card.name)
+                                        ? { filter: "blur(10px)", transform: "scale(1.08)" }
+                                        : undefined
+                                    }
                                     loading="lazy"
                                     decoding="async"
                                   />
@@ -736,6 +746,11 @@ export function MyMarketPage({
                                   <img
                                     src={order.prediction.card.faceUrl}
                                     alt={order.prediction.card.name}
+                                    style={
+                                      shouldBlurContentWarningCard(order.prediction.card.name)
+                                        ? { filter: "blur(10px)", transform: "scale(1.08)" }
+                                        : undefined
+                                    }
                                     loading="lazy"
                                     decoding="async"
                                   />

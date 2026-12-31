@@ -2,6 +2,7 @@ import { globalStyle, keyframes, style } from "@vanilla-extract/css";
 import {
   controlTokens as t,
   dividerBottom,
+  dividerLeft,
   dividerTop,
 } from "@spellwake/ui/tokens";
 import { standardMotion } from "@spellwake/ui/motion";
@@ -79,11 +80,27 @@ export const toolbarSpacer = style({
   "@container": { [TOOLBAR_TWO_ROWS]: { display: "none" } },
 });
 export const sortWrap = style({
-  width: t.size.toolbarSelectMd,
+  width: t.size.toolbarSelectLg,
   flexShrink: 0,
   "@container": { [TOOLBAR_TWO_ROWS]: { flex: "1 1 160px", width: "auto" } },
 });
-globalStyle(`${toolbar} > *`, { minWidth: 0 });
+export const toolbarAction = style({
+  height: "48px",
+  minHeight: "48px",
+  whiteSpace: "nowrap",
+  flexShrink: 0,
+  selectors: {
+    "&&": { minWidth: t.size.toolbarAction },
+  },
+  "@container": {
+    [TOOLBAR_TWO_ROWS]: {
+      flex: "1 1 160px",
+      selectors: { "&&": { minWidth: 0 } },
+    },
+  },
+  "@media": { [touch]: { minHeight: TOUCH_TARGET } },
+});
+globalStyle(`:where(${toolbar}) > *`, { minWidth: 0 });
 
 /** The Filters trigger: quiet smoked-glass capsule matching Market Listings. */
 export const filtersButton = style({
@@ -565,25 +582,26 @@ export const placeholderName = style({
 });
 
 /** The inspector: the chosen card large, its name and count, and its owned printings. */
-export const inspector = style({
-  position: "relative",
-  overflow: "hidden",
-  minHeight: 0,
-  display: "flex",
-  flexDirection: "column",
-  gap: "0",
-  padding: "40px 26px 24px 32px",
-  backgroundColor: t.glass.panel,
-  backgroundImage:
-    "radial-gradient(120% 85% at 50% 34%, rgba(255, 255, 255, 0.04) 0%, transparent 68%)",
-  backdropFilter: t.glass.blurPanel,
-  WebkitBackdropFilter: t.glass.blurPanel,
-  borderLeft: `1px solid ${t.glass.border}`,
-  selectors: {
-    [compact]: { display: "none" },
-    "&[data-covered]": { visibility: "hidden" },
+export const inspector = style([
+  dividerLeft,
+  {
+    overflow: "hidden",
+    minHeight: 0,
+    display: "flex",
+    flexDirection: "column",
+    gap: "0",
+    padding: "40px 26px 24px 32px",
+    backgroundColor: t.glass.panel,
+    backgroundImage:
+      "radial-gradient(120% 85% at 50% 34%, rgba(255, 255, 255, 0.04) 0%, transparent 68%)",
+    backdropFilter: t.glass.blurPanel,
+    WebkitBackdropFilter: t.glass.blurPanel,
+    selectors: {
+      [compact]: { display: "none" },
+      "&[data-covered]": { visibility: "hidden" },
+    },
   },
-});
+]);
 export const inspectorBody = style({
   position: "relative",
   zIndex: 1,

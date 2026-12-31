@@ -60,10 +60,22 @@ test("secret replies show a responder's own known hand without identifying blind
   expect(secretCandidate(aura, 0)).toBe(aura);
   const top = { name: "Visible top", src: "looked-at", inHand: false, inspectedLibraryCard: true };
   expect(secretCandidate(top, 1)).toBe(top);
-  expect(secretCandidate({ ...top, inspectedLibraryCard: false }, 1)).toEqual({ name: "Hidden card 2" });
-  expect(secretCandidate(null, 2)).toEqual({ name: "Hidden card 3" });
-  expect(secretCandidate({ ...aura, inHand: false }, 0)).toEqual({ name: "Hidden card 1" });
-  expect(secretCandidate({ name: "Unconfirmed", src: "unknown" }, 1)).toEqual({ name: "Hidden card 2" });
+  expect(secretCandidate({ ...top, inspectedLibraryCard: false }, 1)).toEqual({
+    name: "Hidden card 2",
+    faceDown: true,
+  });
+  expect(secretCandidate(null, 2)).toEqual({
+    name: "Hidden card 3",
+    faceDown: true,
+  });
+  expect(secretCandidate({ ...aura, inHand: false }, 0)).toEqual({
+    name: "Hidden card 1",
+    faceDown: true,
+  });
+  expect(secretCandidate({ name: "Unconfirmed", src: "unknown" }, 1)).toEqual({
+    name: "Hidden card 2",
+    faceDown: true,
+  });
 });
 
 test("library pictures are limited to offered labels and never match by position", () => {

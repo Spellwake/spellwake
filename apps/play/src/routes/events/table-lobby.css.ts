@@ -2,6 +2,7 @@ import { globalStyle, style } from "@vanilla-extract/css";
 import {
   controlTokens as t,
   dividerTokens,
+  dividerTop,
   splitStageTokens as stage,
 } from "@spellwake/ui/tokens";
 import { standardMotion } from "@spellwake/ui/motion";
@@ -64,14 +65,16 @@ export const hostModalActions = style({
   gap: "12px",
 });
 
-export const modalFooter = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "12px",
-  paddingTop: "14px",
-  borderTop: `1px solid ${t.glass.divider}`,
-});
+export const modalFooter = style([
+  dividerTop,
+  {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: "12px",
+    paddingTop: "14px",
+  },
+]);
 
 export const modalHint = style({
   font: `400 ${t.type.xs}/1.3 ${t.font.face}`,
@@ -450,7 +453,7 @@ export const dockPackMoreBadge = style({
 export const dockPackDivider = style({
   width: "1px",
   height: "28px",
-  backgroundColor: t.glass.divider,
+  background: dividerTokens.cutY,
   flexShrink: 0,
 });
 

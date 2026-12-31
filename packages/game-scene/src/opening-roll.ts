@@ -328,7 +328,7 @@ export class OpeningRoll {
   /** Time begins on the first visible draw, after room and shader preparation. */
   update(now: number, reducedMotion: boolean, fastMode: boolean): boolean {
     // All players must see the first bounce, even on a cold texture cache.
-    if (this.dice.some(die => die.assembly.loading)) {
+    if (!this.result || this.dice.some(die => die.assembly.loading)) {
       this.group.visible = false;
       this.elapsed = fastMode || reducedMotion ? null : -approachMs;
       return true;

@@ -65,6 +65,12 @@ impl GameObject {
             .as_ref()
             .is_some_and(|combined| combined.augmented)
     }
+
+    /// Physical meld card pair backing a melded permanent, if melded (CR 712.4).
+    #[must_use]
+    pub fn meld_cards(&self) -> Option<[CardId; 2]> {
+        self.combined.as_ref()?.meld_face
+    }
 }
 
 impl GameObjects {

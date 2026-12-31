@@ -39,6 +39,10 @@ import {
   type Schedule,
 } from "../../market/prediction-sources";
 import { formatDisplayTreatment, SplitShowcase } from "./ListingDialogs";
+import {
+  shouldBlurContentWarningCard,
+  useContentWarningRevision,
+} from "../cards/card-preview-policy";
 import * as m from "./market.css";
 import * as s from "./predictions.css";
 
@@ -337,6 +341,7 @@ export function CreatePredictionDialog({
   const pickerListRef = useRef<HTMLDivElement>(null);
 
   useScrollTopOnChange(pickerListRef, query);
+  useContentWarningRevision();
 
   // Each opening starts a fresh draft.
   useEffect(() => {
@@ -522,6 +527,11 @@ export function CreatePredictionDialog({
                           {item.faceUrl && (
                             <img
                               className={m.pickerThumbImg}
+                              style={
+                                shouldBlurContentWarningCard(item.name)
+                                  ? { filter: "blur(10px)", transform: "scale(1.08)" }
+                                  : undefined
+                              }
                               src={item.faceUrl}
                               alt=""
                               loading="lazy"

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { ActionButton, TextField } from "@spellwake/ui";
+import { Check, LoaderCircle } from "@spellwake/ui/icons";
 import {
   PLAYER_PROMPT_NAME_BYTES,
   type PlayerChoicePage,
@@ -28,25 +29,58 @@ const titles: Partial<Record<PlayerDecision["kind"], string>> = {
   "card-name": "Choose a card name",
 };
 
+type RichChoiceOption = {
+  handle: string;
+  label: string;
+  typeLine?: string | null | undefined;
+  colors?: readonly ("W" | "U" | "B" | "R" | "G")[] | null | undefined;
+};
+
 function ChoiceResults({ options, choice, pending, select }: {
-  options: readonly { handle: string; label: string }[];
+  options: readonly RichChoiceOption[];
   choice: string | null;
   pending: boolean;
   select: (handle: string) => void;
 }) {
   return (
-    <div className={p.results}>
-      {options.map((opt) => (
-        <ActionButton
-          className={p.result}
-          key={opt.handle}
-          disabled={pending}
-          aria-pressed={opt.handle === choice}
-          onClick={() => select(opt.handle)}
-        >
-          {opt.label}
-        </ActionButton>
-      ))}
+    <div className={p.results} role="listbox" aria-label="Matching choices">
+      {options.map((opt) => {
+        const picked = opt.handle === choice;
+        return (
+          <button
+            type="button"
+            role="option"
+            aria-selected={picked}
+            className={p.cardResultRow}
+            key={opt.handle}
+            disabled={pending}
+            data-picked={picked ? "true" : undefined}
+            onClick={() => select(opt.handle)}
+          >
+            <span className={p.cardResultText}>
+              <span className={p.cardResultName}>{opt.label}</span>
+              {opt.typeLine && (
+                <span className={p.cardResultType}>{opt.typeLine}</span>
+              )}
+            </span>
+            <span className={p.cardResultMeta}>
+              {opt.colors && opt.colors.length > 0 && (
+                <span className={p.cardResultPips} aria-hidden="true">
+                  {opt.colors.map((c) => (
+                    <img
+                      key={c}
+                      src={`/mana-symbols/${c}.svg`}
+                      alt=""
+                      className={p.cardResultPip}
+                    />
+                  ))}
+                </span>
+              )}
+              {picked && <Check size={16} className={p.cardResultCheck} aria-hidden="true" />}
+            </span>
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -58,6 +92,7 @@ export function CardNamePrompt({
 }: Pick<Shared, "face" | "pending" | "onChoose"> & { title: string; nonlandOnly: boolean; creatureOnly: boolean; nameFilter: NameFilter }) {
   const [text, setText] = useState("");
   const [query, setQuery] = useState("");
+  const [pickedName, setPickedName] = useState<string | null>(null);
   const [manual, setManual] = useState(false);
   const [limit, setLimit] = useState(40);
   const value = text.trim();
@@ -76,6 +111,18 @@ export function CardNamePrompt({
   const types = useDeckLabels(restricted
     ? cards.map(({ id }) => ({ definitionId: id, printingId: null })) : []);
   const byId = new Map(types.data?.cards.map((card) => [card.id, card]));
+  const metaByName = new Map<
+    string,
+    { typeLine?: string | null | undefined; colors?: readonly ("W" | "U" | "B" | "R" | "G")[] | null | undefined }
+  >();
+  for (const card of cards) {
+    if (!metaByName.has(card.name)) {
+      metaByName.set(card.name, {
+        typeLine: card.typeLine ?? byId.get(card.id)?.typeLine,
+        colors: card.colors,
+      });
+    }
+  }
   const entries = allowed
     ? offeredNameChoices(allowed, value)
     : cards.flatMap((card) =>
@@ -87,32 +134,69 @@ export function CardNamePrompt({
   const busy = !allowed && !!value && (query !== value || search.isFetching || exactSearch.isFetching ||
     (restricted && !!cards.length && types.isFetching));
   const names = [...new Set(entries.filter((e) => !e.excluded).map((e) => e.label))];
-  const chosen = busy || exact?.excluded ? null : exact?.label ?? (!allowed && manual ? value : null);
+  const chosen =
+    pickedName && names.includes(pickedName)
+      ? pickedName
+      : busy || exact?.excluded
+        ? null
+        : exact?.label ?? (!allowed && manual ? value : null);
   const valid = !!chosen && promptCardNameReady(chosen);
   return (
     <DecisionWorkspace title={title} face={face} pending={pending} enabled={valid}
       onConfirm={() => { if (valid && chosen) onChoose(promptCardNameReply(chosen)); }}>
-      <TextField label="Search card names" placeholder="Search card names" type="search"
-        treatment="compact-form" hideLabel value={text} maxLength={PLAYER_PROMPT_NAME_BYTES} disabled={pending}
-        onValueChange={(v) => { setText(v); setManual(false); setLimit(40); }} />
-      {busy ? <p className={p.promptHint} role="status">Searching…</p> : (value || allowed) && (
-        <>
-          {exact?.excluded && <p role="status" className={p.promptHint}>{nameFilter ? "That card does not match." : creatureOnly ? "Choose a creature card." : "Choose a nonland card."}</p>}
-          {allowed && !names.length && <p role="status" className={p.promptHint}>No matching names.</p>}
-          {!!names.length && <ChoiceResults
-            options={(allowed ? names.slice(0, limit) : names).map((label) => ({ handle: label, label }))}
-            choice={chosen} pending={pending} select={(name) => { setText(name); setManual(false); }} />}
-          {allowed && names.length > limit && <ActionButton disabled={pending}
-            onClick={() => setLimit((count) => count + 40)}>More names</ActionButton>}
-          {!allowed && search.hasNextPage && <ActionButton disabled={pending}
-            onClick={() => void search.fetchNextPage()}>More names</ActionButton>}
-          {!allowed && !exact && promptCardNameReady(value) && (
-            <ActionButton disabled={pending} aria-pressed={manual} onClick={() => setManual(!manual)}>
-              Use unverified name “{value}”
-            </ActionButton>
-          )}
-        </>
-      )}
+      <div className={p.searchPrompt}>
+        <TextField label="Search card names" placeholder="Search card names…" type="search"
+          treatment="compact-form" hideLabel value={text} maxLength={PLAYER_PROMPT_NAME_BYTES} disabled={pending}
+          onValueChange={(v) => { setText(v); setPickedName(null); setManual(false); setLimit(40); }} />
+        {!value && !allowed && (
+          <p className={p.promptHint}>
+            Type a card name to search the catalogue.
+          </p>
+        )}
+        {busy ? (
+          <div className={p.searchLoading} role="status" aria-label="Searching cards">
+            <LoaderCircle size={20} className={p.searchSpinner} aria-hidden="true" />
+          </div>
+        ) : (value || allowed) && (
+          <>
+            {exact?.excluded && <p role="status" className={p.promptHint}>{nameFilter ? "That card does not match." : creatureOnly ? "Choose a creature card." : "Choose a nonland card."}</p>}
+            {allowed && !names.length && <p role="status" className={p.promptHint}>No matching names.</p>}
+            {!!names.length && <ChoiceResults
+              options={(allowed ? names.slice(0, limit) : names).map((label) => {
+                const meta = metaByName.get(label);
+                return {
+                  handle: label,
+                  label,
+                  typeLine: meta?.typeLine,
+                  colors: meta?.colors,
+                };
+              })}
+              choice={chosen}
+              pending={pending}
+              select={(name) => { setPickedName(name); setManual(false); }} />}
+            {allowed && names.length > limit && <ActionButton disabled={pending}
+              onClick={() => setLimit((count) => count + 40)}>More names</ActionButton>}
+            {!allowed && search.hasNextPage && <ActionButton disabled={pending}
+              onClick={() => void search.fetchNextPage()}>More names</ActionButton>}
+            {!allowed && !exact && promptCardNameReady(value) && (
+              <button
+                type="button"
+                className={p.unverifiedOption}
+                disabled={pending}
+                aria-pressed={manual && !pickedName}
+                data-picked={manual && !pickedName ? "true" : undefined}
+                onClick={() => {
+                  setPickedName(null);
+                  setManual((curr) => !curr);
+                }}
+              >
+                <span>Use custom name “{value}”</span>
+                <span className={p.unverifiedTag}>Unverified</span>
+              </button>
+            )}
+          </>
+        )}
+      </div>
     </DecisionWorkspace>
   );
 }
@@ -120,6 +204,7 @@ export function CardNamePrompt({
 type Props = Omit<Shared, "subject"> & {
   decision: PlayerDecision;
   subjectFace?: string | undefined;
+  subjectCardFace?: import("./DecisionStage").ChoiceFace | null | undefined;
   domain: Domain<"options">;
   search: ReadyMatch["searchChoices"];
 };
@@ -127,6 +212,7 @@ type Props = Omit<Shared, "subject"> & {
 export function DecisionOptions({
   decision,
   subjectFace,
+  subjectCardFace,
   domain,
   search,
   pending,
@@ -180,10 +266,16 @@ export function DecisionOptions({
   }
   const next = page?.nextCursor;
   const title = titles[kind] ?? "Choose one";
-  const face = decision.subjectLabel &&
-    !(kind === "mana-color" && !subjectFace && /^mana ability$/i.test(decision.subjectLabel.trim()))
-    ? { name: decision.subjectLabel, src: subjectFace }
-    : null;
+  const hideSyntheticManaSubject =
+    kind === "mana-color" &&
+    !subjectFace &&
+    !subjectCardFace?.src &&
+    Boolean(decision.subjectLabel) &&
+    /^mana ability$/i.test(decision.subjectLabel!.trim());
+  const face = hideSyntheticManaSubject
+    ? null
+    : (subjectCardFace ??
+      (decision.subjectLabel ? { name: decision.subjectLabel, src: subjectFace } : null));
   const chosen = options.find((option) => option.handle === choice);
   const searchList = !!query || domain.options.length > 12;
   const colors =
@@ -213,70 +305,72 @@ export function DecisionOptions({
         if (chosen) onChoose({ kind: "option", option: chosen.handle });
       }}
     >
-      {searchList && (
-        <TextField
-          label={kind === "card-name" ? "Search card names" : "Search choices"}
-          hideLabel
-          placeholder={
-            kind === "card-name" ? "Search card names" : "Search choices"
-          }
-          type="search"
-          treatment="compact-form"
-          value={text}
-          maxLength={256}
-          disabled={pending}
-          onValueChange={(value) => {
-            setChoice(null);
-            setText(value);
-            setHistory([]);
-          }}
-        />
-      )}
-      {colors ? (
-        <ColorChoices
-          options={options.map((o) => ({ id: o.handle, label: o.label }))}
-          value={choice}
-          onChange={setChoice}
-          disabled={pending}
-        />
-      ) : (
-        options.length > 0 && (
-          <ChoiceResults options={options} choice={choice} pending={pending} select={setChoice} />
-        )
-      )}
-      {query && page === null ? (
-        <p role="status" className={p.promptHint}>Reconnecting to choices…</p>
-      ) : query && !page ? (
-        <p role="status" className={p.promptHint}>
-          Searching…
-        </p>
-      ) : !options.length ? (
-        <p role="status" className={p.promptHint}>
-          No matches
-        </p>
-      ) : null}
-      {(cursor || next) && (
-        <div className={s.decisionRow}>
-          <ActionButton
-            disabled={pending || !cursor}
-            onClick={() => {
+      <div className={searchList ? p.searchPrompt : undefined}>
+        {searchList && (
+          <TextField
+            label={kind === "card-name" ? "Search card names" : "Search choices"}
+            hideLabel
+            placeholder={
+              kind === "card-name" ? "Search card names" : "Search choices"
+            }
+            type="search"
+            treatment="compact-form"
+            value={text}
+            maxLength={256}
+            disabled={pending}
+            onValueChange={(value) => {
               setChoice(null);
-              setHistory(history.slice(0, -1));
+              setText(value);
+              setHistory([]);
             }}
-          >
-            Previous
-          </ActionButton>
-          <ActionButton
-            disabled={pending || !next}
-            onClick={() => {
-              setChoice(null);
-              if (next) setHistory([...history, next]);
-            }}
-          >
-            Next
-          </ActionButton>
-        </div>
-      )}
+          />
+        )}
+        {colors ? (
+          <ColorChoices
+            options={options.map((o) => ({ id: o.handle, label: o.label }))}
+            value={choice}
+            onChange={setChoice}
+            disabled={pending}
+          />
+        ) : (
+          options.length > 0 && (
+            <ChoiceResults options={options} choice={choice} pending={pending} select={setChoice} />
+          )
+        )}
+        {query && page === null ? (
+          <p role="status" className={p.promptHint}>Reconnecting to choices…</p>
+        ) : query && !page ? (
+          <div className={p.searchLoading} role="status" aria-label="Searching choices">
+            <LoaderCircle size={20} className={p.searchSpinner} aria-hidden="true" />
+          </div>
+        ) : !options.length ? (
+          <p role="status" className={p.promptHint}>
+            No matches
+          </p>
+        ) : null}
+        {(cursor || next) && (
+          <div className={s.decisionRow}>
+            <ActionButton
+              disabled={pending || !cursor}
+              onClick={() => {
+                setChoice(null);
+                setHistory(history.slice(0, -1));
+              }}
+            >
+              Previous
+            </ActionButton>
+            <ActionButton
+              disabled={pending || !next}
+              onClick={() => {
+                setChoice(null);
+                if (next) setHistory([...history, next]);
+              }}
+            >
+              Next
+            </ActionButton>
+          </div>
+        )}
+      </div>
     </DecisionWorkspace>
   );
 }

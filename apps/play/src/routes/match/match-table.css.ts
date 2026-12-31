@@ -1,3 +1,4 @@
+import { CARD_CURSOR_SELECTORS } from "../cards/card-cursor-selectors";
 import { grip } from "../cards/card-interaction.css";
 import { globalStyle, style } from "@vanilla-extract/css";
 import { dividerTokens } from "@spellwake/ui/dividers";
@@ -58,11 +59,7 @@ export const hitButton = style({
   font: "inherit",
   selectors: {
     [`&:not(${grip}):not([data-card-cursor])`]: { cursor: "pointer" },
-    '&[data-card-cursor="grab"]': { cursor: "grab" },
-    '&[data-card-cursor="grabbing"]': { cursor: "grabbing" },
-    '&[data-card-cursor="pointer"]': { cursor: "pointer" },
-    '&[data-card-cursor="crosshair"]': { cursor: "crosshair" },
-    '&[data-card-cursor="default"]': { cursor: "default" },
+    ...CARD_CURSOR_SELECTORS,
     "&:focus-visible": {
       outline: `3PX solid ${t.color.focus}`,
       outlineOffset: "3PX",
@@ -120,6 +117,31 @@ export const landCount = style({
     },
   },
 });
+export const planarDieBadge = style({
+  ...navigationGlass,
+  position: "absolute",
+  left: "50%",
+  bottom: "-10PX",
+  transform: "translateX(-50%)",
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "4PX",
+  padding: "2PX 7PX",
+  borderRadius: t.radius.pill,
+  border: `1PX solid ${glassEdge}`,
+  color: ivory,
+  font: `600 11PX/1.1 ${t.font.face}`,
+  fontVariantNumeric: "tabular-nums",
+  whiteSpace: "nowrap",
+  pointerEvents: "none",
+  selectors: {
+    '&[data-ready="true"]': {
+      borderColor: gold,
+      color: gold,
+    },
+  },
+});
+
 export const badge = style({
   position: "absolute",
   right: "-4PX",
@@ -156,6 +178,17 @@ export const powerToughness = style([cardInk, {
   justifyItems: "end",
   gap: "0.1em",
   fontSize: "min(30cqi, 35cqb, clamp(11PX, 17cqi, 20PX))",
+  selectors: {
+    [`${hitAnchor}[data-pt-projected="true"] &`]: {
+      left: "var(--pt-x)",
+      top: "var(--pt-y)",
+      right: "auto",
+      bottom: "auto",
+      transformOrigin: "100% 100%",
+      transform: "translate(-100%, -100%) rotate(var(--pt-rot, 0deg))",
+      fontSize: "min(30cqi, 30cqb, clamp(11PX, min(17cqi, 17cqb), 20PX))",
+    },
+  },
 }]);
 globalStyle(`${powerToughness} [data-card-icon="loyalty"]`, {
   fontSize: "min(13PX, max(9PX, 11cqi))",
@@ -470,19 +503,19 @@ export const seatCrestChip = style({
   selectors: {
     '&[data-tone="poison"]': {
       borderColor: t.status.successBorder,
-      color: t.status.successInk,
+      color: "#4ade80" /* token-allow: MTG semantic poison counter green */,
     },
     '&[data-tone="energy"]': {
-      borderColor: t.status.warningBorder,
-      color: t.status.warningInk,
+      borderColor: t.status.infoBorder,
+      color: "#38bdf8" /* token-allow: MTG semantic energy counter cyan */,
     },
     '&[data-tone="experience"]': {
-      borderColor: t.status.infoBorder,
-      color: t.status.infoInk,
+      borderColor: "rgba(192, 132, 252, 0.45)" /* token-allow: MTG semantic experience counter violet border */,
+      color: "#c084fc" /* token-allow: MTG semantic experience counter violet */,
     },
     '&[data-tone="rad"]': {
       borderColor: t.status.liveBorder,
-      color: t.status.liveInk,
+      color: "#a3e635" /* token-allow: MTG semantic rad counter lime */,
     },
     '&[data-tone="commander"]': {
       borderColor: t.ink.gold,
@@ -491,6 +524,10 @@ export const seatCrestChip = style({
     '&[data-tone="commander-danger"]': {
       borderColor: t.status.dangerBorder,
       color: t.status.dangerInk,
+    },
+    '&[data-tone="neutral"]': {
+      borderColor: t.ink.gold,
+      color: t.ink.gold,
     },
   },
 });
@@ -542,13 +579,29 @@ export const pillLayer = style({
 export const pill = style({
   position: "absolute",
   transform: "translate(-50%, -50%)",
-  background: t.glass.elevated,
-  borderRadius: t.radius.sm,
-  boxShadow: t.shadow.card,
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
+  gap: "3PX",
   pointerEvents: "auto",
+  selectors: {
+    '&[data-seat-fallback="true"]': {
+      padding: "5PX 8PX 6PX",
+      borderRadius: t.radius.lg,
+      border: `1PX solid ${glassEdge}`,
+      ...navigationGlass,
+      boxShadow: t.shadow.card,
+    },
+  },
 });
-globalStyle(`${pill} button`, { width: "44PX", height: "44PX" });
-globalStyle(`${pill} span`, { width: "52PX", height: "44PX" });
+export const pillLabel = style({
+  font: `600 ${t.type.xs}/1.15 ${t.font.face}`,
+  color: t.ink.ivory,
+  maxWidth: "148PX",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap",
+});
 
 export const damageList = style({
   position: "absolute",
@@ -606,25 +659,6 @@ export const railChoices = style({
   padding: t.space.xs,
   boxSizing: "border-box",
   scrollbarWidth: "thin",
-});
-export const railOptions = style({
-  display: "grid",
-  gap: t.space.sm,
-  color: t.ink.primary,
-});
-globalStyle(`${railOptions} > div`, {
-  backgroundColor: t.glass.elevated,
-  backdropFilter: "blur(20PX)",
-});
-globalStyle(`${railOptions} button[data-choice]`, {
-  minHeight: "48PX",
-  font: `500 ${t.type.lg}/1.25 ${t.font.display}`,
-  padding: t.space.md,
-});
-globalStyle(`${railOptions} button[data-choice] > svg`, {
-  width: "16PX",
-  height: "16PX",
-  flexShrink: 0,
 });
 /** Zero-face caption/tag anchor positioned cleanly over the 3D Foreground Casting card. */
 export const physicalCastHost = style({

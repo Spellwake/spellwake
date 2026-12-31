@@ -1,11 +1,12 @@
 import { style, globalStyle } from "@vanilla-extract/css";
+import { CARD_CURSOR_SELECTORS } from "../cards/card-cursor-selectors";
 import * as opening from "./opening.css";
 import * as stage from "./decision-stage.css";
+import { dividerTokens } from "@spellwake/ui/dividers";
 import { controlTokens as t } from "@spellwake/ui/tokens";
 import { navigationGlass, glassEdge } from "../../components/shell/glass.css";
 const phone = "(max-width:660px) and (orientation:portrait)";
 const line = `1PX solid ${t.glass.border}`;
-const blue = t.status.infoInk;
 const panel = {
   background: t.glass.panel,
   border: line,
@@ -14,21 +15,16 @@ const panel = {
 export const zone = style({
   ...panel,
   selectors: {
-    "&[aria-pressed]": { cursor: "pointer" },
-    "&[aria-pressed]:enabled:hover": { borderColor: blue },
-    "&[aria-pressed]:focus-visible": { outline: `2PX solid ${blue}`, outlineOffset: "3PX" },
-    "&[aria-pressed=true]": {
-      borderColor: t.ink.goldBright,
-      boxShadow: `inset 0 0 0 2PX ${t.ink.goldBright}`,
-    },
     '&[data-physical-zone="true"]': {
       background: "transparent",
       backdropFilter: "none",
-      borderColor: `color-mix(in srgb, ${t.glass.border} 65%, transparent)`,
+      borderColor: "transparent",
+      boxShadow: "none",
       position: "fixed",
       justifyContent: "space-between",
       overflow: "visible",
       boxSizing: "border-box",
+      padding: "12PX 14PX 10PX",
     },
   },
   flex: 1,
@@ -63,10 +59,13 @@ export const stackZone = style({
     '&[data-physical-zone="true"]': {
       background: "transparent",
       backdropFilter: "none",
+      borderColor: "transparent",
+      boxShadow: "none",
       position: "fixed",
       justifyContent: "space-between",
       overflow: "visible",
       boxSizing: "border-box",
+      padding: "0 16PX 12PX",
     },
   },
 });
@@ -90,8 +89,8 @@ export const stackImprint = style({
   letterSpacing: "0.24em",
   textTransform: "uppercase",
   color: t.ink.muted,
-  "::before": { content: '""', flex: 1, height: "1PX", background: t.glass.divider },
-  "::after": { content: '""', flex: 1, height: "1PX", background: t.glass.divider },
+  "::before": { content: '""', flex: 1, height: "1PX", background: dividerTokens.cutX },
+  "::after": { content: '""', flex: 1, height: "1PX", background: dividerTokens.cutX },
   /* token-allow: subtle debossed letterpress imprint */
   textShadow:
     "0 -1px 1px rgba(0, 0, 0, 0.8), 0 1px 0 rgba(255, 255, 255, 0.06)",
@@ -202,7 +201,7 @@ export const piece = style({
   minHeight: "44PX",
   overflowWrap: "anywhere",
   padding: t.space.md,
-  outline: `2PX solid ${blue}`,
+  outline: `1PX solid ${glassEdge}`,
   boxShadow: t.shadow.card,
   selectors: {
     "&[data-print=true]": {
@@ -221,13 +220,6 @@ export const piece = style({
       outline: `3PX solid ${t.ink.goldBright}`,
       boxShadow: `0 0 12PX ${t.ink.gold}`,
     },
-    "&[data-physical-decision-card]": {
-      background: "transparent",
-      borderColor: "transparent",
-      boxShadow: "none",
-      outline: "none",
-      padding: 0,
-    },
     '&[data-physical-slot="true"]': {
       position: "fixed",
       margin: 0,
@@ -235,15 +227,28 @@ export const piece = style({
       transformOrigin: "center center",
       transform: "none",
     },
-    '&[data-card-cursor="grab"]': { cursor: "grab" },
-    '&[data-card-cursor="grabbing"]': { cursor: "grabbing" },
-    '&[data-card-cursor="default"]': { cursor: "default" },
+    ...CARD_CURSOR_SELECTORS,
     "&:disabled": { opacity: 0.64, cursor: "default", outline: "none" },
     "&:not([data-physical-slot='true']):focus-visible, &:not([data-physical-slot='true']):enabled:hover": {
       transform: "translateY(-1.1dvh) scale(1.055)",
       zIndex: 1,
     },
     "&:focus-visible": { outline: `2PX solid ${t.color.focus}`, outlineOffset: "4PX" },
+    "&[data-physical-decision-card], &[data-physical-decision-card][aria-pressed=true], &[data-physical-decision-card][data-drop-target]": {
+      background: "transparent",
+      borderColor: "transparent",
+      boxShadow: "none",
+      outline: "none",
+      padding: 0,
+    },
+    "&[data-physical-decision-card]:focus-visible": {
+      background: "transparent",
+      borderColor: "transparent",
+      boxShadow: "none",
+      outline: `2PX solid ${t.color.focus}`,
+      outlineOffset: "4PX",
+      padding: 0,
+    },
   },
   "@media": {
     [phone]: {
@@ -346,7 +351,7 @@ globalStyle(`${colors} button img`, {
   borderRadius: "50%",
 });
 globalStyle(`${colors} button[aria-pressed=true] img`, {
-  outline: `3PX solid ${blue}`,
+  outline: `3PX solid ${t.ink.goldBright}`,
   outlineOffset: "3PX",
 });
 globalStyle(`${colors} button:enabled:hover img`, {
@@ -367,17 +372,6 @@ export const quantity = style([
   },
 ]);
 globalStyle(`${quantity} > [role=group]`, { marginInlineStart: "auto" });
-globalStyle(`${quantity} > [role=group] > button`, {
-  width: "44PX",
-  height: "44PX",
-});
-globalStyle(`${quantity} > [role=group] > span`, {
-  width: "auto",
-  minWidth: "3em",
-  maxWidth: "24vw",
-  overflowWrap: "anywhere",
-  height: "auto",
-});
 globalStyle(`${quantity}:has(input)`, { flexWrap: "wrap" });
 export const symbol = style({ width: "max(30PX,5.5dvh)", height: "auto" });
 export const total = style({
@@ -391,23 +385,6 @@ export const total = style({
   flexWrap: "wrap",
 });
 globalStyle(`${total} img`, { width: "1.2em", verticalAlign: "middle" });
-export const adjust = style({
-  display: "flex",
-  alignItems: "center",
-  fontVariantNumeric: "tabular-nums",
-  gap: t.space.sm,
-  maxWidth: "100%",
-  marginInlineStart: "auto",
-});
-globalStyle(`${adjust} >button`, {
-  width: "max(40PX,6dvh)",
-  height: "max(40PX,6dvh)",
-  padding: 0,
-  borderRadius: t.radius.md,
-});
-globalStyle(`${adjust} >span`, { textAlign: "center", minWidth: "1.6em" });
-globalStyle(`${adjust} > :has(input)`, { width: "min(22vw,15dvh)" });
-globalStyle(`${adjust} input`, { textAlign: "center", fontSize: t.type.xl });
 
 globalStyle(`${piece}[data-movable]`, {
   cursor: "grab",
@@ -424,8 +401,31 @@ globalStyle(`${piece}[data-movable][data-shifting]`, {
     },
   },
 });
-globalStyle(`${zone}[data-drop-target], ${piece}[data-drop-target]`, {
+globalStyle(`${zone}:not([data-physical-zone="true"])[data-drop-target], ${piece}:not([data-physical-decision-card])[data-drop-target]`, {
   outline: `3PX solid ${t.ink.goldBright}`,
   outlineOffset: "-3PX",
   boxShadow: t.shadow.panel,
+});
+export const zoneScrollBtn = style({
+  appearance: "none",
+  position: "absolute",
+  top: "50%",
+  transform: "translateY(-50%)",
+  zIndex: 6,
+  width: "34PX",
+  height: "34PX",
+  borderRadius: t.radius.pill,
+  border: `1PX solid ${t.glass.border}`,
+  background: t.glass.elevated,
+  color: t.ink.ivory,
+  display: "grid",
+  placeItems: "center",
+  cursor: "pointer",
+  selectors: {
+    '&[data-dir="prev"]': { left: "8PX" },
+    '&[data-dir="next"]': { right: "8PX" },
+    "&:enabled:hover": { borderColor: t.ink.gold, background: t.chrome.hover },
+    "&:disabled": { opacity: 0.3, cursor: "default" },
+    "&:focus-visible": { outline: `2PX solid ${t.color.focus}`, outlineOffset: "2PX" },
+  },
 });

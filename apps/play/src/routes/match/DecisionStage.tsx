@@ -1,9 +1,9 @@
 import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { DecisionConnection } from "./decision-connection";
 import { usePhysicalDecisionHost } from "./PhysicalDecisionHost";
-import { ActionButton } from "@spellwake/ui";
+import { ActionButton, QuantityControl } from "@spellwake/ui";
 import type { CompositedTriggerCardSpec } from "./trigger-card-spec";
-import { Check, Minus, Plus, SkipForward, Undo2 } from "@spellwake/ui/icons";
+import { Check, SkipForward, Undo2 } from "@spellwake/ui/icons";
 import * as hud from "./match-hud.css";
 import { manaSymbolUrl } from "@spellwake/card-renderer/mana-symbols";
 import { manaSymbols } from "../../match/seat-counters";
@@ -19,11 +19,17 @@ export type StageChoice = {
 
 type StageProps = {
   title: string;
+  toolbar?: ReactNode;
   face?:
     | {
         name: string;
         rulesText?: string | undefined;
         src?: string | null | undefined;
+        backFaceUrl?: string | undefined;
+        visualId?: string | undefined;
+        sourceHandle?: string | undefined;
+        faceDown?: boolean | undefined;
+        print?: import("@spellwake/booster-pack/table-foil").TablePrint | undefined;
         trigger?: CompositedTriggerCardSpec | undefined;
       }
     | null
@@ -48,7 +54,7 @@ export type ChoiceFace = NonNullable<StageProps["face"]>;
 
 type WorkspaceProps = Pick<
   StageProps,
-  "title" | "face" | "pending" | "onCancel" | "onBack" | "focusId"
+  "title" | "toolbar" | "face" | "pending" | "onCancel" | "onBack" | "focusId"
 > & {
   children: ReactNode;
   wide?: boolean;
@@ -65,6 +71,7 @@ type WorkspaceProps = Pick<
 /** Preserve input focus, draft and scroll while the live table is read-only. */
 export function DecisionWorkspace({
   title,
+  toolbar,
   face,
   pending = false,
   onCancel,
@@ -82,15 +89,59 @@ export function DecisionWorkspace({
   cancelCast = false,
 }: WorkspaceProps) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const comparisonRef = useRef<HTMLDivElement>(null);
+  const subjectRef = useRef<HTMLDivElement>(null);
   const connection = useContext(DecisionConnection);
   const physicalHost = usePhysicalDecisionHost();
+  const physicalActive = Boolean(physicalHost?.active);
+  const registerCardHost = physicalHost?.registerCard;
+  const defaultDeckHost = physicalHost?.defaultDeck;
+  const setPeekingHost = physicalHost?.setPeeking;
+  const setTrayBoundsHost = physicalHost?.setTrayBounds;
+  const hasToolbar = Boolean(toolbar);
   const lastControl = useRef<HTMLButtonElement | HTMLInputElement | null>(null);
   const initialFocus = useRef(focusId);
   const [peeking, setPeeking] = useState(false);
   useEffect(() => {
-    physicalHost?.setPeeking(peeking);
-    return () => physicalHost?.setPeeking(false);
-  }, [physicalHost, peeking]);
+    setPeekingHost?.(peeking);
+    return () => setPeekingHost?.(false);
+  }, [setPeekingHost, peeking]);
+  const hasCard = !wide && (!!face?.trigger || !!face?.src);
+  const usePhysicalSubject = Boolean(hasCard && physicalActive);
+  useEffect(() => {
+    if ((!wide && !usePhysicalSubject) || !physicalActive || peeking) {
+      setTrayBoundsHost?.(null);
+      return;
+    }
+    const el = wide ? comparisonRef.current : subjectRef.current;
+    if (!el) return;
+    const minW = wide ? 120 : 60;
+    const measure = () => {
+      const box = el.getBoundingClientRect();
+      if (box.width < minW || box.height < 80) return;
+      const tableRect = document
+        .querySelector("[data-match-table]")
+        ?.getBoundingClientRect();
+      const offsetX = tableRect?.left ?? 0;
+      const offsetY = tableRect?.top ?? 0;
+      setTrayBoundsHost?.({
+        left: box.left - offsetX,
+        top: box.top - offsetY,
+        width: box.width,
+        height: box.height,
+      });
+    };
+    measure();
+    const ro =
+      typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
+    ro?.observe(el);
+    window.addEventListener("resize", measure);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener("resize", measure);
+      setTrayBoundsHost?.(null);
+    };
+  }, [wide, usePhysicalSubject, physicalActive, peeking, setTrayBoundsHost, hasToolbar, title]);
   useLayoutEffect(() => {
     const node = dialog.current;
     if (!node) return;
@@ -131,36 +182,131 @@ export function DecisionWorkspace({
     else if (!pending) (onBack ?? onCancel)?.();
   };
 
-  const hasCard = !wide && (!!face?.trigger || !!face?.src);
   const subjectKey = useId();
-  const usePhysicalSubject = Boolean(hasCard && physicalHost?.active);
+  const triggerSpec = face?.trigger;
+  const triggerSignature = triggerSpec
+    ? `${triggerSpec.name}|${triggerSpec.typeLine}|${triggerSpec.oracleText}|${triggerSpec.artUrl ?? ""}|${triggerSpec.artist ?? ""}|${triggerSpec.manaCost ?? ""}|${triggerSpec.frameAccent ?? ""}|${triggerSpec.colorIndicator?.join(",") ?? ""}|${triggerSpec.isLegendary ? "1" : "0"}`
+    : "";
+  const triggerSpecRef = useRef(triggerSpec);
+  triggerSpecRef.current = triggerSpec;
+  const subjectCardKey = face?.sourceHandle
+    ? `subject:${face.sourceHandle}`
+    : `subject:${subjectKey}`;
+  const printSig = face?.print
+    ? `${face.print.finish}|${face.print.borderColor ?? ""}|${face.print.neonColor ?? ""}|${face.print.patternKind ?? ""}|${face.print.originalFrame ?? ""}|${face.print.squareCorners ? "1" : "0"}|${face.print.serialNumber ?? ""}`
+    : "";
+  const facePrintRef = useRef(face?.print);
+  facePrintRef.current = face?.print;
   useEffect(() => {
-    if (!usePhysicalSubject || !physicalHost || !face) return;
-    return physicalHost.registerCard({
+    if (!usePhysicalSubject || !registerCardHost || !face) return;
+    return registerCardHost({
       zoneId: "subject",
       zoneLabel: title,
       index: 0,
       card: {
-        key: `subject:${subjectKey}`,
-        faceUrl: face.src ?? undefined,
+        key: subjectCardKey,
+        visualId: face.faceDown ? undefined : face.visualId,
+        faceUrl: face.faceDown ? undefined : (face.src ?? undefined),
+        backFaceUrl: face.faceDown ? undefined : face.backFaceUrl,
+        faceDown: Boolean(face.faceDown),
+        print: face.faceDown ? undefined : facePrintRef.current,
         fallback: {
           name: face.name,
-          rulesText: face.rulesText ?? face.trigger?.oracleText,
+          rulesText: face.rulesText ?? triggerSpecRef.current?.oracleText,
         },
-        deck: physicalHost.defaultDeck,
+        deck: defaultDeckHost,
       },
-      triggerSpec: face.trigger,
+      triggerSpec: triggerSpecRef.current,
     });
   }, [
     usePhysicalSubject,
-    physicalHost,
+    registerCardHost,
+    defaultDeckHost,
     title,
-    subjectKey,
+    subjectCardKey,
+    face?.visualId,
     face?.src,
+    face?.backFaceUrl,
+    face?.faceDown,
     face?.name,
     face?.rulesText,
-    face?.trigger,
+    printSig,
+    triggerSignature,
   ]);
+  const actionControls = (
+    <div
+      className={s.actions}
+      data-reversible={
+        connection !== "ended" && (onUndo !== undefined || !!onSkip)
+          ? true
+          : undefined
+      }
+    >
+      {onBack && (
+        <ActionButton
+          className={s.cancel}
+          disabled={pending}
+          onClick={onBack}
+        >
+          Back
+        </ActionButton>
+      )}
+      {onCancel && (
+        <ActionButton
+          className={s.cancel}
+          disabled={pending}
+          onClick={onCancel}
+        >
+          Cancel
+        </ActionButton>
+      )}
+      <ActionButton
+        className={s.next}
+        disabled={!enabled || pending || connection !== "live"}
+        onClick={onConfirm}
+      >
+        {connection === "ended"
+          ? "Table connection ended"
+          : connection === "reconnecting"
+            ? "Reconnecting…"
+            : confirmLabel}
+      </ActionButton>
+      {onUndo !== undefined && (!onSkip || onUndo) && connection !== "ended" && (
+        <button
+          type="button"
+          className={hud.skipBtn}
+          aria-label="Undo last move"
+          aria-keyshortcuts="Control+z Meta+z"
+          title="Undo last move (Ctrl+Z)"
+          disabled={!onUndo || pending || connection !== "live"}
+          onClick={() => onUndo?.()}
+        >
+          <Undo2 size={20} aria-hidden="true" />
+        </button>
+      )}
+      {onSkip && !onUndo && connection !== "ended" && (
+        <button
+          type="button"
+          className={hud.skipBtn}
+          aria-label={cancelCast ? "Cancel cast" : "Skip payment"}
+          title={cancelCast ? "Cancel cast" : "Skip payment"}
+          disabled={pending || connection !== "live"}
+          onClick={onSkip}
+        >
+          {cancelCast ? <Undo2 size={20} aria-hidden="true" /> : <SkipForward size={20} aria-hidden="true" />}
+        </button>
+      )}
+    </div>
+  );
+
+  const handleFocusCapture = (event: React.FocusEvent<HTMLDivElement>) => {
+    if (
+      event.target instanceof HTMLButtonElement ||
+      event.target instanceof HTMLInputElement
+    )
+      lastControl.current = event.target;
+  };
+
   return (
     <dialog
       ref={dialog}
@@ -187,109 +333,82 @@ export function DecisionWorkspace({
         }
       }}
     >
-      <div
-        className={s.content}
-        aria-hidden={peeking}
-        inert={peeking}
-        onFocusCapture={(event) => {
-          if (
-            event.target instanceof HTMLButtonElement ||
-            event.target instanceof HTMLInputElement
-          )
-            lastControl.current = event.target;
-        }}
-      >
-        <h1 className={s.heading} data-long={title.length > 28}>
-          {title}
-        </h1>
+      {wide ? (
         <div
-          className={s.comparison}
-          data-has-card={hasCard}
-          data-many={many}
-          data-wide={wide}
+          className={s.content}
+          data-has-toolbar={toolbar ? "true" : undefined}
+          aria-hidden={peeking}
+          inert={peeking}
+          onFocusCapture={handleFocusCapture}
         >
-          {hasCard && usePhysicalSubject ? (
-            <div className={s.card} data-physical-decision-card={`subject:${subjectKey}`} aria-label={face?.name} />
-          ) : hasCard && (face?.src || face?.trigger) ? (
-            <div className={s.card}>
-              <p className={s.sourceName}>{face.name}</p>
-            </div>
-          ) : null}
-          {wide ? (
-            children
-          ) : (
-            <div className={s.scroll}>
-              {!hasCard && face?.name && (
-                <p className={s.sourceName}>{face.name}</p>
-              )}
-              {children}
-            </div>
-          )}
+          <h1 className={s.heading} data-long={title.length > 28}>
+            {title}
+          </h1>
+          {toolbar && <div className={s.toolbar}>{toolbar}</div>}
+          <div
+            ref={comparisonRef}
+            className={s.comparison}
+            data-has-card={false}
+            data-many={many}
+            data-wide={true}
+          >
+            {children}
+          </div>
+          {actionControls}
         </div>
+      ) : hasCard ? (
         <div
-          className={s.actions}
-          data-reversible={
-            connection !== "ended" && (onUndo !== undefined || !!onSkip)
-              ? true
-              : undefined
-          }
+          className={s.sideShell}
+          aria-hidden={peeking}
+          inert={peeking}
+          onFocusCapture={handleFocusCapture}
         >
-          {onBack && (
-            <ActionButton
-              className={s.cancel}
-              disabled={pending}
-              onClick={onBack}
-            >
-              Back
-            </ActionButton>
-          )}
-          {onCancel && (
-            <ActionButton
-              className={s.cancel}
-              disabled={pending}
-              onClick={onCancel}
-            >
-              Cancel
-            </ActionButton>
-          )}
-          {connection === "ended" ? (
-            <span role="status">Table connection ended</span>
-          ) : (
-            <ActionButton
-              className={s.next}
-              disabled={!enabled || pending || connection !== "live"}
-              onClick={onConfirm}
-            >
-              {connection === "reconnecting" ? "Reconnecting…" : confirmLabel}
-            </ActionButton>
-          )}
-          {onUndo !== undefined && (!onSkip || onUndo) && connection !== "ended" && (
-            <button
-              type="button"
-              className={hud.skipBtn}
-              aria-label="Undo last move"
-              aria-keyshortcuts="Control+z Meta+z"
-              title="Undo last move (Ctrl+Z)"
-              disabled={!onUndo || pending || connection !== "live"}
-              onClick={() => onUndo?.()}
-            >
-              <Undo2 size={20} aria-hidden="true" />
-            </button>
-          )}
-          {onSkip && !onUndo && connection !== "ended" && (
-            <button
-              type="button"
-              className={hud.skipBtn}
-              aria-label={cancelCast ? "Cancel cast" : "Skip payment"}
-              title={cancelCast ? "Cancel cast" : "Skip payment"}
-              disabled={pending || connection !== "live"}
-              onClick={onSkip}
-            >
-              {cancelCast ? <Undo2 size={20} aria-hidden="true" /> : <SkipForward size={20} aria-hidden="true" />}
-            </button>
-          )}
+          <div
+            ref={comparisonRef}
+            className={s.sideGrid}
+            data-has-card={true}
+            data-many={many}
+          >
+            {usePhysicalSubject ? (
+              <div
+                ref={subjectRef}
+                className={s.card}
+                data-physical-decision-card={subjectCardKey}
+                aria-label={face?.name}
+              />
+            ) : (
+              <div className={s.card}>
+                <p className={s.sourceName}>{face?.name}</p>
+              </div>
+            )}
+            <section className={s.choicePanel}>
+              <header className={s.vaultHeader}>
+                <h1 className={s.vaultTitle}>{title}</h1>
+              </header>
+              {toolbar && <div className={s.toolbar}>{toolbar}</div>}
+              <div className={s.vaultBody}>{children}</div>
+              <footer className={s.vaultFooter}>{actionControls}</footer>
+            </section>
+          </div>
         </div>
-      </div>
+      ) : (
+        <div
+          className={s.vaultShell}
+          aria-hidden={peeking}
+          inert={peeking}
+          onFocusCapture={handleFocusCapture}
+        >
+          <section className={s.vaultCard}>
+            <header className={s.vaultHeader}>
+              {face?.name && <p className={s.vaultEyebrow}>{face.name}</p>}
+              <h1 className={s.vaultTitle}>{title}</h1>
+            </header>
+            {toolbar && <div className={s.toolbar}>{toolbar}</div>}
+            <div className={s.vaultBody}>{children}</div>
+            <footer className={s.vaultFooter}>{actionControls}</footer>
+          </section>
+        </div>
+      )}
       <ActionButton
         treatment="compact-form"
         className={s.peek}
@@ -365,6 +484,7 @@ export function ChoiceText({ cost, label }: Pick<StageChoice, "cost" | "label">)
 /** Single picks stay editable until confirmation, just like multiple picks. */
 export function DecisionStage({
   title,
+  toolbar,
   face,
   details,
   choices,
@@ -387,6 +507,7 @@ export function DecisionStage({
   return (
     <DecisionWorkspace
       title={title}
+      toolbar={toolbar}
       face={face}
       pending={pending}
       {...(onUndo !== undefined && { onUndo })}
@@ -395,6 +516,7 @@ export function DecisionStage({
       focusId={focusId}
       many={choices.length >= 4}
       enabled={next?.enabled ?? !!current}
+      {...(next?.label !== undefined ? { confirmLabel: next.label } : {})}
       onConfirm={() => {
         if (next) next.onActivate();
         else if (current) onChoose(current.id);
@@ -440,25 +562,17 @@ export function DecisionChoiceRows({
               {!onRemove && <Check aria-hidden="true" />}
             </button>
             {onRemove && (
-              <div className={s.stepper}>
-                <button
-                  type="button"
-                  data-choice={id}
-                  aria-label={`One fewer: ${label}`}
-                  disabled={pending || !count}
-                  onClick={() => onRemove(id)}
-                >
-                  <Minus />
-                </button>
-                <span aria-live="polite" aria-atomic="true">{count}</span>
-                <button
-                  type="button"
-                  aria-label={`One more: ${label}`}
-                  disabled={inactive}
-                  onClick={() => onChoose(id)}
-                >
-                  <Plus />
-                </button>
+              <div className={s.stepperWrap}>
+                <QuantityControl
+                  size="sm"
+                  label={label}
+                  value={count}
+                  disabled={pending}
+                  canDecrease={count > 0}
+                  canIncrease={!inactive}
+                  onDecrease={() => onRemove(id)}
+                  onIncrease={() => onChoose(id)}
+                />
               </div>
             )}
           </div>

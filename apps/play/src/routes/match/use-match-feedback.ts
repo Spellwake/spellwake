@@ -163,14 +163,38 @@ export function useMatchFeedback({
         case "combat-strikes": {
           // Physical strike lunge drives `combat-strike` lifecycle events
           // (`leave -> impact -> settle`) for synchronized VFX and contact foley.
-          if (scene && event.strikes.length > 0) {
-            scene.playAttacks(
-              event.strikes.map(({ attacker, target, power }) => ({
+          // Include additional multi-blockers from `blockerCounterStrikes` that
+          // were not already targeted by a primary attacker strike.
+          if (scene) {
+            const targetedCards = new Set(
+              event.strikes
+                .map((s) => ("card" in s.target ? s.target.card : null))
+                .filter((k): k is string => k !== null),
+            );
+            const seenStrikers = new Set(event.strikes.map((s) => s.attacker));
+            const allStrikes: {
+              attacker: string;
+              target: { seat: string } | { card: string };
+              power: number;
+            }[] = [
+              ...event.strikes.map(({ attacker, target, power }) => ({
                 attacker,
                 target,
                 power,
               })),
-            );
+            ];
+            for (const { from, to, power } of event.blockerCounterStrikes) {
+              if (targetedCards.has(from) || seenStrikers.has(from)) continue;
+              seenStrikers.add(from);
+              allStrikes.push({
+                attacker: from,
+                target: { card: to },
+                power,
+              });
+            }
+            if (allStrikes.length > 0) {
+              scene.playAttacks(allStrikes);
+            }
           }
           break;
         }

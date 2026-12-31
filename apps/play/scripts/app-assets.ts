@@ -60,6 +60,19 @@ export const siteBrandAssets = [
 const playmatMaterials = ["pm_neoprene_jersey", "pm_casino_felt", "pm_edge_merrowed"] as const;
 
 export const appAssets = [
+  "music/the-sleeping-kingdom.mp3",
+  "music/ink-and-ivory.mp3",
+  "music/searching.mp3",
+  "music/soulbind.mp3",
+  "music/play-out.mp3",
+  "music/a-quiet-war.mp3",
+  "effects/selection.wav",
+  "effects/menu-open.wav",
+  "effects/unseal.wav",
+  "effects/reveal.wav",
+  "effects/card-draw.wav",
+  "effects/land-play.wav",
+  "effects/spell-cast.wav",
   "card-icons.json",
   ...crucibleArtWidths.map(crucibleArtPath),
   ...sleeveAssets,

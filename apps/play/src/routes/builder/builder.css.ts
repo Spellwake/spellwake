@@ -1,5 +1,9 @@
 import { globalStyle, keyframes, style } from "@vanilla-extract/css";
-import { controlTokens as t, dividerTokens } from "@spellwake/ui/tokens";
+import {
+  controlTokens as t,
+  dividerBottom,
+  dividerTokens,
+} from "@spellwake/ui/tokens";
 import { standardMotion } from "@spellwake/ui/motion";
 import {
   glassEdge,
@@ -414,61 +418,6 @@ export const inlineStepper = style({
   pointerEvents: "auto",
   display: "inline-flex",
   alignItems: "center",
-  height: "34px",
-  borderRadius: "7px",
-  border: "1px solid rgba(255, 255, 255, 0.10)",
-  background: "rgba(9, 12, 18, 0.62)",
-  overflow: "hidden",
-  selectors: {
-    [`${listRow}[data-selected=true] &`]: {
-      borderColor: "rgba(242, 222, 176, 0.42)",
-    },
-  },
-});
-export const inlineStepperBtn = style({
-  appearance: "none",
-  display: "grid",
-  placeItems: "center",
-  width: "28px",
-  height: "100%",
-  padding: 0,
-  border: 0,
-  background: "transparent",
-  color: "rgba(226, 224, 214, 0.72)",
-  cursor: "pointer",
-  transition: "color 140ms ease, background-color 140ms ease",
-  selectors: {
-    "&:hover:not(:disabled)": {
-      color: "#fff3d2",
-      background: "rgba(242, 200, 117, 0.16)",
-    },
-    "&:focus-visible": focus,
-    "&:disabled": { opacity: 0.35, cursor: "default" },
-  },
-});
-globalStyle(`${inlineStepperBtn} svg`, {
-  width: "14px",
-  height: "14px",
-});
-export const inlineStepperCount = style({
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  width: "34px",
-  minWidth: "34px",
-  flexShrink: 0,
-  height: "100%",
-  padding: "0 2px",
-  borderInline: "1px solid rgba(255, 255, 255, 0.08)",
-  color: "#f4eee2",
-  font: `600 ${t.type.sm}/1 ${shellTokens.sans}`,
-  fontVariantNumeric: "tabular-nums",
-  textAlign: "center",
-  selectors: {
-    [`${listRow}[data-selected=true] &`]: {
-      color: "#fff3d2",
-    },
-  },
 });
 export const quantity = style({
   display: "inline-flex",
@@ -730,12 +679,6 @@ export const stackQuickControls = style({
   zIndex: 3,
   display: "inline-flex",
   alignItems: "center",
-  height: "30px",
-  borderRadius: "6px",
-  border: "1px solid rgba(242, 222, 176, 0.52)",
-  background: "#0b0f14",
-  boxShadow: "0 4px 12px rgba(0, 0, 0, 0.62)",
-  overflow: "hidden",
   opacity: 0,
   pointerEvents: "none",
   transition: "opacity 140ms ease",
@@ -745,39 +688,6 @@ export const stackQuickControls = style({
       pointerEvents: "auto",
     },
   },
-});
-export const stackQuickBtn = style({
-  appearance: "none",
-  display: "grid",
-  placeItems: "center",
-  width: "28px",
-  height: "100%",
-  padding: 0,
-  border: 0,
-  background: "transparent",
-  color: "#f4eee2",
-  cursor: "pointer",
-  transition: "background-color 140ms ease, color 140ms ease",
-  selectors: {
-    "&:hover:not(:disabled)": {
-      background: "rgba(242, 200, 117, 0.2)",
-      color: "#fff3d2",
-    },
-    "&:disabled": { opacity: 0.35, cursor: "default" },
-  },
-});
-globalStyle(`${stackQuickBtn} svg`, { width: "14px", height: "14px" });
-export const stackQuickCount = style({
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  minWidth: "24px",
-  padding: "0 4px",
-  color: shellTokens.ink,
-  font: `600 ${t.type.sm}/1 ${shellTokens.serif}`,
-  fontVariantNumeric: "tabular-nums",
-  userSelect: "none",
-  pointerEvents: "none",
 });
 export const stackInvalid = style({
   position: "absolute",
@@ -840,18 +750,20 @@ globalStyle(`${searchExtra} > button`, {
 });
 /* Draft pack pane ---------------------------------------------------------- */
 
-export const draftPackHead = style({
-  flexShrink: 0,
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  flexWrap: "wrap",
-  gap: "12px",
-  minHeight: "62px",
-  margin: "0 18px",
-  padding: "12px 0",
-  borderBottom: `1px solid ${t.glass.divider}`,
-});
+export const draftPackHead = style([
+  dividerBottom,
+  {
+    flexShrink: 0,
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    flexWrap: "wrap",
+    gap: "12px",
+    minHeight: "62px",
+    margin: "0 18px",
+    padding: "12px 0",
+  },
+]);
 export const draftPackMeta = style({
   display: "inline-flex",
   alignItems: "center",

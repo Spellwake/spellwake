@@ -1,5 +1,9 @@
 import { globalStyle, style } from "@vanilla-extract/css";
-import { controlTokens as t } from "@spellwake/ui/tokens";
+import {
+  controlTokens as t,
+  dividerBottom,
+  dividerBottomUnlessLast,
+} from "@spellwake/ui/tokens";
 import { shellTokens } from "../../components/shell/shell.css";
 
 const compact = ':root[data-shell="compact"] &';
@@ -9,7 +13,6 @@ const phone = ':root[data-device="phone"] &';
 
 const glassSurface = "rgba(12, 13, 18, 0.78)";
 const glassEdge = "rgba(255, 255, 255, 0.11)";
-const rowDivider = "rgba(255, 255, 255, 0.07)";
 const muted = "#a8a296";
 const brightInk = "#f6f2e9";
 
@@ -43,19 +46,21 @@ export const boardCard = style({
   overflow: "hidden",
 });
 
-export const boardHeader = style({
-  height: "78px",
-  flexShrink: 0,
-  display: "flex",
-  alignItems: "stretch",
-  justifyContent: "space-between",
-  gap: "14px",
-  padding: "0 20px",
-  borderBottom: `1px solid ${rowDivider}`,
-  selectors: {
-    [phone]: { height: "64px", padding: "0 12px" },
+export const boardHeader = style([
+  dividerBottom,
+  {
+    height: "78px",
+    flexShrink: 0,
+    display: "flex",
+    alignItems: "stretch",
+    justifyContent: "space-between",
+    gap: "14px",
+    padding: "0 20px",
+    selectors: {
+      [phone]: { height: "64px", padding: "0 12px" },
+    },
   },
-});
+]);
 
 export const tabPanel = style({
   flex: 1,
@@ -87,51 +92,59 @@ const tableHeadBase = {
   alignItems: "center",
   gap: "14px",
   padding: "13px 28px",
-  borderBottom: `1px solid ${rowDivider}`,
   font: `600 ${t.type.xs}/1.2 ${t.font.face}`,
   letterSpacing: "0.08em",
   textTransform: "uppercase",
   color: muted,
 } as const;
 
-export const tableHeadSell = style({
-  ...tableHeadBase,
-  gridTemplateColumns: sellCols,
-  "@container": {
-    "my-listings (inline-size < 46rem)": {
-      gridTemplateColumns: compactSellCols,
-      gap: "10px",
-      padding: "12px 16px",
-      fontSize: t.type.xs,
+export const tableHeadSell = style([
+  dividerBottom,
+  {
+    ...tableHeadBase,
+    gridTemplateColumns: sellCols,
+    "@container": {
+      "my-listings (inline-size < 46rem)": {
+        gridTemplateColumns: compactSellCols,
+        gap: "10px",
+        padding: "12px 16px",
+        fontSize: t.type.xs,
+      },
     },
   },
-});
+]);
 
-export const tableHeadBuy = style({
-  ...tableHeadBase,
-  gridTemplateColumns: buyCols,
-  "@container": {
-    "my-listings (inline-size < 46rem)": {
-      gridTemplateColumns: compactSellCols,
-      gap: "10px",
-      padding: "12px 16px",
-      fontSize: t.type.xs,
+export const tableHeadBuy = style([
+  dividerBottom,
+  {
+    ...tableHeadBase,
+    gridTemplateColumns: buyCols,
+    "@container": {
+      "my-listings (inline-size < 46rem)": {
+        gridTemplateColumns: compactSellCols,
+        gap: "10px",
+        padding: "12px 16px",
+        fontSize: t.type.xs,
+      },
     },
   },
-});
+]);
 
-export const tableHeadPred = style({
-  ...tableHeadBase,
-  gridTemplateColumns: predCols,
-  "@container": {
-    "my-listings (inline-size < 46rem)": {
-      gridTemplateColumns: compactPredCols,
-      gap: "10px",
-      padding: "12px 16px",
-      fontSize: t.type.xs,
+export const tableHeadPred = style([
+  dividerBottom,
+  {
+    ...tableHeadBase,
+    gridTemplateColumns: predCols,
+    "@container": {
+      "my-listings (inline-size < 46rem)": {
+        gridTemplateColumns: compactPredCols,
+        gap: "10px",
+        padding: "12px 16px",
+        fontSize: t.type.xs,
+      },
     },
   },
-});
+]);
 
 export const tableBody = style({
   flex: 1,
@@ -148,57 +161,64 @@ const rowBase = {
   gap: "14px",
   minHeight: "74px",
   padding: "10px 28px",
-  borderBottom: `1px solid ${rowDivider}`,
   font: `500 ${t.type.md}/1.3 ${t.font.face}`,
   color: brightInk,
   transition: "background-color 120ms ease",
   selectors: {
-    "&:last-child": { borderBottom: 0 },
     "&:hover": { backgroundColor: "rgba(255, 255, 255, 0.035)" },
   },
 } as const;
 
-export const rowSell = style({
-  ...rowBase,
-  gridTemplateColumns: sellCols,
-  "@container": {
-    "my-listings (inline-size < 46rem)": {
-      gridTemplateColumns: compactSellCols,
-      gap: "10px",
-      minHeight: "64px",
-      padding: "10px 16px",
-      fontSize: t.type.sm,
+export const rowSell = style([
+  dividerBottomUnlessLast,
+  {
+    ...rowBase,
+    gridTemplateColumns: sellCols,
+    "@container": {
+      "my-listings (inline-size < 46rem)": {
+        gridTemplateColumns: compactSellCols,
+        gap: "10px",
+        minHeight: "64px",
+        padding: "10px 16px",
+        fontSize: t.type.sm,
+      },
     },
   },
-});
+]);
 
-export const rowBuy = style({
-  ...rowBase,
-  gridTemplateColumns: buyCols,
-  "@container": {
-    "my-listings (inline-size < 46rem)": {
-      gridTemplateColumns: compactSellCols,
-      gap: "10px",
-      minHeight: "64px",
-      padding: "10px 16px",
-      fontSize: t.type.sm,
+export const rowBuy = style([
+  dividerBottomUnlessLast,
+  {
+    ...rowBase,
+    gridTemplateColumns: buyCols,
+    "@container": {
+      "my-listings (inline-size < 46rem)": {
+        gridTemplateColumns: compactSellCols,
+        gap: "10px",
+        minHeight: "64px",
+        padding: "10px 16px",
+        fontSize: t.type.sm,
+      },
     },
   },
-});
+]);
 
-export const rowPred = style({
-  ...rowBase,
-  gridTemplateColumns: predCols,
-  "@container": {
-    "my-listings (inline-size < 46rem)": {
-      gridTemplateColumns: compactPredCols,
-      gap: "10px",
-      minHeight: "64px",
-      padding: "10px 16px",
-      fontSize: t.type.sm,
+export const rowPred = style([
+  dividerBottomUnlessLast,
+  {
+    ...rowBase,
+    gridTemplateColumns: predCols,
+    "@container": {
+      "my-listings (inline-size < 46rem)": {
+        gridTemplateColumns: compactPredCols,
+        gap: "10px",
+        minHeight: "64px",
+        padding: "10px 16px",
+        fontSize: t.type.sm,
+      },
     },
   },
-});
+]);
 
 export const hideCompact = style({
   "@container": {

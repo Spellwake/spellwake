@@ -1581,7 +1581,7 @@ function ReadyCubeBuilder({
           <>
             <QuantityControl
               label={`${selectedEntry.name} copies`}
-              treatment="joined"
+              size="md"
               value={String(selectedEntry.quantity)}
               canDecrease
               canIncrease={selectedEntry.quantity < 99}

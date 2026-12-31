@@ -1,5 +1,10 @@
 import { globalStyle, style } from "@vanilla-extract/css";
-import { controlTokens as t } from "@spellwake/ui/tokens";
+import {
+  controlTokens as t,
+  dividerBottom,
+  dividerTokens,
+  dividerTop,
+} from "@spellwake/ui/tokens";
 
 const { ink, font, glass, shadow, radius, chrome } = t;
 // Match the 1440-wide lineup with the app's desktop density. These sizes
@@ -104,7 +109,7 @@ export const back = style({
 export const divider = style({
   height: "34px",
   width: "1px",
-  background: glass.border,
+  background: dividerTokens.cutY,
   flexShrink: 0,
   "@media": { [small]: { display: "none" } },
 });
@@ -195,7 +200,7 @@ export const accessSplitLabel = style({
 export const accessSplitSeam = style({
   width: "1px",
   height: "20px",
-  background: glass.border,
+  background: dividerTokens.cutY,
   flexShrink: 0,
 });
 export const visibilityLabel = style({
@@ -839,12 +844,14 @@ export const panel = style({
   },
 });
 
-export const panelHeader = style({
-  ...row,
-  padding: "13px 16px 13px 26px",
-  justifyContent: "space-between",
-  borderBottom: "1px solid " + glass.divider,
-});
+export const panelHeader = style([
+  dividerBottom,
+  {
+    ...row,
+    padding: "13px 16px 13px 26px",
+    justifyContent: "space-between",
+  },
+]);
 globalStyle(panelHeader + " h2", { font: heading, margin: 0 });
 globalStyle(panelHeader + " button", {
   ...touch,
@@ -1048,12 +1055,14 @@ globalStyle(basicCooldownText + " > span", {
   whiteSpace: "nowrap",
   "@media": { [small]: { whiteSpace: "normal" } },
 });
-export const basicCooldownNote = style({
-  borderTop: "1px solid " + glass.divider,
-  paddingTop: "11px",
-  color: t.status.warningInk,
-  fontSize: type.xs,
-});
+export const basicCooldownNote = style([
+  dividerTop,
+  {
+    paddingTop: "11px",
+    color: t.status.warningInk,
+    fontSize: type.xs,
+  },
+]);
 
 export const mask = style({ color: ink.muted });
 export const seatMenu = style({ minWidth: "258px" });
@@ -1087,8 +1096,18 @@ globalStyle(panel + "[data-search=true]", {
   height: "min(706px,calc(100% - 330px))",
 });
 globalStyle(balance + " " + membership, {
-  borderTop: "1px solid " + glass.divider,
+  position: "relative",
   paddingTop: "13px",
+});
+globalStyle(balance + " " + membership + "::before", {
+  content: '""',
+  position: "absolute",
+  top: 0,
+  left: 0,
+  right: 0,
+  height: "1px",
+  background: dividerTokens.cutX,
+  pointerEvents: "none",
 });
 globalStyle(dock + " > div:first-child", {
   "@media": { [small]: { flex: "1 0 100%", justifyContent: "center" } },

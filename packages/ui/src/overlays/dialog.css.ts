@@ -1,5 +1,9 @@
 import { globalStyle, style } from "@vanilla-extract/css";
-import { controlTokens as t } from "../controls.css";
+import {
+  controlTokens as t,
+  dividerBottom,
+  dividerTop,
+} from "../controls.css";
 import { settleTransition, standardMotion } from "../control-motion";
 
 const glassDialogSurface = {
@@ -43,27 +47,32 @@ export const dialog = style({
   },
 });
 
-export const head = style({
-  flexShrink: 0,
-  display: "flex",
-  alignItems: "flex-start",
-  flexWrap: "nowrap",
-  gap: "12px 14px",
-  padding: "20px 22px 16px",
-  borderBottom: "1px solid rgba(246, 233, 211, 0.10)",
-  selectors: {
-    '&[data-close-side="start"]': { flexDirection: "row-reverse" },
-    '[data-chrome="bare"] > &': {
-      position: "absolute",
-      zIndex: 1,
-      insetBlockStart: "12px",
-      insetInlineEnd: "12px",
-      margin: 0,
-      padding: 0,
-      border: 0,
+export const head = style([
+  dividerBottom,
+  {
+    flexShrink: 0,
+    display: "flex",
+    alignItems: "flex-start",
+    flexWrap: "nowrap",
+    gap: "12px 14px",
+    padding: "20px 22px 16px",
+    selectors: {
+      '&[data-close-side="start"]': { flexDirection: "row-reverse" },
+      '[data-chrome="bare"] > &': {
+        position: "absolute",
+        zIndex: 1,
+        insetBlockStart: "12px",
+        insetInlineEnd: "12px",
+        margin: 0,
+        padding: 0,
+        border: 0,
+      },
+      '[data-chrome="bare"] > &::after': {
+        display: "none",
+      },
     },
   },
-});
+]);
 
 export const headTitle = style({
   flex: "1 1 0%",
@@ -180,15 +189,17 @@ export const body = style({
   },
 });
 
-export const foot = style({
-  flexShrink: 0,
-  display: "flex",
-  flexWrap: "wrap",
-  justifyContent: "flex-end",
-  gap: "10px",
-  padding: "14px 22px 18px",
-  borderTop: "1px solid rgba(246, 233, 211, 0.10)",
-});
+export const foot = style([
+  dividerTop,
+  {
+    flexShrink: 0,
+    display: "flex",
+    flexWrap: "wrap",
+    justifyContent: "flex-end",
+    gap: "10px",
+    padding: "14px 22px 18px",
+  },
+]);
 
 export const drawerOverlay = style({
   position: "fixed",

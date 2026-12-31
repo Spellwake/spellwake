@@ -918,6 +918,7 @@ mod tests {
                     maximum: 2,
                     distinct_targets: true,
                     allow_repeat: false,
+                    optional: false,
                     modes: vec![
                         PlayerImpulseMode {
                             label: None,
@@ -1017,6 +1018,7 @@ mod tests {
                     shared_land_type: false,
                     restriction: None,
                     forest_and_plains: false,
+                    distinct_land_types: None,
                     mode: PlayerSearchMode::Single,
                     maximum: None,
                     cast_offers: vec![],
@@ -1034,6 +1036,7 @@ mod tests {
                     shared_land_type: false,
                     restriction: None,
                     forest_and_plains: false,
+                    distinct_land_types: None,
                     mode: PlayerSearchMode::BattlefieldTimestampOrder,
                     maximum: Some(4),
                     cast_offers: vec![],
@@ -1051,6 +1054,7 @@ mod tests {
                     shared_land_type: false,
                     restriction: None,
                     forest_and_plains: false,
+                    distinct_land_types: None,
                     mode: PlayerSearchMode::HandGraveyard,
                     maximum: None,
                     cast_offers: vec![],
@@ -1068,6 +1072,7 @@ mod tests {
                     shared_land_type: false,
                     restriction: None,
                     forest_and_plains: false,
+                    distinct_land_types: None,
                     mode: PlayerSearchMode::BattlefieldOrHand,
                     maximum: None,
                     cast_offers: vec![],
@@ -1470,6 +1475,7 @@ mod tests {
                     maximum: 2,
                     distinct_targets: true,
                     allow_repeat: false,
+                    optional: false,
                     modes: vec![
                         PlayerImpulseMode {
                             label: None,

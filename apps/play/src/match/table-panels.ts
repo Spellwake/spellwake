@@ -37,7 +37,7 @@ export interface MatchPreferences {
 
 export const DEFAULT_PREFERENCES: MatchPreferences = {
   master: 80,
-  music: 50,
+  music: 80,
   effects: 80,
   autoTap: true,
   graphicsQuality: "high",

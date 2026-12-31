@@ -267,33 +267,81 @@ export function diffMatchFeedback(
   // 2. Combat damage strikes (entering combat-damage without pending assignment).
   //    Drives `scene.playAttacks(...)`, which emits `combat-strike` lifecycle hooks
   //    for synchronized VFX and audio.
+  //    Reconcile `prev.confirmedCombat` (translated via `resolveRotatedHandle`)
+  //    with `next.confirmedCombat` (untranslated) so BOTH dead pre-damage
+  //    blockers stripped from `next` AND newly confirmed blockers added in
+  //    `next` are preserved without double-translating current handles.
   const enteredCombatDamage = next.striking && !prev.striking;
   if (enteredCombatDamage) {
-    const lines =
-      next.confirmedCombat.length > 0 ? next.confirmedCombat : prev.confirmedCombat;
-    const rawStrikes = combatStrikes(lines);
-    const blockedSet = new Set(
-      lines
-        .filter((line) => line.tone === "gold" && line.to.startsWith("card:"))
-        .map((line) => resolveRotatedHandle(line.to.slice(5))),
-    );
-    const strikes: MatchCombatStrike[] = rawStrikes.map((strike) => {
-      const attacker = resolveRotatedHandle(strike.attacker);
-      const target =
-        "card" in strike.target
-          ? { card: resolveRotatedHandle(strike.target.card) }
-          : strike.target;
-      const bf =
-        next.battlefield.get(attacker) ??
-        prev.battlefield.get(strike.attacker);
-      return {
-        attacker,
-        target,
-        power: Math.max(1, bf?.power ?? 1),
-        blocked: blockedSet.has(attacker),
+    const rawPrevHandleByCurrent = new Map<string, string>();
+    const translateEndpoint = (endpoint: string): string => {
+      if (!endpoint.startsWith("card:")) return endpoint;
+      const raw = endpoint.slice(5);
+      const translated = resolveRotatedHandle(raw);
+      if (!rawPrevHandleByCurrent.has(translated)) {
+        rawPrevHandleByCurrent.set(translated, raw);
+      }
+      return `card:${translated}`;
+    };
+    const mergedLines: ReturnType<typeof confirmedLines>[number][] = [];
+    const seenCopper = new Set<string>();
+    const seenGold = new Set<string>();
+    // Current-snapshot lines stay untranslated (never double-translate across A<->B swaps).
+    for (const line of next.confirmedCombat) {
+      if (line.tone === "copper") {
+        if (!seenCopper.has(line.from)) {
+          seenCopper.add(line.from);
+          mergedLines.push(line);
+        }
+      } else if (line.tone === "gold") {
+        const key = `${line.from}->${line.to}`;
+        if (!seenGold.has(key)) {
+          seenGold.add(key);
+          mergedLines.push(line);
+        }
+      }
+    }
+    // Fold in translated pre-damage lines so dead attackers and dead blockers survive.
+    for (const line of prev.confirmedCombat) {
+      const translated = {
+        ...line,
+        from: translateEndpoint(line.from),
+        to: translateEndpoint(line.to),
       };
-    });
-    const blockerCounterStrikes = lines
+      if (translated.tone === "copper") {
+        if (!seenCopper.has(translated.from)) {
+          seenCopper.add(translated.from);
+          mergedLines.push(translated);
+        }
+      } else if (translated.tone === "gold") {
+        const key = `${translated.from}->${translated.to}`;
+        if (!seenGold.has(key)) {
+          seenGold.add(key);
+          mergedLines.push(translated);
+        }
+      }
+    }
+    const resolveCombatPower = (handle: string): number => {
+      const rawPrev = rawPrevHandleByCurrent.get(handle);
+      const bf =
+        next.battlefield.get(handle) ??
+        (rawPrev ? prev.battlefield.get(rawPrev) : undefined) ??
+        prev.battlefield.get(handle);
+      return Math.max(1, bf?.power ?? 1);
+    };
+    const rawStrikes = combatStrikes(mergedLines);
+    const blockedSet = new Set(
+      mergedLines
+        .filter((line) => line.tone === "gold" && line.to.startsWith("card:"))
+        .map((line) => line.to.slice(5)),
+    );
+    const strikes: MatchCombatStrike[] = rawStrikes.map((strike) => ({
+      attacker: strike.attacker,
+      target: strike.target,
+      power: resolveCombatPower(strike.attacker),
+      blocked: blockedSet.has(strike.attacker),
+    }));
+    const blockerCounterStrikes = mergedLines
       .filter(
         (line) =>
           line.tone === "gold" &&
@@ -301,14 +349,11 @@ export function diffMatchFeedback(
           line.to.startsWith("card:"),
       )
       .map((line) => {
-        const rawBlocker = line.from.slice(5);
-        const blocker = resolveRotatedHandle(rawBlocker);
-        const bf =
-          next.battlefield.get(blocker) ?? prev.battlefield.get(rawBlocker);
+        const blocker = line.from.slice(5);
         return {
           from: blocker,
-          to: resolveRotatedHandle(line.to.slice(5)),
-          power: Math.max(1, bf?.power ?? 1),
+          to: line.to.slice(5),
+          power: resolveCombatPower(blocker),
         };
       });
     if (strikes.length > 0 || blockerCounterStrikes.length > 0) {

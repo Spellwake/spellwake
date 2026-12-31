@@ -1,5 +1,5 @@
 import { globalStyle, keyframes, style } from "@vanilla-extract/css";
-import { controlTokens, shellTokens } from "@spellwake/ui/tokens";
+import { controlTokens, dividerLeft, shellTokens } from "@spellwake/ui/tokens";
 import { standardMotion } from "@spellwake/ui/motion";
 import { cssEase, motionLanguage as m } from "../../lib/motion";
 import { glassEdge, glassSurface, TOUCH_TARGET, touch } from "./glass.css";
@@ -549,27 +549,28 @@ export const liveEventLabel = style({
   whiteSpace: "nowrap",
 });
 
-export const liveEventAction = style({
-  position: "relative",
-  zIndex: 1,
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  height: "20px",
-  paddingLeft: "10px",
-  borderLeft: "1px solid rgba(232, 192, 114, 0.28)",
-  color: "#f2deb0",
-  fontSize: controlTokens.type.xs,
-  fontWeight: 700,
-  lineHeight: 1,
-  letterSpacing: "0.07em",
-  textTransform: "uppercase",
-  flexShrink: 0,
-  transition: "color 180ms ease, text-shadow 180ms ease",
-  selectors: {
-    [`${liveEventBadge}:hover &`]: {
-      color: "#fff3d1",
-      textShadow: `0 0 10px ${shellTokens.glow}aa`,
+export const liveEventAction = style([
+  dividerLeft,
+  {
+    zIndex: 1,
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    height: "20px",
+    paddingLeft: "10px",
+    color: "#f2deb0",
+    fontSize: controlTokens.type.xs,
+    fontWeight: 700,
+    lineHeight: 1,
+    letterSpacing: "0.07em",
+    textTransform: "uppercase",
+    flexShrink: 0,
+    transition: "color 180ms ease, text-shadow 180ms ease",
+    selectors: {
+      [`${liveEventBadge}:hover &`]: {
+        color: "#fff3d1",
+        textShadow: `0 0 10px ${shellTokens.glow}aa`,
+      },
     },
   },
-});
+]);

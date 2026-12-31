@@ -1,4 +1,5 @@
 import { globalStyle, style } from "@vanilla-extract/css";
+import { CARD_CURSOR_SELECTORS } from "../cards/card-cursor-selectors";
 import { dividerTokens } from "@spellwake/ui/dividers";
 import { controlTokens as t } from "@spellwake/ui/tokens";
 import { standardMotion, feedbackTransition } from "@spellwake/ui/motion";
@@ -133,7 +134,7 @@ export const dayNight = style({
   placeItems: "center",
   borderRadius: t.radius.pill,
   border: `1px solid ${glassEdge}`,
-  background: t.glass.panel,
+  ...navigationGlass,
   color: t.ink.ivory,
   selectors: { '&[data-cycle="day"]': { color: t.ink.goldBright } },
 });
@@ -183,7 +184,7 @@ export const seatAnchor = style({
       top: "10px",
       height: `calc(${buttonHeight} - 20px)`,
       width: "1px",
-      background: `linear-gradient(transparent, ${t.chrome.selectedBorder}, transparent)`,
+      background: dividerTokens.cutAccentY,
     },
   },
 });
@@ -585,11 +586,38 @@ export const castControl = style([turnControlRow, {
   fontVariantNumeric: "tabular-nums",
   color: t.ink.primary,
   selectors: {
+    "button&": {
+      appearance: "none",
+      cursor: "pointer",
+      justifyContent: "center",
+    },
+    "button&:enabled:hover": {
+      borderColor: t.ink.gold,
+      backgroundImage: `linear-gradient(${t.chrome.hover}, ${t.chrome.hover})`,
+    },
+    "button&:disabled": {
+      color: t.ink.muted,
+      borderColor: t.glass.border,
+      cursor: "default",
+    },
+    "button&:focus-visible": {
+      outline: `2PX solid ${t.color.focus}`,
+      outlineOffset: "2PX",
+    },
     "&[aria-pressed]": { cursor: "pointer" },
     "&[aria-pressed]:hover": { borderColor: t.ink.gold },
     "&[aria-pressed=true]": { borderColor: t.ink.gold, color: t.ink.goldBright },
   },
 }]);
+export const phyrexianLabel = style({
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "4PX",
+  whiteSpace: "nowrap",
+  fontSize: t.type.sm,
+  color: t.ink.secondary,
+  flexShrink: 0,
+});
 export const paymentChoice = style({
   display: "inline-flex",
   flexDirection: "column",
@@ -613,28 +641,20 @@ export const castPrice = style({
 globalStyle(`${castControl} > span:first-child`, { minWidth: 0, overflowWrap: "anywhere" });
 globalStyle(`${castControl} > [role="group"]`, {
   flexShrink: 0,
-  borderRadius: t.radius.pill,
-  overflow: "hidden",
-});
-globalStyle(`${castControl} > [role="group"] button`, {
-  width: "32PX", height: "32PX", borderRadius: t.radius.pill,
-  "@media": { [touchPointer]: { width: "44PX", height: "44PX" } },
-});
-globalStyle(`${castControl} > [role="group"] button:focus-visible`, { outlineOffset: "-3PX" });
-globalStyle(`${castControl} > [role="group"] button + span`, {
-  fontSize: "max(16PX, 1em)",
-  width: "auto",
-  minWidth: "30PX",
-  height: "32PX",
-  "@media": { [touchPointer]: { height: "44PX", minWidth: "30PX" } },
-  paddingInline: "4PX",
 });
 
 export const lotControls = style({
   display: "grid",
   gap: t.space.xs,
-  maxHeight: "35dvh",
-  overflowY: "auto",
+  width: "100%",
+  maxWidth: "100%",
+  overflow: "visible",
+});
+globalStyle(`${lotControls} > ${castControl}`, {
+  paddingInline: "10PX",
+  gap: "6PX",
+  minWidth: 0,
+  maxWidth: "100%",
 });
 globalStyle(`${lotControls} > div > span:first-child`, {
   fontSize: t.type.md, lineHeight: 1.15, overflowWrap: "anywhere",
@@ -807,48 +827,26 @@ export const primaryActionBtn = style({
       transform: "scale(0.98)",
     },
     "&:disabled": {
-      opacity: 0.48,
+      ...navigationGlass,
+      borderColor: glassEdge,
+      color: t.ink.muted,
+      boxShadow: t.shadow.card,
       cursor: "default",
+    },
+    '&[data-waiting="true"]': {
+      padding: "0 12PX",
+      color: t.ink.secondary,
+      fontSize: t.type.sm,
+      fontWeight: 500,
+      lineHeight: 1.15,
+      whiteSpace: "normal",
+      textWrap: "balance",
+      overflowWrap: "anywhere",
     },
     "&:focus-visible": {
       outline: `2px solid ${t.color.focus}`,
       outlineOffset: "2px",
     },
-    "&:only-child": {
-      gridColumn: "1 / -1",
-    },
-  },
-});
-
-export const secondaryActionBtn = style([primaryActionBtn, {
-  ...navigationGlass,
-  borderColor: glassEdge,
-  color: t.ink.ivory,
-  selectors: {
-    "&:hover:not(:disabled)": {
-      background: t.glass.elevated,
-      borderColor: t.chrome.selectedBorder,
-    },
-  },
-}]);
-
-export const waitActionLabel = style({
-  flex: 1,
-  minWidth: 0,
-  boxSizing: "border-box",
-  height: "54PX",
-  padding: "0 8PX",
-  borderRadius: t.radius.pill,
-  border: `1px solid ${glassEdge}`,
-  ...navigationGlass,
-  color: t.ink.secondary,
-  font: `500 ${t.type.sm}/1.1 ${t.font.face}`,
-  display: "grid",
-  placeItems: "center",
-  textAlign: "center",
-  textWrap: "balance",
-  overflowWrap: "anywhere",
-  selectors: {
     "&:only-child": {
       gridColumn: "1 / -1",
     },
@@ -889,7 +887,8 @@ export const skipBtn = style({
       boxShadow: "0 0 18PX rgba(226, 196, 137, 0.5)",
     },
     "&:disabled": {
-      opacity: 0.42,
+      color: t.ink.muted,
+      borderColor: t.glass.border,
       cursor: "default",
     },
     "&:focus-visible": {
@@ -931,11 +930,7 @@ export const physicalStackHit = style({
   borderRadius: "5% / 3.6%",
   outline: "none",
   selectors: {
-    '&[data-card-cursor="grab"]': { cursor: "grab" },
-    '&[data-card-cursor="grabbing"]': { cursor: "grabbing" },
-    '&[data-card-cursor="pointer"]': { cursor: "pointer" },
-    '&[data-card-cursor="crosshair"]': { cursor: "crosshair" },
-    '&[data-card-cursor="default"]': { cursor: "default" },
+    ...CARD_CURSOR_SELECTORS,
     "&:focus-visible": {
       outline: `2PX solid ${t.ink.goldBright}`,
       outlineOffset: "2PX",

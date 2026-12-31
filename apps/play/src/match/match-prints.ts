@@ -34,10 +34,15 @@ export function matchPrint(
     collectorNumber?: string | null | undefined;
     backImageRef?: string | null | undefined;
     typeLine?: string | null | undefined;
+    serialNumber?: string | null | undefined;
   },
 ) {
   const borderColor = parseBorderColor(printing.borderColor);
-  const treatment = parseCardTreatment(printing.finish, printing.promoTypes);
+  const treatment = parseCardTreatment(
+    printing.finish,
+    printing.promoTypes,
+    printing.serialNumber,
+  );
   const setCode = printing.set?.code ?? null;
   const setIconUrl =
     printing.set?.iconSvgUrl ??
@@ -77,6 +82,7 @@ export function matchPrint(
         printing.collectorNumber,
       ),
       ...(borderColor && { borderColor }),
+      ...(printing.squareCorners === true ? { squareCorners: true } : {}),
     },
   };
 }

@@ -1,15 +1,17 @@
 import { style } from "@vanilla-extract/css";
-import { controlTokens as t } from "@spellwake/ui/tokens";
+import { controlTokens as t, dividerTop } from "@spellwake/ui/tokens";
 
-export const tools = style({
-  display: "grid",
-  gridTemplateColumns: "minmax(0, 1fr)",
-  gap: "10px",
-  marginTop: "8px",
-  paddingBlock: "14px",
-  borderTop: `1px solid ${t.glass.divider}`,
-  fontVariantNumeric: "tabular-nums",
-});
+export const tools = style([
+  dividerTop,
+  {
+    display: "grid",
+    gridTemplateColumns: "minmax(0, 1fr)",
+    gap: "10px",
+    marginTop: "8px",
+    paddingBlock: "14px",
+    fontVariantNumeric: "tabular-nums",
+  },
+]);
 export const heading = style({
   display: "flex",
   alignItems: "center",

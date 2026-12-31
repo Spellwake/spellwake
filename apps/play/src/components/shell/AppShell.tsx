@@ -73,6 +73,7 @@ const LazySystemEventJoinOverlay = lazy(
   ),
 );
 import { useGlobalGamepad } from "./use-global-gamepad";
+import { PackAudio, useInterfaceAudio, useMenuOpening } from "../../audio/use-interface-audio";
 import { useClientMusic } from "../../audio/use-client-music";
 import * as s from "./shell.css";
 
@@ -131,6 +132,11 @@ export function AppShell(): ReactElement {
   const messagesButton = useRef<HTMLButtonElement>(null);
   const [messages, setMessages] = useMessagesParam();
   const isMessagesOpen = Boolean(messages);
+  const { onAction, playMenu, engine } = useInterfaceAudio(
+    !isEntering && !isRestricted && !isUnavailable,
+    location.pathname === "/collection/packs",
+  );
+  useMenuOpening(isMessagesOpen, playMenu);
   const [joiningSystemEvent, setJoiningSystemEvent] =
     useState<ActiveSystemEventSummary | null>(null);
   const onJoinTableInvite = useCallback(
@@ -269,7 +275,11 @@ export function AppShell(): ReactElement {
       <MotionConfig reducedMotion="user">
         <UpdateNotices browsing={frame === "browse"} immersive={frame === "immersive"} />
         <OverlayPresentation value={overlays}>
-          <div className={s.scene} data-frame-mode={frame}>
+          <div
+            className={s.scene}
+            data-frame-mode={frame}
+            onClickCapture={frame === "immersive" ? undefined : onAction}
+          >
             <NativeAuthReturn />
             {frame !== "immersive" && <Backdrop art={activeBackdrop} />}
             {hasChrome && (
@@ -340,7 +350,9 @@ export function AppShell(): ReactElement {
                 to flash transparent and then snap into blur).
               */}
                 <div className={s.page}>
-                  <FocusTask.Provider value={task}>{outlet}</FocusTask.Provider>
+                  <FocusTask.Provider value={task}>
+                    <PackAudio.Provider value={engine}>{outlet}</PackAudio.Provider>
+                  </FocusTask.Provider>
                 </div>
               </main>
             </div>
@@ -353,7 +365,7 @@ export function AppShell(): ReactElement {
               />
             )}
             {/* Account settings and profiles belong to the signed-in app, not to account entry. */}
-            {!isEntering && <AccountOverlays accountButton={accountButton} />}
+            {!isEntering && <AccountOverlays accountButton={accountButton} playMenu={playMenu} />}
             {!isEntering && (
               <MessagesOverlay
                 trigger={messagesButton}

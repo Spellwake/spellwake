@@ -13,6 +13,7 @@ import {
   type TargetDraft,
 } from "../../match/target-list";
 import {
+  AllocationTotal,
   Stepper,
   range,
   type Domain,
@@ -20,6 +21,7 @@ import {
   type Shared,
 } from "./DecisionCard";
 import { DecisionWorkspace } from "./DecisionStage";
+import * as p from "./prompt-choice.css";
 import * as s from "./match.css";
 
 function prompt(least: number, most: number, noun = "target"): string {
@@ -34,11 +36,9 @@ export function TargetList({
   face,
   pending,
   onChoose,
-  onBack,
-  initial,
-}: { domain: Domain<"target-list">; kind: PlayerDecision["kind"]; onBack?: () => void; initial?: TargetDraft } & Names &
+}: { domain: Domain<"target-list">; kind: PlayerDecision["kind"] } & Names &
   Shared): ReactElement {
-  const [draft, setDraft] = useState<TargetDraft>(initial ?? { chosen: [] });
+  const [draft, setDraft] = useState<TargetDraft>({ chosen: [] });
   const { rows, chosen, count, divided, total, shares, left, reply } =
     targetListView(domain, draft);
   const dependent = !!domain.secondaryTargets?.length;
@@ -55,7 +55,6 @@ export function TargetList({
   return (
     <DecisionWorkspace
       label="Choose targets"
-      onBack={onBack}
       title={title}
       face={face}
       enabled={!!reply}
@@ -91,7 +90,7 @@ export function TargetList({
             aria-label={label}
           >
             {!dependent && (seat || rows.length > 1) && (
-              <span className={s.decisionLabel}>{label}</span>
+              <span className={p.promptHint}>{label}</span>
             )}
             {(compact ? selected : row.targets).map((target) => {
               const key = playerTargetKey(target);
@@ -99,6 +98,7 @@ export function TargetList({
               return (
                 <ActionButton
                   key={key}
+                  treatment="compact-form"
                   aria-pressed={active}
                   {...(active ? { icon: <Check /> } : {})}
                   disabled={pending || (!active && full)}
@@ -115,9 +115,7 @@ export function TargetList({
       })}
       {divided.length > 1 && (
         <>
-          <span className={s.decisionLabel}>
-            Divide {total} · {left} left
-          </span>
+          <AllocationTotal assigned={BigInt(total) - BigInt(left)} total={total} />
           {divided.map((target, index) => (
             <Stepper
               key={index}
@@ -145,7 +143,7 @@ export function TargetList({
           ))}
         </>
       )}
-      <span aria-live="polite">{count} selected</span>
+      <span className={p.promptHint} aria-live="polite">{count} selected</span>
     </DecisionWorkspace>
   );
 }

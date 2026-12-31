@@ -13,9 +13,7 @@ import {
   Check,
   ChevronLeft,
   Handshake,
-  Minus,
   Plus,
-  Trash2,
 } from "@spellwake/ui/icons";
 import {
   ActionButton,
@@ -68,6 +66,11 @@ import {
 } from "../messages/MessageThread";
 import * as msgCss from "../messages/messages.css";
 import {
+  shouldBlurContentWarningCard,
+  useContentWarningBlurred,
+  useContentWarningRevision,
+} from "../cards/card-preview-policy";
+import {
   canMarkReady,
   COINS_ID,
   shortfalls,
@@ -107,9 +110,16 @@ function toListingItem(asset: TradeAsset): ListingItem | null {
       name: asset.name,
       setCode: asset.setCode ?? null,
       setName: asset.setName ?? asset.setCode ?? "",
-      number: null,
+      number: asset.collectorNumber ?? null,
       finish: asset.finish ?? "nonfoil",
       layout: asset.layout ?? null,
+      promoTypes: asset.promoTypes ?? null,
+      backUrl: asset.backUrl ?? null,
+      borderColor: asset.borderColor ?? null,
+      squareCorners: asset.squareCorners === true,
+      serialNumber: asset.serialNumber ?? null,
+      ...(asset.neonColor ? { neonColor: asset.neonColor } : {}),
+      ...(asset.patternKind ? { patternKind: asset.patternKind } : {}),
       rarity: null,
       faceUrl: asset.faceUrl ?? asset.artUrl,
       artUrl: asset.artUrl,
@@ -134,6 +144,9 @@ function toListingItem(asset: TradeAsset): ListingItem | null {
 }
 
 function ReceiptArtwork({ asset }: { asset: TradeAsset }): ReactElement {
+  const blurred = useContentWarningBlurred(
+    asset.kind === "card" ? asset.name : "",
+  );
   if (asset.kind === "coin") {
     return <img className={s.tileCoin} src={COIN} alt="" draggable={false} />;
   }
@@ -160,6 +173,7 @@ function ReceiptArtwork({ asset }: { asset: TradeAsset }): ReactElement {
   return asset.artUrl ? (
     <img
       className={s.tileArt}
+      style={blurred ? { filter: "blur(12px)", transform: "scale(1.08)" } : undefined}
       src={asset.artUrl}
       alt=""
       loading="lazy"
@@ -318,7 +332,7 @@ function OfferCard({
             <div className={s.offerQuantityWrap}>
               <QuantityControl
                 label={line.name}
-                treatment="joined"
+                size="sm"
                 value={line.quantity.toLocaleString("en-US")}
                 canDecrease
                 canIncrease={line.quantity < maxOwned}
@@ -489,6 +503,7 @@ function Room({
   const ownIdentity = usePublicPlayerIdentity(
     accountSummary.data?.accountId ?? null,
   );
+  useContentWarningRevision();
   const ownPortrait = ownIdentity.portrait ?? CONNECTED_IDENTITY.portrait;
   const ownSealId = ownIdentity.sealId;
 
@@ -830,6 +845,8 @@ function Room({
           filteredHoldings.slice(0, visibleCount).map((item) => {
             const added = offeredOf(item.id);
             const available = Math.max(0, item.owned - added);
+            const rowBlurred =
+              item.kind === "card" && shouldBlurContentWarningCard(item.name);
             const treatment =
               item.kind === "card" && item.finish
                 ? formatDisplayTreatment(item.finish)
@@ -850,6 +867,11 @@ function Room({
                   {item.kind === "card" && item.artUrl ? (
                     <img
                       className={s.rowThumbImg}
+                      style={
+                        rowBlurred
+                          ? { filter: "blur(10px)", transform: "scale(1.08)" }
+                          : undefined
+                      }
                       src={item.artUrl}
                       alt=""
                       loading="lazy"
@@ -885,34 +907,16 @@ function Room({
                 </span>
                 <span className={s.rowTrailing}>
                   {added > 0 ? (
-                    <div className={s.tileStepper}>
-                      <button
-                        type="button"
-                        className={s.stepperBtn}
-                        aria-label={
-                          added <= 1
-                            ? `Remove ${item.name}`
-                            : `Decrease ${item.name}`
-                        }
-                        onClick={() => source.setQuantity(item.id, added - 1)}
-                      >
-                        {added <= 1 ? (
-                          <Trash2 aria-hidden="true" />
-                        ) : (
-                          <Minus aria-hidden="true" />
-                        )}
-                      </button>
-                      <span className={s.stepperCount}>{added}</span>
-                      <button
-                        type="button"
-                        className={s.stepperBtn}
-                        aria-label={`Increase ${item.name}`}
-                        disabled={available <= 0}
-                        onClick={() => source.add(item.id)}
-                      >
-                        <Plus aria-hidden="true" />
-                      </button>
-                    </div>
+                    <QuantityControl
+                      label={item.name}
+                      value={added}
+                      size="xs"
+                      removeOnDecrease={added <= 1}
+                      canDecrease={added > 0}
+                      canIncrease={available > 0}
+                      onDecrease={() => source.setQuantity(item.id, added - 1)}
+                      onIncrease={() => source.add(item.id)}
+                    />
                   ) : (
                     <>
                       <span
@@ -1256,6 +1260,7 @@ function Room({
           zoomed && zoomed.item.kind === "card"
             ? {
                 url: zoomed.item.faceUrl,
+                backUrl: zoomed.item.backUrl ?? null,
                 name: zoomed.item.name,
                 finish: zoomed.item.finish,
                 setCode: zoomed.item.setCode,
@@ -1263,6 +1268,11 @@ function Room({
                 typeLine: zoomed.item.type,
                 collectorNumber: zoomed.item.number,
                 promoTypes: zoomed.item.promoTypes ?? null,
+                borderColor: zoomed.item.borderColor ?? null,
+                squareCorners: zoomed.item.squareCorners === true,
+                serialNumber: zoomed.item.serialNumber ?? null,
+                neonColor: zoomed.item.neonColor,
+                patternKind: zoomed.item.patternKind,
               }
             : null
         }

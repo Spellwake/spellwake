@@ -82,6 +82,7 @@ type Props = {
   structure?: string | undefined;
   subtitle?: string;
   spectating?: boolean | undefined;
+  statusLabel?: string | undefined;
   onLeave?: (() => void) | undefined;
   leaveLabel?: string | undefined;
 };
@@ -101,6 +102,7 @@ export function MatchLoadingScreen({
   structure,
   subtitle,
   spectating = false,
+  statusLabel = "Preparing table",
   onLeave,
   leaveLabel = "Leave",
 }: Props) {
@@ -226,7 +228,7 @@ export function MatchLoadingScreen({
       </SearchHeader>
       <div className={s.table}>
         <div className={s.row}>{far.map(seat)}</div>
-        <h2 className={s.title}>Preparing table</h2>
+        <h2 className={s.title}>{statusLabel}</h2>
         <div className={s.row}>
           {near.map(seat)}
           {!ids.length && <LoadStatus name="Table" value={viewerProgress} />}

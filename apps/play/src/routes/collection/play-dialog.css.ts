@@ -3,6 +3,7 @@ import { cssEase, motionLanguage as m } from "../../lib/motion";
 import {
   controlTokens as t,
   dividerBottom,
+  dividerTokens,
   splitStageTokens as stage,
 } from "@spellwake/ui/tokens";
 
@@ -48,7 +49,6 @@ export const showcase = style({
   isolation: "isolate",
   backgroundColor: stage.showcaseBg,
   background: stage.showcaseFallbackBg,
-  borderRight: `1px solid ${stage.paneDivider}`,
   display: "flex",
   flexDirection: "column",
   alignItems: "center",
@@ -57,13 +57,35 @@ export const showcase = style({
   overflow: "hidden",
   userSelect: "none",
   WebkitUserSelect: "none",
+  selectors: {
+    "&::after": {
+      content: '""',
+      position: "absolute",
+      top: "4px",
+      bottom: "4px",
+      right: 0,
+      width: "1px",
+      zIndex: 4,
+      background: dividerTokens.cutY,
+      pointerEvents: "none",
+    },
+  },
   "@media": {
     [short]: { padding: "12px 16px" },
     [narrow]: {
       padding: "20px 16px",
       minHeight: "208px",
-      borderRight: 0,
-      borderBottom: `1px solid ${stage.paneDivider}`,
+      selectors: {
+        "&::after": {
+          top: "auto",
+          bottom: 0,
+          left: "4px",
+          right: "4px",
+          width: "auto",
+          height: "1px",
+          background: dividerTokens.cutX,
+        },
+      },
     },
   },
 });

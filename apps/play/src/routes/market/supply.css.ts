@@ -1,5 +1,5 @@
 import { globalStyle, keyframes, style } from "@vanilla-extract/css";
-import { controlTokens as t } from "@spellwake/ui/tokens";
+import { controlTokens as t, dividerTokens } from "@spellwake/ui/tokens";
 import { standardMotion } from "@spellwake/ui/motion";
 import { shellTokens } from "../../components/shell/shell.css";
 import { HAIRLINE_CUT_X } from "../../components/stage/split-stage.css";
@@ -16,7 +16,6 @@ const phone = ':root[data-device="phone"] &';
 const compact = ':root[data-shell="compact"] &';
 const champagne = "#e2c489";
 const edge = t.glass.border;
-const rule = t.glass.divider;
 const focus = {
   outline: `2px solid ${t.color.focus}`,
   outlineOffset: "2px",
@@ -139,9 +138,25 @@ export const bannerIconWrap = style({
   display: "flex",
   alignItems: "center",
   paddingRight: "22px",
-  borderRight: `1px solid ${rule}`,
+  selectors: {
+    "&::after": {
+      content: '""',
+      position: "absolute",
+      top: "4px",
+      bottom: "4px",
+      right: 0,
+      width: "1px",
+      background: dividerTokens.cutY,
+      pointerEvents: "none",
+    },
+  },
   "@container": {
-    [ONE]: { paddingRight: 0, borderRight: 0 },
+    [ONE]: {
+      paddingRight: 0,
+      selectors: {
+        "&::after": { display: "none" },
+      },
+    },
   },
 });
 export const bannerIconBadge = style({
@@ -233,7 +248,7 @@ export const bannerAction = style({
   position: "relative",
   zIndex: 2,
   whiteSpace: "nowrap",
-  "@container": { [ONE]: { gridColumn: "1 / -1", width: "100%" } },
+  "@container": { [ONE]: { gridColumn: "1 / -1", width: "100%", minWidth: 0 } },
 });
 
 export const toolbar = style({
@@ -273,7 +288,7 @@ export const filterControls = style({
   display: "flex",
   flexWrap: "wrap",
   alignItems: "center",
-  gap: "12px",
+  gap: "10px",
   marginLeft: "auto",
   "@container": {
     [TWO]: { marginLeft: 0 },

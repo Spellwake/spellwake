@@ -161,7 +161,15 @@ export function PhysicalPileChrome({
 
   const scrollTo = useCallback(
     (next: number) => {
-      onScrollChange(clampPhysicalPileScroll(next, count));
+      const clamped = clampPhysicalPileScroll(next, count);
+      onScrollChange(clamped);
+      if (count > 0) {
+        const minVisible = Math.max(0, Math.floor(clamped));
+        const maxVisible = Math.min(count - 1, Math.ceil(clamped) + 6);
+        setFocusedIndex((prev) =>
+          Math.max(minVisible, Math.min(maxVisible, prev)),
+        );
+      }
     },
     [count, onScrollChange],
   );

@@ -191,7 +191,6 @@ export type MatchSource =
       searchChoices?: (request: PlayerChoiceQuery, text: string, signal: AbortSignal) => Promise<PlayerChoicePage | null>;
       developerScope?: string;
       developerCards?: (query: string, random: boolean, signal?: AbortSignal) => Promise<DeveloperCard[] | null>;
-      chooseOpening: ((playFirst: boolean) => Promise<void>) | null;
       chat: {
         messages: readonly MatchChatEntry[];
         statusEvents?: readonly MatchChatStatusEvent[];

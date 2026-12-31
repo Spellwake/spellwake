@@ -1,6 +1,7 @@
 import { createVar, globalStyle, keyframes, style } from "@vanilla-extract/css";
 import {
   controlTokens as t,
+  dividerBottom,
   dividerTokens,
   dividerTop,
 } from "@spellwake/ui/tokens";
@@ -91,15 +92,36 @@ export const showcaseChamber = style({
   backgroundColor: "#10131a",
   background:
     "radial-gradient(120% 85% at 50% 34%, rgba(28, 35, 50, 0.72) 0%, rgba(16, 19, 26, 0.96) 68%, rgba(11, 13, 19, 0.99) 100%)",
-  borderRight: "1px solid rgba(255, 255, 255, 0.08)",
   overflow: "hidden",
   userSelect: "none",
   WebkitUserSelect: "none",
+  selectors: {
+    "&::after": {
+      content: '""',
+      position: "absolute",
+      top: "4px",
+      bottom: "4px",
+      right: 0,
+      width: "1px",
+      zIndex: 4,
+      background: dividerTokens.cutY,
+      pointerEvents: "none",
+    },
+  },
   "@media": {
     "(max-width: 820px)": {
-      borderRight: 0,
-      borderBottom: "1px solid rgba(255, 255, 255, 0.08)",
       paddingBlock: "8px",
+      selectors: {
+        "&::after": {
+          top: "auto",
+          bottom: 0,
+          left: "4px",
+          right: "4px",
+          width: "auto",
+          height: "1px",
+          background: dividerTokens.cutX,
+        },
+      },
     },
   },
 });
@@ -359,9 +381,8 @@ export const splitBadge = style({
   alignItems: "center",
   padding: "5px 12px",
   borderRadius: "999px",
-  background: "rgba(16, 20, 29, 0.76)",
+  background: "rgba(16, 20, 29, 0.88)",
   border: "1px solid rgba(242, 222, 176, 0.36)",
-  backdropFilter: "blur(8px)",
   color: "#f2deb0",
   font: `500 ${t.type.xs}/1 ${shellTokens.sans}`,
   letterSpacing: "0.02em",
@@ -398,16 +419,28 @@ export const splitSubheading = style({
 
 export const categoryRow = style({
   flexShrink: 0,
+  minWidth: 0,
   display: "flex",
   alignItems: "center",
-  gap: "10px",
-  flexWrap: "wrap",
+  gap: "8px",
+  flexWrap: "nowrap",
+  "@media": {
+    "(max-width: 520px)": {
+      flexWrap: "wrap",
+    },
+  },
 });
 export const categoryPills = style({
   display: "flex",
   alignItems: "center",
-  gap: "8px",
-  flexWrap: "wrap",
+  gap: "7px",
+  flexWrap: "nowrap",
+  flexShrink: 0,
+  "@media": {
+    "(max-width: 520px)": {
+      flexWrap: "wrap",
+    },
+  },
 });
 export const categoryPill = style({
   position: "relative",
@@ -415,13 +448,15 @@ export const categoryPill = style({
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",
+  flexShrink: 0,
   minHeight: t.size.compactAction,
-  padding: "0 16px",
+  padding: "0 13px",
   borderRadius: "999px",
   border: "1px solid rgba(255, 255, 255, 0.11)",
   background: "rgba(255, 255, 255, 0.03)",
   color: "rgba(226, 224, 214, 0.8)",
   font: `500 ${t.type.sm}/1 ${shellTokens.sans}`,
+  whiteSpace: "nowrap",
   cursor: "pointer",
   transition: "color 150ms ease, background-color 150ms ease, border-color 150ms ease",
   selectors: {
@@ -453,6 +488,15 @@ export const pillLabel = style({
   display: "inline-flex",
   alignItems: "center",
   gap: "6px",
+  minWidth: 0,
+  maxWidth: "100%",
+  whiteSpace: "nowrap",
+});
+export const effectsLabel = style({
+  minWidth: 0,
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap",
 });
 export const categoryDivider = style({
   width: "1px",
@@ -465,14 +509,19 @@ export const effectsTrigger = style({
   appearance: "none",
   display: "inline-flex",
   alignItems: "center",
+  justifyContent: "center",
   gap: "6px",
+  flex: "0 1 auto",
+  minWidth: 0,
+  maxWidth: "100%",
   minHeight: t.size.compactAction,
-  padding: "0 16px",
+  padding: "0 13px",
   borderRadius: "999px",
   border: "1px solid rgba(255, 255, 255, 0.11)",
   background: "rgba(255, 255, 255, 0.03)",
   color: "rgba(226, 224, 214, 0.82)",
   font: `500 ${t.type.sm}/1 ${shellTokens.sans}`,
+  whiteSpace: "nowrap",
   cursor: "pointer",
   transition: "color 150ms ease, background-color 150ms ease, border-color 150ms ease",
   selectors: {
@@ -492,6 +541,7 @@ globalStyle(`${effectsTrigger} svg`, {
   width: "16px",
   height: "16px",
   opacity: 0.78,
+  flexShrink: 0,
 });
 
 export const filterRow = style({
@@ -508,14 +558,16 @@ export const searchWrap = style({
   minWidth: "160px",
 });
 
-export const splitTabs = style({
-  flexShrink: 0,
-  display: "flex",
-  flexWrap: "wrap",
-  gap: "6px",
-  paddingBottom: "14px",
-  borderBottom: "1px solid rgba(255, 255, 255, 0.08)",
-});
+export const splitTabs = style([
+  dividerBottom,
+  {
+    flexShrink: 0,
+    display: "flex",
+    flexWrap: "wrap",
+    gap: "6px",
+    paddingBottom: "14px",
+  },
+]);
 export const splitTab = style({
   position: "relative",
   appearance: "none",
@@ -946,9 +998,8 @@ export const seedButton = style({
   padding: "0 12px",
   borderRadius: "999px",
   border: "1px solid rgba(255, 255, 255, 0.14)",
-  background: "rgba(14, 17, 24, 0.56)",
-  backdropFilter: "blur(8px)",
-  color: "rgba(246, 242, 232, 0.72)",
+  background: "rgba(14, 17, 24, 0.84)",
+  color: "rgba(246, 242, 232, 0.76)",
   fontSize: t.type.xs,
   fontWeight: 500,
   cursor: "pointer",
@@ -956,7 +1007,7 @@ export const seedButton = style({
   selectors: {
     "&:hover": {
       borderColor: "rgba(239, 233, 216, 0.38)",
-      background: "rgba(20, 24, 34, 0.78)",
+      background: "rgba(20, 24, 34, 0.94)",
       color: "#f6f2e8",
     },
     "&:focus-visible": focus,

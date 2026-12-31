@@ -54,6 +54,7 @@ import { toArtCropUrl } from "../../data/scryfall-images";
 import { CardFace } from "../cards/CardFace";
 import { CardFilters } from "../cards/CardFilters";
 import { CardPreviewStage } from "../cards/CardPreviewStage";
+import { useContentWarningBlurred } from "../cards/card-preview-policy";
 import { FilterPanel } from "../cards/FilterPanel";
 import * as cardsCss from "../cards/cards.css";
 import {
@@ -156,12 +157,18 @@ function PredictionGridTile({
         <span ref={artRef} className={m.productArtInner}>
           <CardFace
             url={prediction.card.faceUrl}
+            backUrl={prediction.card.backUrl ?? null}
             name={prediction.card.name}
             finish={prediction.card.finish}
             setCode={prediction.card.setCode}
             layout={prediction.card.layout}
             collectorNumber={prediction.card.collectorNumber}
             promoTypes={prediction.card.promoTypes}
+            borderColor={prediction.card.borderColor ?? null}
+            squareCorners={prediction.card.squareCorners === true}
+            serialNumber={prediction.card.serialNumber ?? null}
+            neonColor={prediction.card.neonColor}
+            patternKind={prediction.card.patternKind}
             hideFinishTag
             loading={index < 12 ? "eager" : "lazy"}
           />
@@ -446,6 +453,7 @@ function PredictionInspector({
         <div className={m.inspectorArtFrame}>
           <CardPreviewStage
             url={prediction.card.faceUrl}
+            backUrl={prediction.card.backUrl ?? null}
             name={prediction.card.name}
             finish={prediction.card.finish}
             setCode={prediction.card.setCode}
@@ -453,6 +461,11 @@ function PredictionInspector({
             typeLine={prediction.card.type}
             collectorNumber={prediction.card.collectorNumber}
             promoTypes={prediction.card.promoTypes}
+            borderColor={prediction.card.borderColor ?? null}
+            squareCorners={prediction.card.squareCorners === true}
+            serialNumber={prediction.card.serialNumber ?? null}
+            neonColor={prediction.card.neonColor}
+            patternKind={prediction.card.patternKind}
             showControls
             hideFinishTag
           />
@@ -931,6 +944,9 @@ export function PredictionsPage({
     />
   ) : null;
 
+  const selectedCardBlurred = useContentWarningBlurred(
+    selected?.card.name ?? "",
+  );
   return (
     <section className={m.ledgerPage} aria-label="Predictions" role="region">
       <div
@@ -1180,9 +1196,11 @@ export function PredictionsPage({
           <InspectorStage
             label="Selected prediction"
             backdropArtUrl={
-              toArtCropUrl(selected.card.faceUrl) ??
-              selected.card.faceUrl ??
-              null
+              selectedCardBlurred
+                ? null
+                : (toArtCropUrl(selected.card.faceUrl) ??
+                  selected.card.faceUrl ??
+                  null)
             }
             selectionKey={selected.id}
             covered={isFilterOpen}

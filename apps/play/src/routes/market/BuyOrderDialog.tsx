@@ -271,7 +271,7 @@ function BidDraft({
             <QuantityStepper
               label="Quantity"
               ariaLabel="Quantity"
-              treatment="pill"
+              size="lg"
               value={quantity}
               min={1}
               disabled={pending}

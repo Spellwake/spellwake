@@ -31,9 +31,9 @@ function enter(selectors: string[], frames: string, duration: number, delay = 0)
 enter(['[data-frame="hud-players"]'], rise, 300);
 enter(['[data-frame="hud-leading"]', '[data-frame="hud-trailing"]'], nudge, 240, 45);
 enter([hud.bottomHudDock, hud.bottomHudStatus, page.zonePill, fan.returnSeatWrap], nudge, 180);
-enter([hud.primaryActionBtn, hud.skipBtn, hud.waitActionLabel], rise, 220);
+enter([hud.primaryActionBtn, hud.skipBtn], rise, 220);
 enter([table.pill, table.damageList], fade, 120);
-enter([permanent.wheel, page.decisionCard, page.damageHeader], nudge, 180);
+enter([permanent.wheel], nudge, 180);
 
 // Modal chrome fades in place. The title, choices and actions settle in
 // reading order without animating each card or replaying on selection.

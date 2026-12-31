@@ -1,4 +1,4 @@
-import { cardTilt } from "./card-tilt";
+import { cardTilt, resolveMenuCardCursor } from "./card-tilt";
 import { grip, tiltSurface } from "./card-interaction.css";
 import {
   Component,
@@ -464,6 +464,11 @@ export function CardFace({
       ref={faceRef}
       className={wantsInteractiveStage ? `${s.face} ${grip}` : s.face}
       data-card-face=""
+      data-card-cursor={
+        wantsInteractiveStage
+          ? resolveMenuCardCursor({ targetKind: "card", interactive: true })
+          : undefined
+      }
       data-foil={foilId}
       data-border={borderColor ?? undefined}
       data-square-corners={squareCorners ? "true" : undefined}

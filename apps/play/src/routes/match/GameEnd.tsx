@@ -1,6 +1,7 @@
 import { Activity, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { SpellwakeLogo } from "../../components/shell/SpellwakeLogo";
 import { ActionButton } from "@spellwake/ui";
+import { useToastFeedback } from "../../lib/use-toast-feedback";
 import type { GameResult, MatchSeries } from "../../match/match-sources";
 import { scoreLine, timeLeft } from "../../match/match-series";
 import { SideboardDialog, type SideboardArt } from "./Sideboard";
@@ -90,6 +91,14 @@ export function GameEndBand({
     <NextGameTime deadline={deciding.deadlineAt} />
   );
   const busy = !!(deck?.pending || deciding?.readyPending);
+  const deckError = deciding?.readyFailed || deck?.failure
+    ? (deck?.failure ?? "Couldn’t confirm your deck choice.")
+    : null;
+  useToastFeedback(
+    open && !builder && deckError
+      ? [{ id: `game-end:${deckError}`, tone: "error", text: deckError }]
+      : [],
+  );
 
   useLayoutEffect(() => {
     const element = dialog.current;
@@ -149,11 +158,6 @@ export function GameEndBand({
           {next?.kind === "waiting" && (
             <p className={s.reason} role="status">
               Waiting for the next game…
-            </p>
-          )}
-          {(deciding?.readyFailed || deck?.failure) && (
-            <p className={s.reason} role="alert">
-              {deck?.failure ?? "Couldn’t confirm your deck choice."}
             </p>
           )}
           {clock}

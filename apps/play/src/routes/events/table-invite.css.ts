@@ -1,5 +1,5 @@
 import { style } from "@vanilla-extract/css";
-import { controlTokens as t } from "@spellwake/ui/tokens";
+import { controlTokens as t, dividerTop } from "@spellwake/ui/tokens";
 import { standardMotion } from "@spellwake/ui/motion";
 import { shellTokens } from "../../components/shell/shell.css";
 
@@ -15,12 +15,14 @@ export const label = style({
   fontWeight: 500,
   color: t.ink.primary,
 });
-export const friends = style({
-  display: "flex",
-  flexDirection: "column",
-  borderTop: "1px solid " + t.glass.divider,
-  paddingTop: "18px",
-});
+export const friends = style([
+  dividerTop,
+  {
+    display: "flex",
+    flexDirection: "column",
+    paddingTop: "18px",
+  },
+]);
 export const list = style({
   display: "flex",
   flexDirection: "column",

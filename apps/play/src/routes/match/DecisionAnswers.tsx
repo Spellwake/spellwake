@@ -33,7 +33,7 @@ import {
   preventionReply,
   preventionStep,
 } from "../../match/decision-drafts";
-import { DecisionWorkspace, RulesText } from "./DecisionStage";
+import { DecisionWorkspace, RulesText, type ChoiceFace } from "./DecisionStage";
 import { useDecisionHistory } from "./use-decision-history";
 import {
   AllocationTotal,
@@ -388,6 +388,7 @@ export function DecisionAnswer({
   domain,
   objects,
   subjectFace,
+  subjectCardFace,
   faceByName,
   prints,
   faceOf,
@@ -406,6 +407,7 @@ export function DecisionAnswer({
   domain: WorkspaceDomain;
   objects: ReadonlyMap<string, PlayerObject>;
   subjectFace?: string | undefined;
+  subjectCardFace?: ChoiceFace | null | undefined;
   faceByName?: ReadonlyMap<string, string> | undefined;
   prints?: MatchPrints | undefined;
   faceOf: (handle: string) => ViewerFace | null;
@@ -430,6 +432,10 @@ export function DecisionAnswer({
     return {
       name,
       src: known?.src ?? faceByName?.get(name) ?? inspected.get(name),
+      backFaceUrl: known?.backFaceUrl,
+      visualId: known?.visualId,
+      sourceHandle: known?.sourceHandle ?? handle,
+      print: known?.print,
       rulesText: known?.rulesText,
     };
   };
@@ -437,12 +443,14 @@ export function DecisionAnswer({
   // can show its source card, including a permanent with no triggers.
   const casting = decision.castingSource ? objects.get(decision.castingSource) : undefined;
   const spell = casting && immediateSpell(decision, [casting]);
-  const face = decision.subjectLabel
-    ? {
-        name: decision.subjectLabel,
-        src: subjectFace,
-      }
-    : null;
+  const face =
+    subjectCardFace ??
+    (decision.subjectLabel
+      ? {
+          name: decision.subjectLabel,
+          src: subjectFace,
+        }
+      : null);
   const shared = {
     subject: decision.subjectLabel,
     face,

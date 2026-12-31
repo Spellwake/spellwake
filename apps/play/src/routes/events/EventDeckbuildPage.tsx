@@ -688,6 +688,19 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
             hideStepper: locked,
             artUrl: entry.artUrl,
             faceUrl: entry.faceUrl,
+            backUrl: entry.backUrl ?? entry.card?.backUrl ?? entry.printing?.backUrl ?? null,
+            finish: entry.printing?.finish ?? entry.card?.finish ?? null,
+            setCode: entry.printing?.setCode ?? entry.card?.setCode ?? null,
+            collectorNumber:
+              entry.printing?.collectorNumber ?? entry.card?.collectorNumber ?? null,
+            layout: entry.layout ?? entry.printing?.layout ?? entry.card?.layout ?? null,
+            promoTypes: entry.printing?.promoTypes ?? entry.card?.promoTypes ?? null,
+            serialNumber: entry.card?.serialNumber ?? null,
+            borderColor:
+              entry.printing?.borderColor ?? entry.card?.borderColor ?? null,
+            squareCorners:
+              entry.printing?.squareCorners === true ||
+              entry.card?.squareCorners === true,
             subLabel: entry.typeLine,
             cost: entry.cost,
             manaValue: entry.manaValue,
@@ -1471,7 +1484,7 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
             <>
               <QuantityControl
                 label={`${selectedEntry.name} in ${selectedEntry.section === "main" ? "Main" : "Sideboard"}`}
-                treatment="joined"
+                size="md"
                 value={String(selectedEntry.quantity)}
                 canDecrease
                 canIncrease={selectedEntry.quantity < MAX_BASIC_COPIES}
@@ -1544,7 +1557,7 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
                 <>
                   <QuantityControl
                     label={`${selectedEntry.name} in ${selectedEntry.section === "main" ? "Main" : "Sideboard"}`}
-                    treatment="joined"
+                    size="md"
                     value={String(selectedEntry.quantity)}
                     canDecrease={!locked}
                     canIncrease={!locked && oppositeCount > 0}

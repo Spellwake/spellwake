@@ -296,9 +296,12 @@ export function useCombat(
       if (undo) undo();
       else reset(initialDraft);
     }
-    // A team restart is a server command affecting earlier teammates. The
-    // local Back shortcut must never invoke it.
-    const restart = (attack ?? block)?.allowRestart ? (
+    // A team restart is a server command affecting earlier teammates. Only show
+    // it in actual team games, and never let the local Back shortcut invoke it.
+    const isTeamMatch = source.snapshot.players.some(
+      (player) => player.teamId !== undefined || Boolean(player.sharedTeamLife),
+    );
+    const restart = isTeamMatch && (attack ?? block)?.allowRestart ? (
       <button type="button" className={castControl} disabled={commandPending}
         onClick={() => submit({ kind: "decline" }, "Team restarted", "Couldn’t restart team combat.")}>
         {attack ? "Restart team attacks" : "Restart team blocks"}
@@ -555,7 +558,7 @@ export function useCombat(
                 ? "Choose an attacker"
                 : block.required.some(id => !blockDraft.assigned.has(id))
                   ? "Assign required blockers"
-                  : "Choose blockers")),
+                  : null)),
       };
     }
     return null;

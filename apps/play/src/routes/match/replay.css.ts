@@ -1,6 +1,6 @@
 import { globalStyle, style } from "@vanilla-extract/css";
-import { controlTokens as t } from "@spellwake/ui/tokens";
-import { glassEdge } from "../../components/shell/glass.css";
+import { controlTokens as t, dividerTop } from "@spellwake/ui/tokens";
+import { glassEdge, navigationGlass } from "../../components/shell/glass.css";
 
 const narrow = "(max-width: 820px)";
 const phone = "(max-width: 580px)";
@@ -147,11 +147,10 @@ const bottom = style({
 });
 export const dock = style([
   bottom,
+  dividerTop,
   {
     minHeight: "calc(94px + env(safe-area-inset-bottom))",
-    background: t.glass.elevated,
-    backdropFilter: t.glass.blurPanel,
-    borderTop: "1px solid " + glassEdge,
+    ...navigationGlass,
     boxShadow: t.shadow.card,
     selectors: {
       "&[data-idle=true]:not(:hover):not(:focus-visible):not(:has(:focus-visible, [aria-expanded=true]))":
@@ -315,15 +314,4 @@ export const empty = style({
   justifyContent: "center",
   padding: 24,
   gap: 16,
-});
-export const loadingStack = style({
-  display: "flex",
-  flexDirection: "column",
-  alignItems: "center",
-  gap: 10,
-});
-export const loadingLabel = style({
-  margin: 0,
-  color: t.ink.secondary,
-  font: `500 ${t.type.md}/1.3 ${t.font.face}`,
 });

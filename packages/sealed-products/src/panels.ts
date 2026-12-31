@@ -94,6 +94,47 @@ export function layoutPanelText(
 }
 
 /**
+ * Resolve eyebrow/title/subtitle for `collector_vault_box` ("anthology" panel).
+ * Only actual Commander Anthology volumes use the classic "Commander / Anthology"
+ * lockup; all other box sets, tins, starter collections, and deluxe boxes display
+ * their own set name and product badge.
+ */
+export function vaultPanelCopy(
+  name: string,
+  kind: string,
+  setName: string,
+): { eyebrow: string; heading: string; subtitle: string } {
+  const cleanName = name.trim();
+  const cleanKind = kind.trim();
+  const cleanSet = setName.trim();
+  if (/commander\s+anthology/i.test(cleanSet) || /^commander\s+anthology$/i.test(cleanKind)) {
+    const rest = cleanSet.replace(/^commander\s+anthology\s*/i, "").trim();
+    return {
+      eyebrow: "Commander",
+      heading: "Anthology",
+      subtitle: rest || (cleanSet.slice(cleanName.length).trim()),
+    };
+  }
+  const eyebrow =
+    cleanKind && cleanKind.toLowerCase() !== cleanName.toLowerCase()
+      ? cleanKind
+      : "Collector Edition";
+  const subtitle =
+    cleanSet.length > cleanName.length &&
+    cleanSet.toLowerCase().startsWith(cleanName.toLowerCase())
+      ? cleanSet.slice(cleanName.length).replace(/^[\s:–-]+/, "").trim()
+      : "";
+  return {
+    eyebrow,
+    heading: cleanName || cleanSet || "Collector Edition",
+    subtitle:
+      subtitle && subtitle.toLowerCase() !== eyebrow.toLowerCase()
+        ? subtitle
+        : "",
+  };
+}
+
+/**
  * Only apply the Alpha/Revised/Unlimited split ("LIMITED" big, "EDITION" small)
  * to classic edition titles; modern sets like "Star Trek" stay unified.
  */
@@ -889,19 +930,15 @@ export function inkFactory(i: number, media: Media, textures: Set<T.Texture>) {
       }
       mark(x, y, warm ? 0.324 : 0.23);
       if (warm) {
-        caps("Signature Spellbook", 0.5, 0.758, 0.032, 0.827);
-        display(name, 0.5, 0.854, 0.121, 0.74, true);
+        caps(kind || "Signature Spellbook", 0.5, 0.758, 0.032, 0.827);
+        display(name, 0.5, 0.854, 0.121, 0.74, true, 2);
       } else {
-        caps("Commander", 0.231, 0.397, 0.042, 0.307);
-        display("Anthology", 0.23, 0.5, 0.101, 0.34, true);
-        words(
-          sku.setName.slice(name.length).trim(),
-          0.232,
-          0.605,
-          0.052,
-          0.268,
-          "Italic",
-        );
+        const vault = vaultPanelCopy(name, kind, sku.setName);
+        caps(vault.eyebrow, 0.231, 0.397, 0.042, 0.307);
+        display(vault.heading, 0.23, 0.5, 0.101, 0.34, true, 2);
+        if (vault.subtitle) {
+          words(vault.subtitle, 0.232, 0.605, 0.052, 0.268, "Italic");
+        }
       }
     } else if (style === "antique") {
       rect(0, 0, 1, 1, "#381d19");
@@ -1053,7 +1090,7 @@ export function inkFactory(i: number, media: Media, textures: Set<T.Texture>) {
         paper,
         0.07,
       );
-      ribbon("Bundle", 0.663);
+      ribbon(kind || "Bundle", 0.663);
     } else if (i === 2) {
       cover(pic);
       edge(0.7);
@@ -1066,7 +1103,7 @@ export function inkFactory(i: number, media: Media, textures: Set<T.Texture>) {
       ]);
       crest(0.5, 0.574, 0.207, 0.8);
       display(name, 0.5, 0.777, 0.126, 0.857, true);
-      band("Prerelease", 0.887);
+      band(kind || "Prerelease", 0.887);
     } else if (style === "collector") {
       cover(pic);
       edge(0.75);

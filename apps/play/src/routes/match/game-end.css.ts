@@ -1,16 +1,21 @@
 import { globalStyle, keyframes, style } from "@vanilla-extract/css";
 import { controlTokens as t } from "@spellwake/ui/tokens";
 import { standardMotion } from "@spellwake/ui/motion";
+import { glassEdge, navigationGlass } from "../../components/shell/glass.css";
 import * as progress from "./match-progress.css";
 
 export const panel = style({
+  ...navigationGlass,
   display: "grid",
   gap: t.space.md,
+  width: "280PX",
+  maxWidth: "100%",
+  boxSizing: "border-box",
   padding: t.space.lg,
   textAlign: "center",
-  background: t.glass.panel,
-  border: `1px solid ${t.glass.border}`,
-  borderRadius: t.radius.lg,
+  border: `1PX solid ${glassEdge}`,
+  borderRadius: t.radius.xl,
+  boxShadow: t.shadow.card,
   color: t.ink.ivory,
 });
 export const panelTitle = style({

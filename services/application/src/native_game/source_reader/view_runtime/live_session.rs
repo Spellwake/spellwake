@@ -254,6 +254,18 @@ impl NativeGameRuntime {
 
     /// Evict any cached RAM live-game session after an out-of-band host commit
     /// (such as an anti-rope timeout) advances the authoritative SQL frontier.
+    /// Preserves `self.movements` history and viewer baselines so the caller can
+    /// record the authoritative transition step without forcing a snapshot reset.
+    pub(super) fn invalidate_live_session_for_transition(&self, game_id: Uuid) {
+        if let Ok(mut guard) = self.live_games.lock() {
+            guard.remove(&game_id);
+        }
+        self.checkpoints.evict_game(game_id);
+        self.views.evict_game(game_id);
+    }
+
+    /// Evict any cached RAM live-game session and all associated caches.
+    #[allow(dead_code)]
     pub(super) fn evict_live_session(&self, game_id: Uuid) {
         self.remove_live_session(game_id);
     }

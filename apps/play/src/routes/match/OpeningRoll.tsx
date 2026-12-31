@@ -91,14 +91,8 @@ function OpeningChoice({
     (seat) => seat.seatId === opening.firstSeatId,
   );
   const canChoose = opening.yourChoice && !first && !!refresh;
-  const choices =
-    seats.length === 2
-      ? [...seats].sort(
-          (a, b) =>
-            Number(a.seat.seatId === opening.chooserSeatId) -
-            Number(b.seat.seatId === opening.chooserSeatId),
-        )
-      : seats;
+  const layout =
+    seats.length === 2 ? "2" : seats.length === 4 ? "4" : "pod";
   function avatar(seat: TableOpening["seats"][number], diameter: number) {
     const badge = badges?.get(seat.seatId);
     if (badge?.portrait) return <Portrait {...badge} diameter={diameter} />;
@@ -148,50 +142,54 @@ function OpeningChoice({
                 ? `${seatName(chooser, seatNames)} chooses who plays first`
                 : "Opening roll"}
         </h2>
-        {!opening.fromPreviousGame && (
-          <div className={s.results} aria-label="Opening rolls">
-            {seats.map(({ seat, faces }) => (
-              <span
-                key={seat.seatId}
-                className={s.roll}
-                data-winner={seat.seatId === opening.chooserSeatId}
-              >
-                {avatar(seat, 22)}
-                <span>{seatName(seat, seatNames)}</span>
-                <span className={s.rollScore}>{faces.join(" → ")}</span>
+        <div
+          className={s.rollActions}
+          data-layout={layout}
+          aria-label="Opening rolls"
+        >
+          {seats.map(({ seat, faces }) => {
+            const name = seatName(seat, seatNames);
+            const isWinner = seat.seatId === opening.chooserSeatId;
+            const isChosen = seat.seatId === opening.firstSeatId;
+            const score = !opening.fromPreviousGame && faces.length > 0
+              ? faces.join(" → ")
+              : null;
+            const content = (
+              <span className={s.choiceContent}>
+                <span className={s.choiceLead}>
+                  {avatar(seat, 22)}
+                  <span className={s.choiceName}>{name}</span>
+                </span>
+                {score && <span className={s.choiceScore}>{score}</span>}
               </span>
-            ))}
-          </div>
-        )}
-        <div className={s.rollActions} data-pod={seats.length > 2}>
-          {!canChoose && <span className={s.rollWait} role="status">Waiting for a choice…</span>}
-          {canChoose &&
-            choices.map(({ seat }) => {
-              const self = seat.seatId === opening.chooserSeatId;
+            );
+            if (!canChoose) {
               return (
-                <ActionButton
+                <div
                   key={seat.seatId}
-                  treatment="form"
-                  emphasis={self ? "primary" : "neutral"}
-                  title={seats.length > 2 ? seatName(seat, seatNames) : undefined}
-                  className={s.rollChoiceBtn}
-                  icon={seats.length > 2 ? avatar(seat, 22) : undefined}
-                  pending={pending === seat.seatId}
-                  disabled={!!pending}
-                  onClick={() => void choose(seat.seatId)}
+                  className={s.rollSeatTile}
+                  data-winner={isWinner}
+                  data-chosen={isChosen || undefined}
                 >
-                  {opening.seats.length === 2 ? (
-                    self ? (
-                      "Play first"
-                    ) : (
-                      "Draw first"
-                    )
-                  ) : (
-                    <span className={s.choiceName}>{seatName(seat, seatNames)}</span>
-                  )}
-                </ActionButton>
+                  {content}
+                </div>
               );
-            })}
+            }
+            return (
+              <ActionButton
+                key={seat.seatId}
+                treatment="form"
+                emphasis={isWinner ? "primary" : "neutral"}
+                title={score ? `${name} (${score})` : name}
+                className={s.rollChoiceBtn}
+                pending={pending === seat.seatId}
+                disabled={!!pending}
+                onClick={() => void choose(seat.seatId)}
+              >
+                {content}
+              </ActionButton>
+            );
+          })}
         </div>
       </div>
     </RollPanel>
@@ -276,14 +274,15 @@ function RollPrompt({ scene, anchor, onThrow }: {
         }}
       />
       <RollPanel compact>
-        <div className={s.rollPromptRow}>
+        <div className={s.rollPromptStack}>
           <span key={dragging ? "release" : "grab"} className={s.throwHint}>
             {dragging ? "Release to throw" : "Drag or click your die"}
           </span>
           <ActionButton
             emphasis="primary"
-            treatment="compact-form"
-            icon={<DiceD20 size={15} />}
+            treatment="form"
+            className={s.rollActionBtn}
+            icon={<DiceD20 size={16} />}
             onClick={() => onThrow()}
           >
             Roll
@@ -604,13 +603,6 @@ export function OpeningTable({
                   refresh={refresh}
                   onDecided={setDecided}
                 />
-              )}
-              {settled && Boolean(firstSeatId) && !live && (
-                <RollPanel key="starting" label="Starting game" compact>
-                  <span className={s.throwHint} role="status">
-                    Starting game…
-                  </span>
-                </RollPanel>
               )}
             </AnimatePresence>
           </MotionConfig>

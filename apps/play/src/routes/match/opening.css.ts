@@ -1,8 +1,9 @@
 import { createVar, globalStyle, keyframes, style } from "@vanilla-extract/css";
+import { CARD_CURSOR_SELECTORS } from "../cards/card-cursor-selectors";
 import { controlTokens as t } from "@spellwake/ui/tokens";
 import { controlMotion, standardMotion } from "@spellwake/ui/motion";
+import { glassEdge, navigationGlass } from "../../components/shell/glass.css";
 import * as stage from "./decision-stage.css";
-import * as progress from "./match-progress.css";
 
 const portrait = "(max-aspect-ratio: 1/1)";
 const short = "(max-height: 510px)";
@@ -34,21 +35,48 @@ globalStyle(
 );
 export const focus = style({
   display: "grid",
-  gridTemplateRows: "1fr max-content 1fr",
+  gridTemplateRows: "1fr minmax(38dvh, 41dvh) 1fr",
   justifyItems: "center",
   alignItems: "center",
   height: "100%",
-  paddingBlock: "3dvh 8dvh",
+  paddingBlock: "0",
   boxSizing: "border-box",
   selectors: {
     '&[aria-hidden="true"]': { visibility: "hidden", opacity: 0 },
     [`${presentation}[data-motion=true] &`]: { transition: "opacity 160ms ease-out, visibility 160ms" },
   },
   "@media": {
-    [portrait]: { paddingBlock: "22dvh 5dvh" },
-    [short]: { paddingBlock: "0 2dvh" },
+    [portrait]: { gridTemplateRows: "1fr 48dvh 1fr" },
+    [short]: { gridTemplateRows: "1fr 46dvh 1fr" },
   },
 });
+export const handSpacer = style({
+  width: "100%",
+  height: "100%",
+  pointerEvents: "none",
+});
+export const openingHandActions = style({
+  position: "relative",
+  zIndex: 2,
+  alignSelf: "start",
+  marginTop: "12px",
+  display: "inline-flex",
+  flexWrap: "wrap",
+  justifyContent: "center",
+  alignItems: "center",
+  gap: "12px",
+  pointerEvents: "auto",
+});
+globalStyle(`${openingHandActions}[data-over="true"] button`, {
+  outline: `3px solid ${t.status.infoInk}`,
+  outlineOffset: "3px",
+});
+const matchDecisionBtn = {
+  minWidth: "148px",
+  paddingInline: "22px",
+  fontSize: t.type.md,
+} as const;
+export const openingHandBtn = style(matchDecisionBtn);
 export const heading = style([
   stage.heading,
   {
@@ -60,14 +88,6 @@ export const heading = style([
     },
   },
 ]);
-export const title = style({
-  margin: 0,
-  font: `500 ${t.type.hero}/1.15 ${t.font.display}`,
-  textWrap: "balance",
-  "@media": {
-    "(max-width: 700px), (max-height: 510px)": { fontSize: t.type.xl },
-  },
-});
 export const tilt = createVar();
 export const sag = createVar();
 export const spread = createVar();
@@ -125,13 +145,12 @@ export const face = style({
       transform: "translateY(-6%) scale(1.14)",
       zIndex: 2,
     },
-    "&[data-physical-decision-card]": {
+    "&[data-physical-decision-card], &[data-physical-decision-card][aria-pressed='true'], &[data-physical-decision-card]:focus-visible, &[data-physical-decision-card][data-selectable]": {
       background: "transparent",
       boxShadow: "none",
+      outline: "none",
     },
-    '&[data-card-cursor="grab"]': { cursor: "grab" },
-    '&[data-card-cursor="grabbing"]': { cursor: "grabbing" },
-    '&[data-card-cursor="default"]': { cursor: "default" },
+    ...CARD_CURSOR_SELECTORS,
     "&:disabled": { cursor: "default" },
   },
   "@media": {
@@ -160,31 +179,24 @@ globalStyle(`${presentation} > button`, {
 // the first card and the buttons settle as the last few cards arrive.
 const activeHand = `${presentation}[data-motion=true]`;
 globalStyle(`${activeHand} ${heading}`, { animation: `${rise} 300ms ${ease} backwards` });
-globalStyle(`${activeHand} :is(${progress.actions}, ${stage.peek})`, {
+globalStyle(`${activeHand} :is(${openingHandActions}, ${stage.peek})`, {
   animation: `${rise} 280ms ${ease} 60ms backwards`,
 });
 globalStyle(`${activeHand}[data-deal=true] ${heading}`, { animationDelay: "260ms" });
-globalStyle(`${activeHand}[data-deal=true] :is(${progress.actions}, ${stage.peek})`, {
+globalStyle(`${activeHand}[data-deal=true] :is(${openingHandActions}, ${stage.peek})`, {
   animationDelay: "480ms",
-});
-globalStyle(`${focus} ${progress.actions}`, {
-  position: "relative",
-  zIndex: 2,
-});
-globalStyle(`${focus} ${progress.actions} > button`, {
-  height: "auto",
-  minHeight: "max(44PX,7dvh)",
-  whiteSpace: "normal",
-});
-globalStyle(`${focus} ${progress.actions}[data-over=true] button`, {
-  outline: `3px solid ${t.status.infoInk}`,
-  outlineOffset: "3px",
 });
 export const physicalHandLayer = style({
   position: "fixed",
   inset: 0,
   pointerEvents: "none",
   zIndex: 1,
+  selectors: {
+    '&[aria-hidden="true"]': {
+      visibility: "hidden",
+      pointerEvents: "none",
+    },
+  },
 });
 
 export const physicalHitSlot = style({
@@ -205,15 +217,7 @@ export const physicalHitSlot = style({
       outline: `3px solid ${t.color.focus}`,
       outlineOffset: "3px",
     },
-    '&[data-card-cursor="grab"]': {
-      cursor: "grab",
-    },
-    '&[data-card-cursor="grabbing"]': {
-      cursor: "grabbing",
-    },
-    '&[data-card-cursor="default"]': {
-      cursor: "default",
-    },
+    ...CARD_CURSOR_SELECTORS,
     "&:disabled": {
       cursor: "default",
     },
@@ -276,8 +280,8 @@ globalStyle(`${rollStage}:has(${grabDie}:active), ${rollStage}:has(${grabDie}:ac
   cursor: "grabbing",
 });
 export const throwHint = style({
-  font: `500 ${t.type.sm}/1.3 ${t.font.face}`,
-  color: t.ink.primary,
+  font: `500 ${t.type.xs}/1.25 ${t.font.face}`,
+  color: t.ink.secondary,
   whiteSpace: "nowrap",
 });
 export const rollPanel = style({
@@ -291,32 +295,42 @@ export const rollPanel = style({
 });
 export const rollCard = style({
   pointerEvents: "auto",
-  width: "min(400px, 100%)",
+  width: "min(480px, 100%)",
+  maxWidth: "min(480px, 100%)",
+  boxSizing: "border-box",
   padding: "18px 20px",
   borderRadius: t.radius.xl,
-  border: `1px solid ${t.glass.border}`,
-  background: t.glass.opaque,
+  border: `1px solid ${glassEdge}`,
+  ...navigationGlass,
   boxShadow: t.shadow.panel,
   color: t.ink.ivory,
   textAlign: "center",
+  selectors: {
+    '&:has([data-layout="pod"])': {
+      width: "min(720px, 100%)",
+      maxWidth: "min(720px, 100%)",
+    },
+  },
 });
 export const rollPill = style({
   pointerEvents: "auto",
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",
-  padding: "10px 16px",
-  borderRadius: t.radius.pill,
-  border: `1px solid ${t.glass.border}`,
-  background: t.glass.opaque,
+  padding: "14px 20px",
+  borderRadius: t.radius.xl,
+  border: `1px solid ${glassEdge}`,
+  ...navigationGlass,
   boxShadow: t.shadow.panel,
   color: t.ink.ivory,
 });
-export const rollPromptRow = style({
-  display: "inline-flex",
+export const rollPromptStack = style({
+  display: "flex",
+  flexDirection: "column",
   alignItems: "center",
-  gap: "14px",
+  gap: "10px",
 });
+export const rollActionBtn = style(matchDecisionBtn);
 export const rollTitle = style({
   margin: 0,
   font: `600 ${t.type.lg}/1.25 ${t.font.display}`,
@@ -329,35 +343,6 @@ export const rollFocus = style({
   alignItems: "center",
   gap: "14px",
 });
-export const results = style({
-  display: "flex",
-  flexWrap: "wrap",
-  justifyContent: "center",
-  gap: "8px",
-  width: "100%",
-});
-export const roll = style({
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "7px",
-  padding: "4px 10px 4px 5px",
-  borderRadius: t.radius.pill,
-  border: `1px solid ${t.glass.border}`,
-  background: t.glass.recessed,
-  font: `500 ${t.type.xs}/1.2 ${t.font.face}`,
-  color: t.ink.secondary,
-  overflowWrap: "anywhere",
-  selectors: {
-    '&[data-winner="true"]': {
-      color: t.ink.goldBright,
-      borderColor: t.chrome.selectedBorder,
-    },
-  },
-});
-export const rollScore = style({
-  fontVariantNumeric: "tabular-nums",
-  opacity: 0.85,
-});
 
 export const rollWait = style({
   display: "inline-flex",
@@ -368,28 +353,77 @@ export const rollWait = style({
 });
 
 export const rollActions = style({
-  display: "flex",
-  flexWrap: "wrap",
-  justifyContent: "center",
-  alignItems: "center",
+  display: "grid",
+  gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+  alignItems: "stretch",
   gap: "10px",
   width: "100%",
-});
-export const rollChoiceBtn = style({
-  flex: "1 1 0",
-  minWidth: "120px",
   selectors: {
-    [`${rollActions}[data-pod="true"] &`]: {
-      flex: "1 1 calc(50% - 5px)",
-      minWidth: "130px",
+    '&[data-layout="pod"]': {
+      gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+    },
+  },
+  "@media": {
+    "(max-width: 560px)": {
+      selectors: {
+        '&[data-layout="pod"]': {
+          gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+        },
+      },
     },
   },
 });
-const rolling = `${rollStage}[data-motion=true]`;
-globalStyle(`${rolling} ${throwHint}`, { animation: `${hint} 180ms ${ease} backwards` });
-globalStyle(`${rolling} ${rollTitle}`, { animation: `${rise} 240ms ${ease} backwards` });
-globalStyle(`${rolling} ${results}`, { animation: `${rise} 240ms ${ease} 40ms backwards` });
-globalStyle(`${rolling} ${rollActions}`, { animation: `${rise} 240ms ${ease} 70ms backwards` });
+export const rollChoiceBtn = style({
+  width: "100%",
+  minWidth: 0,
+  height: "auto",
+  minHeight: t.size.control,
+  paddingBlock: "8px",
+  paddingInline: "14px",
+  fontSize: t.type.sm,
+  justifyContent: "stretch",
+});
+export const rollSeatTile = style({
+  display: "flex",
+  alignItems: "center",
+  width: "100%",
+  minWidth: 0,
+  minHeight: t.size.control,
+  boxSizing: "border-box",
+  paddingBlock: "8px",
+  paddingInline: "14px",
+  borderRadius: t.radius.md,
+  border: `1px solid ${glassEdge}`,
+  background: t.glass.recessed,
+  color: t.ink.secondary,
+  font: `500 ${t.type.sm}/1.2 ${t.font.face}`,
+  selectors: {
+    '&[data-winner="true"]': {
+      borderColor: t.ink.gold,
+      color: t.ink.goldBright,
+    },
+    '&[data-chosen="true"]': {
+      borderColor: t.ink.ivory,
+      color: t.ink.ivory,
+    },
+  },
+});
+export const choiceContent = style({
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: "10px",
+  width: "100%",
+  minWidth: 0,
+});
+export const choiceLead = style({
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "8px",
+  minWidth: 0,
+  flex: "1 1 auto",
+  textAlign: "left",
+});
 export const choiceName = style({
   overflow: "hidden",
   whiteSpace: "normal",
@@ -399,13 +433,27 @@ export const choiceName = style({
   WebkitLineClamp: 2,
   WebkitBoxOrient: "vertical",
 });
+export const choiceScore = style({
+  fontVariantNumeric: "tabular-nums",
+  fontWeight: 700,
+  fontSize: t.type.sm,
+  opacity: 0.85,
+  flexShrink: 0,
+  whiteSpace: "nowrap",
+});
+const rolling = `${rollStage}[data-motion=true]`;
+globalStyle(`${rolling} ${throwHint}`, { animation: `${hint} 180ms ${ease} backwards` });
+globalStyle(`${rolling} ${rollTitle}`, { animation: `${rise} 240ms ${ease} backwards` });
+globalStyle(`${rolling} ${rollActions}`, { animation: `${rise} 240ms ${ease} 60ms backwards` });
 
 export const openingTitle = style({
   position: "relative",
   zIndex: 2,
+  alignSelf: "end",
+  marginBottom: "12px",
   display: "grid",
   justifyItems: "center",
-  gap: "1.6dvh",
+  gap: "10px",
 });
 export const reveals = style({
   display: "flex",

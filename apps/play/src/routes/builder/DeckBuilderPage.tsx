@@ -1416,6 +1416,8 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
                 matchingSearchPrinting?.facts?.promoTypes ??
                 card?.promoTypes ??
                 null,
+              borderColor: printingChoiceEntry?.borderColor ?? null,
+              squareCorners: printingChoiceEntry?.squareCorners ?? false,
               subLabel,
               ...(card?.cost ? { cost: card.cost } : {}),
               manaValue: card?.manaValue ?? null,
@@ -1522,6 +1524,8 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
             previewSearchFacts?.promoTypes ??
             previewCard?.promoTypes ??
             null,
+          borderColor: matchedPrinting?.borderColor ?? null,
+          squareCorners: matchedPrinting?.squareCorners ?? false,
           hideFinishTag:
             !matchedPrinting &&
             !previewSearchFacts?.finish &&
@@ -2008,7 +2012,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
               <>
                 <QuantityControl
                   label={`${selectedEntry.name} in ${SECTION_LABEL[section]}`}
-                  treatment="joined"
+                  size="md"
                   value={selectedEntry.quantity}
                   canDecrease
                   canIncrease={addBlock(selectedEntry.name) === null}
@@ -2324,6 +2328,12 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
               typeLine: card?.type ?? null,
               rulesText: card?.rules ?? null,
               promoTypes: item.promoTypes ?? card?.promoTypes ?? null,
+              borderColor: item.borderColor ?? null,
+              squareCorners: item.squareCorners ?? false,
+              serialNumber: item.serialNumber ?? null,
+              ...(item.contentWarning !== undefined
+                ? { contentWarning: item.contentWarning }
+                : {}),
             }),
             sourceElement,
           });

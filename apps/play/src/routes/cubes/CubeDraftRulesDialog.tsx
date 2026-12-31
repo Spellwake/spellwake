@@ -59,7 +59,7 @@ function RuleQuantityControl({
   return (
     <QuantityControl
       label={label}
-      treatment="joined"
+      size="sm"
       value={value}
       canDecrease={value > min || removeOnDecrease}
       canIncrease={value < max}

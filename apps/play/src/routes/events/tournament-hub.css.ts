@@ -1,5 +1,10 @@
 import { globalStyle, style } from "@vanilla-extract/css";
-import { controlTokens as t } from "@spellwake/ui/tokens";
+import {
+  controlTokens as t,
+  dividerBottom,
+  dividerTokens,
+  dividerTop,
+} from "@spellwake/ui/tokens";
 import * as builder from "../builder/builder.css";
 import * as messages from "../messages/messages.css";
 
@@ -21,7 +26,6 @@ const truncate = {
   textOverflow: "ellipsis",
   minWidth: 0,
 } as const;
-const hairline = "1px solid " + glass.divider;
 const glow = "0 2px 6px " + ink.inverse + ", 0 5px 20px " + glass.elevated;
 const number = { fontVariantNumeric: "tabular-nums" } as const;
 // The hub fills a viewport. Keep its reference type sizes across desktop
@@ -250,10 +254,20 @@ export const tool = style({
   "@media": { [narrow]: { fontSize: screen(type.xs) } },
 });
 globalStyle(tools + " button + button", {
-  borderLeft: hairline,
+  position: "relative",
   paddingLeft: "22PX",
   borderRadius: 0,
   "@media": { [narrow]: { paddingLeft: "10px" } },
+});
+globalStyle(tools + " button + button::before", {
+  content: '""',
+  position: "absolute",
+  top: "6px",
+  bottom: "6px",
+  left: 0,
+  width: "1px",
+  background: dividerTokens.cutY,
+  pointerEvents: "none",
 });
 // On small screens give the registered deck a row above Edit Deck and Prizes.
 globalStyle(tools + " > button:first-child:nth-last-child(3)", {
@@ -261,7 +275,12 @@ globalStyle(tools + " > button:first-child:nth-last-child(3)", {
 });
 globalStyle(tools + " > button:nth-child(2):nth-last-child(2)", {
   "@media": {
-    "(max-width: 460px)": { borderLeft: "none", paddingLeft: "4px" },
+    "(max-width: 460px)": { paddingLeft: "4px" },
+  },
+});
+globalStyle(tools + " > button:nth-child(2):nth-last-child(2)::before", {
+  "@media": {
+    "(max-width: 460px)": { display: "none" },
   },
 });
 export const box = style({
@@ -362,32 +381,34 @@ export const rows = style({
   scrollbarWidth: "thin",
   ...number,
 });
-const grid = style({
-  display: "grid",
-  gridTemplateColumns: "21PX minmax(0,1fr) 58PX",
-  alignItems: "center",
-  gap: "10PX",
-  padding: "6PX 5%",
-  borderBottom: hairline,
-  textAlign: "right",
-  selectors: {
-    '&[data-ties="true"]': {
-      gridTemplateColumns: "21PX minmax(0,1fr) 58PX 48PX",
+const grid = style([
+  dividerBottom,
+  {
+    display: "grid",
+    gridTemplateColumns: "21PX minmax(0,1fr) 58PX",
+    alignItems: "center",
+    gap: "10PX",
+    padding: "6PX 5%",
+    textAlign: "right",
+    selectors: {
+      '&[data-ties="true"]': {
+        gridTemplateColumns: "21PX minmax(0,1fr) 58PX 48PX",
+      },
     },
-  },
-  "@media": {
-    [narrow]: {
-      gridTemplateColumns: "14PX minmax(0,1fr) 45PX",
-      padding: "5PX 4%",
-      gap: "6PX",
-      selectors: {
-        '&[data-ties="true"]': {
-          gridTemplateColumns: "14PX minmax(0,1fr) 45PX 44PX",
+    "@media": {
+      [narrow]: {
+        gridTemplateColumns: "14PX minmax(0,1fr) 45PX",
+        padding: "5PX 4%",
+        gap: "6PX",
+        selectors: {
+          '&[data-ties="true"]': {
+            gridTemplateColumns: "14PX minmax(0,1fr) 45PX 44PX",
+          },
         },
       },
     },
   },
-});
+]);
 globalStyle(grid + " > :nth-child(-n+2)", { textAlign: "left" });
 export const columns = style([
   grid,
@@ -429,44 +450,50 @@ export const player = style({
   "@media": { [narrow]: { fontSize: screen(type.sm) } },
 });
 export const quiet = style({ fontSize: screen(type.xs), color: ink.muted });
-export const footer = style({
-  ...row,
-  ...number,
-  justifyContent: "space-between",
-  padding: "4PX 5%",
-  borderTop: hairline,
-  color: ink.secondary,
-  fontSize: screen(type.xs),
-  "@media": { [narrow]: { paddingInline: "4%" } },
-});
+export const footer = style([
+  dividerTop,
+  {
+    ...row,
+    ...number,
+    justifyContent: "space-between",
+    padding: "4PX 5%",
+    color: ink.secondary,
+    fontSize: screen(type.xs),
+    "@media": { [narrow]: { paddingInline: "4%" } },
+  },
+]);
 globalStyle(footer + " button", { color: ink.goldBright });
-export const roundNav = style({
-  ...row,
-  justifyContent: "space-between",
-  padding: "10px 4%",
-  borderBottom: hairline,
-});
+export const roundNav = style([
+  dividerBottom,
+  {
+    ...row,
+    justifyContent: "space-between",
+    padding: "10px 4%",
+  },
+]);
 export const steps = style({
   ...row,
   gap: "7px",
   marginLeft: "auto",
   fontSize: screen(type.sm),
 });
-const pairGrid = style({
-  display: "grid",
-  alignItems: "center",
-  gridTemplateColumns: "44PX minmax(0, 1fr) 24%",
-  gap: "4%",
-  borderBottom: hairline,
-  paddingInline: "5%",
-  "@media": {
-    [narrow]: {
-      gridTemplateColumns: "34PX minmax(0, 1fr) 25%",
-      gap: "3%",
-      paddingInline: "4%",
+const pairGrid = style([
+  dividerBottom,
+  {
+    display: "grid",
+    alignItems: "center",
+    gridTemplateColumns: "44PX minmax(0, 1fr) 24%",
+    gap: "4%",
+    paddingInline: "5%",
+    "@media": {
+      [narrow]: {
+        gridTemplateColumns: "34PX minmax(0, 1fr) 25%",
+        gap: "3%",
+        paddingInline: "4%",
+      },
     },
   },
-});
+]);
 globalStyle(pairGrid + " > :first-child", { textAlign: "center" });
 globalStyle(pairGrid + " > :last-child", { textAlign: "right" });
 export const pairColumns = style([pairGrid, quiet, { minHeight: "40PX" }]);
@@ -501,12 +528,14 @@ globalStyle(standing + '[data-self="true"],' + pairing + '[data-self="true"]', {
 export const prizeDialog = style({
   selectors: { '&[data-presentation="dialog"]': { transition: "none" } },
 });
-export const prize = style({
-  ...row,
-  paddingBlock: "12px",
-  gap: "18px",
-  borderBottom: hairline,
-});
+export const prize = style([
+  dividerBottom,
+  {
+    ...row,
+    paddingBlock: "12px",
+    gap: "18px",
+  },
+]);
 export const deckDialog = style({
   selectors: { '&[data-presentation="dialog"]': { width: "min(600PX,96vw)" } },
 });

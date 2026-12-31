@@ -69,6 +69,7 @@ import { useShellLayout } from "../../lib/display-scale";
 import { toArtCropUrl } from "../../data/scryfall-images";
 import { useSetShowcaseArt } from "../packs/pack-assets";
 import { CardPreviewStage } from "../cards/CardPreviewStage";
+import { useContentWarningBlurred } from "../cards/card-preview-policy";
 import { FilterPanel } from "../cards/FilterPanel";
 import * as cards from "../cards/cards.css";
 import { BuyOrderDialog, type BuyOrderTarget } from "./BuyOrderDialog";
@@ -763,9 +764,14 @@ export function ListingsPage({
     selected?.item.kind === "pack" ? (selected.item.setCode ?? null) : null,
     selected?.item.kind === "pack",
   );
+  const selectedCardBlurred = useContentWarningBlurred(
+    selected?.item.kind === "card" ? selected.item.name : "",
+  );
   const selectedArtUrl = selected
     ? selected.item.kind === "card"
-      ? toArtCropUrl(selected.item.artUrl ?? selected.item.faceUrl)
+      ? selectedCardBlurred
+        ? null
+        : toArtCropUrl(selected.item.artUrl ?? selected.item.faceUrl)
       : (selected.item.keyArtUrl ?? selectedPackShowcase.artUrl)
     : null;
 
@@ -776,6 +782,7 @@ export function ListingsPage({
           {selected.item.kind === "card" ? (
             <CardPreviewStage
               url={selected.item.faceUrl}
+              backUrl={selected.item.backUrl ?? null}
               name={selected.item.name}
               finish={selected.item.finish}
               setCode={selected.item.setCode}
@@ -783,6 +790,11 @@ export function ListingsPage({
               typeLine={selected.item.type}
               collectorNumber={selected.item.number}
               promoTypes={selected.item.promoTypes ?? null}
+              borderColor={selected.item.borderColor ?? null}
+              squareCorners={selected.item.squareCorners === true}
+              serialNumber={selected.item.serialNumber ?? null}
+              neonColor={selected.item.neonColor}
+              patternKind={selected.item.patternKind}
               showControls
               hideFinishTag
             />
@@ -999,7 +1011,7 @@ export function ListingsPage({
           <TextField
             type="search"
             label="Search market"
-            placeholder="Search cards, sealed products, sets…"
+            placeholder="Search cards and products…"
             value={query.search}
             onValueChange={(value) => update({ search: value })}
             hideLabel

@@ -5,6 +5,7 @@ import {
   buildDice3DAssembly,
   dieLanding,
 } from "./cosmetic-dice-3d";
+import { createDicePreview, type DicePreviewInput } from "./dice-preview";
 import { TabletopPropsRig } from "./tabletop-props";
 
 const sizes = [4, 6, 8, 10, 12, 20] as const;
@@ -97,5 +98,59 @@ test("the first roll or flip only reveals the piece that was requested", () => {
     rig.step(1 / 60);
     expect(anchor.children.map((group) => group.visible)).toEqual([!coin, coin]);
     rig.dispose();
+  }
+});
+
+test("cosmetics dice preview displays all seven resting pieces and rolls the clicked die", async () => {
+  const prevWindow = (globalThis as { window?: unknown }).window;
+  (globalThis as { window?: unknown }).window = {
+    matchMedia: () => ({ matches: false }),
+  };
+  try {
+    const hovered: Array<string | null> = [];
+    const input: DicePreviewInput = {
+      dragX: 0,
+      dragY: 0,
+      rollRequest: null,
+      hoverNdc: null,
+      onHoverChange: (piece) => hovered.push(piece),
+    };
+    const subject = await createDicePreview(ALL_COSMETIC_DICE_3D_SPECS[0]!, input);
+    const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 80);
+    subject.configureCamera!(camera, 420, 520);
+
+    // Seven dice meshes + seven contact shadows all live in the root group.
+    const pieceMeshes = subject.object.children.filter(
+      (child): child is THREE.Group => child instanceof THREE.Group,
+    );
+    expect(pieceMeshes).toHaveLength(7);
+
+    // Project the D6 center into NDC and click it: only D6 should move.
+    const d6 = pieceMeshes[4]!;
+    const d20 = pieceMeshes[0]!;
+    const d20StartQuat = d20.quaternion.clone();
+    const d6StartQuat = d6.quaternion.clone();
+    const projected = d6.position.clone().project(camera);
+
+    input.hoverNdc = { x: projected.x, y: projected.y };
+    subject.update!(0, { x: 0, y: 0, active: false }, 1 / 60);
+    expect(hovered[hovered.length - 1]).toBe("d6");
+
+    input.rollRequest = { seq: 1, ndcX: projected.x, ndcY: projected.y };
+    subject.update!(0, { x: 0, y: 0, active: false }, 1 / 60);
+    // Advance mid-flight: D6 lifts above its resting height while D20 stays still.
+    subject.update!(0.2, { x: 0, y: 0, active: false }, 0.2);
+    expect(d6.position.y).toBeGreaterThan(0.5);
+    expect(d20.quaternion.angleTo(d20StartQuat)).toBeLessThan(1e-6);
+
+    // Finish the roll: D6 settles back onto the floor with a new face orientation.
+    for (let i = 0; i < 40; i += 1) {
+      subject.update!(0.2 + i * 0.03, { x: 0, y: 0, active: false }, 0.03);
+    }
+    expect(d6.quaternion.angleTo(d6StartQuat)).toBeGreaterThan(0.1);
+    expect(d20.quaternion.angleTo(d20StartQuat)).toBeLessThan(1e-6);
+    subject.dispose();
+  } finally {
+    (globalThis as { window?: unknown }).window = prevWindow;
   }
 });

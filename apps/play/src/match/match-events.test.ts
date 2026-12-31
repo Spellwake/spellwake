@@ -313,4 +313,227 @@ describe("diffMatchFeedback (non-movement state cues only)", () => {
     expect(permanentImpactTier(land)).toBe("subtle");
     expect(permanentImpactTier(titan)).toBe("heavy");
   });
+
+  test("preserves lethal blocker targets and dead multi-blockers when next.confirmedCombat drops dead blockers", () => {
+    const dragon = makeCard("bf-dragon", "Shivan Dragon", {
+      owner: "seat-a",
+      power: "5",
+      toughness: "5",
+    });
+    const b1 = makeCard("bf-b1", "Goblin Guide", {
+      owner: "seat-b",
+      power: "2",
+      toughness: "2",
+    });
+    const b2 = makeCard("bf-b2", "Raging Goblin", {
+      owner: "seat-b",
+      power: "1",
+      toughness: "1",
+    });
+    const prev = diffMatchFeedback(
+      null,
+      makeSnapshot({
+        seq: 50,
+        battlefield: [dragon, b1, b2],
+        turn: {
+          number: "5",
+          activeSeatIds: ["seat-a"],
+          prioritySeatIds: ["seat-b"],
+          phase: "combat",
+          step: "declare-blockers",
+        },
+        combat: {
+          attackers: [{ attacker: "bf-dragon", defender: { kind: "seat", seatId: "seat-b" } }],
+          blockers: [
+            { blocker: "bf-b1", attackers: ["bf-dragon"] },
+            { blocker: "bf-b2", attackers: ["bf-dragon"] },
+          ],
+        },
+      }),
+    );
+
+    // Case A: Attacker survives, both blockers die (next.confirmedCombat omits blockers).
+    const bothDie = diffMatchFeedback(
+      prev.cursor,
+      makeSnapshot({
+        seq: 51,
+        battlefield: [{ ...dragon, damageMarked: "3" }],
+        turn: {
+          number: "5",
+          activeSeatIds: ["seat-a"],
+          prioritySeatIds: ["seat-a"],
+          phase: "combat",
+          step: "combat-damage",
+        },
+        combat: {
+          attackers: [{ attacker: "bf-dragon", defender: { kind: "seat", seatId: "seat-b" } }],
+          blockers: [],
+        },
+      }),
+    );
+    const strikeA = bothDie.events.find((e) => e.kind === "combat-strikes");
+    expect(strikeA?.kind).toBe("combat-strikes");
+    if (strikeA?.kind === "combat-strikes") {
+      expect(strikeA.strikes).toEqual([
+        { attacker: "bf-dragon", target: { card: "bf-b1" }, power: 5, blocked: true },
+      ]);
+      expect(strikeA.blockerCounterStrikes).toEqual([
+        { from: "bf-b1", to: "bf-dragon", power: 2 },
+        { from: "bf-b2", to: "bf-dragon", power: 1 },
+      ]);
+    }
+
+    // Case B: Attacker + b1 survive, b2 dies (next.confirmedCombat drops b2).
+    const oneDies = diffMatchFeedback(
+      prev.cursor,
+      makeSnapshot({
+        seq: 51,
+        battlefield: [
+          { ...dragon, damageMarked: "3" },
+          { ...b1, damageMarked: "1" },
+        ],
+        turn: {
+          number: "5",
+          activeSeatIds: ["seat-a"],
+          prioritySeatIds: ["seat-a"],
+          phase: "combat",
+          step: "combat-damage",
+        },
+        combat: {
+          attackers: [{ attacker: "bf-dragon", defender: { kind: "seat", seatId: "seat-b" } }],
+          blockers: [{ blocker: "bf-b1", attackers: ["bf-dragon"] }],
+        },
+      }),
+    );
+    const strikeB = oneDies.events.find((e) => e.kind === "combat-strikes");
+    expect(strikeB?.kind).toBe("combat-strikes");
+    if (strikeB?.kind === "combat-strikes") {
+      expect(strikeB.blockerCounterStrikes).toEqual([
+        { from: "bf-b1", to: "bf-dragon", power: 2 },
+        { from: "bf-b2", to: "bf-dragon", power: 1 },
+      ]);
+    }
+  });
+
+  test("does not double-translate current-snapshot combat handles across A<->B handle swaps", () => {
+    const prevA = makeCard("h-a", "Big Attacker", { owner: "seat-a", power: "4", toughness: "4" });
+    const prevB = makeCard("h-b", "Small Blocker", { owner: "seat-b", power: "1", toughness: "4" });
+    const prev = diffMatchFeedback(
+      null,
+      makeSnapshot({
+        seq: 60,
+        battlefield: [prevA, prevB],
+        turn: {
+          number: "6",
+          activeSeatIds: ["seat-a"],
+          prioritySeatIds: ["seat-b"],
+          phase: "combat",
+          step: "declare-blockers",
+        },
+      }),
+    );
+
+    // Suppose prev had no confirmedCombat yet and next swaps h-a <-> h-b so the
+    // 4-power attacker now has handle "h-b" and the 1-power blocker has "h-a".
+    const nextSnapshot = makeSnapshot({
+      seq: 61,
+      battlefield: [
+        makeCard("h-b", "Big Attacker", { owner: "seat-a", power: "4", toughness: "4" }),
+        makeCard("h-a", "Small Blocker", { owner: "seat-b", power: "1", toughness: "4" }),
+      ],
+      turn: {
+        number: "6",
+        activeSeatIds: ["seat-a"],
+        prioritySeatIds: ["seat-a"],
+        phase: "combat",
+        step: "combat-damage",
+      },
+      combat: {
+        attackers: [{ attacker: "h-b", defender: { kind: "seat", seatId: "seat-b" } }],
+        blockers: [{ blocker: "h-a", attackers: ["h-b"] }],
+      },
+    });
+    nextSnapshot.movements = {
+      fromEventSequence: "60",
+      toEventSequence: "61",
+      continuityMode: "forward",
+      events: [],
+      handleContinuity: [
+        { previousHandle: "h-a", currentHandle: "h-b" },
+        { previousHandle: "h-b", currentHandle: "h-a" },
+      ],
+    };
+
+    const next = diffMatchFeedback(prev.cursor, nextSnapshot);
+    const strike = next.events.find((e) => e.kind === "combat-strikes");
+    expect(strike?.kind).toBe("combat-strikes");
+    if (strike?.kind === "combat-strikes") {
+      expect(strike.strikes).toEqual([
+        { attacker: "h-b", target: { card: "h-a" }, power: 4, blocked: true },
+      ]);
+      expect(strike.blockerCounterStrikes).toEqual([
+        { from: "h-a", to: "h-b", power: 1 },
+      ]);
+    }
+  });
+
+  test("preserves newly confirmed blockers introduced on the combat-damage snapshot", () => {
+    const dragon = makeCard("bf-dragon", "Shivan Dragon", {
+      owner: "seat-a",
+      power: "5",
+      toughness: "5",
+    });
+    const wall = makeCard("bf-wall", "Wall of Stone", {
+      owner: "seat-b",
+      power: "0",
+      toughness: "8",
+    });
+    const prev = diffMatchFeedback(
+      null,
+      makeSnapshot({
+        seq: 70,
+        battlefield: [dragon, wall],
+        turn: {
+          number: "7",
+          activeSeatIds: ["seat-a"],
+          prioritySeatIds: ["seat-b"],
+          phase: "combat",
+          step: "declare-attackers",
+        },
+        combat: {
+          attackers: [{ attacker: "bf-dragon", defender: { kind: "seat", seatId: "seat-b" } }],
+        },
+      }),
+    );
+
+    const next = diffMatchFeedback(
+      prev.cursor,
+      makeSnapshot({
+        seq: 71,
+        battlefield: [dragon, { ...wall, damageMarked: "5" }],
+        turn: {
+          number: "7",
+          activeSeatIds: ["seat-a"],
+          prioritySeatIds: ["seat-a"],
+          phase: "combat",
+          step: "combat-damage",
+        },
+        combat: {
+          attackers: [{ attacker: "bf-dragon", defender: { kind: "seat", seatId: "seat-b" } }],
+          blockers: [{ blocker: "bf-wall", attackers: ["bf-dragon"] }],
+        },
+      }),
+    );
+
+    const strike = next.events.find((e) => e.kind === "combat-strikes");
+    expect(strike?.kind).toBe("combat-strikes");
+    if (strike?.kind === "combat-strikes") {
+      expect(strike.strikes).toEqual([
+        { attacker: "bf-dragon", target: { card: "bf-wall" }, power: 5, blocked: true },
+      ]);
+      expect(strike.blockerCounterStrikes).toEqual([
+        { from: "bf-wall", to: "bf-dragon", power: 1 },
+      ]);
+    }
+  });
 });

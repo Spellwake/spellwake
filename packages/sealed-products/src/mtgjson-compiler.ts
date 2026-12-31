@@ -456,9 +456,12 @@ export function classifyMtgjsonProductLine(
     return "sealed_case";
   }
 
-  // 2. Secret Lair Commander Decks are full 100-card Commander precons; all other Secret Lairs
-  //    (including Secret Lair Bundles, Festival in a Box, and Drop Decks) stay on secret_lair.
+  // 2. Secret Lair Commander Decks are full 100-card Commander precons; Festival in a Box
+  //    is a collector box set; all other Secret Lairs stay on secret_lair.
   if (sub.includes("secret_lair") || title.includes("secret lair")) {
+    if (title.includes("festival in a box")) {
+      return "box_set";
+    }
     if (sub.includes("commander") || title.includes("commander deck")) {
       return "commander_deck";
     }
@@ -468,6 +471,9 @@ export function classifyMtgjsonProductLine(
   // 3. Individual packs that happen to contain "box", "bundle", or "prerelease" in their name
   if (title.includes("booster battle pack")) {
     return "starter_kit";
+  }
+  if (title.includes("compleat edition booster")) {
+    return "collector_booster";
   }
   if (
     title.includes("3-booster") ||
@@ -490,6 +496,7 @@ export function classifyMtgjsonProductLine(
   }
   if (
     title.includes("land pack") ||
+    title.includes("play pack") ||
     title.includes("prerelease booster") ||
     title.includes("bundle booster") ||
     title.includes("booster kit")
@@ -557,20 +564,25 @@ export function classifyMtgjsonProductLine(
   }
 
   // 6. Multiplayer / board-game / Draft Night boxes (must precede deck & anthology)
+  const isSingleThemeDeck =
+    title.includes("theme deck") &&
+    !title.includes("set of") &&
+    !title.includes("box set");
   if (
-    cat === "multiplayer" ||
-    sub.includes("planechase") ||
-    sub.includes("archenemy") ||
-    sub.includes("explorers") ||
-    sub.includes("game_night") ||
-    title.includes("beginner box") ||
-    title.includes("game night") ||
-    title.includes("planechase") ||
-    title.includes("archenemy") ||
-    title.includes("draft night") ||
-    title.includes("clue edition") ||
-    title.includes("explorers of ixalan") ||
-    title.includes("battle royale")
+    !isSingleThemeDeck &&
+    (cat === "multiplayer" ||
+      sub.includes("planechase") ||
+      sub.includes("archenemy") ||
+      sub.includes("explorers") ||
+      sub.includes("game_night") ||
+      title.includes("beginner box") ||
+      title.includes("game night") ||
+      title.includes("planechase") ||
+      title.includes("archenemy") ||
+      title.includes("draft night") ||
+      title.includes("clue edition") ||
+      title.includes("explorers of ixalan") ||
+      title.includes("battle royale"))
   ) {
     return "multiplayer_box";
   }
@@ -612,6 +624,7 @@ export function classifyMtgjsonProductLine(
   if (
     title.includes("deck builder's toolkit") ||
     title.includes("deck builders toolkit") ||
+    title.includes("deck builder box") ||
     title.includes("toolkit")
   ) {
     return "bundle";

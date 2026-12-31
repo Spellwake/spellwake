@@ -177,6 +177,7 @@ export function PlayDialog({
               treatment="compact-form"
               className={s.secondary}
               disabled={isStarting}
+              data-ui-sound="menu"
               onClick={onCreateTable}
             >
               <Plus className={s.plus} aria-hidden="true" />

@@ -8,8 +8,10 @@ import { drainUploads, hasPendingPrograms, preparePrograms, prepareSurfaces } fr
 import {
   edgeClearance,
   recoilPose,
+  strikeContactSeconds,
   strikePose,
   strikeSchedule,
+  strikeTotalSeconds,
   thumpOffset,
   type StrikeProfile,
 } from "./combat-motion";
@@ -242,8 +244,6 @@ export type LiveSceneCard = {
   key: string;
   /** Viewer-safe presentation VisualCardId from MovementReconciler (survives handle rotations). */
   visualId?: string | undefined;
-  /** Presentation-only continuity for known faces when a view rotates handles. */
-  visualIdentity?: string | undefined;
   /** Last painted bounds of a resolving spell or a land released over the table. */
   arrival?: { x: number; y: number; width?: number } | undefined;
   kind: "card" | "back" | "library" | "graveyard" | "exile";
@@ -480,6 +480,11 @@ export type ProjectedCardRect = {
   height: number;
   centerX: number;
   centerY: number;
+  /** Projected printed bottom-right P/T anchor in stage CSS pixels. */
+  brX?: number | undefined;
+  brY?: number | undefined;
+  /** Screen-space card bottom-edge rotation in degrees (0° upright, +90° tapped CW). */
+  angleDeg?: number | undefined;
 };
 
 /** Options for synchronous on-demand screenshot capture (for bots or QA). */
@@ -601,6 +606,8 @@ export type LiveMatchSceneHandle = {
   setOpeningHandDrag(drag: LivePhysicalOpeningHandDrag | null): void;
   /** Update hovered card inside the physical 3D decision tray without rebuilding the scene. */
   setDecisionHover(key: string | null): void;
+  /** Update keyboard-focused card inside the physical 3D decision tray without rebuilding the scene. */
+  setDecisionFocus(key: string | null): void;
   /** Update dragged card pose inside the physical 3D decision tray without rebuilding the scene. */
   setDecisionDrag(drag: LivePhysicalDecisionDrag | null): void;
   /** Returns true when a live 3D card actor currently exists for `key` (tabletop, pile, casting, or stack). */
@@ -971,20 +978,74 @@ function cardHalfExtent(actor: CardActor, dirX: number, dirZ: number): number {
 /**
  * Advance a combat strike's local timeline while capping per-frame jumps to
  * 100ms so software-rendered or hitched frames still show contact and return.
+ * When a single step would jump straight past the contact instant, clamp once
+ * onto contact so the collision pose and impact always render before departure.
  */
 function advanceStrikeSeconds(
   strike: NonNullable<CardActor["strike"]>,
   now: number,
 ): number {
+  if (strike.waitForStrike && !strike.waitForStrike.abandoned) {
+    const dep = strike.waitForStrike;
+    if ((dep.elapsed ?? 0) < strikeTotalSeconds(dep.profile)) {
+      return 0;
+    }
+  }
   if (now <= strike.start) return 0;
   const rawDelta =
     strike.lastNow === undefined
       ? (now - strike.start) * 0.001
       : Math.max(0, (now - strike.lastNow) * 0.001);
   strike.lastNow = now;
-  const next = (strike.elapsed ?? 0) + Math.min(rawDelta, 0.1) / strike.speed;
+  const prev = strike.elapsed ?? 0;
+  const contact = strikeContactSeconds(strike.profile);
+  let next = prev + Math.min(rawDelta, 0.1) / strike.speed;
+  if (prev < contact && next > contact) {
+    next = contact;
+  }
   strike.elapsed = next;
   return next;
+}
+
+/**
+ * Advance a defender's recoil timeline on the same hitch-capped clock as
+ * strikes, waiting until the triggering strike has visually passed hit-stop.
+ */
+function advanceRecoilSeconds(
+  recoil: NonNullable<CardActor["recoil"]>,
+  now: number,
+): number {
+  if (recoil.afterStrike && !recoil.afterStrike.abandoned) {
+    const dep = recoil.afterStrike;
+    const releaseAt = strikeContactSeconds(dep.profile) + dep.profile.hitstop;
+    if ((dep.elapsed ?? 0) < releaseAt) {
+      return 0;
+    }
+  }
+  if (now <= recoil.start) return 0;
+  const rawDelta =
+    recoil.lastNow === undefined
+      ? (now - recoil.start) * 0.001
+      : Math.max(0, (now - recoil.lastNow) * 0.001);
+  recoil.lastNow = now;
+  const next = (recoil.elapsed ?? 0) + Math.min(rawDelta, 0.1) / recoil.speed;
+  recoil.elapsed = next;
+  return next;
+}
+
+/**
+ * Mark any active strike/recoil on an actor as abandoned before clearing it so
+ * dependent counter-strikes, recoils, and pending impacts never stall.
+ */
+function abandonCombatMotion(actor: CardActor): void {
+  if (actor.strike) {
+    actor.strike.abandoned = true;
+    actor.strike = undefined;
+  }
+  if (actor.recoil) {
+    actor.recoil.abandoned = true;
+    actor.recoil = undefined;
+  }
 }
 
 /**
@@ -1068,11 +1129,21 @@ type CardActor = {
   emergeDelaySec?: number | undefined;
   /** Display index inside an expanded physical pile fan, if this actor belongs to one. */
   pileIndex?: number | undefined;
+  /** Captured origin pile key when this actor entered the decision tray. */
+  decisionOriginKey?: string | null | undefined;
   /** Live combat strike. Times in ms on the frame clock; lengths in world units. */
   strike?: {
     start: number;
     /** Frame-clock ms of the hit-stop contact. */
     contactAt?: number | undefined;
+    /** Optional prerequisite strike that must settle before this counter-strike launches. */
+    waitForStrike?: NonNullable<CardActor["strike"]> | undefined;
+    /** True if this strike was cancelled (e.g. inspection/disposal) so dependents unblock. */
+    abandoned?: boolean | undefined;
+    /** True once this strike's pending impact has been emitted. */
+    impactFired?: boolean | undefined;
+    /** True if this strike queued a pending impact that must emit before departure. */
+    hasImpact?: boolean | undefined;
     elapsed?: number | undefined;
     lastNow?: number | undefined;
     speed: number;
@@ -1086,6 +1157,11 @@ type CardActor = {
   /** Defender reaction released after the attacker's hit-stop. */
   recoil?: {
     start: number;
+    /** Optional triggering strike whose hit-stop must visually finish before recoil starts. */
+    afterStrike?: NonNullable<CardActor["strike"]> | undefined;
+    abandoned?: boolean | undefined;
+    elapsed?: number | undefined;
+    lastNow?: number | undefined;
     speed: number;
     profile: StrikeProfile;
     dirX: number;
@@ -1238,25 +1314,47 @@ export function mountLiveMatchScene(
   });
   const foregroundGroup = spaceRig.foreground;
 
-  // Reusable camera-attached dimming scrim rendered strictly behind Foreground
-  // inspection actors and in front of hand/battlefield so inspected 3D cards stay
-  // crisply lit without any DOM backdrop darkening the WebGL canvas.
+  // Reusable camera-attached radial-vignette scrim rendered strictly behind
+  // Foreground inspection & decision actors and in front of hand/battlefield so
+  // lifted 3D cards stay crisply lit with a rich darkened backdrop behind them.
   const inspectScrimGeo = ownGeo(new THREE.PlaneGeometry(16, 12));
   const inspectScrimMat = ownMat(
-    new THREE.MeshBasicMaterial({
-      color: 0x050609,
+    new THREE.ShaderMaterial({
       transparent: true,
-      opacity: 0,
       depthWrite: false,
+      uniforms: {
+        uOpacity: { value: 0 },
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform float uOpacity;
+        varying vec2 vUv;
+        void main() {
+          vec2 d = (vUv - 0.5) * 2.0;
+          float radial = clamp(dot(d, d) * 0.42, 0.0, 1.0);
+          float alpha = clamp(uOpacity * (0.86 + radial * 0.36), 0.0, 0.88);
+          vec3 col = mix(vec3(0.031, 0.039, 0.059), vec3(0.012, 0.015, 0.024), radial);
+          gl_FragColor = vec4(col, alpha);
+        }
+      `,
     }),
   );
   const inspectScrimMesh = new THREE.Mesh(inspectScrimGeo, inspectScrimMat);
   inspectScrimMesh.name = "spellwake-inspect-scrim";
-  inspectScrimMesh.position.set(0, 0, -INSPECT_SCRIM_DEPTH);
-  inspectScrimMesh.renderOrder = 1;
+  // Mount in foregroundGroup (Pass 2 / CardLayers) at camera depth -INSPECT_SCRIM_DEPTH
+  // so it dims BOTH the Pass-1 battlefield AND Pass-2 hand cards + hand rims while
+  // staying strictly behind foreground inspect/decision/stack/pile actors.
+  inspectScrimMesh.position.set(0, 0, FOREGROUND_DEPTH - INSPECT_SCRIM_DEPTH);
+  inspectScrimMesh.renderOrder = 10;
   inspectScrimMesh.frustumCulled = false;
   inspectScrimMesh.visible = false;
-  camera.add(inspectScrimMesh);
+  foregroundGroup.add(inspectScrimMesh);
   let inspectScrimOpacity = 0;
   let activeInspection: LivePhysicalInspectionState | null = null;
   let activePile: LivePhysicalPileState | null = null;
@@ -1281,6 +1379,24 @@ export function mountLiveMatchScene(
   let castingVisualId: string | null = null;
   let castingFaceUrl: string | undefined = undefined;
   let castingFallbackName: string | undefined = undefined;
+  type PendingCastingHandoff = {
+    actor: CardActor;
+    key: string;
+    visualId: string | null;
+    submittedFromKey: string | null;
+    originPileKey: string | null;
+    remainingUpdates: number;
+    expiresAtMs: number;
+  };
+  let pendingCastingHandoff: PendingCastingHandoff | null = null;
+  type PendingHandHandoff = {
+    actor: CardActor;
+    key: string;
+    visualId: string | null;
+    remainingUpdates: number;
+    expiresAtMs: number;
+  };
+  const pendingHandHandoffs = new Map<string, PendingHandHandoff>();
   let activeStack: LivePhysicalStackState | null = null;
   let activeStackHoverHandle: string | null = null;
   let activeStackScrollOffset = 0;
@@ -1316,6 +1432,11 @@ export function mountLiveMatchScene(
   };
   const pendingArrivalsByKey = new Map<string, PendingAuthoritativeArrival>();
   const pendingArrivalsByVisual = new Map<string, PendingAuthoritativeArrival>();
+  const pendingAnonymousHandArrivals = new Map<string, PendingAuthoritativeArrival[]>();
+  const deferredAnonymousHandDepartures: Array<{
+    seatId: string;
+    launch: (waitForTravelId?: string) => boolean;
+  }> = [];
   type PlannedBattlefieldDeparture = {
     destination: LiveMovementEndpoint;
     flipFaceDown: boolean;
@@ -1351,6 +1472,8 @@ export function mountLiveMatchScene(
     batchId: string;
     category: string;
     visualId: string;
+    pickupEmitted: boolean;
+    waitForTravelId?: string | undefined;
     leftEmitted: boolean;
     impactEmitted: boolean;
     lastTravelQuarter: number;
@@ -1378,10 +1501,94 @@ export function mountLiveMatchScene(
 
   let activeDecisionTray: LivePhysicalDecisionTrayState | null = null;
   let activeDecisionHoverKey: string | null = null;
+  let activeDecisionFocusKey: string | null = null;
   let activeDecisionDrag: LivePhysicalDecisionDrag | null = null;
   const decisionActors = new Map<string, CardActor>();
   const decisionCardsByKey = new Map<string, LivePhysicalDecisionCard>();
   let decisionAnimateRims = false;
+  type DecisionZoneBackdropPanel = {
+    group: THREE.Group;
+    fill: THREE.Mesh<THREE.ShapeGeometry, THREE.MeshBasicMaterial>;
+    border: THREE.LineLoop<THREE.BufferGeometry, THREE.LineBasicMaterial>;
+    width: number;
+    height: number;
+    radius: number;
+  };
+  const decisionZonePanels = new Map<string, DecisionZoneBackdropPanel>();
+  function disposeDecisionZonePanel(panel: DecisionZoneBackdropPanel): void {
+    panel.group.parent?.remove(panel.group);
+    ownedGeometries.delete(panel.fill.geometry);
+    ownedMaterials.delete(panel.fill.material);
+    ownedGeometries.delete(panel.border.geometry);
+    ownedMaterials.delete(panel.border.material);
+    panel.fill.geometry.dispose();
+    panel.fill.material.dispose();
+    panel.border.geometry.dispose();
+    panel.border.material.dispose();
+  }
+  function createRoundedRectShape(width: number, height: number, radius: number): THREE.Shape {
+    const hw = width * 0.5;
+    const hh = height * 0.5;
+    const r = Math.min(radius, hw * 0.45, hh * 0.45);
+    const shape = new THREE.Shape();
+    shape.moveTo(-hw + r, -hh);
+    shape.lineTo(hw - r, -hh);
+    shape.quadraticCurveTo(hw, -hh, hw, -hh + r);
+    shape.lineTo(hw, hh - r);
+    shape.quadraticCurveTo(hw, hh, hw - r, hh);
+    shape.lineTo(-hw + r, hh);
+    shape.quadraticCurveTo(-hw, hh, -hw, hh - r);
+    shape.lineTo(-hw, -hh + r);
+    shape.quadraticCurveTo(-hw, -hh, -hw + r, -hh);
+    return shape;
+  }
+  function buildDecisionZonePanel(
+    width: number,
+    height: number,
+    radius: number,
+  ): DecisionZoneBackdropPanel {
+    const shape = createRoundedRectShape(width, height, radius);
+    const fillGeo = ownGeo(new THREE.ShapeGeometry(shape, 10));
+    const fillMat = ownMat(
+      new THREE.MeshBasicMaterial({
+        color: 0x0c1018,
+        transparent: true,
+        opacity: 0.56,
+        depthWrite: false,
+        toneMapped: false,
+      }),
+    );
+    const fill = new THREE.Mesh(fillGeo, fillMat);
+    fill.renderOrder = 11;
+    const pts = shape.getPoints(10);
+    const borderGeo = ownGeo(
+      new THREE.BufferGeometry().setFromPoints(
+        pts.map((p) => new THREE.Vector3(p.x, p.y, 0.001)),
+      ),
+    );
+    const borderMat = ownMat(
+      new THREE.LineBasicMaterial({
+        color: 0xd4c39e,
+        transparent: true,
+        opacity: 0.24,
+        depthWrite: false,
+        toneMapped: false,
+      }),
+    );
+    const border = new THREE.LineLoop(borderGeo, borderMat);
+    border.renderOrder = 12;
+    const group = new THREE.Group();
+    group.name = "spellwake-decision-zone-backdrop";
+    group.add(fill, border);
+    foregroundGroup.add(group);
+    return { group, fill, border, width, height, radius };
+  }
+  function clearDecisionZonePanels(): void {
+    for (const panel of decisionZonePanels.values()) {
+      disposeDecisionZonePanel(panel);
+    }
+    decisionZonePanels.clear();
+  }
 
   let prevDeclaredAttackers = new Set<string>();
   let prevDeclaredBlockers = new Map<string, string>();
@@ -1496,11 +1703,21 @@ export function mountLiveMatchScene(
   let playmatCosmeticVersion = 0;
 
   const cardShape = createCardSilhouette();
+  const squareCardShape = createCardSilhouette(CARD_WIDTH, CARD_HEIGHT, 0.012);
   const faceGeo = ownGeo(
     createMappedFaceGeometry(cardShape, CARD_WIDTH, CARD_HEIGHT, 6),
   );
+  const squareFaceGeo = ownGeo(
+    createMappedFaceGeometry(squareCardShape, CARD_WIDTH, CARD_HEIGHT, 2),
+  );
   const bareBackGeo = ownGeo(
     faceGeo
+      .clone()
+      .rotateY(Math.PI)
+      .translate(0, 0, -0.0096 * CARD_THICKNESS_SCALE),
+  );
+  const squareBareBackGeo = ownGeo(
+    squareFaceGeo
       .clone()
       .rotateY(Math.PI)
       .translate(0, 0, -0.0096 * CARD_THICKNESS_SCALE),
@@ -1522,7 +1739,38 @@ export function mountLiveMatchScene(
   ownGeo(sleeveGeos.frontFilm);
   const deckBandGeo = ownGeo(createDeckStackBandGeometry(5));
   const rimGeo = ownGeo(createRimGeometry(0.056, 6));
+  const decisionRimGeo = ownGeo(createRimGeometry(0.044, 6));
   const sourceRimGeo = ownGeo(createLightGeometry(6));
+  const decisionSelectedRimMat = ownMat(
+    new THREE.MeshBasicMaterial({
+      color: 0xf2deb0,
+      depthWrite: false,
+      transparent: true,
+      opacity: 0.98,
+      side: THREE.DoubleSide,
+      toneMapped: false,
+    }),
+  );
+  const decisionHoverRimMat = ownMat(
+    new THREE.MeshBasicMaterial({
+      color: 0xe7cf9f,
+      depthWrite: false,
+      transparent: true,
+      opacity: 0.56,
+      side: THREE.DoubleSide,
+      toneMapped: false,
+    }),
+  );
+  const decisionFocusRimMat = ownMat(
+    new THREE.MeshBasicMaterial({
+      color: 0x7cc4ff,
+      depthWrite: false,
+      transparent: true,
+      opacity: 0.94,
+      side: THREE.DoubleSide,
+      toneMapped: false,
+    }),
+  );
   const sharedRimMaterials = Object.fromEntries(
     (Object.entries(RIM_COLORS) as Array<[LiveCardRim, number]>).map(
       ([rimKey, hex]) => [
@@ -1585,9 +1833,10 @@ export function mountLiveMatchScene(
   const pendingImpulses: { delay: number; strength: number; duration: number }[] = [];
   // Directional camera thumps keyed to strike contact (frame-clock ms).
   const thumps: { start: number; strength: number; dirX: number; dirZ: number }[] = [];
-  // Strike contacts waiting for their frame (frame-clock ms).
+  // Strike contacts waiting for their frame (shared hitch-capped strike clock).
   const pendingImpacts: {
     at: number;
+    strikeRef?: NonNullable<CardActor["strike"]> | undefined;
     seam: ImpactSeam;
     thump: number;
     visualId?: string | undefined;
@@ -2400,10 +2649,13 @@ export function mountLiveMatchScene(
       actors.get(actor.key) === actor ||
       pileActors.get(actor.key) === actor ||
       castingActor === actor ||
+      pendingCastingHandoff?.actor === actor ||
+      Array.from(pendingHandHandoffs.values()).some((e) => e.actor === actor) ||
       stackActors.get(actor.key) === actor ||
       openingActors.get(actor.key) === actor ||
       decisionActors.get(actor.key) === actor ||
-      Array.from(transientTravelActors.values()).some((e) => e.actor === actor)
+      Array.from(transientTravelActors.values()).some((e) => e.actor === actor) ||
+      Array.from(collapsingPileActors.values()).some((e) => e.actor === actor)
     );
   }
 
@@ -2421,6 +2673,8 @@ export function mountLiveMatchScene(
     for (const actor of actors.values()) collect(actor);
     for (const actor of pileActors.values()) collect(actor);
     if (castingActor) collect(castingActor);
+    if (pendingCastingHandoff) collect(pendingCastingHandoff.actor);
+    for (const entry of pendingHandHandoffs.values()) collect(entry.actor);
     for (const actor of stackActors.values()) collect(actor);
     for (const actor of openingActors.values()) collect(actor);
     for (const actor of decisionActors.values()) collect(actor);
@@ -2551,10 +2805,22 @@ export function mountLiveMatchScene(
     return promise;
   }
 
+  function syncActorRenderOrders(actor: CardActor): void {
+    const fg = actor.currentSpace === "foreground";
+    actor.rimMesh.renderOrder = fg ? 13 : 1;
+    if (actor.frontFilmLayer) {
+      actor.frontFilmLayer.renderOrder = fg ? 14 : 2;
+    }
+    if (actor.faceDownOverlayMesh) {
+      actor.faceDownOverlayMesh.renderOrder = fg ? 15 : 3;
+    }
+  }
+
   function syncActorShadows(actor: CardActor): void {
     const onTable = actor.currentSpace === "world";
     actor.shadowMesh.castShadow = onTable;
     actor.shadowMesh.receiveShadow = onTable;
+    syncActorRenderOrders(actor);
   }
 
   function clearCastingState(): void {
@@ -2655,6 +2921,9 @@ export function mountLiveMatchScene(
     actor.faceMaterial.map = null;
     actor.faceMaterial.color.setHex(0xd8d0be);
     actor.faceMaterial.needsUpdate = true;
+    if (actor.faceMesh.geometry === squareFaceGeo) {
+      actor.faceMesh.geometry = faceGeo;
+    }
     actor.faceMesh.visible = true;
     actor.faceSourceKey = "";
     actor.rimMesh.visible = false;
@@ -2665,6 +2934,7 @@ export function mountLiveMatchScene(
     actor.key = "";
     actor.visualId = undefined;
     actor.stackSourceHandle = undefined;
+    actor.decisionOriginKey = undefined;
     actor.motionMode = "normal";
     actor.travelLifecycle = undefined;
     actor.tappingReason = undefined;
@@ -2679,8 +2949,7 @@ export function mountLiveMatchScene(
     actor.lastRotateDeg = null;
     actor.emergeDelaySec = undefined;
     actor.pileIndex = undefined;
-    actor.strike = undefined;
-    actor.recoil = undefined;
+    abandonCombatMotion(actor);
     actor.targetPosition.set(0, 0, 0);
     actor.posVel.set(0, 0, 0);
     actor.targetQuaternion.identity();
@@ -2697,6 +2966,7 @@ export function mountLiveMatchScene(
   }
 
   function permanentlyDisposeActor(actor: CardActor): void {
+    abandonCombatMotion(actor);
     actor.group.removeFromParent();
     if (actor.stackMesh) {
       actor.stackMesh.removeFromParent();
@@ -2872,7 +3142,7 @@ export function mountLiveMatchScene(
         sleeveFrontMat,
       );
       if (activeWornSleeve) {
-        frontFilmMesh.renderOrder = 3;
+        frontFilmMesh.renderOrder = 2;
       }
       layers.push(frontFilmMesh);
       frontFilmLayer = frontFilmMesh;
@@ -2881,7 +3151,7 @@ export function mountLiveMatchScene(
     const rimMesh = new THREE.Mesh(rimGeo, sharedRimMaterials.playable);
     rimMesh.position.z = -0.022 * CARD_THICKNESS_SCALE;
     rimMesh.visible = false;
-    rimMesh.renderOrder = 2;
+    rimMesh.renderOrder = 1;
     group.add(rimMesh);
     const sourceGlow = new THREE.Mesh(sourceRimGeo, commandGlow);
     sourceGlow.position.z = rimMesh.position.z;
@@ -3187,7 +3457,9 @@ export function mountLiveMatchScene(
       a.originalFrame === b.originalFrame &&
       a.neonColor === b.neonColor &&
       a.patternKind === b.patternKind &&
-      a.borderColor === b.borderColor
+      a.borderColor === b.borderColor &&
+      a.squareCorners === b.squareCorners &&
+      a.serialNumber === b.serialNumber
     );
   }
 
@@ -3344,6 +3616,20 @@ export function mountLiveMatchScene(
     return true;
   }
 
+  function sameDecisionTrayBounds(
+    a: LivePhysicalDecisionTrayState["bounds"],
+    b: LivePhysicalDecisionTrayState["bounds"],
+  ): boolean {
+    if (a === b) return true;
+    if (!a || !b) return false;
+    return (
+      Math.abs(a.left - b.left) < 0.5 &&
+      Math.abs(a.top - b.top) < 0.5 &&
+      Math.abs(a.width - b.width) < 0.5 &&
+      Math.abs(a.height - b.height) < 0.5
+    );
+  }
+
   function sameDecisionTrayState(
     a: LivePhysicalDecisionTrayState | null | undefined,
     b: LivePhysicalDecisionTrayState | null | undefined,
@@ -3355,7 +3641,10 @@ export function mountLiveMatchScene(
       a.peeking !== b.peeking ||
       a.originPileKey !== b.originPileKey ||
       a.hoveredKey !== b.hoveredKey ||
-      a.draggedCard !== b.draggedCard
+      a.focusedKey !== b.focusedKey ||
+      a.selectedZoneId !== b.selectedZoneId ||
+      a.draggedCard !== b.draggedCard ||
+      !sameDecisionTrayBounds(a.bounds, b.bounds)
     ) {
       return false;
     }
@@ -3405,6 +3694,26 @@ export function mountLiveMatchScene(
     return new Set(card.hoverPaySources);
   }
 
+  function syncActorFaceGeometry(actor: CardActor, squareCorners: boolean): void {
+    const desiredFaceGeo = squareCorners ? squareFaceGeo : faceGeo;
+    if (
+      (actor.faceMesh.geometry === faceGeo || actor.faceMesh.geometry === squareFaceGeo) &&
+      actor.faceMesh.geometry !== desiredFaceGeo
+    ) {
+      actor.faceMesh.geometry = desiredFaceGeo;
+    }
+    if (actor.backFaceMesh) {
+      const desiredBackGeo = squareCorners ? squareBareBackGeo : bareBackGeo;
+      if (
+        (actor.backFaceMesh.geometry === bareBackGeo ||
+          actor.backFaceMesh.geometry === squareBareBackGeo) &&
+        actor.backFaceMesh.geometry !== desiredBackGeo
+      ) {
+        actor.backFaceMesh.geometry = desiredBackGeo;
+      }
+    }
+  }
+
   function buildFaceSourceKey(
     card: LiveSceneCard,
     faceDown: boolean,
@@ -3431,6 +3740,8 @@ export function mountLiveMatchScene(
         card.print?.neonColor,
         card.print?.patternKind,
         card.print?.borderColor,
+        card.print?.squareCorners ? "sq" : "",
+        card.print?.serialNumber ?? "",
       ].join("|"),
       url,
     };
@@ -3561,7 +3872,10 @@ export function mountLiveMatchScene(
         card.print?.neonColor,
         card.print?.patternKind,
         card.print?.borderColor,
+        card.print?.squareCorners ? "sq" : "",
+        card.print?.serialNumber ?? "",
       ].join("|");
+      syncActorFaceGeometry(actor, Boolean(card.print?.squareCorners));
       if (actor.backFaceSourceKey !== nextBackKey) {
         actor.releaseBackFoil?.();
         actor.releaseBackFoil = undefined;
@@ -3639,25 +3953,36 @@ export function mountLiveMatchScene(
     hoveredHandIdx: number | null = null,
   ): void {
     const { width, height } = state.stage;
+    const scrimActive = Boolean(
+      activeInspection ||
+        activePile ||
+        activeOpeningHand ||
+        activeDecisionTray ||
+        inspectScrimOpacity > 0.01,
+    );
+    const effectiveHover = isHovered && !scrimActive;
     // Derive each layer at its own depth so outer cards do not drift
     // horizontally as the fan grows or the camera visits another board.
-    const depth =
+    const rawDepth =
       HAND_DEPTH -
-      (isHovered
+      (effectiveHover
         ? 0.48
         : handIdx * Math.min(0.008, 0.4 / Math.max(1, handCount)));
+    const depth = scrimActive
+      ? Math.max(INSPECT_SCRIM_DEPTH + 0.06, rawDepth)
+      : rawDepth;
     // Lift from the fan at the same x position, independent of moving seat portraits.
     const handRight = width - (state.handRightInset ?? 0);
-    const widthPx = isHovered
+    const widthPx = effectiveHover
       ? handPreviewWidth(card.width, width, height, handRight)
       : card.width;
     let neighborShiftPx = 0;
-    if (!isHovered && hoveredHandIdx !== null) {
+    if (!effectiveHover && !scrimActive && hoveredHandIdx !== null) {
       const dist = handIdx - hoveredHandIdx;
       if (dist === -1) neighborShiftPx = -card.width * 0.14;
       else if (dist === 1) neighborShiftPx = card.width * 0.14;
     }
-    const centerX = isHovered
+    const centerX = effectiveHover
       ? THREE.MathUtils.clamp(
           card.x,
           widthPx / 2 + 18,
@@ -3665,7 +3990,7 @@ export function mountLiveMatchScene(
         )
       : card.x + neighborShiftPx;
     const heightPx = (widthPx * SLEEVE_HEIGHT) / SLEEVE_WIDTH;
-    const centerY = isHovered
+    const centerY = effectiveHover
       ? handPreviewY(card.y, height - (state.handBottomInset ?? 0), heightPx, state.clearTop ?? 0)
       : card.y;
     const mapped = stageToHandLocal(
@@ -3682,7 +4007,7 @@ export function mountLiveMatchScene(
       cardTargetQuaternion(
         "hand",
         actor.faceDown,
-        isHovered ? 0 : card.rotateDeg,
+        effectiveHover ? 0 : card.rotateDeg,
       ),
     );
   }
@@ -3811,8 +4136,7 @@ export function mountLiveMatchScene(
     actor.inspected = true;
     actor.inspectReturning = false;
     actor.raised = true;
-    actor.strike = undefined;
-    actor.recoil = undefined;
+    abandonCombatMotion(actor);
     if (!wasInspected) {
       actor.inspectAge = 0;
       actor.flipTarget = inspection.flipped;
@@ -3950,6 +4274,8 @@ export function mountLiveMatchScene(
         card.print?.neonColor,
         card.print?.patternKind,
         card.print?.borderColor,
+        card.print?.squareCorners ? "sq" : "",
+        card.print?.serialNumber ?? "",
       ].join("|"),
       url,
     };
@@ -4178,7 +4504,10 @@ export function mountLiveMatchScene(
         card.print?.neonColor,
         card.print?.patternKind,
         card.print?.borderColor,
+        card.print?.squareCorners ? "sq" : "",
+        card.print?.serialNumber ?? "",
       ].join("|");
+      syncActorFaceGeometry(actor, Boolean(card.print?.squareCorners));
       if (actor.backFaceSourceKey !== nextBackKey) {
         actor.releaseBackFoil?.();
         actor.releaseBackFoil = undefined;
@@ -4478,6 +4807,7 @@ export function mountLiveMatchScene(
         actor.currentSpace = "foreground";
         actor.homeSpace = "foreground";
         actor.pileIndex = card.index;
+        syncActorShadows(actor);
         foregroundGroup.add(actor.group);
         pileActors.set(key, actor);
         freshlyAdded = true;
@@ -4541,6 +4871,7 @@ export function mountLiveMatchScene(
       }
 
       if (syncPileActorInspectFaces(actor, card)) dirtyLayers = true;
+      syncActorFaceGeometry(actor, Boolean(card.print?.squareCorners));
 
       const { key: nextSourceKey, url: faceUrlForSlot } = buildPileFaceSourceKey(card);
       if (actor.faceSourceKey !== nextSourceKey) {
@@ -4668,6 +4999,8 @@ export function mountLiveMatchScene(
         card.print?.neonColor,
         card.print?.patternKind,
         card.print?.borderColor,
+        card.print?.squareCorners ? "sq" : "",
+        card.print?.serialNumber ?? "",
       ].join("|"),
       url,
     };
@@ -4681,6 +5014,7 @@ export function mountLiveMatchScene(
       print?: TablePrint | undefined;
     },
   ): void {
+    syncActorFaceGeometry(actor, Boolean(card.print?.squareCorners));
     const { key: nextSourceKey, url: faceUrlForSlot } = buildForegroundFaceSourceKey(card);
     if (actor.faceSourceKey !== nextSourceKey) {
       materialsChanged = true;
@@ -4697,6 +5031,8 @@ export function mountLiveMatchScene(
       if (faceUrlForSlot) {
         requestFaceTexture(faceUrlForSlot, actor, nextSourceKey, card.print, card.fallback);
       }
+    } else if (faceUrlForSlot && !actor.faceMaterial.map) {
+      requestFaceTexture(faceUrlForSlot, actor, nextSourceKey, card.print, card.fallback);
     }
   }
 
@@ -4731,7 +5067,10 @@ export function mountLiveMatchScene(
         item.print?.neonColor,
         item.print?.patternKind,
         item.print?.borderColor,
+        item.print?.squareCorners ? "sq" : "",
+        item.print?.serialNumber ?? "",
       ].join("|");
+      syncActorFaceGeometry(actor, Boolean(item.print?.squareCorners));
       if (actor.backFaceSourceKey !== nextBackKey) {
         actor.releaseBackFoil?.();
         actor.releaseBackFoil = undefined;
@@ -4792,16 +5131,20 @@ export function mountLiveMatchScene(
     actor: CardActor,
     slot: PhysicalStackSlotPose,
     stage: { width: number; height: number },
+    tuckedForInspect = false,
   ): void {
+    const zOffset = tuckedForInspect
+      ? -(INSPECT_SCRIM_DEPTH - FOREGROUND_DEPTH) - 0.14 + slot.depthZOffset * 0.25
+      : slot.depthZOffset;
     const mapped = stageToHandLocal(
       slot.stageCenterX,
       slot.stageCenterY,
       slot.stageWidth,
       stage,
       activeFovDeg,
-      FOREGROUND_DEPTH - slot.depthZOffset,
+      FOREGROUND_DEPTH - zOffset,
     );
-    actor.targetPosition.set(mapped.x, mapped.y, slot.depthZOffset);
+    actor.targetPosition.set(mapped.x, mapped.y, zOffset);
     actor.targetScale = mapped.scale;
     _pileFaceQuat.copy(cardTargetQuaternion("hand", false, 0));
     if (slot.raised && !reducedMotion) {
@@ -5023,7 +5366,11 @@ export function mountLiveMatchScene(
         let claimedKey: string | null = null;
         if (nextCasting.visualId) {
           for (const [k, candidate] of actors) {
-            if (candidate.visualId === nextCasting.visualId && !activeBoardKeys.has(k)) {
+            if (
+              candidate.surfaceId === surfaceId &&
+              candidate.visualId === nextCasting.visualId &&
+              !activeBoardKeys.has(k)
+            ) {
               claimedKey = k;
               break;
             }
@@ -5035,7 +5382,10 @@ export function mountLiveMatchScene(
           !activeBoardKeys.has(nextCasting.key)
         ) {
           const candidate = actors.get(nextCasting.key)!;
-          if (!candidate.visualId || !nextCasting.visualId || candidate.visualId === nextCasting.visualId) {
+          if (
+            candidate.surfaceId === surfaceId &&
+            (!candidate.visualId || !nextCasting.visualId || candidate.visualId === nextCasting.visualId)
+          ) {
             claimedKey = nextCasting.key;
           }
         }
@@ -5046,7 +5396,10 @@ export function mountLiveMatchScene(
           !activeBoardKeys.has(nextCasting.submittedFromKey)
         ) {
           const candidate = actors.get(nextCasting.submittedFromKey)!;
-          if (!candidate.visualId || !nextCasting.visualId || candidate.visualId === nextCasting.visualId) {
+          if (
+            candidate.surfaceId === surfaceId &&
+            (!candidate.visualId || !nextCasting.visualId || candidate.visualId === nextCasting.visualId)
+          ) {
             claimedKey = nextCasting.submittedFromKey;
           }
         }
@@ -5057,15 +5410,118 @@ export function mountLiveMatchScene(
         }
       }
 
+      if (!actor && !forceImmediateReconcile && pendingCastingHandoff) {
+        const candidate = pendingCastingHandoff;
+        const matchesPending =
+          candidate.actor.surfaceId === surfaceId &&
+          ((Boolean(nextCasting.visualId) &&
+            (candidate.visualId === nextCasting.visualId ||
+              candidate.actor.visualId === nextCasting.visualId)) ||
+            ((!candidate.visualId ||
+              !nextCasting.visualId ||
+              candidate.visualId === nextCasting.visualId) &&
+              (candidate.key === nextCasting.key ||
+                (Boolean(nextCasting.submittedFromKey) &&
+                  (candidate.key === nextCasting.submittedFromKey ||
+                    candidate.submittedFromKey === nextCasting.submittedFromKey)))));
+        if (matchesPending) {
+          actor = candidate.actor;
+          pendingCastingHandoff = null;
+          dirtyLayers = true;
+        }
+      }
+
+      if (!actor && !forceImmediateReconcile && pendingHandHandoffs.size > 0) {
+        let handHitKey: string | null = null;
+        if (nextCasting.visualId) {
+          for (const [hKey, entry] of pendingHandHandoffs) {
+            if (
+              entry.actor.surfaceId === surfaceId &&
+              (entry.visualId === nextCasting.visualId ||
+                entry.actor.visualId === nextCasting.visualId)
+            ) {
+              handHitKey = hKey;
+              break;
+            }
+          }
+        }
+        if (!handHitKey) {
+          const tryKey =
+            pendingHandHandoffs.has(nextCasting.key)
+              ? nextCasting.key
+              : nextCasting.submittedFromKey && pendingHandHandoffs.has(nextCasting.submittedFromKey)
+                ? nextCasting.submittedFromKey
+                : null;
+          if (tryKey) {
+            const entry = pendingHandHandoffs.get(tryKey)!;
+            if (
+              entry.actor.surfaceId === surfaceId &&
+              (!entry.visualId ||
+                !nextCasting.visualId ||
+                entry.visualId === nextCasting.visualId)
+            ) {
+              handHitKey = tryKey;
+            }
+          }
+        }
+        if (handHitKey) {
+          actor = pendingHandHandoffs.get(handHitKey)!.actor;
+          pendingHandHandoffs.delete(handHitKey);
+          dirtyLayers = true;
+        }
+      }
+
       if (!actor && !forceImmediateReconcile) {
         // Claim directly from an open physical graveyard/exile fan (cast from pile!).
         const pileHit =
           pileActors.get(nextCasting.key) ??
           (nextCasting.submittedFromKey ? pileActors.get(nextCasting.submittedFromKey) : undefined);
-        if (pileHit) {
+        if (pileHit && pileHit.surfaceId === surfaceId) {
           pileActors.delete(pileHit.key);
           pileCardsByKey.delete(pileHit.key);
           actor = pileHit;
+          dirtyLayers = true;
+        }
+      }
+
+      if (!actor && !forceImmediateReconcile && decisionActors.size > 0) {
+        // Claim directly from a modal `ModeChoice` subject decision actor so
+        // Hand -> ModeChoice -> Casting preserves the exact same 3D actor.
+        let decisionHitKey: string | null = null;
+        if (nextCasting.visualId) {
+          for (const [dKey, dActor] of decisionActors) {
+            if (dActor.surfaceId === surfaceId && dActor.visualId === nextCasting.visualId) {
+              decisionHitKey = dKey;
+              break;
+            }
+          }
+        }
+        if (!decisionHitKey) {
+          const subjectKey = `subject:${nextCasting.key}`;
+          const submittedSubjectKey = nextCasting.submittedFromKey
+            ? `subject:${nextCasting.submittedFromKey}`
+            : null;
+          const candidateKey = decisionActors.has(subjectKey)
+            ? subjectKey
+            : submittedSubjectKey && decisionActors.has(submittedSubjectKey)
+              ? submittedSubjectKey
+              : null;
+          if (candidateKey) {
+            const candidate = decisionActors.get(candidateKey)!;
+            if (
+              candidate.surfaceId === surfaceId &&
+              (!candidate.visualId ||
+                !nextCasting.visualId ||
+                candidate.visualId === nextCasting.visualId)
+            ) {
+              decisionHitKey = candidateKey;
+            }
+          }
+        }
+        if (decisionHitKey) {
+          actor = decisionActors.get(decisionHitKey)!;
+          decisionActors.delete(decisionHitKey);
+          decisionCardsByKey.delete(decisionHitKey);
           dirtyLayers = true;
         }
       }
@@ -5076,7 +5532,7 @@ export function mountLiveMatchScene(
           (nextCasting.submittedFromKey
             ? collapsingPileActors.get(nextCasting.submittedFromKey)
             : undefined);
-        if (collapsingHit) {
+        if (collapsingHit && collapsingHit.actor.surfaceId === surfaceId) {
           collapsingPileActors.delete(collapsingHit.actor.key);
           actor = collapsingHit.actor;
           dirtyLayers = true;
@@ -5100,6 +5556,7 @@ export function mountLiveMatchScene(
         actor = createActor(syntheticCard, surfaceId, surface);
         actor.currentSpace = "foreground";
         actor.homeSpace = "foreground";
+        syncActorShadows(actor);
         foregroundGroup.add(actor.group);
         freshlySpawned = true;
         dirtyLayers = true;
@@ -5117,8 +5574,7 @@ export function mountLiveMatchScene(
       actor.flipProgress = 0;
       actor.raised = false;
       actor.emergeDelaySec = 0;
-      actor.strike = undefined;
-      actor.recoil = undefined;
+      abandonCombatMotion(actor);
       actor.motionMode = "releaseToCasting";
       if (!actor.group.visible) {
         actor.group.visible = true;
@@ -5139,6 +5595,16 @@ export function mountLiveMatchScene(
       actor.rimMesh.visible = true;
       actor.rimMesh.geometry = sourceRimGeo;
       actor.rimMesh.material = selectedLight;
+
+      // Register active casting ownership BEFORE binding face textures so
+      // `isLiveActor(actor)` succeeds synchronously for cached textures.
+      castingActor = actor;
+      activeCasting = nextCasting;
+      castingOriginPileKey = nextCasting.originPileKey ?? castingOriginPileKey;
+      castingSubmittedFromKey = nextCasting.submittedFromKey ?? nextCasting.key;
+      castingVisualId = nextCasting.visualId ?? actor.visualId ?? null;
+      castingFaceUrl = nextCasting.faceUrl;
+      castingFallbackName = nextCasting.fallback?.name;
 
       syncForegroundCardFace(actor, nextCasting);
       applyCastingPose(actor, nextCasting, state.stage, fgOverlayActive);
@@ -5174,14 +5640,6 @@ export function mountLiveMatchScene(
         applyCardScale(actor);
         actor.initialized = true;
       }
-
-      castingActor = actor;
-      activeCasting = nextCasting;
-      castingOriginPileKey = nextCasting.originPileKey ?? castingOriginPileKey;
-      castingSubmittedFromKey = nextCasting.submittedFromKey ?? nextCasting.key;
-      castingVisualId = nextCasting.visualId ?? actor.visualId ?? null;
-      castingFaceUrl = nextCasting.faceUrl;
-      castingFallbackName = nextCasting.fallback?.name;
 
       if (!sameExistingCasting && !forceImmediateReconcile && hasHydratedInitialScene) {
         const castMeta: MovementLifecycleMetadata = {
@@ -5404,6 +5862,7 @@ export function mountLiveMatchScene(
           actor = createActor(syntheticCard, surfaceId, surface);
           actor.currentSpace = "foreground";
           actor.homeSpace = "foreground";
+          syncActorShadows(actor);
           foregroundGroup.add(actor.group);
           freshlySpawned = true;
           dirtyLayers = true;
@@ -5415,11 +5874,14 @@ export function mountLiveMatchScene(
         if (item.visualId) actor.visualId = item.visualId;
         actor.zone = "stack";
         actor.stackSourceHandle = item.sourceObjectHandle;
+        // Register in `stackActors` BEFORE binding face/back textures so
+        // `isLiveActor(actor)` succeeds synchronously for cached textures.
+        stackActors.set(item.stackHandle, actor);
+        nextStackActors.set(item.stackHandle, actor);
         actor.faceDown = false;
         actor.raised = slot.raised;
         actor.emergeDelaySec = 0;
-        actor.strike = undefined;
-        actor.recoil = undefined;
+        abandonCombatMotion(actor);
         actor.travelLifecycle = undefined;
         actor.motionMode = fromCasting ? "castingToStack" : "normal";
         if (actor.group.visible !== slot.visible) {
@@ -5509,7 +5971,7 @@ export function mountLiveMatchScene(
             !reducedMotion && actorHasLiveInspectEffect(actor) ? nowSec : 0,
           );
         } else {
-          applyStackSlotPose(actor, slot, state.stage);
+          applyStackSlotPose(actor, slot, state.stage, Boolean(nextInspect));
         }
 
         if (freshlySpawned) {
@@ -5604,39 +6066,23 @@ export function mountLiveMatchScene(
       }
     }
 
-    // 3. Handle any outgoing Casting actor not claimed by the stack or tabletop
-    //    (e.g. cancelled cast whose originating pile is collapsed on the table).
+    // 3. Stash any outgoing Casting actor not yet claimed by the stack or tabletop
+    //    so `syncPhysicalDecisionTray` (either in this same update or after
+    //    `DecisionStage`'s commit effect) can claim the exact same actor instance.
     if (outgoingCastingActor) {
-      if (outgoingCastingOriginPileKey && !reducedMotion && !forceImmediateReconcile) {
-        const sep = outgoingCastingOriginPileKey.lastIndexOf(":");
-        const seatId = sep > 0 ? outgoingCastingOriginPileKey.slice(0, sep) : "";
-        const rawKind = sep > 0 ? outgoingCastingOriginPileKey.slice(sep + 1) : "";
-        const kind = (rawKind === "exile" || rawKind === "library"
-          ? rawKind
-          : "graveyard") as LivePhysicalPileKind;
-        const originPose = resolvePileOriginForegroundPose(
-          outgoingCastingOriginPileKey,
-          kind,
-          seatId,
-        );
-        outgoingCastingActor.inspected = false;
-        outgoingCastingActor.inspectReturning = false;
-        outgoingCastingActor.rimMesh.visible = false;
-        outgoingCastingActor.sourceGlow.visible = false;
-        outgoingCastingActor.targetPosition.copy(originPose.position);
-        outgoingCastingActor.targetQuaternion.copy(originPose.quaternion);
-        outgoingCastingActor.targetScale = originPose.scale;
-        outgoingCastingActor.posVel.set(0, 0, 0);
-        const existingCollapse = collapsingPileActors.get(outgoingCastingActor.key);
-        if (existingCollapse) disposeActor(existingCollapse.actor);
-        collapsingPileActors.set(outgoingCastingActor.key, {
+      if (!forceImmediateReconcile && !nextCasting) {
+        flushPendingCastingHandoff();
+        pendingCastingHandoff = {
           actor: outgoingCastingActor,
-          originKey: outgoingCastingOriginPileKey,
-          pileKey: outgoingCastingOriginPileKey,
-          startedAtMs: performance.now(),
-        });
+          key: outgoingCastingKey ?? outgoingCastingActor.key,
+          visualId: outgoingCastingVisualId ?? outgoingCastingActor.visualId ?? null,
+          submittedFromKey: outgoingCastingSubmittedFromKey,
+          originPileKey: outgoingCastingOriginPileKey,
+          remainingUpdates: 1,
+          expiresAtMs: performance.now() + 80,
+        };
       } else {
-        disposeActor(outgoingCastingActor);
+        retireOutgoingCastingActor(outgoingCastingActor, outgoingCastingOriginPileKey);
       }
       dirtyLayers = true;
     }
@@ -5650,6 +6096,51 @@ export function mountLiveMatchScene(
       openingAnimateRims ||
       decisionAnimateRims;
     return dirtyLayers;
+  }
+
+  function retireOutgoingCastingActor(
+    actor: CardActor,
+    originPileKey: string | null,
+  ): void {
+    if (originPileKey && !reducedMotion && !forceImmediateReconcile) {
+      const sep = originPileKey.lastIndexOf(":");
+      const seatId = sep > 0 ? originPileKey.slice(0, sep) : "";
+      const rawKind = sep > 0 ? originPileKey.slice(sep + 1) : "";
+      const kind = (rawKind === "exile" || rawKind === "library"
+        ? rawKind
+        : "graveyard") as LivePhysicalPileKind;
+      const originPose = resolvePileOriginForegroundPose(
+        originPileKey,
+        kind,
+        seatId,
+      );
+      actor.inspected = false;
+      actor.inspectReturning = false;
+      actor.rimMesh.visible = false;
+      actor.sourceGlow.visible = false;
+      actor.targetPosition.copy(originPose.position);
+      actor.targetQuaternion.copy(originPose.quaternion);
+      actor.targetScale = originPose.scale;
+      actor.posVel.set(0, 0, 0);
+      const existingCollapse = collapsingPileActors.get(actor.key);
+      if (existingCollapse) disposeActor(existingCollapse.actor);
+      collapsingPileActors.set(actor.key, {
+        actor,
+        originKey: originPileKey,
+        pileKey: originPileKey,
+        startedAtMs: performance.now(),
+      });
+    } else {
+      disposeActor(actor);
+    }
+  }
+
+  function flushPendingCastingHandoff(): boolean {
+    if (!pendingCastingHandoff) return false;
+    const held = pendingCastingHandoff;
+    pendingCastingHandoff = null;
+    retireOutgoingCastingActor(held.actor, held.originPileKey);
+    return true;
   }
 
   // ---------------------------------------------------------------------------
@@ -5723,7 +6214,59 @@ export function mountLiveMatchScene(
     return null;
   }
 
+  function resolveOpponentHandWorldPose(
+    seatId: string,
+  ): { position: THREE.Vector3; quaternion: THREE.Quaternion; scale: number } | null {
+    const prefix = `${seatId}:back:`;
+    let bestActor: CardActor | null = null;
+    let bestIndex = -1;
+    for (const [k, a] of actors) {
+      if (!k.startsWith(prefix)) continue;
+      const idx = Number.parseInt(k.slice(prefix.length), 10);
+      const safeIdx = Number.isFinite(idx) ? idx : 0;
+      if (safeIdx >= bestIndex) {
+        bestIndex = safeIdx;
+        bestActor = a;
+      }
+    }
+    if (bestActor) {
+      return {
+        position: bestActor.targetPosition.clone(),
+        quaternion: bestActor.targetQuaternion.clone(),
+        scale: bestActor.targetScale || bestActor.currentScale || 0.9,
+      };
+    }
+    const mat = matPoses.find((m) => m.seatId === seatId);
+    if (mat) {
+      return {
+        position: new THREE.Vector3(mat.cx, BOARD_Y + 0.32, mat.cz - mat.mh * 0.48),
+        quaternion: cardTargetQuaternion("battlefield", true, 180),
+        scale: 0.9,
+      };
+    }
+    const lib = actors.get(`${seatId}:library`);
+    if (lib) {
+      return {
+        position: lib.targetPosition.clone().add(new THREE.Vector3(0, 0.24, -0.35)),
+        quaternion: cardTargetQuaternion("battlefield", true, 180),
+        scale: lib.targetScale || 0.85,
+      };
+    }
+    return null;
+  }
+
   function cancelAllTransientMovements(): void {
+    if (pendingCastingHandoff) {
+      disposeActor(pendingCastingHandoff.actor);
+      pendingCastingHandoff = null;
+    }
+    if (pendingHandHandoffs.size > 0) {
+      const heldHands = Array.from(pendingHandHandoffs.values());
+      pendingHandHandoffs.clear();
+      for (const entry of heldHands) {
+        disposeActor(entry.actor);
+      }
+    }
     const travelToDispose = Array.from(transientTravelActors.values());
     transientTravelActors.clear();
     for (const entry of travelToDispose) {
@@ -5737,6 +6280,8 @@ export function mountLiveMatchScene(
     libraryShufflePulses.clear();
     pendingArrivalsByKey.clear();
     pendingArrivalsByVisual.clear();
+    pendingAnonymousHandArrivals.clear();
+    deferredAnonymousHandDepartures.length = 0;
     plannedBattlefieldDepartures.clear();
     vfx.clear();
     pendingImpacts.length = 0;
@@ -5746,8 +6291,7 @@ export function mountLiveMatchScene(
     shakeStrength = 0;
     cancelDepartures();
     for (const actor of actors.values()) {
-      actor.strike = undefined;
-      actor.recoil = undefined;
+      abandonCombatMotion(actor);
       actor.travelLifecycle = undefined;
       actor.emergeDelaySec = 0;
     }
@@ -5761,18 +6305,25 @@ export function mountLiveMatchScene(
     fromSpace: CardCoordinateSpace;
     toSpace: CardCoordinateSpace;
     delaySec: number;
+    deferUntilDelay?: boolean | undefined;
+    waitForTravelId?: string | undefined;
     durationSec: number;
     arcHeight: number;
     flipFaceDown: boolean;
     flipFaceUp: boolean;
     ceaseShrink?: boolean | undefined;
+    revealCard?: {
+      faceUrl?: string | undefined;
+      fallback?: LiveCardFallback | undefined;
+      print?: TablePrint | undefined;
+    } | undefined;
     breaksContinuity: boolean;
     reason: string;
     batchId: string;
     category: string;
     visualId: string;
     meta?: MovementLifecycleMetadata | undefined;
-  }): void {
+  }): string | null {
     const { actor } = options;
     const fromWorldPos = { x: actor.group.position.x, z: actor.group.position.z };
     const toWorldPos = { x: options.toPos.x, z: options.toPos.z };
@@ -5786,8 +6337,7 @@ export function mountLiveMatchScene(
     };
     actor.inspected = false;
     actor.inspectReturning = false;
-    actor.strike = undefined;
-    actor.recoil = undefined;
+    abandonCombatMotion(actor);
     actor.rimMesh.visible = false;
     actor.sourceGlow.visible = false;
     actor.zone = "travel";
@@ -5817,7 +6367,11 @@ export function mountLiveMatchScene(
       if (actor.backLayer) actor.backLayer.visible = true;
       if (actor.backingLayer) actor.backingLayer.visible = true;
     }
-    actor.group.visible = true;
+    const deferStart =
+      !reducedMotion &&
+      options.durationSec > 0 &&
+      Boolean(options.deferUntilDelay && (options.delaySec > 0 || options.waitForTravelId));
+    actor.group.visible = !deferStart;
     if (isCardDiagnosticsEnabled()) {
       diagTransientTravelLaunched += 1;
       diagRecentTravelEvents.push({
@@ -5884,7 +6438,7 @@ export function mountLiveMatchScene(
         meta: impactMeta,
       });
       disposeActor(actor);
-      return;
+      return null;
     }
 
     const entry: TransientTravelEntry = {
@@ -5910,24 +6464,32 @@ export function mountLiveMatchScene(
       batchId: options.batchId,
       category: options.category,
       visualId: options.visualId,
+      pickupEmitted: !deferStart,
+      waitForTravelId: options.waitForTravelId,
       leftEmitted: false,
       impactEmitted: false,
       lastTravelQuarter: 0,
       meta: options.meta,
     };
     transientTravelActors.set(id, entry);
-    lifecycleBus.emitQuick({
-      phase: "pickup",
-      visualId: entry.visualId,
-      actorInstanceId: actor.actorInstanceId,
-      reason: entry.reason,
-      fromSpace: entry.fromSpace,
-      toSpace: entry.toSpace,
-      progress: 0,
-      batchId: entry.batchId,
-      category: entry.category,
-      meta: leaveMeta,
-    });
+    if (options.revealCard) {
+      syncForegroundCardFace(actor, options.revealCard);
+    }
+    if (!deferStart) {
+      lifecycleBus.emitQuick({
+        phase: "pickup",
+        visualId: entry.visualId,
+        actorInstanceId: actor.actorInstanceId,
+        reason: entry.reason,
+        fromSpace: entry.fromSpace,
+        toSpace: entry.toSpace,
+        progress: 0,
+        batchId: entry.batchId,
+        category: entry.category,
+        meta: leaveMeta,
+      });
+    }
+    return id;
   }
 
   function findLiveActorByEndpoint(
@@ -5969,6 +6531,8 @@ export function mountLiveMatchScene(
     forceImmediateReconcile = false;
     pendingArrivalsByKey.clear();
     pendingArrivalsByVisual.clear();
+    pendingAnonymousHandArrivals.clear();
+    deferredAnonymousHandDepartures.length = 0;
     plannedBattlefieldDepartures.clear();
     if (!frame) {
       lastMovementFrame = null;
@@ -6018,7 +6582,54 @@ export function mountLiveMatchScene(
     ): void => {
       if (dst.handle) pendingArrivalsByKey.set(dst.handle, arrival);
       if (dst.visualId) pendingArrivalsByVisual.set(dst.visualId, arrival);
+      if (!dst.handle && !dst.visualId && dst.zone === "hand") {
+        const list = pendingAnonymousHandArrivals.get(dst.ownerSeatId) ?? [];
+        list.push(arrival);
+        pendingAnonymousHandArrivals.set(dst.ownerSeatId, list);
+      }
     };
+    const claimedAnonymousHandKeys = new Set<string>();
+    const framePileArrivalCounts = new Map<string, number>();
+    const framePileDepartureCounts = new Map<string, number>();
+    for (const j of planned.journeys) {
+      if (j.destination) {
+        const pileKey = `${j.destination.ownerSeatId}:${j.destination.zone}`;
+        framePileArrivalCounts.set(pileKey, (framePileArrivalCounts.get(pileKey) ?? 0) + 1);
+      }
+      if (j.source) {
+        const srcPileKey = `${j.source.ownerSeatId}:${j.source.zone}`;
+        framePileDepartureCounts.set(srcPileKey, (framePileDepartureCounts.get(srcPileKey) ?? 0) + 1);
+      }
+    }
+
+    const resolveKnownDestinationReveal = (
+      destination: LiveMovementEndpoint,
+      batchSize: number,
+    ): LiveSceneCard | undefined => {
+      if (destination.visibility !== "known" || destination.zone === "library") {
+        return undefined;
+      }
+      const exactDstCard = state.cards.find(
+        (c) =>
+          c.kind === "card" &&
+          ((destination.handle && c.key === destination.handle) ||
+            (destination.visualId && c.visualId === destination.visualId)),
+      );
+      if (exactDstCard) return exactDstCard;
+      const pileKey = `${destination.ownerSeatId}:${destination.zone}`;
+      if (
+        destination.zone === "graveyard" &&
+        batchSize === 1 &&
+        (framePileArrivalCounts.get(pileKey) ?? 0) === 1 &&
+        (framePileDepartureCounts.get(pileKey) ?? 0) === 0
+      ) {
+        return state.cards.find((c) => c.key === pileKey);
+      }
+      return undefined;
+    };
+
+    const faceDownPileQuaternion = (zone: string): THREE.Quaternion =>
+      cardTargetQuaternion("pile", true, zone === "graveyard" ? 90 : 0);
 
     for (const journey of planned.journeys) {
       const { kind, source, destination, reason, batchId, batchIndex, batchSize, category, delaySec } = journey;
@@ -6172,16 +6783,21 @@ export function mountLiveMatchScene(
             actor.currentScale = srcScale ?? dstPose.scale;
             applyCardScale(actor);
             actor.initialized = true;
-            const dstPileCard = state.cards.find(
-              (c) => c.key === `${destination.ownerSeatId}:${destination.zone}`,
+            const resolvedReveal = resolveKnownDestinationReveal(destination, batchSize);
+            const canRevealFace = Boolean(
+              resolvedReveal && (resolvedReveal.faceUrl || resolvedReveal.fallback),
             );
-            if (dstPileCard?.faceUrl && destination.visibility === "known") {
-              syncForegroundCardFace(actor, dstPileCard);
+            if (!canRevealFace) {
+              actor.faceDown = true;
+              actor.faceMesh.visible = false;
+              if (actor.frontFilmLayer) actor.frontFilmLayer.visible = false;
+              if (actor.backLayer) actor.backLayer.visible = true;
+              if (actor.backingLayer) actor.backingLayer.visible = true;
             }
             launchTransientTravel({
               actor,
               toPos: dstPose.position,
-              toQuat: dstPose.quaternion,
+              toQuat: canRevealFace ? dstPose.quaternion : faceDownPileQuaternion(destination.zone),
               toScale: dstPose.scale,
               fromSpace: "world",
               toSpace: "world",
@@ -6189,7 +6805,8 @@ export function mountLiveMatchScene(
               durationSec: 0.3,
               arcHeight: 0.85,
               flipFaceDown: journey.flipFaceDown,
-              flipFaceUp: journey.flipFaceUp,
+              flipFaceUp: canRevealFace && journey.flipFaceUp,
+              revealCard: canRevealFace ? resolvedReveal : undefined,
               breaksContinuity: journey.breaksContinuity,
               reason,
               batchId,
@@ -6402,6 +7019,168 @@ export function mountLiveMatchScene(
               dirtyLayers = true;
             }
           }
+        } else if (
+          !found &&
+          source.zone === "hand" &&
+          source.visibility === "anonymous" &&
+          (destination.zone === "graveyard" ||
+            destination.zone === "exile" ||
+            destination.zone === "library")
+        ) {
+          // Opponent anonymous discard / exile / put-back from hidden hand:
+          // claim a departing `${ownerSeatId}:back:N` hand actor (or spawn at an
+          // existing opponent hand slot) and fly it smoothly to the destination pile.
+          const dstPose = resolveBoardPileWorldPose(
+            destination.ownerSeatId,
+            destination.zone,
+            state.cards,
+            state.stage,
+          );
+          const prefix = `${source.ownerSeatId}:back:`;
+          let departingKey: string | null = null;
+          let departingIndex = -1;
+          let fallbackKey: string | null = null;
+          let fallbackIndex = -1;
+          for (const [k] of actors) {
+            if (!k.startsWith(prefix) || claimedAnonymousHandKeys.has(k)) continue;
+            const idx = Number.parseInt(k.slice(prefix.length), 10);
+            const safeIdx = Number.isFinite(idx) ? idx : 0;
+            if (!nextActiveKeys.has(k)) {
+              if (safeIdx >= departingIndex) {
+                departingIndex = safeIdx;
+                departingKey = k;
+              }
+            } else if (safeIdx >= fallbackIndex) {
+              fallbackIndex = safeIdx;
+              fallbackKey = k;
+            }
+          }
+          const queuedDrawsForSeat =
+            pendingAnonymousHandArrivals.get(source.ownerSeatId) ?? [];
+          const dependsOnQueuedDraw =
+            !departingKey && !fallbackKey && queuedDrawsForSeat.length > 0;
+          const runAnonymousDeparture = (
+            extraDelaySec: number,
+            waitForTravelId?: string,
+          ): boolean => {
+            if (reducedMotion) {
+              if (hasHydratedInitialScene) {
+                const reducedMeta: MovementLifecycleMetadata = {
+                  batchIndex: journey.batchIndex,
+                  batchSize,
+                  worldPos: dstPose
+                    ? { x: dstPose.position.x, z: dstPose.position.z }
+                    : undefined,
+                };
+                const anonVis = destination.visualId ?? `anon-discard:${++transientTravelSeq}`;
+                for (const phase of ["pickup", "leave", "impact", "settle"] as const) {
+                  lifecycleBus.emitQuick({
+                    phase,
+                    visualId: anonVis,
+                    actorInstanceId: 0,
+                    reason,
+                    fromSpace: "world",
+                    toSpace: "world",
+                    progress: phase === "impact" || phase === "settle" ? 1 : 0,
+                    batchId,
+                    category,
+                    meta: reducedMeta,
+                  });
+                }
+              }
+              return false;
+            }
+            if (!dstPose) return false;
+            let travelActor: CardActor | null = null;
+            if (departingKey) {
+              claimedAnonymousHandKeys.add(departingKey);
+              travelActor = actors.get(departingKey)!;
+              actors.delete(departingKey);
+            } else {
+              const fallbackPose = fallbackKey
+                ? (() => {
+                    const refActor = actors.get(fallbackKey)!;
+                    return {
+                      position: refActor.group.position.clone(),
+                      quaternion: refActor.group.quaternion.clone(),
+                      scale: refActor.currentScale,
+                    };
+                  })()
+                : resolveOpponentHandWorldPose(source.ownerSeatId);
+              if (fallbackPose) {
+                const seatDeck = lastCardsByKey.get(`${source.ownerSeatId}:library`)?.deck;
+                const { id: surfaceId, surface } = surfaceFor(seatDeck);
+                const syntheticCard: LiveSceneCard = {
+                  key: `transient:${++transientTravelSeq}`,
+                  kind: "back",
+                  zone: "battlefield",
+                  x: state.stage.width * 0.5,
+                  y: state.stage.height * 0.5,
+                  width: 110,
+                  rotateDeg: 0,
+                  order: 200,
+                  faceDown: true,
+                  deck: seatDeck,
+                };
+                travelActor = createActor(syntheticCard, surfaceId, surface);
+                travelActor.faceDown = true;
+                travelActor.faceMesh.visible = false;
+                if (travelActor.frontFilmLayer) travelActor.frontFilmLayer.visible = false;
+                if (travelActor.backLayer) travelActor.backLayer.visible = true;
+                if (travelActor.backingLayer) travelActor.backingLayer.visible = true;
+                travelActor.group.position.copy(fallbackPose.position);
+                travelActor.group.quaternion.copy(fallbackPose.quaternion);
+                travelActor.currentScale = fallbackPose.scale;
+                applyCardScale(travelActor);
+                travelActor.initialized = true;
+              }
+            }
+            if (!travelActor) return false;
+            const resolvedReveal = resolveKnownDestinationReveal(destination, batchSize);
+            const canRevealFace = Boolean(
+              resolvedReveal && (resolvedReveal.faceUrl || resolvedReveal.fallback),
+            );
+            if (!canRevealFace) {
+              travelActor.faceDown = true;
+              travelActor.faceMesh.visible = false;
+              if (travelActor.frontFilmLayer) travelActor.frontFilmLayer.visible = false;
+            }
+            launchTransientTravel({
+              actor: travelActor,
+              toPos: dstPose.position,
+              toQuat: canRevealFace
+                ? dstPose.quaternion
+                : faceDownPileQuaternion(destination.zone),
+              toScale: dstPose.scale,
+              fromSpace: travelActor.currentSpace,
+              toSpace: "world",
+              delaySec: waitForTravelId ? delaySec : delaySec + extraDelaySec,
+              deferUntilDelay: Boolean(waitForTravelId || extraDelaySec > 0),
+              waitForTravelId,
+              durationSec: 0.3,
+              arcHeight: 1.05,
+              flipFaceDown: destination.zone === "library",
+              flipFaceUp: canRevealFace,
+              revealCard: canRevealFace ? resolvedReveal : undefined,
+              breaksContinuity: journey.breaksContinuity,
+              reason,
+              batchId,
+              category,
+              visualId: destination.visualId ?? `anon-discard:${transientTravelSeq}`,
+            });
+            return true;
+          };
+          if (dependsOnQueuedDraw) {
+            const lastQueuedDraw = queuedDrawsForSeat[queuedDrawsForSeat.length - 1];
+            const drawDurationSec = Math.max(0.08, 0.28 * (fastMode ? 0.58 : 1));
+            const waitSec = (lastQueuedDraw?.delaySec ?? 0) + drawDurationSec;
+            deferredAnonymousHandDepartures.push({
+              seatId: source.ownerSeatId,
+              launch: (waitForTravelId) => runAnonymousDeparture(waitSec, waitForTravelId),
+            });
+          } else if (runAnonymousDeparture(0)) {
+            dirtyLayers = true;
+          }
         }
         continue;
       }
@@ -6441,17 +7220,23 @@ export function mountLiveMatchScene(
           actor.currentScale = srcPose.scale;
           applyCardScale(actor);
           actor.initialized = true;
-          // Bind top-of-destination face art if the milled/moved card is visible on the destination pile.
-          const dstPileCard = state.cards.find(
-            (c) => c.key === `${destination.ownerSeatId}:${destination.zone}`,
+          const resolvedReveal = resolveKnownDestinationReveal(destination, batchSize);
+          const canRevealFace = Boolean(
+            resolvedReveal && (resolvedReveal.faceUrl || resolvedReveal.fallback),
           );
-          if (dstPileCard?.faceUrl && destination.visibility === "known") {
-            syncForegroundCardFace(actor, dstPileCard);
+          if (!canRevealFace) {
+            actor.faceDown = true;
+            actor.faceMesh.visible = false;
+            if (actor.frontFilmLayer) actor.frontFilmLayer.visible = false;
+            if (actor.backLayer) actor.backLayer.visible = true;
+            if (actor.backingLayer) actor.backingLayer.visible = true;
           }
           launchTransientTravel({
             actor,
             toPos: dstPose.position,
-            toQuat: dstPose.quaternion,
+            toQuat: canRevealFace
+              ? dstPose.quaternion
+              : faceDownPileQuaternion(destination.zone),
             toScale: dstPose.scale,
             fromSpace: "world",
             toSpace: "world",
@@ -6459,7 +7244,8 @@ export function mountLiveMatchScene(
             durationSec: 0.34,
             arcHeight: 1.15,
             flipFaceDown: journey.flipFaceDown,
-            flipFaceUp: journey.flipFaceUp,
+            flipFaceUp: canRevealFace && journey.flipFaceUp,
+            revealCard: canRevealFace ? resolvedReveal : undefined,
             breaksContinuity: journey.breaksContinuity,
             reason,
             batchId,
@@ -6469,7 +7255,7 @@ export function mountLiveMatchScene(
               batchIndex,
               batchSize,
               isViewer: viewerSeatId ? destination.ownerSeatId === viewerSeatId : false,
-              colorHex: dstPileCard?.colorHex,
+              colorHex: resolvedReveal?.colorHex,
             },
           });
           dirtyLayers = true;
@@ -6843,6 +7629,7 @@ export function mountLiveMatchScene(
         actor = createActor(syntheticCard, surfaceId, surface);
         actor.currentSpace = "foreground";
         actor.homeSpace = "foreground";
+        syncActorShadows(actor);
         foregroundGroup.add(actor.group);
         openingActors.set(card.key, actor);
         freshlyDealt = true;
@@ -7071,9 +7858,14 @@ export function mountLiveMatchScene(
     fastUpdate = false,
   ): boolean {
     let dirtyLayers = false;
+    const prevDecisionId = activeDecisionTray?.decisionId ?? null;
+    const trayClosingOrChanged =
+      !nextTray ||
+      (prevDecisionId !== null && prevDecisionId !== nextTray.decisionId);
     activeDecisionTray = nextTray;
     if (!fastUpdate) {
       activeDecisionHoverKey = nextTray?.hoveredKey ?? null;
+      activeDecisionFocusKey = nextTray?.focusedKey ?? null;
       activeDecisionDrag = nextTray?.draggedCard ?? null;
     }
     decisionDragGrip = activeDecisionDrag
@@ -7086,12 +7878,58 @@ export function mountLiveMatchScene(
       : null;
     decisionAnimateRims = false;
 
+    function retireDecisionActor(actor: CardActor, allowReturnAnimation: boolean): void {
+      const originKey = actor.decisionOriginKey ?? null;
+      if (
+        allowReturnAnimation &&
+        actor.group.visible &&
+        originKey &&
+        !reducedMotion &&
+        !forceImmediateReconcile
+      ) {
+        const sep = originKey.lastIndexOf(":");
+        const seatId = sep > 0 ? originKey.slice(0, sep) : "";
+        const pileKind = sep > 0 ? originKey.slice(sep + 1) : "library";
+        const dstPose = resolveBoardPileWorldPose(
+          seatId,
+          pileKind,
+          state.cards,
+          state.stage,
+        );
+        if (dstPose) {
+          launchTransientTravel({
+            actor,
+            toPos: dstPose.position,
+            toQuat: dstPose.quaternion,
+            toScale: dstPose.scale,
+            fromSpace: actor.currentSpace,
+            toSpace: "world",
+            delaySec: 0,
+            durationSec: 0.24,
+            arcHeight: 0.45,
+            flipFaceDown: !actor.faceDown && pileKind === "library",
+            flipFaceUp: false,
+            breaksContinuity: pileKind === "library",
+            reason: "decision-return",
+            batchId: `decision-return:${++transientTravelSeq}`,
+            category: "zone",
+            visualId: actor.visualId ?? actor.key,
+          });
+          return;
+        }
+      }
+      disposeActor(actor);
+    }
+
     if (!nextTray || nextTray.zones.every((z) => z.cards.length === 0)) {
+      clearDecisionZonePanels();
       if (decisionActors.size > 0) {
-        const toDispose = Array.from(decisionActors.values());
+        const toRetire = Array.from(decisionActors.values());
         decisionActors.clear();
         decisionCardsByKey.clear();
-        for (const actor of toDispose) disposeActor(actor);
+        for (const actor of toRetire) {
+          retireDecisionActor(actor, trayClosingOrChanged);
+        }
         dirtyLayers = true;
       }
       animateRims =
@@ -7110,7 +7948,56 @@ export function mountLiveMatchScene(
       hoveredKey: activeDecisionHoverKey,
       draggedCard: activeDecisionDrag,
       inspectedKey: nextInspect?.key ?? null,
+      bounds: nextTray.bounds ?? null,
     });
+
+    // Render subtle smoked dark-glass rounded-rect zone backdrops inside
+    // foregroundGroup strictly behind the 3D decision cards (z = -0.04) and in
+    // front of inspectScrimMesh, so cards sit crisply above tinted zone surfaces.
+    const desiredZonePanelIds = new Set<string>();
+    const showZoneBackdrops = !nextTray.peeking && !nextInspect;
+    const dropZoneId = activeDecisionDrag?.previewZoneId ?? null;
+    for (const zRect of layout.zones) {
+      if (!showZoneBackdrops || zRect.zoneId === "subject") continue;
+      desiredZonePanelIds.add(zRect.zoneId);
+      const panelZ = -0.04;
+      const mapped = stageToHandLocal(
+        zRect.left + zRect.width * 0.5,
+        zRect.top + zRect.height * 0.5,
+        zRect.width,
+        state.stage,
+        activeFovDeg,
+        FOREGROUND_DEPTH - panelZ,
+      );
+      const worldW = Math.max(0.05, mapped.scale * SLEEVE_WIDTH);
+      const worldH = Math.max(
+        0.05,
+        worldW * (zRect.height / Math.max(1, zRect.width)),
+      );
+      const worldRadius = Math.max(0.03, (16 / Math.max(1, zRect.width)) * worldW);
+      let panel = decisionZonePanels.get(zRect.zoneId);
+      if (
+        !panel ||
+        Math.abs(panel.width - worldW) > 0.004 ||
+        Math.abs(panel.height - worldH) > 0.004
+      ) {
+        if (panel) disposeDecisionZonePanel(panel);
+        panel = buildDecisionZonePanel(worldW, worldH, worldRadius);
+        decisionZonePanels.set(zRect.zoneId, panel);
+      }
+      panel.group.position.set(mapped.x, mapped.y, panelZ);
+      panel.group.visible = true;
+      const isHighlighted =
+        dropZoneId === zRect.zoneId || nextTray.selectedZoneId === zRect.zoneId;
+      panel.fill.material.opacity = isHighlighted ? 0.64 : 0.54;
+      panel.border.material.color.setHex(isHighlighted ? 0xf2deb0 : 0xd4c39e);
+      panel.border.material.opacity = isHighlighted ? 0.72 : 0.22;
+    }
+    for (const [panelId, panel] of decisionZonePanels) {
+      if (desiredZonePanelIds.has(panelId)) continue;
+      disposeDecisionZonePanel(panel);
+      decisionZonePanels.delete(panelId);
+    }
 
     const desiredCards = new Map<string, LivePhysicalDecisionCard>();
     for (const zone of nextTray.zones) {
@@ -7123,7 +8010,7 @@ export function mountLiveMatchScene(
       if (desiredCards.has(oldKey)) continue;
       decisionActors.delete(oldKey);
       decisionCardsByKey.delete(oldKey);
-      disposeActor(oldActor);
+      retireDecisionActor(oldActor, trayClosingOrChanged);
       dirtyLayers = true;
     }
 
@@ -7161,10 +8048,169 @@ export function mountLiveMatchScene(
         dirtyLayers = true;
       }
 
+      if (!actor && !forceImmediateReconcile && key.startsWith("subject:")) {
+        // Claim existing tabletop/hand or casting 3D actor when opening a modal
+        // ModeChoice or subject decision so the exact same actor glides into the tray.
+        const subjectHandle = key.slice("subject:".length);
+        const activeBoardKeys = new Set(state.cards.map((c) => c.key));
+        if (
+          !state.casting &&
+          pendingCastingHandoff &&
+          pendingCastingHandoff.actor.surfaceId === surfaceId &&
+          ((Boolean(card.visualId) &&
+            (pendingCastingHandoff.visualId === card.visualId ||
+              pendingCastingHandoff.actor.visualId === card.visualId)) ||
+            ((!card.visualId ||
+              !pendingCastingHandoff.visualId ||
+              card.visualId === pendingCastingHandoff.visualId) &&
+              (pendingCastingHandoff.key === subjectHandle ||
+                pendingCastingHandoff.submittedFromKey === subjectHandle)))
+        ) {
+          actor = pendingCastingHandoff.actor;
+          pendingCastingHandoff = null;
+          actor.currentSpace = "foreground";
+          actor.homeSpace = "foreground";
+          if (actor.group.parent !== foregroundGroup) {
+            foregroundGroup.add(actor.group);
+          }
+          decisionActors.set(key, actor);
+          dirtyLayers = true;
+        } else if (
+          !state.casting &&
+          castingActor &&
+          castingActor.surfaceId === surfaceId &&
+          ((Boolean(card.visualId) &&
+            (castingActor.visualId === card.visualId ||
+              castingVisualId === card.visualId)) ||
+            ((!card.visualId ||
+              !castingActor.visualId ||
+              card.visualId === castingActor.visualId) &&
+              (castingActor.key === subjectHandle ||
+                castingSubmittedFromKey === subjectHandle)))
+        ) {
+          actor = castingActor;
+          clearCastingState();
+          actor.currentSpace = "foreground";
+          actor.homeSpace = "foreground";
+          if (actor.group.parent !== foregroundGroup) {
+            foregroundGroup.add(actor.group);
+          }
+          decisionActors.set(key, actor);
+          dirtyLayers = true;
+        } else {
+          let claimedKey: string | null = null;
+          if (card.visualId) {
+            for (const [k, candidate] of actors) {
+              if (
+                candidate.surfaceId === surfaceId &&
+                candidate.visualId === card.visualId &&
+                !activeBoardKeys.has(k)
+              ) {
+                claimedKey = k;
+                break;
+              }
+            }
+          }
+          if (!claimedKey && actors.has(subjectHandle) && !activeBoardKeys.has(subjectHandle)) {
+            const candidate = actors.get(subjectHandle)!;
+            if (
+              candidate.surfaceId === surfaceId &&
+              (!card.visualId || !candidate.visualId || candidate.visualId === card.visualId)
+            ) {
+              claimedKey = subjectHandle;
+            }
+          }
+          if (claimedKey) {
+            const claimed = actors.get(claimedKey)!;
+            actors.delete(claimedKey);
+            if (claimed.currentSpace !== "foreground") {
+              spaceRig.updateMatrices();
+              const transferred = reparentCardPreservingWorldPose(
+                claimed.group,
+                claimed.currentSpace,
+                "foreground",
+                spaceRig,
+                {
+                  linear: claimed.posVel.clone(),
+                  angular: new THREE.Vector3(),
+                  scale: new THREE.Vector3(),
+                },
+              );
+              claimed.currentSpace = "foreground";
+              claimed.homeSpace = "foreground";
+              claimed.currentScale = transferred.pose.scale.x;
+              claimed.posVel.copy(transferred.velocity.linear);
+              syncActorShadows(claimed);
+            }
+            abandonCombatMotion(claimed);
+            claimed.inspected = false;
+            claimed.inspectReturning = false;
+            claimed.flipTarget = false;
+            claimed.flipProgress = 0;
+            actor = claimed;
+            decisionActors.set(key, actor);
+            dirtyLayers = true;
+          } else if (pendingHandHandoffs.size > 0) {
+            let handHandoffKey: string | null = null;
+            if (card.visualId) {
+              for (const [hKey, entry] of pendingHandHandoffs) {
+                if (
+                  entry.actor.surfaceId === surfaceId &&
+                  (entry.visualId === card.visualId || entry.actor.visualId === card.visualId)
+                ) {
+                  handHandoffKey = hKey;
+                  break;
+                }
+              }
+            }
+            if (!handHandoffKey && pendingHandHandoffs.has(subjectHandle)) {
+              const entry = pendingHandHandoffs.get(subjectHandle)!;
+              if (
+                entry.actor.surfaceId === surfaceId &&
+                (!card.visualId || !entry.visualId || entry.visualId === card.visualId)
+              ) {
+                handHandoffKey = subjectHandle;
+              }
+            }
+            if (handHandoffKey) {
+              const claimed = pendingHandHandoffs.get(handHandoffKey)!.actor;
+              pendingHandHandoffs.delete(handHandoffKey);
+              if (claimed.currentSpace !== "foreground") {
+                spaceRig.updateMatrices();
+                const transferred = reparentCardPreservingWorldPose(
+                  claimed.group,
+                  claimed.currentSpace,
+                  "foreground",
+                  spaceRig,
+                  {
+                    linear: claimed.posVel.clone(),
+                    angular: new THREE.Vector3(),
+                    scale: new THREE.Vector3(),
+                  },
+                );
+                claimed.currentSpace = "foreground";
+                claimed.homeSpace = "foreground";
+                claimed.currentScale = transferred.pose.scale.x;
+                claimed.posVel.copy(transferred.velocity.linear);
+                syncActorShadows(claimed);
+              }
+              abandonCombatMotion(claimed);
+              claimed.inspected = false;
+              claimed.inspectReturning = false;
+              claimed.flipTarget = false;
+              claimed.flipProgress = 0;
+              actor = claimed;
+              decisionActors.set(key, actor);
+              dirtyLayers = true;
+            }
+          }
+        }
+      }
+
       if (!actor) {
         const syntheticCard: LiveSceneCard = {
           key,
-          visualId: card.visualId,
+          visualId: card.faceDown ? undefined : card.visualId,
           kind: card.faceDown ? "back" : "card",
           zone: "hand",
           x: slot.stageCenterX,
@@ -7178,6 +8224,7 @@ export function mountLiveMatchScene(
         actor = createActor(syntheticCard, surfaceId, surface);
         actor.currentSpace = "foreground";
         actor.homeSpace = "foreground";
+        syncActorShadows(actor);
         foregroundGroup.add(actor.group);
         decisionActors.set(key, actor);
         freshlySpawned = true;
@@ -7185,8 +8232,11 @@ export function mountLiveMatchScene(
       }
 
       actor.key = key;
-      if (card.visualId) actor.visualId = card.visualId;
+      actor.visualId = card.faceDown ? undefined : card.visualId;
       actor.zone = "decision";
+      if (freshlySpawned || actor.decisionOriginKey === undefined) {
+        actor.decisionOriginKey = nextTray.originPileKey ?? null;
+      }
       actor.faceDown = Boolean(card.faceDown);
       actor.raised = slot.raised;
       const nextVisible = !nextTray.peeking && slot.visible;
@@ -7273,16 +8323,28 @@ export function mountLiveMatchScene(
         syncForegroundCardFace(actor, card);
       }
 
-      if (!isInspected && (card.selected || card.rim)) {
+      const isFocused = activeDecisionFocusKey === key;
+      if (!isInspected && !card.disabled && (card.selected || card.rim === "gold")) {
         actor.sourceGlow.visible = false;
         actor.rimMesh.visible = true;
-        actor.rimMesh.geometry = sourceRimGeo;
+        actor.rimMesh.geometry = decisionRimGeo;
+        actor.rimMesh.material = decisionSelectedRimMat;
+      } else if (!isInspected && !card.disabled && isFocused) {
+        actor.sourceGlow.visible = false;
+        actor.rimMesh.visible = true;
+        actor.rimMesh.geometry = decisionRimGeo;
+        actor.rimMesh.material = decisionFocusRimMat;
+      } else if (!isInspected && !card.disabled && (slot.raised || slot.dragged)) {
+        actor.sourceGlow.visible = false;
+        actor.rimMesh.visible = true;
+        actor.rimMesh.geometry = decisionRimGeo;
+        actor.rimMesh.material = decisionHoverRimMat;
+      } else if (!isInspected && !card.disabled && card.rim) {
+        actor.sourceGlow.visible = false;
+        actor.rimMesh.visible = true;
+        actor.rimMesh.geometry = decisionRimGeo;
         actor.rimMesh.material =
-          card.selected || card.rim === "gold"
-            ? selectedLight
-            : card.rim === "offered"
-              ? sharedRimMaterials.offered
-              : staticLight;
+          card.rim === "offered" ? sharedRimMaterials.offered : decisionHoverRimMat;
       } else {
         actor.sourceGlow.visible = false;
         actor.rimMesh.visible = false;
@@ -8046,10 +9108,11 @@ export function mountLiveMatchScene(
     ) {
       for (const card of state.cards) {
         if (card.zone !== "hand" || actors.has(card.key)) continue;
+        const { id: targetSurfaceId } = surfaceFor(card.deck);
         let reclaimedKey: string | null = null;
         if (card.visualId) {
           for (const [oKey, oActor] of openingActors) {
-            if (oActor.visualId === card.visualId) {
+            if (oActor.surfaceId === targetSurfaceId && oActor.visualId === card.visualId) {
               reclaimedKey = oKey;
               break;
             }
@@ -8057,7 +9120,10 @@ export function mountLiveMatchScene(
         }
         if (!reclaimedKey && openingActors.has(card.key)) {
           const candidate = openingActors.get(card.key)!;
-          if (!candidate.visualId || !card.visualId || candidate.visualId === card.visualId) {
+          if (
+            candidate.surfaceId === targetSurfaceId &&
+            (!candidate.visualId || !card.visualId || candidate.visualId === card.visualId)
+          ) {
             reclaimedKey = card.key;
           }
         }
@@ -8089,7 +9155,79 @@ export function mountLiveMatchScene(
       }
     }
 
-    // 2. Reclaim returning Casting actor back into tabletop/hand (`actors`) on
+    // 1c. Reclaim returning/resolved physical Decision actors (e.g. searched cards
+    //     entering hand/battlefield or cancelled modal `ModeChoice` returning to hand)
+    //     back into `actors` preserving actorInstanceId & pose continuity!
+    if (!forceImmediateReconcile && decisionActors.size > 0) {
+      const nextDecisionKeys = new Set(
+        (state.decisionTray?.zones ?? []).flatMap((z) => z.cards.map((c) => c.key)),
+      );
+      for (const card of state.cards) {
+        if (card.zone === "pile" || card.kind === "exile" || actors.has(card.key)) continue;
+        const { id: targetSurfaceId } = surfaceFor(card.deck);
+        let reclaimedKey: string | null = null;
+        if (card.visualId) {
+          for (const [dKey, dActor] of decisionActors) {
+            if (
+              !nextDecisionKeys.has(dKey) &&
+              dActor.surfaceId === targetSurfaceId &&
+              dActor.visualId === card.visualId
+            ) {
+              reclaimedKey = dKey;
+              break;
+            }
+          }
+        }
+        const subjectKey = `subject:${card.key}`;
+        if (!reclaimedKey && decisionActors.has(subjectKey) && !nextDecisionKeys.has(subjectKey)) {
+          const candidate = decisionActors.get(subjectKey)!;
+          if (
+            candidate.surfaceId === targetSurfaceId &&
+            (!candidate.visualId || !card.visualId || candidate.visualId === card.visualId)
+          ) {
+            reclaimedKey = subjectKey;
+          }
+        }
+        if (reclaimedKey) {
+          const reclaimed = decisionActors.get(reclaimedKey)!;
+          decisionActors.delete(reclaimedKey);
+          decisionCardsByKey.delete(reclaimedKey);
+          const targetSpace: CardCoordinateSpace = card.zone === "hand" ? "camera" : "world";
+          if (reclaimed.currentSpace !== targetSpace) {
+            spaceRig.updateMatrices();
+            const transferred = reparentCardPreservingWorldPose(
+              reclaimed.group,
+              reclaimed.currentSpace,
+              targetSpace,
+              spaceRig,
+              {
+                linear: reclaimed.posVel.clone(),
+                angular: new THREE.Vector3(),
+                scale: new THREE.Vector3(),
+              },
+            );
+            reclaimed.currentSpace = targetSpace;
+            reclaimed.homeSpace = targetSpace;
+            reclaimed.currentScale = transferred.pose.scale.x;
+            reclaimed.posVel.copy(transferred.velocity.linear);
+            syncActorShadows(reclaimed);
+          }
+          reclaimed.key = card.key;
+          reclaimed.decisionOriginKey = undefined;
+          if (card.visualId) reclaimed.visualId = card.visualId;
+          reclaimed.inspected = false;
+          reclaimed.inspectReturning = false;
+          reclaimed.flipTarget = false;
+          reclaimed.flipProgress = 0;
+          reclaimed.emergeDelaySec = 0;
+          reclaimed.motionMode = "zoneTravel";
+          actors.set(card.key, reclaimed);
+          layersDirty = true;
+        }
+      }
+    }
+
+    // 2. Reclaim returning Casting actor (or pending handoff) back into tabletop/hand (`actors`) on
     //    cancel or server rejection so the exact same 3D actor glides smoothly home!
     if (!forceImmediateReconcile && castingActor) {
       const stillCastingSame =
@@ -8107,6 +9245,7 @@ export function mountLiveMatchScene(
           (card) =>
             card.kind !== "exile" &&
             !actors.has(card.key) &&
+            surfaceFor(card.deck).id === castingActor!.surfaceId &&
             ((Boolean(card.visualId) &&
               (card.visualId === castingVisualId ||
                 card.visualId === castingActor!.visualId)) ||
@@ -8121,6 +9260,65 @@ export function mountLiveMatchScene(
           castingActor.motionMode = "normal";
           actors.set(returningCard.key, castingActor);
           clearCastingState();
+        }
+      }
+    }
+    if (!forceImmediateReconcile && pendingCastingHandoff) {
+      const held = pendingCastingHandoff;
+      const returningCard = state.cards.find(
+        (card) =>
+          card.kind !== "exile" &&
+          !actors.has(card.key) &&
+          surfaceFor(card.deck).id === held.actor.surfaceId &&
+          ((Boolean(card.visualId) &&
+            (card.visualId === held.visualId ||
+              card.visualId === held.actor.visualId)) ||
+            ((!card.visualId || !held.actor.visualId || card.visualId === held.actor.visualId) &&
+              (card.key === held.key ||
+                (Boolean(held.submittedFromKey) && card.key === held.submittedFromKey)))),
+      );
+      if (returningCard) {
+        held.actor.key = returningCard.key;
+        if (returningCard.visualId) held.actor.visualId = returningCard.visualId;
+        held.actor.motionMode = "normal";
+        actors.set(returningCard.key, held.actor);
+        pendingCastingHandoff = null;
+        layersDirty = true;
+      }
+    }
+    if (!forceImmediateReconcile && pendingHandHandoffs.size > 0) {
+      for (const card of state.cards) {
+        if (card.kind === "exile" || actors.has(card.key)) continue;
+        const { id: targetSurfaceId } = surfaceFor(card.deck);
+        let reclaimedKey: string | null = null;
+        if (card.visualId) {
+          for (const [hKey, entry] of pendingHandHandoffs) {
+            if (
+              entry.actor.surfaceId === targetSurfaceId &&
+              (entry.visualId === card.visualId || entry.actor.visualId === card.visualId)
+            ) {
+              reclaimedKey = hKey;
+              break;
+            }
+          }
+        }
+        if (!reclaimedKey && pendingHandHandoffs.has(card.key)) {
+          const entry = pendingHandHandoffs.get(card.key)!;
+          if (
+            entry.actor.surfaceId === targetSurfaceId &&
+            (!card.visualId || !entry.visualId || entry.visualId === card.visualId)
+          ) {
+            reclaimedKey = card.key;
+          }
+        }
+        if (reclaimedKey) {
+          const held = pendingHandHandoffs.get(reclaimedKey)!;
+          pendingHandHandoffs.delete(reclaimedKey);
+          held.actor.key = card.key;
+          if (card.visualId) held.actor.visualId = card.visualId;
+          held.actor.motionMode = "normal";
+          actors.set(card.key, held.actor);
+          layersDirty = true;
         }
       }
     }
@@ -8139,8 +9337,10 @@ export function mountLiveMatchScene(
       );
       for (const card of state.cards) {
         if (card.zone === "pile" || card.kind === "exile" || actors.has(card.key)) continue;
+        const { id: targetSurfaceId } = surfaceFor(card.deck);
         let reclaimedHandle: string | null = null;
         for (const [sHandle, sActor] of stackActors) {
+          if (sActor.surfaceId !== targetSurfaceId) continue;
           const stillOnStack =
             nextStackHandles.has(sHandle) ||
             (Boolean(sActor.visualId) && nextStackVisualIds.has(sActor.visualId!));
@@ -8173,29 +9373,6 @@ export function mountLiveMatchScene(
       }
     }
 
-    // 4. Fallback: only when no authoritative Phase 1 movementFrame is supplied,
-    //    reuse an unambiguous visible face in its existing zone.
-    if (!forceImmediateReconcile && !state.movementFrame) {
-      const oldFaces = new Map<string, string | null>();
-      const newFaces = new Map<string, string | null>();
-      for (const card of lastCardsByKey.values()) {
-        const id = card.visualIdentity;
-        if (id) oldFaces.set(id, oldFaces.has(id) ? null : card.key);
-      }
-      for (const card of state.cards) {
-        const id = card.visualIdentity;
-        if (id) newFaces.set(id, newFaces.has(id) ? null : card.key);
-      }
-      for (const [id, key] of newFaces) {
-        const old = oldFaces.get(id);
-        if (!old || !key || old === key || actors.has(key)) continue;
-        const retained = actors.get(old);
-        if (!retained) continue;
-        actors.delete(old);
-        retained.key = key;
-        actors.set(key, retained);
-      }
-    }
     // Emit unified combat posture lifecycle events on attacker/blocker selection changes.
     const nextDeclaredAttackers = new Set<string>();
     const nextDeclaredBlockers = new Map<string, string>();
@@ -8352,23 +9529,27 @@ export function mountLiveMatchScene(
           exileMarkers.set(card.key, marker);
         }
         const pose = stageToTableWorld(card.x, card.y, card.width, state.stage);
-        marker.position.set(pose.x, card.pileSeatId ? BOARD_Y - 0.024 : 0.1, pose.z);
+        marker.position.set(pose.x, BOARD_Y - 0.024, pose.z);
         marker.quaternion.copy(cardTargetQuaternion("pile", false, card.rotateDeg));
+        const { bare } = surfaceFor(card.deck).surface;
+        const width = (bare ? CARD_WIDTH : SLEEVE_WIDTH) * pose.scale;
+        const height = (bare ? CARD_HEIGHT : SLEEVE_HEIGHT) * pose.scale;
+        const landscape = Math.abs(card.rotateDeg % 180) === 90;
+        marker.scale.set(width / (2 * LIP_X), height / (2 * LIP_Y), 1);
         const face = {
-          position: marker.position, rowZ: pose.z, faceY: marker.position.y,
-          halfDepth: SLEEVE_WIDTH * pose.scale / 2,
+          position: marker.position,
+          rowZ: pose.z,
+          faceY: marker.position.y,
+          halfDepth: (landscape ? width : height) / 2,
         };
-        if (card.pileSeatId) {
-          const { bare } = surfaceFor(card.deck).surface;
-          const width = (bare ? CARD_WIDTH : SLEEVE_WIDTH) * pose.scale;
-          const height = (bare ? CARD_HEIGHT : SLEEVE_HEIGHT) * pose.scale;
-          marker.scale.set(width / (2 * LIP_X), height / (2 * LIP_Y), 1);
-          face.halfDepth = height / 2;
-          pileRows.push({ seatId: card.pileSeatId, kind: "exile", face });
-        } else {
-          // Departed planes and schemes retain their own discard recesses.
-          const landscape = Math.abs(card.rotateDeg % 180) === 90;
-          marker.scale.set(SLEEVE_WIDTH * pose.scale / (landscape ? 2 * LIP_X : 1), SLEEVE_HEIGHT * pose.scale, 1);
+        const pileGroup = card.pileSeatId
+          ?? (card.key === "plane:departed"
+            ? "planar"
+            : card.key === "scheme:departed"
+              ? "scheme"
+              : undefined);
+        if (pileGroup) {
+          pileRows.push({ seatId: pileGroup, kind: "exile", face });
         }
         rearFaces.push(face);
         continue;
@@ -8438,8 +9619,7 @@ export function mountLiveMatchScene(
       const hiddenByExpandedPile = card.key === hiddenOriginPileKey;
       const visible = !empty && !hiddenByExpandedPile && (!card.inspecting || isPhysicallyInspected);
       if (card.zone !== "battlefield" || !visible || reducedMotion) {
-        actor.strike = undefined;
-        actor.recoil = undefined;
+        abandonCombatMotion(actor);
       }
       if (actor.group.visible !== visible) {
         actor.group.visible = visible;
@@ -8480,7 +9660,7 @@ export function mountLiveMatchScene(
               }),
             );
             const overlayMesh = new THREE.Mesh(faceDownOverlayGeo, overlayMat);
-            overlayMesh.renderOrder = 4;
+            overlayMesh.renderOrder = actor.currentSpace === "foreground" ? 15 : 3;
             overlayMesh.visible = false;
             actor.group.add(overlayMesh);
             actor.faceDownOverlayMaterial = overlayMat;
@@ -8526,6 +9706,7 @@ export function mountLiveMatchScene(
       }
 
       // The same pile can reveal successive copies of one scan with different finishes.
+      syncActorFaceGeometry(actor, Boolean(card.print?.squareCorners));
       const { key: nextSourceKey, url: faceUrlForSlot } = buildFaceSourceKey(
         card,
         faceDown,
@@ -8728,6 +9909,20 @@ export function mountLiveMatchScene(
           if (card.pileSeatId && (card.kind === "graveyard" || card.kind === "library")) {
             if (surface.bare) face.halfDepth = (tapped ? CARD_WIDTH : CARD_HEIGHT) * mapped.scale / 2;
             pileRows.push({ seatId: card.pileSeatId, kind: card.kind, face });
+          } else if (card.key.startsWith("plane:")) {
+            if (surface.bare) face.halfDepth = (tapped ? CARD_WIDTH : CARD_HEIGHT) * mapped.scale / 2;
+            pileRows.push({
+              seatId: "planar",
+              kind: card.key === "plane:0" ? "library" : "graveyard",
+              face,
+            });
+          } else if (card.key.startsWith("scheme:")) {
+            if (surface.bare) face.halfDepth = (tapped ? CARD_WIDTH : CARD_HEIGHT) * mapped.scale / 2;
+            pileRows.push({
+              seatId: "scheme",
+              kind: card.key === "scheme:top" ? "library" : "graveyard",
+              face,
+            });
           }
         }
       }
@@ -8739,6 +9934,7 @@ export function mountLiveMatchScene(
           // foreground target pose so it never flashes at the camera origin.
           foregroundGroup.add(actor.group);
           actor.currentSpace = "foreground";
+          syncActorShadows(actor);
           actor.inspected = true;
           actor.flipTarget = nextInspect.flipped;
           actor.flipProgress = nextInspect.flipped ? 1 : 0;
@@ -8765,7 +9961,7 @@ export function mountLiveMatchScene(
       } else if (!actor.initialized || reducedMotion || resized || fovChanged || forceImmediateReconcile) {
         // A viewport change or replay-seek/snapshot-reset reconciles immediately
         // with zero invented forward gameplay transitions.
-        const rawAuthArrival =
+        let rawAuthArrival =
           !actor.initialized &&
           !resized &&
           !fovChanged &&
@@ -8773,6 +9969,23 @@ export function mountLiveMatchScene(
             ? (pendingArrivalsByKey.get(card.key) ??
                 (card.visualId ? pendingArrivalsByVisual.get(card.visualId) : undefined))
             : undefined;
+        if (
+          !rawAuthArrival &&
+          !actor.initialized &&
+          !resized &&
+          !fovChanged &&
+          !forceImmediateReconcile &&
+          card.kind === "back" &&
+          !previousCards.has(card.key)
+        ) {
+          const backMatch = /^(.+):back:(\d+)$/.exec(card.key);
+          if (backMatch) {
+            const queue = pendingAnonymousHandArrivals.get(backMatch[1]!);
+            if (queue && queue.length > 0) {
+              rawAuthArrival = queue.shift();
+            }
+          }
+        }
         const authArrival = !reducedMotion ? rawAuthArrival : undefined;
         const arriving =
           !actor.initialized &&
@@ -8969,6 +10182,112 @@ export function mountLiveMatchScene(
       }
     }
 
+    // Drain any remaining unconsumed opponent anonymous hand arrivals (e.g.
+    // draw-and-discard batches with zero net hand-size change so no new `back:N`
+    // key appeared). Fly a pooled transient back from the source pile into the
+    // opponent's hand fan, or emit immediate lifecycle hooks under reducedMotion.
+    const lastAnonymousDrawTravelIdBySeat = new Map<string, string>();
+    if (pendingAnonymousHandArrivals.size > 0) {
+      for (const [seatId, queue] of pendingAnonymousHandArrivals) {
+        if (queue.length === 0) continue;
+        const targetPose = resolveOpponentHandWorldPose(seatId);
+        const seatDeck = lastCardsByKey.get(`${seatId}:library`)?.deck;
+        const { id: surfaceId, surface } = surfaceFor(seatDeck);
+        for (const arrival of queue) {
+          const arrivalVis = arrival.visualId ?? `anon-draw:${++transientTravelSeq}`;
+          if (reducedMotion) {
+            if (hasHydratedInitialScene) {
+              const reducedMeta: MovementLifecycleMetadata = {
+                batchIndex: arrival.batchIndex,
+                batchSize: arrival.batchSize,
+                worldPos: targetPose
+                  ? { x: targetPose.position.x, z: targetPose.position.z }
+                  : undefined,
+              };
+              for (const phase of ["pickup", "leave", "impact", "settle"] as const) {
+                lifecycleBus.emitQuick({
+                  phase,
+                  visualId: arrivalVis,
+                  actorInstanceId: 0,
+                  reason: arrival.reason,
+                  fromSpace: arrival.sourceSpace,
+                  toSpace: "world",
+                  progress: phase === "impact" || phase === "settle" ? 1 : 0,
+                  batchId: arrival.batchId,
+                  category: arrival.category,
+                  meta: reducedMeta,
+                });
+              }
+            }
+            continue;
+          }
+          if (
+            !forceImmediateReconcile &&
+            !resized &&
+            !fovChanged &&
+            targetPose &&
+            arrival.sourceWorldPos &&
+            arrival.sourceWorldQuat
+          ) {
+            const syntheticCard: LiveSceneCard = {
+              key: `transient:${++transientTravelSeq}`,
+              kind: "back",
+              zone: "battlefield",
+              x: state.stage.width * 0.5,
+              y: state.stage.height * 0.5,
+              width: 110,
+              rotateDeg: 0,
+              order: 200,
+              faceDown: true,
+              deck: seatDeck,
+            };
+            const travelActor = createActor(syntheticCard, surfaceId, surface);
+            travelActor.faceDown = true;
+            travelActor.faceMesh.visible = false;
+            if (travelActor.frontFilmLayer) travelActor.frontFilmLayer.visible = false;
+            if (travelActor.backLayer) travelActor.backLayer.visible = true;
+            if (travelActor.backingLayer) travelActor.backingLayer.visible = true;
+            travelActor.group.position.copy(arrival.sourceWorldPos);
+            travelActor.group.quaternion.copy(arrival.sourceWorldQuat);
+            travelActor.currentScale = arrival.sourceScale ?? targetPose.scale;
+            applyCardScale(travelActor);
+            travelActor.initialized = true;
+            const travelId = launchTransientTravel({
+              actor: travelActor,
+              toPos: targetPose.position,
+              toQuat: targetPose.quaternion,
+              toScale: targetPose.scale,
+              fromSpace: arrival.sourceSpace,
+              toSpace: "world",
+              delaySec: arrival.delaySec,
+              durationSec: 0.28,
+              arcHeight: 0.65,
+              flipFaceDown: false,
+              flipFaceUp: false,
+              breaksContinuity: false,
+              reason: arrival.reason,
+              batchId: arrival.batchId,
+              category: arrival.category,
+              visualId: arrivalVis,
+              meta: {
+                batchIndex: arrival.batchIndex,
+                batchSize: arrival.batchSize,
+              },
+            });
+            if (travelId) lastAnonymousDrawTravelIdBySeat.set(seatId, travelId);
+            layersDirty = true;
+          }
+        }
+      }
+      pendingAnonymousHandArrivals.clear();
+    }
+    if (deferredAnonymousHandDepartures.length > 0) {
+      const pendingDepartures = deferredAnonymousHandDepartures.splice(0);
+      for (const { seatId, launch } of pendingDepartures) {
+        if (launch(lastAnonymousDrawTravelIdBySeat.get(seatId))) layersDirty = true;
+      }
+    }
+
     // Emit coordinated batched Tap / Untap lifecycle hooks synchronized to the
     // 155ms in-place rotation (with automatic polyphony capping for 5+ lands!).
     if (frameTapEvents.length > 0 && !forceImmediateReconcile && hasHydratedInitialScene) {
@@ -9049,6 +10368,24 @@ export function mountLiveMatchScene(
     }
     if (syncPhysicalDecisionTray(state.decisionTray ?? null, nextInspect, state)) {
       layersDirty = true;
+    }
+    if (pendingCastingHandoff) {
+      if (forceImmediateReconcile || reducedMotion || pendingCastingHandoff.remainingUpdates <= 0) {
+        if (flushPendingCastingHandoff()) layersDirty = true;
+      } else {
+        pendingCastingHandoff.remainingUpdates -= 1;
+      }
+    }
+    if (pendingHandHandoffs.size > 0) {
+      for (const [hKey, entry] of pendingHandHandoffs) {
+        if (forceImmediateReconcile || reducedMotion || entry.remainingUpdates <= 0) {
+          pendingHandHandoffs.delete(hKey);
+          disposeActor(entry.actor);
+          layersDirty = true;
+        } else {
+          entry.remainingUpdates -= 1;
+        }
+      }
     }
     if (syncPhysicalPile(state.pile ?? null, nextInspect, state)) {
       layersDirty = true;
@@ -9141,6 +10478,28 @@ export function mountLiveMatchScene(
         leaving.set(key, { actor, card: previousCards.get(key) });
         continue;
       }
+      if (
+        actor.zone === "hand" &&
+        actor.initialized &&
+        actor.group.visible &&
+        !forceImmediateReconcile &&
+        !reducedMotion &&
+        !actor.faceDown
+      ) {
+        // Hold departing viewer hand actors across a single React commit tick
+        // (up to 80ms) so Hand -> ModeChoice (`DecisionStage` subject effect)
+        // or delayed Casting registration reclaims the exact same actor instance.
+        const prior = pendingHandHandoffs.get(key);
+        if (prior) disposeActor(prior.actor);
+        pendingHandHandoffs.set(key, {
+          actor,
+          key,
+          visualId: actor.visualId ?? null,
+          remainingUpdates: 1,
+          expiresAtMs: performance.now() + 80,
+        });
+        continue;
+      }
       disposeActor(actor);
     }
 
@@ -9213,6 +10572,7 @@ export function mountLiveMatchScene(
       let minY = Infinity;
       let maxY = -Infinity;
       let allBehindCamera = true;
+      let c0x = 0, c0y = 0, c1x = 0, c1y = 0, c2x = 0, c2y = 0;
       // A die has clickable sides as well as a top face.
       for (let i = 0; i < (solid ? 8 : 4); i++) {
         const corner = corners[i % 4]!;
@@ -9221,6 +10581,11 @@ export function mountLiveMatchScene(
         if (corner.z <= 1.0) allBehindCamera = false;
         const sx = (corner.x * 0.5 + 0.5) * width;
         const sy = (0.5 - corner.y * 0.5) * height;
+        if (!solid) {
+          if (i === 0) { c0x = sx; c0y = sy; }
+          else if (i === 1) { c1x = sx; c1y = sy; }
+          else if (i === 2) { c2x = sx; c2y = sy; }
+        }
         if (sx < minX) minX = sx;
         if (sx > maxX) maxX = sx;
         if (sy < minY) minY = sy;
@@ -9233,6 +10598,15 @@ export function mountLiveMatchScene(
       if (maxY <= minY) return;
       const rectW = Math.max(1, maxX - minX);
       const rectH = Math.max(1, maxY - minY);
+      const brX = !solid
+        ? c1x + (c0x - c1x) * 0.055 + (c2x - c1x) * 0.025
+        : undefined;
+      const brY = !solid
+        ? c1y + (c0y - c1y) * 0.055 + (c2y - c1y) * 0.025
+        : undefined;
+      const angleDeg = !solid
+        ? Math.atan2(c1y - c0y, c1x - c0x) * (180 / Math.PI)
+        : undefined;
       rects.set(key, {
         left: minX,
         top: minY,
@@ -9240,6 +10614,9 @@ export function mountLiveMatchScene(
         height: rectH,
         centerX: (minX + maxX) / 2,
         centerY: (minY + maxY) / 2,
+        ...(brX !== undefined && brY !== undefined && angleDeg !== undefined
+          ? { brX, brY, angleDeg }
+          : {}),
       });
     };
     for (const [key, actor] of actors) {
@@ -9305,8 +10682,7 @@ export function mountLiveMatchScene(
       );
     }
     for (const [key, marker] of exileMarkers) {
-      const seatPile = lastCardsByKey.get(key)?.pileSeatId;
-      project(key, marker, seatPile ? LIP_X : 0.5, seatPile ? LIP_Y : 0.5, 0);
+      project(key, marker, LIP_X, LIP_Y, 0);
     }
     if (planar) project("plane:die", planar.pivot, 1, 1, 1, true);
     for (const [key, rect] of projectedSeats) rects.set(key, rect);
@@ -9374,6 +10750,58 @@ export function mountLiveMatchScene(
         projectedSeats.set(`seat-board:${seatId}`, rect);
       }
     }
+  }
+
+  function flushPendingImpacts(now: number): boolean {
+    let anyPending = false;
+    for (let i = pendingImpacts.length - 1; i >= 0; i--) {
+      const pending = pendingImpacts[i]!;
+      if (pending.strikeRef?.abandoned) {
+        pendingImpacts.splice(i, 1);
+        continue;
+      }
+      const reachedContact = pending.strikeRef
+        ? (pending.strikeRef.elapsed ?? 0) >=
+          strikeContactSeconds(pending.strikeRef.profile)
+        : now >= pending.at;
+      if (!reachedContact) {
+        anyPending = true;
+        continue;
+      }
+      pendingImpacts.splice(i, 1);
+      if (pending.strikeRef) {
+        pending.strikeRef.impactFired = true;
+      }
+      // Drive combat strike impact VFX + contact foley through the unified
+      // lifecycle bus so combat physics stays decoupled from VFX/audio state.
+      lifecycleBus.emitQuick({
+        phase: "impact",
+        visualId: pending.visualId ?? "combat-strike",
+        actorInstanceId: pending.actorInstanceId ?? 0,
+        reason: "combat-strike",
+        fromSpace: "world",
+        toSpace: "world",
+        progress: 0.9,
+        category: "combat",
+        meta: {
+          impactSeam: pending.seam,
+          power: pending.power,
+          batchIndex: pending.batchIndex,
+          batchSize: pending.batchSize,
+          targetIsSeat: pending.targetIsSeat,
+          worldPos: { x: pending.seam.at.x, z: pending.seam.at.z },
+        },
+      });
+      if (!reducedMotion && !freeLookEnabled && pending.thump > 0) {
+        thumps.push({
+          start: now,
+          strength: pending.thump * (fastMode ? 0.6 : 1),
+          dirX: pending.seam.dir.x,
+          dirZ: pending.seam.dir.z,
+        });
+      }
+    }
+    return anyPending;
   }
 
   function renderFrame(now: number): void {
@@ -9463,41 +10891,8 @@ export function mountLiveMatchScene(
 
     let shakeX = 0;
     let shakeY = 0;
-    for (let i = pendingImpacts.length - 1; i >= 0; i--) {
-      const pending = pendingImpacts[i]!;
-      if (now < pending.at) {
-        animating = true;
-        continue;
-      }
-      pendingImpacts.splice(i, 1);
-      // Drive combat strike impact VFX + contact foley through the unified
-      // lifecycle bus so combat physics stays decoupled from VFX/audio state.
-      lifecycleBus.emitQuick({
-        phase: "impact",
-        visualId: pending.visualId ?? "combat-strike",
-        actorInstanceId: pending.actorInstanceId ?? 0,
-        reason: "combat-strike",
-        fromSpace: "world",
-        toSpace: "world",
-        progress: 0.9,
-        category: "combat",
-        meta: {
-          impactSeam: pending.seam,
-          power: pending.power,
-          batchIndex: pending.batchIndex,
-          batchSize: pending.batchSize,
-          targetIsSeat: pending.targetIsSeat,
-          worldPos: { x: pending.seam.at.x, z: pending.seam.at.z },
-        },
-      });
-      if (!reducedMotion && !freeLookEnabled && pending.thump > 0) {
-        thumps.push({
-          start: pending.at,
-          strength: pending.thump * (fastMode ? 0.6 : 1),
-          dirX: pending.seam.dir.x,
-          dirZ: pending.seam.dir.z,
-        });
-      }
+    if (flushPendingImpacts(now)) {
+      animating = true;
     }
     if (thumps.length > 0) {
       for (let i = thumps.length - 1; i >= 0; i--) {
@@ -9583,10 +10978,9 @@ export function mountLiveMatchScene(
     const hasOpenPile = activePile !== null && pileActors.size > 0;
     const hasOpenOpening = Boolean(activeOpeningHand && !activeOpeningHand.peeking && openingActors.size > 0);
     const hasOpenDecision = Boolean(activeDecisionTray && !activeDecisionTray.peeking && decisionActors.size > 0);
-    const targetScrimOpacity = hasActiveInspect
-      ? 0.5
-      : hasOpenPile || hasOpenOpening || hasOpenDecision
-        ? 0.44
+    const targetScrimOpacity =
+      hasActiveInspect || hasOpenPile || hasOpenOpening || hasOpenDecision
+        ? 0.68
         : 0;
     if (Math.abs(inspectScrimOpacity - targetScrimOpacity) > 0.002) {
       const scrimAlpha = reducedMotion ? 1 : 1 - Math.exp(-(fastMode ? 32 : 18) * dt);
@@ -9600,7 +10994,7 @@ export function mountLiveMatchScene(
       } else {
         animating = true;
       }
-      inspectScrimMat.opacity = inspectScrimOpacity;
+      inspectScrimMat.uniforms.uOpacity!.value = inspectScrimOpacity;
     }
     inspectScrimMesh.visible = inspectScrimOpacity > 0.002;
     let hasForegroundActivity =
@@ -9839,7 +11233,7 @@ export function mountLiveMatchScene(
         }
         actorMoved = true;
       } else if (recoil && actor.zone === "battlefield" && !reducedMotion && actor.group.visible) {
-        const seconds = (now - recoil.start) * 0.001 / recoil.speed;
+        const seconds = advanceRecoilSeconds(recoil, now);
         const pose = recoilPose(seconds, recoil.profile, recoil.halfAlong);
         actor.posVel.set(0, 0, 0);
         if (pose.done) {
@@ -10520,11 +11914,38 @@ export function mountLiveMatchScene(
     // Mutate/Meld merge-consume, mulligan return to library) and dispose cleanly on settle.
     if (transientTravelActors.size > 0) {
       let travelDisposedAny = false;
+      let travelLayersDirty = false;
       for (const [id, entry] of transientTravelActors) {
+        if (entry.waitForTravelId && transientTravelActors.has(entry.waitForTravelId)) {
+          animating = true;
+          continue;
+        }
         if (entry.delayRemainingSec > 0) {
           entry.delayRemainingSec = Math.max(0, entry.delayRemainingSec - dt);
           animating = true;
           continue;
+        }
+        if (!entry.pickupEmitted) {
+          entry.pickupEmitted = true;
+          if (!entry.actor.group.visible) {
+            entry.actor.group.visible = true;
+            travelLayersDirty = true;
+          }
+          lifecycleBus.emitQuick({
+            phase: "pickup",
+            visualId: entry.visualId,
+            actorInstanceId: entry.actor.actorInstanceId,
+            reason: entry.reason,
+            fromSpace: entry.fromSpace,
+            toSpace: entry.toSpace,
+            progress: 0,
+            batchId: entry.batchId,
+            category: entry.category,
+            meta: {
+              ...entry.meta,
+              worldPos: { x: entry.fromPos.x, z: entry.fromPos.z },
+            },
+          });
         }
         if (!entry.leftEmitted) {
           entry.leftEmitted = true;
@@ -10554,8 +11975,24 @@ export function mountLiveMatchScene(
         entry.actor.group.quaternion.slerpQuaternions(entry.fromQuat, entry.toQuat, eased);
         if (entry.flipFaceDown || entry.flipFaceUp) {
           const flipAngle = Math.PI * eased;
-          if (entry.flipFaceDown && u > 0.5) entry.actor.faceDown = true;
-          if (entry.flipFaceUp && u > 0.5) entry.actor.faceDown = false;
+          if (entry.flipFaceDown && u > 0.5) {
+            entry.actor.faceDown = true;
+            if (entry.actor.faceMesh.visible) {
+              entry.actor.faceMesh.visible = false;
+              if (entry.actor.frontFilmLayer) entry.actor.frontFilmLayer.visible = false;
+              if (entry.actor.backLayer) entry.actor.backLayer.visible = true;
+              if (entry.actor.backingLayer) entry.actor.backingLayer.visible = true;
+              travelLayersDirty = true;
+            }
+          }
+          if (entry.flipFaceUp && u > 0.5) {
+            entry.actor.faceDown = false;
+            if (!entry.actor.faceMesh.visible) {
+              entry.actor.faceMesh.visible = true;
+              if (entry.actor.frontFilmLayer) entry.actor.frontFilmLayer.visible = true;
+              travelLayersDirty = true;
+            }
+          }
           _bfTiltQuat.setFromAxisAngle(AXIS_Y, flipAngle * 0.25 * (1 - eased));
           entry.actor.group.quaternion.multiply(_bfTiltQuat);
         }
@@ -10630,10 +12067,37 @@ export function mountLiveMatchScene(
           animating = true;
         }
       }
-      if (travelDisposedAny) {
+      if (travelDisposedAny || travelLayersDirty) {
         materialsChanged = true;
         rebuildLayers();
-        boardShadowCheckNeeded = true;
+        if (travelDisposedAny) boardShadowCheckNeeded = true;
+      }
+    }
+
+    if (pendingCastingHandoff) {
+      if (now >= pendingCastingHandoff.expiresAtMs) {
+        if (flushPendingCastingHandoff()) {
+          materialsChanged = true;
+          rebuildLayers();
+        }
+      } else {
+        animating = true;
+      }
+    }
+    if (pendingHandHandoffs.size > 0) {
+      let flushedAnyHand = false;
+      for (const [hKey, entry] of pendingHandHandoffs) {
+        if (now >= entry.expiresAtMs) {
+          pendingHandHandoffs.delete(hKey);
+          disposeActor(entry.actor);
+          flushedAnyHand = true;
+        } else {
+          animating = true;
+        }
+      }
+      if (flushedAnyHand) {
+        materialsChanged = true;
+        rebuildLayers();
       }
     }
 
@@ -10685,15 +12149,26 @@ export function mountLiveMatchScene(
 
     if (heldDepartures.length > 0) {
       for (let i = heldDepartures.length - 1; i >= 0; i--) {
+        stepHeldCombat(heldDepartures[i]!.actor, now);
+      }
+      // Flush any impacts triggered on this exact contact frame before checking
+      // departure gates so death never begins before impact fires.
+      if (flushPendingImpacts(now)) {
+        animating = true;
+      }
+      for (let i = heldDepartures.length - 1; i >= 0; i--) {
         const held = heldDepartures[i]!;
-        stepHeldCombat(held.actor, now);
-        if (now >= held.at) {
+        if (now >= held.at && !combatBlocksDeparture(held.actor)) {
           heldDepartures.splice(i, 1);
-          beginDeparture(held);
+          beginDeparture(held, now);
         }
       }
       animating = true;
       boardMoved = true;
+    } else if (pendingImpacts.length > 0) {
+      if (flushPendingImpacts(now)) {
+        animating = true;
+      }
     }
     if (departures.hasActive) {
       departures.step(now, dt);
@@ -10967,6 +12442,20 @@ export function mountLiveMatchScene(
   }
 
   /**
+   * Resolve a battlefield combatant whether it is still live, still in
+   * `leaving`, or was already moved into `heldDepartures` earlier in the same
+   * React commit before `useMatchFeedback` invokes `playAttacks`.
+   */
+  function findCombatActor(key: string): CardActor | undefined {
+    const live = actors.get(key) ?? leaving.get(key)?.actor;
+    if (live) return live;
+    for (const held of heldDepartures) {
+      if (held.item.key === key) return held.actor;
+    }
+    return undefined;
+  }
+
+  /**
    * Smack each attacker's real card into its defender (or the defending seat).
    * Timing comes from `strikeSchedule`, the same table the audio reads, so
    * the light, sparks, camera thump and slap all land on the contact frame.
@@ -10983,7 +12472,7 @@ export function mountLiveMatchScene(
       // Under reducedMotion, suppress 3D lunge, impact light, and camera thump
       // while still emitting lifecycle `impact` hooks so contact audio plays.
       for (const [i, { attacker, target, power: rawPower }] of strikes.entries()) {
-        const actor = actors.get(attacker) ?? leaving.get(attacker)?.actor;
+        const actor = findCombatActor(attacker);
         lifecycleBus.emitQuick({
           phase: "impact",
           visualId: actor?.visualId ?? attacker,
@@ -11007,16 +12496,23 @@ export function mountLiveMatchScene(
     const now = performance.now();
     const speed = fastMode ? 0.55 : 1;
     const schedule = strikeSchedule(strikes.map(({ power }) => power ?? 2), speed);
+    const touchedCombatActors = new Set<CardActor>();
+    const activeStrikeByActor = new Map<
+      CardActor,
+      { strike: NonNullable<CardActor["strike"]>; returnSec: number }
+    >();
     for (const [i, { attacker, target, power: rawPower }] of strikes.entries()) {
       const entry = schedule[i]!;
       const { profile } = entry;
       const power = Math.max(1, rawPower ?? 2);
       const targetIsSeat = !("card" in target);
       // A card that dies in this same update still lands its blow (or takes
-      // it) before its departure begins.
-      const actor = actors.get(attacker) ?? leaving.get(attacker)?.actor;
+      // it) before its departure begins. Never overwrite an existing strike in
+      // the same wave (e.g. a shared blocker assigned to two attackers).
+      const actor = findCombatActor(attacker);
       if (!actor?.group.visible || actor.zone !== "battlefield") continue;
-      const defender = "card" in target ? actors.get(target.card) ?? leaving.get(target.card)?.actor : undefined;
+      if (activeStrikeByActor.has(actor)) continue;
+      const defender = "card" in target ? findCombatActor(target.card) : undefined;
       const point =
         "card" in target ? getCardWorldPosition(target.card) : getSeatWorldPosition(target.seat);
       if (!point) continue;
@@ -11031,15 +12527,26 @@ export function mountLiveMatchScene(
       const tangentHalf = cardHalfExtent(actor, -dirZ, dirX);
       const struck =
         defender?.group.visible && defender.zone === "battlefield" ? defender : undefined;
+      // If a counter-strike targets an attacker that is already lunging in this
+      // wave, sequence the counter-strike after that attacker settles back home
+      // so the counter-strike hits the actual card rather than empty mat space.
+      const targetStrike = struck ? activeStrikeByActor.get(struck) : undefined;
+      const launchSec = targetStrike
+        ? Math.max(entry.launch, targetStrike.returnSec)
+        : entry.launch;
+      const contactSec = launchSec + speed * strikeContactSeconds(profile);
+      const releaseSec = contactSec + speed * profile.hitstop;
       // The leading edge stops a hair over the defender's near edge; a seat
       // strike pulls up just short of the player's seal.
       const stop = struck
         ? cardHalfExtent(struck, dirX, dirZ) + reach - 0.08 * unit
         : reach + 0.45 * unit;
       const distance = Math.max(0, gap - stop);
-      actor.strike = {
-        start: now + entry.launch * 1000,
-        contactAt: now + entry.contact * 1000,
+      const strikeState: NonNullable<CardActor["strike"]> = {
+        start: now + launchSec * 1000,
+        contactAt: now + contactSec * 1000,
+        waitForStrike: targetStrike?.strike,
+        hasImpact: true,
         speed,
         profile,
         dirX,
@@ -11048,6 +12555,13 @@ export function mountLiveMatchScene(
         unit,
         halfAlong: half / unit,
       };
+      if (actor.strike) actor.strike.abandoned = true;
+      actor.strike = strikeState;
+      activeStrikeByActor.set(actor, {
+        strike: strikeState,
+        returnSec: launchSec + speed * strikeTotalSeconds(profile),
+      });
+      touchedCombatActors.add(actor);
       lifecycleBus.emitQuick({
         phase: "leave",
         visualId: actor.visualId ?? attacker,
@@ -11063,14 +12577,15 @@ export function mountLiveMatchScene(
           batchIndex: i,
           batchSize: strikes.length,
           targetIsSeat,
-          accentDelaySec: Math.max(0, entry.contact - 0.141),
+          accentDelaySec: Math.max(0, contactSec - 0.141),
           originPos: { x: home.x, z: home.z },
           worldPos: { x: point.x, z: point.z },
         },
       });
       const span = 2 * Math.min(tangentHalf, struck ? cardHalfExtent(struck, -dirZ, dirX) : tangentHalf) * 0.9;
       pendingImpacts.push({
-        at: now + entry.contact * 1000,
+        at: now + contactSec * 1000,
+        strikeRef: strikeState,
         seam: {
           at: {
             x: home.x + dirX * (distance + reach),
@@ -11092,15 +12607,30 @@ export function mountLiveMatchScene(
       });
       if (struck) {
         const defenderUnit = struck.cardWidth * struck.targetScale;
-        struck.recoil = {
-          start: now + entry.release * 1000,
-          speed,
-          profile,
-          dirX,
-          dirZ,
-          unit: defenderUnit,
-          halfAlong: cardHalfExtent(struck, dirX, dirZ) / defenderUnit,
-        };
+        const nextRecoilStart = now + releaseSec * 1000;
+        // Keep the latest scheduled recoil deadline if multiple hits land on the same defender.
+        if (!struck.recoil || nextRecoilStart >= struck.recoil.start) {
+          struck.recoil = {
+            start: nextRecoilStart,
+            afterStrike: strikeState,
+            speed,
+            profile,
+            dirX,
+            dirZ,
+            unit: defenderUnit,
+            halfAlong: cardHalfExtent(struck, dirX, dirZ) / defenderUnit,
+          };
+        }
+        touchedCombatActors.add(struck);
+      }
+    }
+    if (touchedCombatActors.size > 0 && heldDepartures.length > 0) {
+      for (const held of heldDepartures) {
+        if (!touchedCombatActors.has(held.actor)) continue;
+        const waitMs = combatWait(held.actor, now) * 1000;
+        if (waitMs > 0) {
+          held.at = Math.max(held.at, now + waitMs);
+        }
       }
     }
     scheduleRender();
@@ -11110,6 +12640,8 @@ export function mountLiveMatchScene(
     const all: CardActor[] = [...actors.values()];
     for (const actor of pileActors.values()) all.push(actor);
     if (castingActor) all.push(castingActor);
+    if (pendingCastingHandoff) all.push(pendingCastingHandoff.actor);
+    for (const entry of pendingHandHandoffs.values()) all.push(entry.actor);
     for (const actor of stackActors.values()) all.push(actor);
     for (const actor of openingActors.values()) all.push(actor);
     for (const actor of decisionActors.values()) all.push(actor);
@@ -11222,7 +12754,7 @@ export function mountLiveMatchScene(
         placeStrikeActor(actor, strike, pose.along, pose.lift, pose.pitch);
       }
     } else if (recoil && !reducedMotion) {
-      const pose = recoilPose((now - recoil.start) * 0.001 / recoil.speed, recoil.profile, recoil.halfAlong);
+      const pose = recoilPose(advanceRecoilSeconds(recoil, now), recoil.profile, recoil.halfAlong);
       if (pose.done) {
         actor.group.position.copy(actor.targetPosition);
         actor.group.quaternion.copy(actor.targetQuaternion);
@@ -11233,13 +12765,40 @@ export function mountLiveMatchScene(
     }
   }
 
+  /**
+   * True while a held combatant's visual hitch-capped strike or recoil has not
+   * yet reached contact / reaction completion, preventing slow frames from
+   * starting death before visible collision.
+   */
+  function combatBlocksDeparture(actor: CardActor): boolean {
+    if (reducedMotion) return false;
+    if (actor.strike && !actor.strike.abandoned) {
+      if (actor.strike.hasImpact && !actor.strike.impactFired) return true;
+      const strikeReady = strikeContactSeconds(actor.strike.profile) + 0.1;
+      if ((actor.strike.elapsed ?? 0) < strikeReady) return true;
+    }
+    if (actor.recoil && !actor.recoil.abandoned) {
+      if ((actor.recoil.elapsed ?? 0) < 0.16) return true;
+    }
+    return false;
+  }
+
   /** Seconds until a dying card's blow lands (or it takes one). */
   function combatWait(actor: CardActor, now: number): number {
-    if (actor.recoil) return Math.max(0, actor.recoil.start - now) / 1000 + 0.16 * actor.recoil.speed;
-    if (actor.strike?.contactAt !== undefined) {
-      return Math.max(0, actor.strike.contactAt - now) / 1000 + 0.1 * actor.strike.speed;
+    let wait = 0;
+    if (actor.recoil) {
+      wait = Math.max(
+        wait,
+        Math.max(0, actor.recoil.start - now) / 1000 + 0.16 * actor.recoil.speed,
+      );
     }
-    return 0;
+    if (actor.strike?.contactAt !== undefined) {
+      wait = Math.max(
+        wait,
+        Math.max(0, actor.strike.contactAt - now) / 1000 + 0.1 * actor.strike.speed,
+      );
+    }
+    return wait;
   }
 
   function materialColor(material: THREE.Material | THREE.Material[] | undefined): THREE.Color | null {
@@ -11388,12 +12947,12 @@ export function mountLiveMatchScene(
     };
   }
 
-  function beginDeparture(held: HeldDeparture): void {
+  function beginDeparture(held: HeldDeparture, releaseAt: number): void {
     const { actor, card, item } = held;
-    actor.strike = undefined;
-    actor.recoil = undefined;
+    abandonCombatMotion(actor);
     actor.rimMesh.visible = false;
     actor.sourceGlow.visible = false;
+    const startAt = Math.max(held.at, releaseAt);
     const departureReason =
       held.reason ??
       (item.kind === "rip"
@@ -11427,7 +12986,7 @@ export function mountLiveMatchScene(
       meta: departureMeta,
     });
     if (item.kind === "rip" || item.kind === "burn") {
-      departures.start({ kind: item.kind, sheet: sheetFor(actor, card), delay: 0, seed: held.seed }, held.at, held.density);
+      departures.start({ kind: item.kind, sheet: sheetFor(actor, card), delay: 0, seed: held.seed }, startAt, held.density);
       departing.delete(actor);
       lifecycleBus.emitQuick({
         phase: "impact",
@@ -11456,7 +13015,7 @@ export function mountLiveMatchScene(
       disposeActor(actor);
       rebuildLayers();
     } else {
-      departures.start({ kind: item.kind, glide: glideFor(held), delay: 0, seed: held.seed }, held.at, held.density);
+      departures.start({ kind: item.kind, glide: glideFor(held), delay: 0, seed: held.seed }, startAt, held.density);
       rebuildLayers();
     }
     boardShadowCheckNeeded = true;
@@ -11536,7 +13095,7 @@ export function mountLiveMatchScene(
   }
 
   function getCardWorldPosition(key: string): { x: number; z: number } | null {
-    const actor = actors.get(key);
+    const actor = findCombatActor(key);
     if (actor && actor.zone !== "hand") {
       return { x: actor.targetPosition.x, z: actor.targetPosition.z };
     }
@@ -11648,8 +13207,7 @@ export function mountLiveMatchScene(
         actorsByKey[key] = snap;
       };
       for (const [key, actor] of actors) {
-        const card = lastCardsByKey.get(key);
-        recordActor(key, actor, card?.visualIdentity ?? null);
+        recordActor(key, actor, actor.visualId ?? null);
       }
       for (const [key, actor] of pileActors) {
         recordActor(key, actor, null);
@@ -11676,11 +13234,26 @@ export function mountLiveMatchScene(
         recordActor(id, entry.actor, entry.visualId);
       }
       const poolMetrics = actorPool.getMetrics();
+      const activePileOriginPose = activePile
+        ? (() => {
+            const origin = resolvePileOriginForegroundPose(
+              activePile.originKey,
+              activePile.kind,
+              activePile.seatId,
+            ).position;
+            return {
+              x: Number(origin.x.toFixed(4)),
+              y: Number(origin.y.toFixed(4)),
+              z: Number(origin.z.toFixed(4)),
+            };
+          })()
+        : null;
       return {
         actorsCreated: poolMetrics.actorsCreated,
         actorsDisposed: poolMetrics.actorsDisposed,
         actorsPooled: poolMetrics.pooledCount,
         poolReuses: poolMetrics.poolReuses,
+        activePileOriginPose,
         activeActorCount:
           actors.size +
           pileActors.size +
@@ -11823,6 +13396,18 @@ export function mountLiveMatchScene(
     activeDecisionTray = null;
     activeDecisionHoverKey = null;
     activeDecisionDrag = null;
+    if (pendingCastingHandoff) {
+      pendingCastingHandoff.actor.releaseFoil?.();
+      pendingCastingHandoff.actor.releaseBackFoil?.();
+      pendingCastingHandoff.actor.group.removeFromParent();
+      pendingCastingHandoff = null;
+    }
+    for (const entry of pendingHandHandoffs.values()) {
+      entry.actor.releaseFoil?.();
+      entry.actor.releaseBackFoil?.();
+      entry.actor.group.removeFromParent();
+    }
+    pendingHandHandoffs.clear();
     for (const entry of transientTravelActors.values()) {
       entry.actor.releaseFoil?.();
       entry.actor.releaseBackFoil?.();
@@ -11832,6 +13417,8 @@ export function mountLiveMatchScene(
     libraryShufflePulses.clear();
     pendingArrivalsByKey.clear();
     pendingArrivalsByVisual.clear();
+    pendingAnonymousHandArrivals.clear();
+    deferredAnonymousHandDepartures.length = 0;
     plannedBattlefieldDepartures.clear();
     lifecycleBus.clear();
     activePile = null;
@@ -11980,8 +13567,13 @@ export function mountLiveMatchScene(
         handGroup.position.y = 0;
         handGroup.visible = !freeLookEnabled && !next;
         boardShadowCheckNeeded = forceProject = materialsChanged = true;
-        if (next) next.update(performance.now(), reducedMotion, fastMode);
-        if (latestState && currentStage.height > 0) syncCamera(latestState, false);
+        if (latestState && currentStage.height > 0) {
+          syncCamera(latestState, false);
+          if (next) {
+            next.update(performance.now(), reducedMotion, fastMode);
+            if (destination) cameraPose = next.camera(destination, activeFovDeg);
+          }
+        }
       }
       if (onSettled) openingRoll?.play(onSettled, onReady);
       scheduleRender();
@@ -12207,6 +13799,24 @@ export function mountLiveMatchScene(
       forceProject = true;
       scheduleRender();
     },
+    setDecisionFocus(key: string | null): void {
+      if (lifetime.disposed || !activeDecisionTray || !latestState) return;
+      if (activeDecisionFocusKey === key) return;
+      activeDecisionFocusKey = key;
+      if (
+        syncPhysicalDecisionTray(
+          activeDecisionTray,
+          activeInspection,
+          latestState,
+          true,
+        )
+      ) {
+        materialsChanged = true;
+        rebuildLayers();
+      }
+      forceProject = true;
+      scheduleRender();
+    },
     setDecisionDrag(drag: LivePhysicalDecisionDrag | null): void {
       if (lifetime.disposed || !activeDecisionTray || !latestState) return;
       activeDecisionDrag = drag;
@@ -12235,7 +13845,9 @@ export function mountLiveMatchScene(
         stackActors.has(key) ||
         openingActors.has(key) ||
         decisionActors.has(key) ||
-        castingActor?.key === key
+        castingActor?.key === key ||
+        pendingCastingHandoff?.key === key ||
+        pendingHandHandoffs.has(key)
       ) {
         return true;
       }
@@ -12249,7 +13861,22 @@ export function mountLiveMatchScene(
       for (const actor of openingActors.values()) {
         if (actor.visualId === visualId) return true;
       }
+      for (const actor of decisionActors.values()) {
+        if (actor.visualId === visualId) return true;
+      }
       if (castingActor?.visualId === visualId) return true;
+      if (
+        pendingCastingHandoff &&
+        (pendingCastingHandoff.visualId === visualId ||
+          pendingCastingHandoff.actor.visualId === visualId)
+      ) {
+        return true;
+      }
+      for (const entry of pendingHandHandoffs.values()) {
+        if (entry.visualId === visualId || entry.actor.visualId === visualId) {
+          return true;
+        }
+      }
       return false;
     },
     getProjectedCardRect(key: string): ProjectedCardRect | null {
@@ -12278,6 +13905,7 @@ export function mountLiveMatchScene(
       if (!lifetime.disposed && !urlTextures.has(url)) void loadFaceTexture(url);
     },
     dispose(): void {
+      clearDecisionZonePanels();
       lifetime.dispose();
     },
     get disposed(): boolean {

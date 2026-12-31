@@ -2,6 +2,7 @@ import { globalStyle, style } from "@vanilla-extract/css";
 import {
   controlTokens as t,
   dividerBottom,
+  dividerTokens,
   dividerTop,
   splitStageTokens as stage,
 } from "@spellwake/ui/tokens";
@@ -107,15 +108,36 @@ export const heroPane = style({
   gap: "16px",
   padding: "24px 16px 28px",
   overflow: "hidden",
-  borderInlineEnd: `1px solid ${stage.paneDivider}`,
   backgroundColor: stage.showcaseBg,
   background: stage.showcaseFallbackBg,
+  selectors: {
+    "&::after": {
+      content: '""',
+      position: "absolute",
+      top: "4px",
+      bottom: "4px",
+      insetInlineEnd: 0,
+      width: "1px",
+      zIndex: 4,
+      background: dividerTokens.cutY,
+      pointerEvents: "none",
+    },
+  },
   "@container": {
     [STACKED]: {
       gap: "12px",
       padding: "24px 20px 22px",
-      borderInlineEnd: 0,
-      borderBottom: `1px solid ${stage.paneDivider}`,
+      selectors: {
+        "&::after": {
+          top: "auto",
+          bottom: 0,
+          insetInlineStart: "4px",
+          insetInlineEnd: "4px",
+          width: "auto",
+          height: "1px",
+          background: dividerTokens.cutX,
+        },
+      },
     },
   },
 });
@@ -284,16 +306,18 @@ export const viewTitle = style({
   },
 });
 
-export const subViewHeader = style({
-  display: "flex",
-  alignItems: "center",
-  gap: "12px",
-  minHeight: "42px",
-  paddingInlineEnd: "44px",
-  paddingBottom: "16px",
-  borderBottom: `1px solid ${hairline}`,
-  flexShrink: 0,
-});
+export const subViewHeader = style([
+  dividerBottom,
+  {
+    display: "flex",
+    alignItems: "center",
+    gap: "12px",
+    minHeight: "42px",
+    paddingInlineEnd: "44px",
+    paddingBottom: "16px",
+    flexShrink: 0,
+  },
+]);
 
 export const backButton = style({
   appearance: "none",
@@ -340,7 +364,7 @@ export const subViewTitle = style({
 export const subViewDivider = style({
   width: "1px",
   height: "18px",
-  background: hairline,
+  background: dividerTokens.cutY,
   flexShrink: 0,
 });
 
@@ -1173,15 +1197,17 @@ export const quietText = style({
   color: quietInk,
 });
 
-export const dangerConfirmBar = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  flexWrap: "wrap",
-  gap: "12px",
-  paddingTop: "16px",
-  borderTop: "1px solid rgba(226, 112, 95, 0.22)",
-});
+export const dangerConfirmBar = style([
+  dividerTop,
+  {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    flexWrap: "wrap",
+    gap: "12px",
+    paddingTop: "16px",
+  },
+]);
 
 export const dangerConfirmActions = style({
   display: "flex",
@@ -1248,13 +1274,15 @@ export const loadingCircles = style({
   gap: "16px",
 });
 
-export const loadingRows = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "16px",
-  paddingTop: "12px",
-  borderTop: `1px solid ${hairline}`,
-});
+export const loadingRows = style([
+  dividerTop,
+  {
+    display: "flex",
+    flexDirection: "column",
+    gap: "16px",
+    paddingTop: "12px",
+  },
+]);
 
 export const notice = style({
   position: "absolute",

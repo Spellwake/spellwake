@@ -376,38 +376,24 @@ export const offerTreatmentText = style({
   minWidth: 0,
 });
 
-export const deliveryStatusBar = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "12px",
-  padding: "8px 14px",
-  borderTop: `1px solid ${t.color.edge}`,
-  font: `500 ${t.type.xs}/1.3 ${t.font.face}`,
-  color: t.ink.muted,
-});
+export const deliveryStatusBar = style([
+  dividerTop,
+  {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: "12px",
+    padding: "8px 14px",
+    font: `500 ${t.type.xs}/1.3 ${t.font.face}`,
+    color: t.ink.muted,
+  },
+]);
 
 export const offerQuantityWrap = style({
   marginTop: "auto",
   paddingTop: "8px",
   display: "flex",
   justifyContent: "center",
-});
-globalStyle(`${offerQuantityWrap} > div`, {
-  width: "100%",
-  transition: "border-color 150ms ease",
-});
-globalStyle(`${offerQuantityWrap} > div:focus-within`, {
-  borderColor: t.chrome.selectedBorder,
-});
-globalStyle(`${offerQuantityWrap} input`, {
-  flex: 1,
-  minWidth: 0,
-  width: "auto",
-  outline: "none",
-});
-globalStyle(`${offerQuantityWrap} input:focus-visible`, {
-  outline: "none",
 });
 
 export const offerQtyPill = style({
@@ -450,49 +436,6 @@ export const tileArt = style({
   height: "100%",
   objectFit: "cover",
   display: "block",
-});
-
-export const tileStepper = style({
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "2px",
-  height: "36px",
-  padding: "0 4px",
-  borderRadius: t.radius.md,
-  border: `1px solid ${t.chrome.selectedBorder}`,
-  backgroundColor: t.glass.control,
-});
-
-export const stepperBtn = style({
-  appearance: "none",
-  display: "grid",
-  placeItems: "center",
-  width: "28px",
-  height: "28px",
-  borderRadius: t.radius.sm,
-  border: 0,
-  backgroundColor: "transparent",
-  color: t.ink.secondary,
-  cursor: "pointer",
-  transition: "background-color 140ms ease, color 140ms ease",
-  selectors: {
-    "&:hover:not(:disabled)": {
-      backgroundColor: t.chrome.hover,
-      color: t.ink.ivory,
-    },
-    "&:focus-visible": focus,
-    "&:disabled": { opacity: 0.35, cursor: "default" },
-  },
-});
-globalStyle(`${stepperBtn} svg`, { width: "14px", height: "14px" });
-
-export const stepperCount = style({
-  minWidth: "22px",
-  textAlign: "center",
-  font: `600 ${t.type.sm}/1 ${t.font.face}`,
-  color: t.ink.primary,
-  fontVariantNumeric: "tabular-nums",
 });
 
 export const addTile = style({

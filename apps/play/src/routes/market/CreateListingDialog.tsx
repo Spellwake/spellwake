@@ -29,6 +29,7 @@ import {
 } from "../../market/listing-sources";
 import { useScryfallCatalogSearch } from "../../market/scryfall-catalog-search";
 import { BidProductRow } from "./BidProductRow";
+import { useContentWarningBlurred } from "../cards/card-preview-policy";
 import { SetBadge } from "../../components/SetBadge";
 import type { BuyOrderTarget } from "./BuyOrderDialog";
 import {
@@ -175,6 +176,9 @@ export function CreateListingDialog({
       buyTargets.find((t) => t.item.kind === "card" && t.item.faceUrl)?.item ??
       null,
     [listable, buyTargets],
+  );
+  const sampleCardBlurred = useContentWarningBlurred(
+    sampleCard?.kind === "card" ? sampleCard.name : "",
   );
   const samplePack = useMemo(
     () =>
@@ -437,6 +441,11 @@ export function CreateListingDialog({
                   <span className={s.intentSellBackCard}>
                     <img
                       className={s.pickerThumbImg}
+                      style={
+                        sampleCardBlurred
+                          ? { filter: "blur(10px)", transform: "scale(1.08)" }
+                          : undefined
+                      }
                       src={sampleCard.faceUrl}
                       alt=""
                       loading="eager"
@@ -687,7 +696,7 @@ export function CreateListingDialog({
               <QuantityStepper
                 label="Quantity"
                 ariaLabel="Quantity"
-                treatment="pill"
+                size="lg"
                 value={activeQty}
                 min={1}
                 max={effectiveMode === "sell" ? available : undefined}

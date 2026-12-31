@@ -1,5 +1,5 @@
 /* global URL, console, process */
-/* global AudioContext, DOMMatrix, HTMLCanvasElement, HTMLImageElement, Image, MutationObserver, WebGL2RenderingContext, document,
+/* global DOMMatrix, HTMLCanvasElement, HTMLImageElement, Image, MutationObserver, WebGL2RenderingContext, document,
           getComputedStyle, innerHeight, innerWidth, scrollY, window */
 import { chromium } from "@playwright/test";
 import assert from "node:assert/strict";
@@ -26,28 +26,32 @@ async function checkSoundPreference(allowed) {
     page.setDefaultTimeout(6000);
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
-    await page.addInitScript(() => {
-      window.AudioContext = class extends AudioContext {
-        constructor() {
-          super();
-          window.audioContext = this;
-        }
-      };
-    });
+    const theme = page.locator("#theme");
     const checkSound = async (on) => {
       await page.waitForSelector(`#sound[aria-pressed="${on}"]`);
       assert.equal(
         await page.locator("#sound").getAttribute("title"),
         on ? "Turn sound off" : "Turn sound on",
       );
-      assert.equal(await page.evaluate(() => window.audioContext?.state === "running"), on);
+      await page.waitForFunction((on) => {
+        const audio = document.querySelector("#theme");
+        return on ? !audio.paused && audio.currentTime > 0 : audio.paused;
+      }, on);
     };
     // Test reloads on the shipped page without reparsing the portable copy's embedded media.
     await page.goto(new URL("./dist/index.html", import.meta.url).href);
     await checkSound(false);
-    assert.ok(await page.evaluate(() => !window.audioContext));
+    assert.equal(await theme.getAttribute("src"), null);
     await page.click("#sound");
     await checkSound(true);
+    assert.equal(await theme.getAttribute("src"), "media/music-the-sleeping-kingdom.mp3");
+    assert.equal(await theme.evaluate((audio) => audio.loop), true);
+    await page.click("#menu");
+    await page.waitForFunction(() => document.querySelector("#theme").paused);
+    const position = await theme.evaluate((audio) => audio.currentTime);
+    await page.keyboard.press("Escape");
+    await checkSound(true);
+    assert.ok(await theme.evaluate((audio) => audio.currentTime) >= position);
     await page.reload();
     await checkSound(allowed);
     if (!allowed) {
@@ -57,7 +61,7 @@ async function checkSoundPreference(allowed) {
     await page.click("#sound");
     await page.reload();
     await checkSound(false);
-    assert.ok(await page.evaluate(() => !window.audioContext));
+    assert.equal(await theme.getAttribute("src"), null);
     assert.deepEqual(errors, []);
     console.log("Sound preference passed", policy);
   } finally {

@@ -1,5 +1,5 @@
 import { globalStyle, keyframes, style } from "@vanilla-extract/css";
-import { controlTokens as t } from "@spellwake/ui/tokens";
+import { controlTokens as t, dividerTokens } from "@spellwake/ui/tokens";
 import { standardMotion } from "@spellwake/ui/motion";
 import { shellTokens } from "../../components/shell/shell.css";
 import { HAIRLINE_CUT_X } from "../../components/stage/split-stage.css";
@@ -610,8 +610,15 @@ export const sideSegment = style({
   cursor: "pointer",
   transition: "color 140ms ease, background-color 140ms ease",
   selectors: {
-    "& + &": {
-      borderLeft: "1px solid rgba(255, 255, 255, 0.09)",
+    "& + &::before": {
+      content: '""',
+      position: "absolute",
+      top: "6px",
+      bottom: "6px",
+      left: 0,
+      width: "1px",
+      background: dividerTokens.cutY,
+      pointerEvents: "none",
     },
     "&:hover:not(:disabled)": {
       color: "#f7f3e8",

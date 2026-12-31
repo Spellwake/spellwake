@@ -16,6 +16,7 @@ export type HandHoverSweepMetrics = {
   actorsDisposedDelta: number;
   frameTimesMs: TimingDistributionMs;
   inputToRenderLatencyMs: TimingDistributionMs;
+  rapidSweepInputToRenderLatencyMs?: TimingDistributionMs | undefined;
 };
 
 export type BattlefieldHoverMetrics = {
@@ -81,6 +82,7 @@ export type GraveyardBrowseInspectMetrics = {
   openToFanLatencyMs: number;
   fanToInspectLatencyMs: number;
   inspectDismissToFanLatencyMs: number;
+  emergedFromBoardPile?: boolean | undefined;
 };
 
 export type LibraryOpenScrubMetrics = {
@@ -94,6 +96,8 @@ export type LibraryOpenScrubMetrics = {
   scrubCompleted: boolean;
   scrubSteps: number;
   hiddenCardsConcealed: boolean;
+  scrubFrameTimesMs?: TimingDistributionMs | undefined;
+  scrubActorsMoved?: boolean | undefined;
 };
 
 export type DragCastStackResolveMetrics = {
@@ -110,6 +114,7 @@ export type DragCastStackResolveMetrics = {
   resolvedActorInstanceId: number | null;
   resolvedActorMaterialId: number | null;
   originatingActorSurvivedToDestination: boolean;
+  inputResponsiveWhileHeld?: boolean | undefined;
   actorsCreatedDelta: number;
   actorsDisposedDelta: number;
 };
@@ -315,6 +320,8 @@ export type CardContinuityReport = {
   viewport: { width: number; height: number };
   renderer: string | null;
   isSoftwareRenderer: boolean;
+  webgl2ContextsDelta?: number | undefined;
+  webgl2ContextLost?: boolean | undefined;
   handHoverSweep: HandHoverSweepMetrics;
   midLiftInterruption: MidLiftInterruptionMetrics;
   battlefieldHover: BattlefieldHoverMetrics;
@@ -355,6 +362,7 @@ export type ContinuityCliOptions = {
   mode: ContinuityMode;
   phases: readonly ("3" | "4" | "5" | "6")[];
   soakCycles: number;
+  reportOut?: string | undefined;
 };
 
 const ALL_STRICT_PHASES: readonly ("3" | "4" | "5" | "6")[] = ["3", "4", "5", "6"];
@@ -364,6 +372,7 @@ export function parseContinuityCliArgs(argv: readonly string[]): ContinuityCliOp
   const selectedPhases = new Set<"3" | "4" | "5" | "6">();
   let explicitPhase = false;
   let soakCycles = 50;
+  let reportOut: string | undefined;
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i]!;
@@ -393,6 +402,12 @@ export function parseContinuityCliArgs(argv: readonly string[]): ContinuityCliOp
         throw new Error(`Invalid --soak-cycles value: "${arg}". Expected integer 1..500.`);
       }
       soakCycles = parsed;
+    } else if (arg.startsWith("--report-out=")) {
+      const value = arg.slice("--report-out=".length).trim();
+      if (!value) {
+        throw new Error(`Invalid --report-out value: "${arg}". Expected non-empty file path.`);
+      }
+      reportOut = value;
     } else if (arg === "--") {
       continue;
     } else if (arg.startsWith("--")) {
@@ -408,6 +423,7 @@ export function parseContinuityCliArgs(argv: readonly string[]): ContinuityCliOp
     mode,
     phases: ALL_STRICT_PHASES.filter((p) => selectedPhases.has(p)),
     soakCycles,
+    ...(reportOut ? { reportOut } : {}),
   };
 }
 
@@ -557,25 +573,49 @@ export function evaluateContinuityReport(
     const { handHoverSweep, battlefieldHover, cardInspection } = report;
     const frameBudget = report.isSoftwareRenderer
       ? { medianMs: 120, p95Ms: 220, worstMs: 350 }
-      : { medianMs: 34, p95Ms: 60, worstMs: 120 };
+      : { medianMs: 20, p95Ms: 35, worstMs: 75 };
+    const inputBudget = report.isSoftwareRenderer
+      ? { p95Ms: 350, worstMs: 600 }
+      : { p95Ms: 60, worstMs: 120 };
     const frames = handHoverSweep.frameTimesMs;
+    const inputLat = handHoverSweep.inputToRenderLatencyMs;
+    const rapidLat = handHoverSweep.rapidSweepInputToRenderLatencyMs;
     const frameBudgetOk =
       frames.samples > 0 &&
       frames.medianMs <= frameBudget.medianMs &&
       frames.p95Ms <= frameBudget.p95Ms &&
       frames.worstMs <= frameBudget.worstMs;
+    const inputBudgetOk =
+      inputLat.samples >= 7 &&
+      inputLat.p95Ms <= inputBudget.p95Ms &&
+      inputLat.worstMs <= inputBudget.worstMs;
+    const rapidSweepBudgetOk =
+      rapidLat !== undefined &&
+      rapidLat.samples >= 7 &&
+      rapidLat.p95Ms <= inputBudget.p95Ms &&
+      rapidLat.worstMs <= inputBudget.worstMs;
+
+    push(
+      "strict.phase3.single-webgl2-context",
+      "3",
+      "Zero additional WebGL2 contexts created during gameplay interactions and zero context loss",
+      report.webgl2ContextsDelta === 0 && report.webgl2ContextLost === false,
+      `webgl2ContextsDelta=${String(report.webgl2ContextsDelta ?? "missing")}, contextLost=${String(report.webgl2ContextLost ?? "missing")}`,
+    );
 
     push(
       "strict.phase3.hand-hover-zero-rebuilds",
       "3",
-      "Hand hover sweep uses hover fast path with zero full scene rebuilds, zero actor churn, and within frame-time budget",
+      "Hand hover sweep uses hover fast path with zero full scene rebuilds, zero actor churn, and within frame-time & input-latency budgets",
       handHoverSweep.cardsSwept >= 7 &&
         handHoverSweep.fullSceneRebuildsDelta === 0 &&
         handHoverSweep.hoverFastPathUpdatesDelta >= handHoverSweep.cardsSwept &&
         handHoverSweep.actorsCreatedDelta === 0 &&
         handHoverSweep.actorsDisposedDelta === 0 &&
-        frameBudgetOk,
-      `rebuilds=${handHoverSweep.fullSceneRebuildsDelta}, fastPath=${handHoverSweep.hoverFastPathUpdatesDelta}, actorsCreated=${handHoverSweep.actorsCreatedDelta}, actorsDisposed=${handHoverSweep.actorsDisposedDelta}, frameMs={n:${frames.samples},med:${frames.medianMs},p95:${frames.p95Ms},worst:${frames.worstMs}}`,
+        frameBudgetOk &&
+        inputBudgetOk &&
+        rapidSweepBudgetOk,
+      `rebuilds=${handHoverSweep.fullSceneRebuildsDelta}, fastPath=${handHoverSweep.hoverFastPathUpdatesDelta}, actorsCreated=${handHoverSweep.actorsCreatedDelta}, actorsDisposed=${handHoverSweep.actorsDisposedDelta}, frameMs={n:${frames.samples},med:${frames.medianMs},p95:${frames.p95Ms},worst:${frames.worstMs}}, inputMs={n:${inputLat.samples},med:${inputLat.medianMs},p95:${inputLat.p95Ms},worst:${inputLat.worstMs}}, rapidMs=${rapidLat ? `{n:${rapidLat.samples},med:${rapidLat.medianMs},p95:${rapidLat.p95Ms},worst:${rapidLat.worstMs}}` : "missing"}`,
     );
 
     push(
@@ -743,26 +783,40 @@ export function evaluateContinuityReport(
     push(
       "strict.phase4.graveyard-physical-fan",
       "4",
-      "Graveyard browse -> inspect uses physical 3D fan with no FoldedStackBrowser dialog or inspect close/reopen and preserves exact pile actorInstanceId",
+      "Graveyard browse -> inspect emerges from the board pile as a physical 3D fan with no FoldedStackBrowser dialog or inspect close/reopen and preserves exact pile actorInstanceId",
       !graveyardBrowseInspect.foldedStackDialogMounted &&
         !graveyardBrowseInspect.pileDialogClosedDuringInspect &&
         !graveyardBrowseInspect.inspectOverlayMounted &&
         graveyardBrowseInspect.graveyardActorCount >= 3 &&
-        graveyardBrowseInspect.inspectedActorPreserved,
-      `foldedDialog=${graveyardBrowseInspect.foldedStackDialogMounted}, closedDuringInspect=${graveyardBrowseInspect.pileDialogClosedDuringInspect}, inspectOverlay=${graveyardBrowseInspect.inspectOverlayMounted}, gyActors=${graveyardBrowseInspect.graveyardActorCount}, actorPreserved=${graveyardBrowseInspect.inspectedActorPreserved}`,
+        graveyardBrowseInspect.inspectedActorPreserved &&
+        graveyardBrowseInspect.emergedFromBoardPile === true,
+      `foldedDialog=${graveyardBrowseInspect.foldedStackDialogMounted}, closedDuringInspect=${graveyardBrowseInspect.pileDialogClosedDuringInspect}, inspectOverlay=${graveyardBrowseInspect.inspectOverlayMounted}, gyActors=${graveyardBrowseInspect.graveyardActorCount}, actorPreserved=${graveyardBrowseInspect.inspectedActorPreserved}, emergedFromPile=${String(graveyardBrowseInspect.emergedFromBoardPile ?? "missing")}`,
     );
+
+    const scrubFrameBudget = report.isSoftwareRenderer
+      ? { medianMs: 120, p95Ms: 240, worstMs: 400 }
+      : { medianMs: 24, p95Ms: 40, worstMs: 85 };
+    const scrubFramesOk =
+      libraryOpenScrub.scrubFrameTimesMs !== undefined &&
+      libraryOpenScrub.scrubFrameTimesMs.samples > 0 &&
+      libraryOpenScrub.scrubFrameTimesMs.medianMs <= scrubFrameBudget.medianMs &&
+      libraryOpenScrub.scrubFrameTimesMs.p95Ms <= scrubFrameBudget.p95Ms &&
+      libraryOpenScrub.scrubFrameTimesMs.worstMs <= scrubFrameBudget.worstMs;
 
     push(
       "strict.phase4.library-zero-gpu-readback",
       "4",
-      "Library open & scrub (40+ cards) incurs zero GPU readbacks, zero data URL encodes, no FoldedStackBrowser dialog, and preserves concealment",
+      "Library open & scrub (40+ cards) incurs zero GPU readbacks, zero data URL encodes, smooth scrub frames, no FoldedStackBrowser dialog, and preserves concealment",
       !libraryOpenScrub.foldedStackDialogMounted &&
         libraryOpenScrub.gpuReadbackCountDelta === 0 &&
         libraryOpenScrub.dataUrlEncodeCountDelta === 0 &&
         libraryOpenScrub.scrubCompleted &&
+        libraryOpenScrub.scrubSteps >= 5 &&
         libraryOpenScrub.hiddenCardsConcealed &&
-        libraryOpenScrub.libraryCardCount >= 40,
-      `foldedDialog=${libraryOpenScrub.foldedStackDialogMounted}, readbacks=${libraryOpenScrub.gpuReadbackCountDelta}, encodes=${libraryOpenScrub.dataUrlEncodeCountDelta}, concealed=${libraryOpenScrub.hiddenCardsConcealed}, cards=${libraryOpenScrub.libraryCardCount}`,
+        libraryOpenScrub.libraryCardCount >= 40 &&
+        libraryOpenScrub.scrubActorsMoved === true &&
+        scrubFramesOk,
+      `foldedDialog=${libraryOpenScrub.foldedStackDialogMounted}, readbacks=${libraryOpenScrub.gpuReadbackCountDelta}, encodes=${libraryOpenScrub.dataUrlEncodeCountDelta}, concealed=${libraryOpenScrub.hiddenCardsConcealed}, cards=${libraryOpenScrub.libraryCardCount}, scrubSteps=${libraryOpenScrub.scrubSteps}, actorsMoved=${String(libraryOpenScrub.scrubActorsMoved ?? "missing")}, scrubFrames=${libraryOpenScrub.scrubFrameTimesMs ? JSON.stringify(libraryOpenScrub.scrubFrameTimesMs) : "missing"}`,
     );
   }
 
@@ -777,12 +831,13 @@ export function evaluateContinuityReport(
     push(
       "strict.phase5.casting-and-stack-continuity",
       "5",
-      "Delayed server response: drag & cast -> stack preserves the originating 3D hand actor with zero CastSource/CompactSpellStack DOM replacements",
+      "Delayed server response: drag & cast -> stack preserves the originating 3D hand actor with responsive table input and zero CastSource/CompactSpellStack DOM replacements",
       !dragCastStackResolve.domCastSourceMounted &&
         !dragCastStackResolve.domCompactSpellStackMounted &&
         dragCastStackResolve.handActorSurvivedDuringCasting &&
-        dragCastStackResolve.handActorSurvivedOnStack,
-      `domCast=${dragCastStackResolve.domCastSourceMounted}, domStack=${dragCastStackResolve.domCompactSpellStackMounted}, survivedCasting=${dragCastStackResolve.handActorSurvivedDuringCasting}, survivedStack=${dragCastStackResolve.handActorSurvivedOnStack}`,
+        dragCastStackResolve.handActorSurvivedOnStack &&
+        dragCastStackResolve.inputResponsiveWhileHeld === true,
+      `domCast=${dragCastStackResolve.domCastSourceMounted}, domStack=${dragCastStackResolve.domCompactSpellStackMounted}, survivedCasting=${dragCastStackResolve.handActorSurvivedDuringCasting}, survivedStack=${dragCastStackResolve.handActorSurvivedOnStack}, responsiveWhileHeld=${String(dragCastStackResolve.inputResponsiveWhileHeld ?? "missing")}`,
     );
 
     push(

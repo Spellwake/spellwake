@@ -7,6 +7,7 @@ import {
   marketQueryOptions,
   type EconomyReadScope,
 } from "../data/economy-queries";
+import { eventsCalendarWindow } from "../league/event-calendar";
 
 const CHUNK_RETRY_DELAYS_MS = [300, 800, 1600] as const;
 
@@ -259,6 +260,34 @@ export function usePrefetchRoute(): (path: string) => void {
               throw new Error("Session changed during ballot prefetch.");
             }
             return payload;
+          },
+        });
+      } else if (
+        clean === "/league" ||
+        clean.startsWith("/league/events")
+      ) {
+        const win = eventsCalendarWindow(new Date(), 0);
+        void queryClient.prefetchQuery({
+          queryKey: [
+            "collection-event-calendar",
+            session.accountId,
+            win.from,
+            win.until,
+          ],
+          staleTime: 30_000,
+          queryFn: async ({ signal }) => {
+            const res = await services.api.collectionEventCalendar(
+              await ownerBearer(services, session),
+              win,
+              signal,
+            );
+            if (!isCurrentSession(session)) {
+              throw new Error("Session changed during events prefetch.");
+            }
+            if (res.status !== "success") {
+              throw new Error("Events unavailable.");
+            }
+            return res.data.occurrences;
           },
         });
       }

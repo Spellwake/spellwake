@@ -332,6 +332,7 @@ export function useConnectedMatch(
     movementReconcilerRef.current = new MovementReconciler();
   }
   const [movementFrame, setMovementFrame] = useState<ReconciledMovementFrame | null>(null);
+  const latestMovementFrameRef = useRef<ReconciledMovementFrame | null>(null);
   const submitting = useRef(false);
   const awaitingView = useRef<AwaitingViewHandle | null>(null);
   const unmountController = useRef<AbortController | null>(null);
@@ -356,6 +357,7 @@ export function useConnectedMatch(
       const frame = movementReconcilerRef.current!.reconcile(next, { delivery });
       if (!frame.applied) return previous ?? next;
       latestSnapshot.current = next;
+      latestMovementFrameRef.current = frame;
       setSnapshot(next);
       setMovementFrame(frame);
       const pending = awaitingView.current;
@@ -1484,6 +1486,7 @@ export function useConnectedMatch(
             setCommandError("These lands cannot pay for that action.");
             return;
           }
+          const stagedStartVisuals = latestMovementFrameRef.current;
           const result = commands.length === 1
             ? await services.api.gameCommand(bearer, target.gameId, commands[0]!)
             : await services.api.gameCastBatch(bearer, target.gameId, commands);
@@ -1496,7 +1499,10 @@ export function useConnectedMatch(
                 current.turn.step !== snapshot.turn?.step || current.turn.number !== snapshot.turn.number ||
                 current.stack.length !== snapshot.stack.length) return;
             if (action.kind === "play-land") {
-              const land = currentObject(snapshot, current, action.source);
+              const land = currentObject(snapshot, current, action.source, false, {
+                before: stagedStartVisuals?.objectVisualIds,
+                now: latestMovementFrameRef.current?.objectVisualIds,
+              });
               if (!land || !current.landPlayOffers?.includes(land.handle)) return;
               finalAction = { ...action, source: land.handle };
             }
@@ -1602,6 +1608,7 @@ export function useConnectedMatch(
               setCommandError("Choose your mana sources before paying.");
               return;
             }
+            const startVisuals = latestMovementFrameRef.current;
             for (let step = 0; step < taps.length; step++) {
               const updated = paymentOffer(current, finalAction);
               const remaining = updated && paymentTaps(current, updated);
@@ -1668,7 +1675,12 @@ export function useConnectedMatch(
                   return;
                 }
               }
-              const resumed = continuePayment(snapshot, current, action);
+              const resumed = continuePayment(snapshot, current, action, {
+                objectBefore: startVisuals?.objectVisualIds,
+                objectNow: latestMovementFrameRef.current?.objectVisualIds,
+                stackBefore: startVisuals?.stackVisualIds,
+                stackNow: latestMovementFrameRef.current?.stackVisualIds,
+              });
               if (!resumed) {
                 setCommandError("The available plays changed. Choose again.");
                 return;
@@ -1922,9 +1934,6 @@ export function useConnectedMatch(
     searchChoices,
     ...(approved ? { developerCards, developerScope: scope } : {}),
     lastServerSyncAtMs,
-    // Play/draw belongs to the reserved game before a playable context exists.
-    // A live snapshot with no turn represents pre-turn decisions (e.g. mulligan).
-    chooseOpening: null,
     chat: {
       messages: chatQuery.data ?? [],
       send: target.matchId ? sendChat : null,

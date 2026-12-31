@@ -29,7 +29,8 @@ import {
 import { scryfallImage } from "../../data/scryfall-images";
 import { setDisplayName } from "../../league/event-calendar";
 import { seasonCodeOf } from "../../league/league-sources";
-import { CardFace } from "../cards/CardFace";
+import { CardPreviewStage } from "../cards/CardPreviewStage";
+import { useContentWarningBlurred } from "../cards/card-preview-policy";
 import { resolveFormatShowcaseCard } from "../packs/pack-assets";
 import { CrucibleApi } from "./CrucibleApi";
 import * as s from "./crucible.css";
@@ -240,14 +241,22 @@ function Philosophy() {
   );
 }
 
-function CardArt({ printingId }: { printingId?: string | undefined }) {
+function CardArt({
+  printingId,
+  cardName,
+}: {
+  printingId?: string | undefined;
+  cardName: string;
+}) {
   const src = printingId && scryfallImage(printingId, "art_crop");
+  const blurred = useContentWarningBlurred(cardName);
   const [failed, setFailed] = useState(false);
   if (!src || failed) return null;
   return (
     <img
       key={src}
       className={s.thumbnail}
+      style={blurred ? { filter: "blur(10px)", transform: "scale(1.08)" } : undefined}
       src={src}
       alt=""
       loading="lazy"
@@ -311,6 +320,7 @@ function CardList({ list }: { list: RulingList }) {
   const entries: RulingList["entries"][number][] = list.entries;
   const [selected, setSelected] = useState<string | null>(null);
   const card = entries.find((entry) => entry.cardName === selected);
+  const selectedBlurred = useContentWarningBlurred(card?.cardName ?? "");
   return (
     <div className={s.list}>
       {entries.map((entry) => (
@@ -322,7 +332,7 @@ function CardList({ list }: { list: RulingList }) {
           onClick={() => setSelected(entry.cardName)}
         >
           <span className={s.watchArt}>
-            <CardArt printingId={entry.printingId} />
+            <CardArt printingId={entry.printingId} cardName={entry.cardName} />
           </span>
           <span className={s.watchLabel}>
             {entry.cardName}
@@ -337,19 +347,23 @@ function CardList({ list }: { list: RulingList }) {
           onClose={() => setSelected(null)}
           className={s.cardDialog}
           backdropArtUrl={
-            card.printingId ? scryfallImage(card.printingId, "art_crop") : null
+            !selectedBlurred && card.printingId
+              ? scryfallImage(card.printingId, "art_crop")
+              : null
           }
           showcase={
-            <CardFace
+            <CardPreviewStage
               url={
                 card.printingId
                   ? scryfallImage(card.printingId, "normal")
                   : null
               }
               name={card.cardName}
+              size="dialog"
               interactiveFoil
+              zoomable
+              showControls
               hideFinishTag
-              loading="eager"
             />
           }
         >
@@ -663,6 +677,15 @@ function Updates({ api }: { api: ReturnType<typeof useCrucibleManifest> }) {
   const items = [...api.manifest.announcements].sort(
     (a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt),
   );
+  const cardNameByPrintingId = new Map<string, string>();
+  for (const entry of [
+    ...api.manifest.banlist.entries,
+    ...api.manifest.watchlist.entries,
+  ]) {
+    if (entry.printingId) {
+      cardNameByPrintingId.set(entry.printingId, entry.cardName);
+    }
+  }
   function switchView() {
     const next = new URLSearchParams(params);
     if (docs) next.delete("view");
@@ -696,18 +719,28 @@ function Updates({ api }: { api: ReturnType<typeof useCrucibleManifest> }) {
         tabIndex={0}
       >
         {!items.length && <p>No announcements yet.</p>}
-        {items.map((item) => (
-          <article key={item.id} className={s.announcement}>
-            <CardArt printingId={item.printingId} />
-            <div className={s.story}>
-              <time className={s.gold} dateTime={item.publishedAt}>
-                {date(item.publishedAt)}
-              </time>
-              <h3 className={s.title}>{item.title}</h3>
-              <p>{item.summary}</p>
-            </div>
-          </article>
-        ))}
+        {items.map((item) => {
+          const resolvedCardName = item.printingId
+            ? cardNameByPrintingId.get(item.printingId)
+            : undefined;
+          return (
+            <article key={item.id} className={s.announcement}>
+              {resolvedCardName ? (
+                <CardArt
+                  printingId={item.printingId}
+                  cardName={resolvedCardName}
+                />
+              ) : null}
+              <div className={s.story}>
+                <time className={s.gold} dateTime={item.publishedAt}>
+                  {date(item.publishedAt)}
+                </time>
+                <h3 className={s.title}>{item.title}</h3>
+                <p>{item.summary}</p>
+              </div>
+            </article>
+          );
+        })}
       </div>
       <footer className={s.apiFooter}>
         <Divider />

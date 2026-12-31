@@ -1,4 +1,9 @@
 import type { PortraitSealId } from "@spellwake/rank-emblem/spec";
+import type {
+  CardBorderColor,
+  NeonInkColor,
+  PatternFoilKind,
+} from "../cosmetics/card-foils";
 import type { Portrait } from "../account/account-sources";
 
 /**
@@ -35,6 +40,14 @@ export type TradeAsset = {
   layout?: string | null;
   /** Optional card type line (e.g. "Battle — Siege // ...") for zoom auto-rotation. */
   typeLine?: string | null;
+  backUrl?: string | null;
+  collectorNumber?: string | null;
+  promoTypes?: readonly string[] | null;
+  borderColor?: CardBorderColor | null;
+  squareCorners?: boolean;
+  serialNumber?: string | null;
+  neonColor?: NeonInkColor;
+  patternKind?: PatternFoilKind;
   /** A pack's set, which colours its wrapper. */
   setName: string | null;
 };

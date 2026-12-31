@@ -1,7 +1,7 @@
 /**
  * Match sound engine for Spellwake.
  *
- * Every cue is real recorded tabletop foley (Kenney CC0 1.0 packs: Casino
+ * The sound set combines processed card and magical effects with tabletop foley (Kenney CC0 1.0 packs: Casino
  * Audio, Impact Sounds and RPG Audio; Freesound CC0 1.0 paper-tear, match
  * and burning-paper recordings) plus three warm D-Dorian/E-Dorian acoustic
  * micro-stingers (`life-gain`, `victory`, `defeat`) drawn from Spellwake's
@@ -108,6 +108,9 @@ export interface MatchAudioEngine {
 
 export type MatchSampleId =
   | "draw"
+  | "slide"
+  | "land"
+  | "ability"
   | "play"
   | "tap"
   | "shuffle"
@@ -135,8 +138,13 @@ export type MatchSampleId =
   | "victory"
   | "defeat";
 
+const effectsRoot = (import.meta.env.BASE_URL ?? "/") + "effects/";
+
 export const MATCH_SAMPLE_URLS: Record<MatchSampleId, string> = {
-  draw: drawWavUrl,
+  draw: effectsRoot + "card-draw.wav",
+  land: effectsRoot + "land-play.wav",
+  slide: drawWavUrl,
+  ability: spellCastUrl,
   play: playWavUrl,
   tap: tapWavUrl,
   shuffle: shuffleWavUrl,
@@ -153,7 +161,7 @@ export const MATCH_SAMPLE_URLS: Record<MatchSampleId, string> = {
   "burn-2": burn2Url,
   bounce: bounceUrl,
   tuck: tuckUrl,
-  "spell-cast": spellCastUrl,
+  "spell-cast": effectsRoot + "spell-cast.wav",
   "stack-resolve": stackResolveUrl,
   counterspell: counterspellUrl,
   "attack-declare": attackDeclareUrl,
@@ -167,6 +175,9 @@ export const MATCH_SAMPLE_URLS: Record<MatchSampleId, string> = {
 
 const SAMPLE_GAIN: Record<MatchSampleId, number> = {
   draw: 0.6,
+  slide: 0.6,
+  land: 0.64,
+  ability: 0.52,
   play: 0.64,
   tap: 0.5,
   shuffle: 0.56,
@@ -226,11 +237,9 @@ export type MatchVoice = {
 const COOLDOWN_MS: Partial<Record<MatchSoundCue["kind"], number>> = {
   shuffle: 460,
   draw: 55,
-  "draw-settle": 85,
   play: 55,
   tap: 18,
   untap: 18,
-  "cast-release": 110,
   "spell-cast": 95,
   "stack-resolve": 100,
   "damage-hit": 95,
@@ -444,11 +453,11 @@ export function matchCueVoices(cue: MatchSoundCue, rand: () => number = Math.ran
       const rate = WAVE_DETUNE[idx % WAVE_DETUNE.length]! * jitter(0.025);
       return [voice("draw", baseGain, rate)];
     }
-    case "draw-settle": {
-      // Soft card-stock arrival tap as a drawn card settles into hand.
-      const idx = Math.max(0, Math.floor(cue.batchIndex ?? 0));
-      return [voice("play", 0.26 * (1 - 0.08 * Math.min(idx, 2)), 1.12 * jitter(0.025))];
-    }
+    // The glide already includes its landing. Let the spell bloom once on
+    // commit so lifting or cancelling a card never adds a second impact.
+    case "draw-settle":
+    case "cast-release":
+      return [];
     case "play": {
       // Softer physical tabletop contact: lands rest gently on felt, larger creatures land with warm weight (never harsh slams).
       const idx = Math.max(0, Math.floor(cue.batchIndex ?? 0));
@@ -458,10 +467,10 @@ export function matchCueVoices(cue: MatchSoundCue, rand: () => number = Math.ran
       const baseGain = cue.isLand ? 0.68 : heavy ? 0.96 : 0.84;
       const gain = baseGain * (cue.quieter ? 0.72 : 1) * groupAtten;
       const rate =
-        (cue.isLand ? 1.02 : heavy ? 0.94 : 0.99) *
+        (cue.isLand ? 1 : heavy ? 0.94 : 0.99) *
         WAVE_DETUNE[idx % WAVE_DETUNE.length]! *
         jitter(0.02);
-      return [voice("play", gain, rate)];
+      return [voice(cue.isLand ? "land" : "play", gain, rate)];
     }
     case "tap": {
       // Crisp short pivot sound with subtle pitch/gain variation and polyphony attenuation for 5+ land batches.
@@ -481,9 +490,6 @@ export function matchCueVoices(cue: MatchSoundCue, rand: () => number = Math.ran
       const rate = 1.07 * WAVE_DETUNE[idx % WAVE_DETUNE.length]! * jitter(0.025);
       return [voice("tap", gain, rate)];
     }
-    case "cast-release":
-      // Tactile physical card release cue when lifting a spell into Casting space.
-      return [voice("bounce", cue.quieter ? 0.28 : 0.42, 1.12 * jitter(0.025))];
     case "combat-swish": {
       const power = Math.max(1, Number.isFinite(cue.power) ? cue.power! : 2);
       const index = Math.max(0, Math.floor(cue.index ?? 0));
@@ -518,17 +524,17 @@ export function matchCueVoices(cue: MatchSoundCue, rand: () => number = Math.ran
       return [voice("play", 0.28, 1.06 * jitter(0.025))];
     case "pile-expand":
       // Gentle tactile card-fan rustle when expanding graveyard/exile/library.
-      return [voice("draw", 0.42, 0.88 * jitter(0.02))];
+      return [voice("slide", 0.42, 0.88 * jitter(0.02))];
     case "pile-collapse":
-      return [voice("draw", 0.34, 0.98 * jitter(0.02))];
+      return [voice("slide", 0.34, 0.98 * jitter(0.02))];
     case "inspect-enter":
       // Whisper-soft tactile card lift when opening physical inspection.
-      return [voice("draw", 0.24, 1.14 * jitter(0.02))];
+      return [voice("slide", 0.24, 1.14 * jitter(0.02))];
     case "inspect-return":
       // Whisper-soft tactile return tap when closing physical inspection.
       return [voice("play", 0.22, 1.12 * jitter(0.02))];
     case "spell-cast":
-      return [voice("spell-cast", cue.isAbility ? 0.68 : 0.94, jitter(0.03))];
+      return [voice(cue.isAbility ? "ability" : "spell-cast", cue.isAbility ? 0.68 : 0.94, jitter(0.03))];
     case "stack-resolve":
       return [voice("stack-resolve", 0.92, jitter(0.03))];
     case "counterspell":

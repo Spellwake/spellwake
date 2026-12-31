@@ -632,7 +632,7 @@ export function JoinTableDialog({
                       </div>
                       <div className={s.rowRight}>
                         <QuantityStepper
-                          treatment="pill"
+                          size="sm"
                           value={clampedOwnedMix?.[line.sealedProductId] ?? 0}
                           min={0}
                           max={line.maxSubsidizable}
@@ -690,7 +690,7 @@ export function JoinTableDialog({
                     </div>
                     <div className={s.rowRight}>
                       <QuantityStepper
-                        treatment="pill"
+                        size="sm"
                         value={clampedOwnedPacks}
                         min={0}
                         max={maxSubsidizablePacks}

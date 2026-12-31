@@ -125,6 +125,38 @@ export function panelCopy(
   const theme = (
     edition?.variant ?? label.replace(/theme booster( pack)?/i, "")
   ).trim();
+  const inferredPrereleaseKind =
+    i === 2 && !edition
+      ? /3[-\s]?booster|draft pack/i.test(label)
+        ? "3-Booster Draft Pack"
+        : /\bmultipack\b/i.test(label)
+          ? "Multipack"
+          : /\bblister\b/i.test(label)
+            ? "Blister Pack"
+            : "Prerelease"
+      : null;
+  const inferredBundleKind =
+    i === 5 && !edition
+      ? /deck builder(?:'s|s)?\s*(?:toolkit|box)|\btoolkit\b/i.test(label)
+        ? "Deck Builder's Toolkit"
+        : /\bfinish line\b/i.test(label)
+          ? "Finish Line Bundle"
+          : /\bgift bundle\b/i.test(label)
+            ? "Gift Bundle"
+            : /\bgift box\b/i.test(label)
+              ? "Gift Box"
+              : /\bgift pack\b/i.test(label)
+                ? "Gift Pack"
+                : /\bfat pack\b/i.test(label)
+                  ? "Fat Pack"
+                  : "Bundle"
+      : null;
+  const inferredTomeKind =
+    i === 11 && !edition
+      ? /from the vault/i.test(`${rawName} ${label}`)
+        ? "From the Vault"
+        : "Signature Spellbook"
+      : null;
   const inferredDeckKind =
     i === 13 && !edition
       ? /\bwelcome deck\b/i.test(label)
@@ -142,11 +174,17 @@ export function panelCopy(
       ? (theme + " Theme Booster").trim()
       : secretLair
         ? secretLair.subtitle
-        : inferredDeckKind
-          ? inferredDeckKind
-          : edition
-            ? labels[i]!
-            : label || labels[i]!;
+        : inferredPrereleaseKind
+          ? inferredPrereleaseKind
+          : inferredBundleKind
+            ? inferredBundleKind
+            : inferredTomeKind
+              ? inferredTomeKind
+              : inferredDeckKind
+                ? inferredDeckKind
+                : edition
+                  ? labels[i]!
+                  : label || labels[i]!;
   const deckName =
     sku?.decks[0] ?? cleanDeckLabel(label, name);
   const count =

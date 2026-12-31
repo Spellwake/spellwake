@@ -5,7 +5,7 @@ import {
   style,
 } from "@vanilla-extract/css";
 import { standardMotion } from "@spellwake/ui/motion";
-import { controlTokens as t, dividerTop } from "@spellwake/ui/tokens";
+import { controlTokens as t, dividerTokens, dividerTop } from "@spellwake/ui/tokens";
 import { touch, TOUCH_TARGET } from "../../components/shell/glass.css";
 
 /**
@@ -139,7 +139,7 @@ export const or = style({
       content: '""',
       flex: 1,
       height: "1px",
-      background: "rgba(255, 255, 255, 0.10)",
+      background: dividerTokens.cutX,
     },
   },
 });

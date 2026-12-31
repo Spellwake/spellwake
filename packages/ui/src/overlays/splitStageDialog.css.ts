@@ -1,5 +1,6 @@
 import { globalStyle, style } from "@vanilla-extract/css";
 import { controlTokens as t, splitStageTokens as stage } from "../controls.css";
+import { dividerTokens } from "../divider-tokens";
 import { standardMotion } from "../control-motion";
 
 const compact = ':root[data-shell="compact"] &';
@@ -65,16 +66,33 @@ export const showcase = style({
   padding: "28px 22px",
   backgroundColor: stage.showcaseBg,
   background: stage.showcaseFallbackBg,
-  borderRight: `1px solid ${stage.paneDivider}`,
   overflow: "hidden",
   userSelect: "none",
   WebkitUserSelect: "none",
   selectors: {
+    "&::after": {
+      content: '""',
+      position: "absolute",
+      top: "4px",
+      bottom: "4px",
+      right: 0,
+      width: "1px",
+      zIndex: 5,
+      background: dividerTokens.cutY,
+      pointerEvents: "none",
+    },
     [compact]: {
-      borderRight: 0,
-      borderBottom: `1px solid ${stage.paneDivider}`,
       padding: "20px",
       minHeight: "220px",
+    },
+    [`${compact}::after`]: {
+      top: "auto",
+      bottom: 0,
+      left: "4px",
+      right: "4px",
+      width: "auto",
+      height: "1px",
+      background: dividerTokens.cutX,
     },
   },
 });

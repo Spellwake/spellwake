@@ -34,7 +34,7 @@ import {
 import * as hud from "./match-hud.css";
 import type { ReadyMatch } from "../../match/match-sources";
 import { DraftCards } from "./DecisionCard";
-import { ActionSheet, type ActionSheetRequest } from "./ActionSheet";
+import { DecisionStage } from "./DecisionStage";
 import { anchorOf, CastAmount, CastOptions, castMarks } from "./CastSteps";
 import type { CastSourceView } from "./casting";
 import type { CombatUi } from "./combat";
@@ -53,7 +53,7 @@ type Draft = {
   history: readonly { picks: readonly string[]; useCounter: boolean }[];
   groups: PlayerTarget[][];
   aiming: boolean;
-  fallback: Extract<ActionSheetRequest, { kind: "target" }> | null;
+  fallback: boolean;
 };
 
 /** A local activation remains editable until submitted or the game advances. */
@@ -222,7 +222,7 @@ export function useAbilityTarget(
       const { groups } = draft;
       const { targets, ready, last, width } = optional?.(groups[0]!, liveTargetProbe) ??
         planNextTargets(ability.activation?.targetPlans ?? [], groups);
-      const backToCost = () => setDraft({ ...draft, aiming: false, fallback: null, groups: [[]] });
+      const backToCost = () => setDraft({ ...draft, aiming: false, fallback: false, groups: [[]] });
       const locked = groups.flat();
       const prior = undoTargetGroup(groups);
       const needsPayment = targetFirst && locked.length > 0;
@@ -230,7 +230,7 @@ export function useAbilityTarget(
       const choose = (target?: PlayerTarget) => {
         if (pending || !target || !targets.some(t => playerTargetKey(t) === playerTargetKey(target)))
           return false;
-        setDraft({ ...draft, fallback: null, groups: [...groups.slice(0, -1), [...groups.at(-1)!, target]] });
+        setDraft({ ...draft, fallback: false, groups: [...groups.slice(0, -1), [...groups.at(-1)!, target]] });
         return true;
       };
       const ids = new Set(targets.flatMap(t => t.kind === "stack" ? [t.handle] : []));
@@ -240,7 +240,7 @@ export function useAbilityTarget(
       const groupLabel = targetGroupLabel(groups.length, width);
       controls = offTable.length ? (
         <button className={hud.castControl} type="button" disabled={pending} onClick={() => setDraft({
-          ...draft, fallback: { kind: "target", object, ability, targets: offTable, multi: false },
+          ...draft, fallback: true,
         })}>
           <span>{width > 1 ? groupLabel : `${count} selected`}</span>
           <span>Choose card</span>
@@ -253,8 +253,8 @@ export function useAbilityTarget(
       );
       const advanceGroup = () => {
         if (pending || !ready) return;
-        if (!last) return setDraft({ ...draft, fallback: null, groups: [...groups, []] });
-        if (needsPayment) return setDraft({ ...draft, fallback: null, aiming: false, picks: [] });
+        if (!last) return setDraft({ ...draft, fallback: false, groups: [...groups, []] });
+        if (needsPayment) return setDraft({ ...draft, fallback: false, aiming: false, picks: [] });
         const command = costs && !targetFirst
           ? buildActivateWithCostObjectsAction(draft.source, draft.ability, draft.picks, locked[0] ?? null)
           : buildActivatePermanentTargetsAction(
@@ -274,12 +274,12 @@ export function useAbilityTarget(
           return [{ id: card.handle, face: { name, src: faceOf(card) } }];
         });
         const selected = current.flatMap(t => t.kind === "object" ? [t.handle] : []);
-        const undo = () => prior && setDraft({ ...draft, fallback: null, groups: prior });
+        const undo = () => prior && setDraft({ ...draft, fallback: false, groups: prior });
         panel = (
           <DraftCards title={width > 1 ? groupLabel : "Choose targets"} cards={cards}
             selected={selected} enabled={ready} pending={pending} onCancel={cancel}
             {...(prior && { onUndo: undo })}
-            onBack={zoneOnly ? costs && !targetFirst ? backToCost : undefined : () => setDraft({ ...draft, fallback: null })}
+            onBack={zoneOnly ? costs && !targetFirst ? backToCost : undefined : () => setDraft({ ...draft, fallback: false })}
             onConfirm={advanceGroup} confirmLabel={confirmLabel}
             onPick={id => {
               const i = current.findIndex(t => t.kind === "object" && t.handle === id);
@@ -332,8 +332,11 @@ export function useAbilityTarget(
         } else if (optional) {
           setDraft({ ...draft, aiming: true });
         } else if (targets?.length) {
-          setDraft({ ...draft, aiming: true, fallback: targets.every(t => reachableTarget(source, t))
-            ? null : { kind: "target", object, ability, targets, multi: false } });
+          setDraft({
+            ...draft,
+            aiming: true,
+            fallback: !targets.every(t => reachableTarget(source, t)),
+          });
         } else {
           void source.sendAction(buildActivateWithCostObjectsAction(draft.source, draft.ability, picks), cancel);
         }
@@ -389,7 +392,10 @@ export function useAbilityTarget(
       );
       return true;
     };
-    const backToX = () => setDraft({ ...draft, aiming: false, fallback: null });
+    const backToX = () => {
+      if (variable) setDraft({ ...draft, aiming: false, fallback: false });
+      else cancel();
+    };
     const advance = () => {
       if (pending) return;
       if (targetedX) {
@@ -397,9 +403,7 @@ export function useAbilityTarget(
         setDraft({
           ...draft,
           aiming: true,
-          fallback: direct ? null : {
-            kind: "target", object, ability, targets: variant.targets, multi: false,
-          },
+          fallback: !direct,
         });
       } else {
         void source.sendAction(
@@ -454,18 +458,66 @@ export function useAbilityTarget(
       );
     }
     if (draft.fallback) {
-      panel = (
-        <ActionSheet
-          request={draft.fallback}
-          snapshot={snapshot}
-          seatNames={source.seatNames}
-          pending={pending}
-          faceOf={faceOf}
-          onChooseTarget={choose}
-          onSubmit={source.sendAction}
-          onClose={backToX}
-        />
-      );
+      const targetList = targets.length ? targets : (variant.targets ?? []);
+      const cardOnly = targetList.length > 0 && targetList.every(t => t.kind === "object");
+      const sourceName =
+        object.identity.kind === "known" ? object.identity.characteristics.name : "Ability";
+      if (cardOnly) {
+        const selectedHandle = draft.picks[0];
+        const cards = targetList.flatMap((t) => {
+          if (t.kind !== "object") return [];
+          const card = snapshot.visibleObjects.find((o) => o.handle === t.handle);
+          if (!card) return [];
+          const name =
+            card.identity.kind === "known" ? card.identity.characteristics.name : "Card";
+          return [{ id: card.handle, face: { name, src: faceOf(card), sourceHandle: card.handle } }];
+        });
+        panel = (
+          <DraftCards
+            title="Choose a target"
+            cards={cards}
+            selected={selectedHandle ? [selectedHandle] : []}
+            enabled={Boolean(selectedHandle)}
+            pending={pending}
+            onPick={(id) =>
+              setDraft({ ...draft, picks: draft.picks[0] === id ? [] : [id] })
+            }
+            onConfirm={() => {
+              const target = targetList.find(
+                (t) => t.kind === "object" && t.handle === draft.picks[0],
+              );
+              if (target) choose(target);
+            }}
+            onCancel={backToX}
+          />
+        );
+      } else {
+        const describeTarget = (target: PlayerTarget): string => {
+          if (target.kind === "seat") return source.seatNames.get(target.seatId) ?? "Player";
+          if (target.kind === "stack") {
+            return snapshot.stack.find((e) => e.handle === target.handle)?.label ?? "Stack spell";
+          }
+          const card = snapshot.visibleObjects.find((o) => o.handle === target.handle);
+          if (!card) return target.handle;
+          return card.identity.kind === "known" ? card.identity.characteristics.name : "Card";
+        };
+        panel = (
+          <DecisionStage
+            title="Choose a target"
+            face={{ name: sourceName, src: faceOf(object), sourceHandle: object.handle }}
+            choices={targetList.map((target) => ({
+              id: playerTargetKey(target),
+              label: describeTarget(target),
+            }))}
+            pending={pending}
+            onChoose={(id) => {
+              const hit = targetList.find((t) => playerTargetKey(t) === id);
+              if (hit) choose(hit);
+            }}
+            onCancel={backToX}
+          />
+        );
+      }
     }
     const exit = { label: "Cancel", cancelOnly: true, disabled: pending, onActivate: cancel };
     ui = {
@@ -492,6 +544,16 @@ export function useAbilityTarget(
   }
   return { ui, controls, panel, sourceFace, stack, cancel, start };
   function start(object: PlayerObject, action: Ability, back?: () => void) {
+      const classified = classifyAbility(object, action);
+      const isSimpleTarget =
+        classified.kind === "target" &&
+        !action.activation?.targetPlans?.length &&
+        !action.activation?.slots?.length;
+      const simpleTargets = action.activation?.targets;
+      const needsFallback =
+        isSimpleTarget &&
+        (!simpleTargets?.length ||
+          !simpleTargets.every((t) => reachableTarget(source, t)));
       setDraft({
         source: object.handle,
         ability: action.handle,
@@ -500,8 +562,8 @@ export function useAbilityTarget(
         index: 0,
         previous: [],
         picks: [], useCounter: false, history: [], groups: [[]],
-        aiming: !!action.objectCostOnTarget || classifyAbility(object, action).kind === "target",
-        fallback: null,
+        aiming: !!action.objectCostOnTarget || classified.kind === "target",
+        fallback: needsFallback,
       });
   }
 }

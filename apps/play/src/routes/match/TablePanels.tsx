@@ -675,6 +675,11 @@ export function ConcedeConfirmation({
   pending,
   failed,
   snapshot,
+  title: titleOverride,
+  description: descriptionOverride,
+  confirmLabel = "Concede",
+  cancelLabel = "Stay at table",
+  confirmDisabled = false,
   onCancel,
   onConfirm,
 }: {
@@ -682,6 +687,11 @@ export function ConcedeConfirmation({
   pending: boolean;
   failed: boolean;
   snapshot: PlayerSnapshot;
+  title?: string | undefined;
+  description?: string | undefined;
+  confirmLabel?: string | undefined;
+  cancelLabel?: string | undefined;
+  confirmDisabled?: boolean | undefined;
   onCancel: () => void;
   onConfirm: () => void;
 }): ReactElement | null {
@@ -701,7 +711,9 @@ export function ConcedeConfirmation({
   }, [open]);
 
   if (!open) return null;
-  const { title, description } = concessionPrompt(snapshot);
+  const prompt = concessionPrompt(snapshot);
+  const title = titleOverride ?? prompt.title;
+  const description = descriptionOverride ?? prompt.description;
 
   return (
     <dialog
@@ -726,15 +738,16 @@ export function ConcedeConfirmation({
         <p className={end.concedeBody}>{description}</p>
         <div className={end.concedeActions}>
           <ActionButton disabled={pending} onClick={onCancel}>
-            Return to table
+            {cancelLabel}
           </ActionButton>
           <ActionButton
             className={end.concedeDangerBtn}
+            disabled={confirmDisabled}
             pending={pending}
             pendingPlacement="center"
             onClick={onConfirm}
           >
-            Concede
+            {confirmLabel}
           </ActionButton>
         </div>
       </section>

@@ -15,6 +15,8 @@ import { usePageTitle } from "../../atoms/page-title";
 import { publicLineup } from "../../match/table-lineup";
 import { blocksReadiness } from "./lobby-countdown";
 import { MatchLoadingScreen } from "../match/MatchLoadingScreen";
+import { CardFace } from "../cards/CardFace";
+import { parseBorderColor } from "../../cosmetics/card-foils";
 import { LobbyLineup } from "./LobbyLineup";
 import { LobbyAllowance } from "./LobbyAllowance";
 import { canUseAdvanced, canUseBasic, hasIncomingMessage, teamIssue } from "./table-lineup";
@@ -1865,13 +1867,14 @@ export function TableLobbyView({
                 footer={
                   isSpectatorViewer ? (
                     <p
+                      className={s.modalFooter}
                       style={{
                         margin: 0,
                         padding: "10px 14px",
                         fontSize: "12.5px",
                         color: "rgba(232, 224, 210, 0.56)",
+                        justifyContent: "center",
                         textAlign: "center",
-                        borderTop: "1px solid rgba(255, 255, 255, 0.07)",
                       }}
                     >
                       Only seated players can post in table chat.
@@ -2115,11 +2118,21 @@ export function TableLobbyView({
                                     );
                                   }}
                                 >
-                                  <img
-                                    src={faceUrl}
-                                    alt=""
-                                    className={s.lobbyPrizeThumbImg}
-                                  />
+                                  <span className={s.lobbyPrizeThumbImg}>
+                                    <CardFace
+                                      url={faceUrl}
+                                      name={slot.label}
+                                      finish={slot.finish}
+                                      setCode={slot.setCode}
+                                      collectorNumber={slot.collectorNumber ?? null}
+                                      layout={slot.layout ?? null}
+                                      promoTypes={slot.promoTypes ?? null}
+                                      serialNumber={slot.serialNumber ?? null}
+                                      borderColor={parseBorderColor(slot.borderColor) ?? null}
+                                      squareCorners={slot.squareCorners === true}
+                                      hideFinishTag
+                                    />
+                                  </span>
                                 </button>
                               ) : slot.assetKind === "sealed_product" &&
                                 sealedLine &&

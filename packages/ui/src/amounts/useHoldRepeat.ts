@@ -1,9 +1,14 @@
 import { useCallback, useEffect, useRef } from "react";
 import type { MouseEvent, PointerEvent } from "react";
 
+export interface HoldRepeatModifiers {
+  shift: boolean;
+  ctrlOrMeta: boolean;
+}
+
 export interface UseHoldRepeatOptions {
   /** Action invoked immediately on press and repeatedly while held. */
-  onStep: () => void;
+  onStep: (modifiers?: HoldRepeatModifiers) => void;
   /** Disables interaction and immediately cancels any active repeat loop. */
   disabled?: boolean;
   /** Whether holding the button repeats after `initialDelayMs`. Defaults to `true`. */
@@ -94,9 +99,13 @@ export function useHoldRepeat({
       if (stopPropagation) event.stopPropagation();
       if (disabledRef.current || event.button !== 0) return;
 
+      const modifiers: HoldRepeatModifiers = {
+        shift: event.shiftKey,
+        ctrlOrMeta: event.ctrlKey || event.metaKey,
+      };
       stopTimer();
       handledByPointerRef.current = true;
-      onStepRef.current();
+      onStepRef.current(modifiers);
 
       if (repeatRef.current) {
         timerRef.current = setTimeout(() => {
@@ -104,7 +113,7 @@ export function useHoldRepeat({
             stopTimer();
             return;
           }
-          onStepRef.current();
+          onStepRef.current(modifiers);
           scheduleTick(1);
         }, initialDelayMs);
       }
@@ -130,7 +139,10 @@ export function useHoldRepeat({
       handledByPointerRef.current = false;
       if (duplicate) return;
       if (disabledRef.current) return;
-      onStepRef.current();
+      onStepRef.current({
+        shift: event.shiftKey,
+        ctrlOrMeta: event.ctrlKey || event.metaKey,
+      });
     },
     [stopPropagation],
   );
