@@ -330,15 +330,21 @@ impl ApiConfig {
                 url.to_str().ok_or(ActorError::Configuration)?,
             )?);
         }
-        let mut commander = crate::native_game::CommanderRelease::from_env()?;
-        let mut admission = crate::native_game::AdmissionManifest::from_env()?;
+        let cfg_err = |stage: &'static str| {
+            tracing::error!(stage, "ApiConfig::from_env rejected configuration");
+            ActorError::Configuration
+        };
+        let mut commander = crate::native_game::CommanderRelease::from_env()
+            .map_err(|_| cfg_err("commander_manifest"))?;
+        let mut admission = crate::native_game::AdmissionManifest::from_env()
+            .map_err(|_| cfg_err("admission_manifest"))?;
         config.native_views = crate::native_game::NativeGameRuntime::from_env_with_release(
             &config.base,
             &config.secret_key,
             commander.as_mut(),
             admission.as_mut(),
         )
-        .map_err(|_| ActorError::Configuration)?
+        .map_err(|_| cfg_err("native_views"))?
         .map(Arc::new);
         // Include successor routers built by the live catalogue monitor.
         if let Some(runtime) = &config.native_views {
@@ -353,26 +359,28 @@ impl ApiConfig {
             let vocabulary = crate::custom_cards::load_vocabulary_from_bytes(
                 runtime.admission_programs().vocabulary_input(),
             )
-            .map_err(|_| ActorError::Configuration)?;
+            .map_err(|_| cfg_err("custom_compiler_vocabulary"))?;
             if config.custom_compiler.vocabulary().id() != vocabulary.id() {
                 config.custom_compiler = Arc::new(
                     crate::custom_cards::CustomCardCompilerPool::with_configured_workers(Arc::new(
                         vocabulary,
                     ))
-                    .map_err(|_| ActorError::Configuration)?,
+                    .map_err(|_| cfg_err("custom_compiler_pool"))?,
                 );
             }
         }
         if (config.admission.is_some() || config.commander_admission.is_some())
             && config.native_views.is_none()
         {
-            return Err(ActorError::Configuration);
+            return Err(cfg_err("native_views_required"));
         }
         if let Some(value) = std::env::var_os("SPELLWAKE_NATIVE_HOST_OWNER") {
-            let value = value.into_string().map_err(|_| ActorError::Configuration)?;
+            let value = value
+                .into_string()
+                .map_err(|_| cfg_err("native_host_owner_utf8"))?;
             config.native_host_owner = Some(
                 crate::native_game::NativeHostOwner::new(&value)
-                    .map_err(|_| ActorError::Configuration)?,
+                    .map_err(|_| cfg_err("native_host_owner"))?,
             );
         }
         let ram_mode = std::env::var("SPELLWAKE_LIVE_GAME_RAM_MODE").as_deref() != Ok("off");
@@ -384,11 +392,11 @@ impl ApiConfig {
             config.native_views = Some(Arc::new(owned.with_ram_live_games(true)));
         }
         if let Some(vision_cfg) = crate::ai_runtime::CodexVisionConfig::from_env()
-            .map_err(|_| ActorError::Configuration)?
+            .map_err(|_| cfg_err("codex_vision_config"))?
         {
             config.codex_vision = Some(Arc::new(
                 crate::ai_runtime::CodexVisionClient::new(vision_cfg)
-                    .map_err(|_| ActorError::Configuration)?,
+                    .map_err(|_| cfg_err("codex_vision_client"))?,
             ));
         }
         config.read_cache_enabled = true;
