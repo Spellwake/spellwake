@@ -249,7 +249,6 @@ impl AdmissionManifest {
         source: &NativeProgramSource,
     ) -> Result<(), &'static str> {
         use serde_json::json;
-        use sha2::{Digest, Sha256};
 
         if source.pool != NativeProgramPool::DynamicCatalog {
             return Err("not_a_dynamic_catalog");
@@ -342,15 +341,14 @@ impl AdmissionManifest {
         let kernel = format!("sha256:{}", native_runtime_identity());
         let rules = hash_text(source.vocabulary.rules_sha256());
         let source_id = source.identity();
-        let seed = Sha256::digest(format!(
-            "dynamic-constructed-v2/{parent}/{evidence}/{}/{}/{}",
+        let successor = dynamic_constructed_release_id(
+            parent,
+            &evidence,
+            &kernel,
             source_id.as_str(),
             rules.as_str(),
-            self.legality_revision_id
-        ));
-        let mut id = [0u8; 16];
-        id.copy_from_slice(&seed[..16]);
-        let successor = uuid::Builder::from_custom_bytes(id).into_uuid();
+            self.legality_revision_id,
+        );
         if !programs_changed && successor == parent {
             return Ok(());
         }
@@ -360,7 +358,7 @@ impl AdmissionManifest {
         let pin = digest(&bytes);
         let verified = Self::verified(&bytes, pin.as_str()).map_err(|_| "invalid_manifest")?;
         let result: String = backend
-            .rpc(
+            .rpc_diagnostic(
                 "register_dynamic_constructed_release",
                 &json!({
                     "p_parent": parent,
@@ -373,8 +371,7 @@ impl AdmissionManifest {
             )
             .map_err(|err| {
                 tracing::error!(
-                    error = ?err,
-                    cause = ?std::error::Error::source(&err).map(ToString::to_string),
+                    error = %err.safe_tag(),
                     parent = %parent,
                     successor = %successor,
                     "register_dynamic_constructed_release RPC failed"
@@ -1059,10 +1056,60 @@ impl AdmissionManifest {
     }
 }
 
+fn dynamic_constructed_release_id(
+    parent: Uuid,
+    evidence: &str,
+    kernel: &str,
+    source: &str,
+    rules: &str,
+    legality_revision_id: Uuid,
+) -> Uuid {
+    use sha2::{Digest, Sha256};
+
+    let seed = Sha256::digest(format!(
+        "dynamic-constructed-v3/{parent}/{evidence}/{kernel}/{source}/{rules}/{legality_revision_id}"
+    ));
+    let mut id = [0u8; 16];
+    id.copy_from_slice(&seed[..16]);
+    uuid::Builder::from_custom_bytes(id).into_uuid()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn dynamic_constructed_release_id_varies_with_kernel() {
+        let parent = Uuid::nil();
+        let legality = Uuid::from_u128(1);
+        let base = dynamic_constructed_release_id(
+            parent,
+            "sha256:ev",
+            "sha256:kernel-a",
+            "sha256:source-a",
+            "sha256:rules-a",
+            legality,
+        );
+        let same = dynamic_constructed_release_id(
+            parent,
+            "sha256:ev",
+            "sha256:kernel-a",
+            "sha256:source-a",
+            "sha256:rules-a",
+            legality,
+        );
+        let different_kernel = dynamic_constructed_release_id(
+            parent,
+            "sha256:ev",
+            "sha256:kernel-b",
+            "sha256:source-a",
+            "sha256:rules-a",
+            legality,
+        );
+        assert_eq!(base, same);
+        assert_ne!(base, different_kernel);
+    }
 
     #[test]
     fn seven_format_manifest_accepts_private_bo1_profiles_and_excludes_commander() {
