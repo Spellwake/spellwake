@@ -365,8 +365,8 @@ impl SharedReadCache {
         self.acquire_lobby_read_slots(1).await
     }
 
-    /// Detail issues two pairs of reads, then at most three standings reads. Take
-    /// the peak as a unit so concurrent polls cannot deadlock on partial grants.
+    /// Detail issues up to three concurrent PostgREST reads per wave. Take the
+    /// peak as a unit so concurrent polls cannot deadlock on partial grants.
     pub(super) async fn acquire_event_detail_permit(
         &self,
     ) -> Result<Option<tokio::sync::OwnedSemaphorePermit>, ()> {
@@ -424,6 +424,23 @@ impl SharedReadCache {
             .collect();
         for key in keys {
             guard.pop(&key);
+        }
+    }
+
+    pub(super) fn invalidate_all_accounts_key(&self, key: &str) {
+        if !self.enabled {
+            return;
+        }
+        let Ok(mut guard) = self.account_json.lock() else {
+            return;
+        };
+        let keys: Vec<(Uuid, String)> = guard
+            .iter()
+            .filter(|((_, k), _)| k == key)
+            .map(|((id, k), _)| (*id, k.clone()))
+            .collect();
+        for entry in keys {
+            guard.pop(&entry);
         }
     }
 
@@ -779,5 +796,50 @@ mod tests {
         cache.shed_under_pressure();
         assert!(cache.shared_json.lock().unwrap().is_empty());
         assert!(cache.account_json.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn invalidate_all_accounts_key_only_removes_matching_key_across_accounts() {
+        let cache = SharedReadCache::new(true, None);
+        let acct_a = Uuid::new_v4();
+        let acct_b = Uuid::new_v4();
+        let target = format!("event:{}", Uuid::new_v4());
+        let other = format!("event:{}", Uuid::new_v4());
+
+        cache.put_account_json(
+            acct_a,
+            target.clone(),
+            json!({"v": 1}),
+            Duration::from_secs(60),
+        );
+        cache.put_account_json(
+            acct_b,
+            target.clone(),
+            json!({"v": 2}),
+            Duration::from_secs(60),
+        );
+        cache.put_account_json(
+            acct_a,
+            other.clone(),
+            json!({"v": 3}),
+            Duration::from_secs(60),
+        );
+        cache.put_account_json(
+            acct_b,
+            "events:*:*:50".to_owned(),
+            json!({"events": []}),
+            Duration::from_secs(60),
+        );
+
+        cache.invalidate_all_accounts_key(&target);
+
+        assert!(cache.get_account_json_any(acct_a, &target).is_none());
+        assert!(cache.get_account_json_any(acct_b, &target).is_none());
+        assert!(cache.get_account_json_any(acct_a, &other).is_some());
+        assert!(
+            cache
+                .get_account_json_any(acct_b, "events:*:*:50")
+                .is_some()
+        );
     }
 }
