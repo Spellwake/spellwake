@@ -59,6 +59,16 @@ export function SystemEventJoinOverlay({
         void navigate(`/events/${event.id}`);
         return null;
       }
+      onClose();
+      toast.error(
+        preview.state === "full"
+          ? "This table is full."
+          : preview.state === "friends_only"
+            ? "This table is for friends of the host."
+            : preview.state === "private"
+              ? "This table is private."
+              : "This table is no longer available.",
+      );
       return null;
     },
   });

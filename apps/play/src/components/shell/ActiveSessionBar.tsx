@@ -82,17 +82,18 @@ export function ActiveSessionBar({
     if (recovery === "superseded") return null;
     const matchMarkedUnavailable = recovery === "dismissible";
     if (matchMarkedUnavailable && dismissedKey === unavailableDismissKey) return null;
-    const startingTable = activeMatch.state === "ready" &&
-      activeMatch.opening && activeMatch.eventId && activeSyncEvent?.eventId === activeMatch.eventId &&
-      activeSyncEvent.tournamentStructure === "single_match";
     const tournamentId =
       activeSyncEvent?.eventId === activeMatch.eventId &&
       activeSyncEvent.tournamentStructure !== "single_match"
         ? activeSyncEvent.eventId
         : null;
-    const targetPath = startingTable
-      ? activeEventPath(activeSyncEvent)
-      : matchPath(activeMatch.matchId, false, null, null, tournamentId);
+    const targetPath = matchPath(
+      activeMatch.matchId,
+      false,
+      null,
+      null,
+      tournamentId,
+    );
     if (location.pathname === targetPath) return null;
     const modeLabel = activeMatch.mode === "open" ? "Open Play" : "Collection";
 

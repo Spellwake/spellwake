@@ -1,5 +1,9 @@
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 import { ObjectShelfLayout, ShelfTile } from "../../components/stage";
+import {
+  HostTableOverlay,
+  type HostTableOverlayTarget,
+} from "../events/HostTableOverlay";
 import { StageEmpty } from "../../components/StageEmpty";
 import { EmblemLoader } from "../../components/shell/EmblemLoader";
 import { useDeckFormats } from "../../data/deck-commands";
@@ -580,7 +584,6 @@ export function FormatsPage() {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
   const scroll = useRef<HTMLDivElement>(null);
-  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const saved = library.data?.pools.find((p) => p.code === active);
   const visible = (library.data?.pools ?? [])
@@ -646,6 +649,7 @@ export function FormatsPage() {
       setLinking(false);
     }
   }
+  const [hosting, setHosting] = useState<HostTableOverlayTarget | null>(null);
   const choose = (pool: Pool) => {
     setQuery("");
     setFilter("all");
@@ -714,14 +718,11 @@ export function FormatsPage() {
           actionLabel="Host"
           actionAriaLabel={"Host " + p.name}
           onAction={() =>
-            void navigate(
-              "/open-play/tables?" +
-                new URLSearchParams({
-                  host: "1",
-                  format: p.rules.baseName ?? "",
-                  pool: p.id,
-                }),
-            )
+            setHosting({
+              mode: "open",
+              initialFormat: p.rules.baseName ?? null,
+              initialPoolId: p.id,
+            })
           }
           box={
             <button
@@ -822,6 +823,7 @@ export function FormatsPage() {
           }}
         />
       )}
+      <HostTableOverlay target={hosting} onClose={() => setHosting(null)} />
       <FormatApiDialog
         open={Boolean(apiPool)}
         pool={apiPool}
@@ -948,7 +950,6 @@ function Editor({
   ];
   const [card, setCard] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
   const rules = {
     ...draft,
     baseName: formats.find((f) => f.id === draft.baseFormatId)?.name ?? "",
@@ -971,7 +972,6 @@ function Editor({
     setCard("");
   };
   const key = JSON.stringify(rules);
-  useEffect(() => setError(""), [key, name]);
   const [ready, setReady] = useState("");
   useEffect(() => {
     const timer = setTimeout(() => setReady(key), 400);
@@ -982,15 +982,19 @@ function Editor({
     z.object({ count: z.number() }),
     key === ready,
   );
+  useEffect(() => {
+    if (preview.error) {
+      toast.error(preview.error.message, { id: "format-preview-error" });
+    }
+  }, [preview.error]);
   const save = async () => {
     setBusy(true);
-    setError("");
     try {
       saved(
         await api.call({ action: "save", rules, name, replaceId }, poolSchema),
       );
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn’t save format.");
+      toast.error(e instanceof Error ? e.message : "Couldn’t save format.");
       setBusy(false);
     }
   };
@@ -1017,8 +1021,7 @@ function Editor({
               Finish exceptions
             </ActionButton>
           )}
-          {!error &&
-            !preview.error &&
+          {!preview.error &&
             !names.length &&
             (!name.trim() || preview.data?.count === 0) && (
               <span className={s.hint}>
@@ -1027,11 +1030,6 @@ function Editor({
                   : "No cards match these rules"}
               </span>
             )}
-          {(error || preview.error) && (
-            <span role="alert" className={s.error}>
-              {error || preview.error?.message}
-            </span>
-          )}
           <ActionButton
             treatment="form"
             emphasis="primary"

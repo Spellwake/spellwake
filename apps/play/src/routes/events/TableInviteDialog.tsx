@@ -74,7 +74,9 @@ export function TableInviteDialog({
 
   const info = useQuery({
     queryKey: ["table-invite", table.id, owner?.sessionId, table.visibility],
-    enabled: Boolean(services && owner?.accountId && table.isHost),
+    enabled: Boolean(
+      services && owner?.accountId && (table.isHost || table.visibility === "open"),
+    ),
     gcTime: 0,
     retry: 1,
     queryFn: async ({ signal }) => {
@@ -140,7 +142,11 @@ export function TableInviteDialog({
   }
 
   return (
-    <Dialog open onClose={onClose} title="Invite to table">
+    <Dialog
+      open
+      onClose={onClose}
+      title={table.origin !== "player" ? "Invite to event" : "Invite to table"}
+    >
       <div className={s.body}>
         <div>
           <span className={s.label} aria-hidden="true">

@@ -186,7 +186,6 @@ export function UnifiedEventLobbyRoute({
   }, [hostParam, hostFormatParam, hostPoolParam, hostDeckParam, hostCubeParam, searchParams, setSearchParams]);
   const [joinTarget, setJoinTarget] = useState<TableSummary | null>(null);
   const [submittingHost, setSubmittingHost] = useState(false);
-  const [hostSubmitError, setHostSubmitError] = useState<string | null>(null);
   const [joiningId, setJoiningId] = useState<string | null>(null);
   const [leavingId, setLeavingId] = useState<string | null>(null);
   const [leaveConfirmTarget, setLeaveConfirmTarget] =
@@ -622,12 +621,9 @@ export function UnifiedEventLobbyRoute({
 
   async function handleCreateTable(payload: HostTablePayload) {
     if (!owner || !services) {
-      const msg = "Sign in to create a table.";
-      setHostSubmitError(msg);
-      toast.error(msg);
+      toast.error("Sign in to create a table.");
       return;
     }
-    setHostSubmitError(null);
     setSubmittingHost(true);
     const lobbyModule = import("./TableLobbyView").catch(() => null);
     try {
@@ -684,7 +680,6 @@ export function UnifiedEventLobbyRoute({
       });
       if (res.status === "success") {
         const created = res.data.eventId;
-        setHostSubmitError(null);
         setHostDialogOpen(false);
         setHostDeckId(null);
         setHostInitialFormat(null);
@@ -711,7 +706,6 @@ export function UnifiedEventLobbyRoute({
           const recoveredId =
             active?.status === "success" ? active.data.activeSyncEvent?.eventId : null;
           if (recoveredId) {
-            setHostSubmitError(null);
             setHostDialogOpen(false);
             setHostDeckId(null);
             setHostInitialFormat(null);
@@ -721,16 +715,14 @@ export function UnifiedEventLobbyRoute({
             return;
           }
         }
-        const msg = gameModeErrorMessage(
-          extractFailMessage(res, "Could not create table."),
+        toast.error(
+          gameModeErrorMessage(
+            extractFailMessage(res, "Could not create table."),
+          ),
         );
-        setHostSubmitError(msg);
-        toast.error(msg);
       }
     } catch {
-      const msg = "Couldn’t create the table. Try again.";
-      setHostSubmitError(msg);
-      toast.error(msg);
+      toast.error("Couldn’t create the table. Try again.");
     } finally {
       setSubmittingHost(false);
     }
@@ -1688,7 +1680,6 @@ export function UnifiedEventLobbyRoute({
           setHostDeckId(null);
           setHostInitialFormat(null);
           setHostInitialCubeId(null);
-          setHostSubmitError(null);
           setHostDialogOpen(true);
         }}
         onJoinTable={(table) => {
@@ -1778,11 +1769,8 @@ export function UnifiedEventLobbyRoute({
             hostPrizeAssets={resolvedHostPrizeAssets}
             tradeRestricted={tradeRestricted}
             submitting={submittingHost}
-            error={hostSubmitError}
-            onDismissError={() => setHostSubmitError(null)}
             onClose={() => {
               setHostDialogOpen(false);
-              setHostSubmitError(null);
               setHostDeckId(null);
               setHostInitialFormat(null);
             }}

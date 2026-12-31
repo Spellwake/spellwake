@@ -46,10 +46,7 @@ export const panel = style({
   gridTemplateColumns: "268px minmax(0, 1fr)",
   border: `1px solid ${glassEdge}`,
   borderRadius: t.radius.xl,
-  background: t.glass.elevated,
   backgroundColor: t.glass.opaque,
-  backdropFilter: t.glass.blurPanel,
-  WebkitBackdropFilter: t.glass.blurPanel,
   boxShadow: `${t.shadow.modal}, inset 0 1px 0 rgba(255, 255, 255, 0.06)`,
   overflow: "hidden",
   "@media": {
@@ -606,43 +603,38 @@ export const bubble = style({
 
 export const reactionTrigger = style({
   appearance: "none",
-  width: "24px",
-  height: "24px",
+  width: "26px",
+  height: "26px",
   borderRadius: "50%",
-  border: "1px solid rgba(255, 255, 255, 0.14)",
-  background: "rgba(18, 22, 31, 0.92)",
+  border: 0,
+  background: "transparent",
   color: mutedInk,
-  display: "inline-grid",
-  placeItems: "center",
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
   padding: 0,
   flexShrink: 0,
   cursor: "pointer",
   opacity: 0,
   pointerEvents: "none",
-  transform: "scale(0.92)",
   selectors: {
     [`${message}:hover &`]: {
       opacity: 1,
       pointerEvents: "auto",
-      transform: "scale(1)",
     },
     [`${message}:focus-within &`]: {
       opacity: 1,
       pointerEvents: "auto",
-      transform: "scale(1)",
     },
     '&[aria-expanded="true"]': {
       opacity: 1,
       pointerEvents: "auto",
-      transform: "scale(1)",
       color: "#f3e4c3",
-      borderColor: "rgba(215, 183, 124, 0.52)",
-      background: "rgba(38, 30, 22, 0.96)",
+      background: "rgba(215, 183, 124, 0.16)",
     },
     "&:hover": {
       color: "#f3e4c3",
-      borderColor: "rgba(215, 183, 124, 0.52)",
-      background: "rgba(38, 30, 22, 0.96)",
+      background: "rgba(255, 255, 255, 0.09)",
     },
     "&:focus-visible": focus,
   },
@@ -652,7 +644,7 @@ export const reactionTrigger = style({
       display: "none",
     },
     [standardMotion]: {
-      transition: `opacity 130ms ${arrive}, transform 130ms ${arrive}, border-color 130ms ${arrive}, color 130ms ${arrive}, background-color 130ms ${arrive}`,
+      transition: `opacity 130ms ${arrive}, color 130ms ${arrive}, background-color 130ms ${arrive}`,
     },
   },
 });
@@ -1028,21 +1020,21 @@ export const sendButton = style({
     "&:disabled": {
       background: "rgba(255, 255, 255, 0.08)",
       color: quietInk,
-      transform: "scale(0.86)",
-      opacity: 0.65,
+      opacity: 0.55,
       cursor: "default",
     },
   },
   "@media": {
     [standardMotion]: {
       transition:
-        "transform 180ms cubic-bezier(0.22, 1, 0.36, 1), background-color 160ms ease, color 160ms ease, opacity 160ms ease",
+        "background-color 160ms ease, color 160ms ease, opacity 160ms ease",
     },
   },
 });
 globalStyle(`${sendButton} svg`, {
-  width: "16px",
-  height: "16px",
+  width: "15px",
+  height: "15px",
+  display: "block",
 });
 
 export const statusBar = style({

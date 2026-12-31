@@ -26,6 +26,10 @@ import {
   type Outcome,
 } from "../../decks/deck-sources";
 import { ImportDeckDialog } from "../import/ImportDeckDialog";
+import {
+  HostTableOverlay,
+  type HostTableOverlayTarget,
+} from "../events/HostTableOverlay";
 import type { QuestsSource } from "../../play/quest-sources";
 import { DECK_BOX_MODEL_URL } from "../../lib/deck-box-model";
 import { QuestStrip } from "./QuestStrip";
@@ -74,6 +78,7 @@ export function DeckShelfPage({
   const scrollRef = useRef<HTMLDivElement>(null);
   useScrollTopOnChange(scrollRef, `${query}|${formatName ?? ""}`);
   const [playing, setPlaying] = useState<PlayProps["deck"] | null>(null);
+  const [hosting, setHosting] = useState<HostTableOverlayTarget | null>(null);
   const [isImporting, setIsImporting] = useQueryState("import", parseAsBoolean);
   const searchRegion = useRef<HTMLDivElement>(null);
 
@@ -139,15 +144,14 @@ export function DeckShelfPage({
     pool?.baseId ?? format?.id ?? commanderFormatId ?? formats[0]?.id;
 
   function hostTable(deck: PlayProps["deck"]): void {
-    const params = new URLSearchParams({
-      host: "1",
-      format: deck.format,
-      deck: deck.id,
-    });
     const selected = shelf?.decks.find((d) => d.id === deck.id)?.cardPool;
-    if (selected) params.set("pool", selected.id);
-    const path = mode === "open" ? "/open-play/tables" : "/collection/tables";
-    void navigate(`${path}?${params}`);
+    setPlaying(null);
+    setHosting({
+      mode,
+      initialFormat: deck.format,
+      initialPoolId: mode === "open" ? (selected?.id ?? null) : null,
+      hostDeckId: deck.id,
+    });
   }
 
   function create(): void {
@@ -162,16 +166,15 @@ export function DeckShelfPage({
   async function importList(
     text: string,
     name?: string,
-    explicitFormatId?: string,
   ): Promise<Outcome> {
-    const formatId = explicitFormatId ?? pool?.id ?? newDeckFormat();
+    const formatId = pool?.id ?? newDeckFormat();
     if (!shelf || formatId === undefined)
       return failed("Couldn’t import deck.");
     const result = await shelf.importDeck(
       formatId,
       text,
       name,
-      explicitFormatId || pool ? { explicitFormat: true } : undefined,
+      pool ? { explicitFormat: true } : undefined,
     );
     if (result.status !== "success") return result;
     shelf.rememberFormat(byRevision.get(formatId)?.baseId ?? formatId);
@@ -338,19 +341,9 @@ export function DeckShelfPage({
           onCreateTable: () => hostTable(playing),
           onClose: () => setPlaying(null),
         })}
+      <HostTableOverlay target={hosting} onClose={() => setHosting(null)} />
       {isImporting && shelf && (
         <ImportDeckDialog
-          formats={[
-            ...formats.map((choice) => ({
-              value: choice.id,
-              label: choice.name,
-            })),
-            ...customOptions.map((choice, index) => ({
-              ...choice,
-              dividerBefore: index === 0,
-            })),
-          ]}
-          initialFormatId={pool?.id ?? newDeckFormat()}
           onImport={importList}
           onResolveLink={resolveDeckLink}
           onClose={() => void setIsImporting(null)}
