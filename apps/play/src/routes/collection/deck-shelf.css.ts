@@ -38,12 +38,12 @@ export const toolbar = style({
   minHeight: "48px",
   display: "grid",
   gridTemplateColumns:
-    `minmax(0, 1fr) ${t.size.toolbarSelectSm} max-content max-content`,
+    `minmax(0, 1fr) ${t.size.toolbarSelectSm} minmax(${t.size.toolbarAction}, max-content) minmax(${t.size.toolbarAction}, max-content)`,
   alignItems: "center",
   gap: "18px",
   "@container": {
     [TOOLBAR_TWO_ROWS]: {
-      gridTemplateColumns: "minmax(0,1fr) max-content max-content",
+      gridTemplateColumns: `minmax(0,1fr) minmax(${t.size.toolbarAction}, max-content) minmax(${t.size.toolbarAction}, max-content)`,
       gap: "14px 16px",
     },
     [TOOLBAR_THREE_ROWS]: {

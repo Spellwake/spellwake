@@ -1323,7 +1323,7 @@ export function CustomCardsGalleryPage({
         </div>
         <ActionButton
           icon={<Upload />}
-          style={{ minWidth: "176px" }}
+          className={cardsCss.toolbarAction}
           onClick={() => setImportOpen(true)}
         >
           Import card
@@ -1331,7 +1331,7 @@ export function CustomCardsGalleryPage({
         <ActionButton
           emphasis="primary"
           icon={<Plus />}
-          style={{ minWidth: "196px" }}
+          className={cardsCss.toolbarAction}
           onClick={() => void navigate("/open-play/custom-cards/new")}
         >
           Create card

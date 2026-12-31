@@ -73,6 +73,17 @@ export const toolbarSpacer = style({
   },
 });
 
+export const toolbarAction = style({
+  minWidth: t.size.toolbarAction,
+  height: "48px",
+  minHeight: "48px",
+  whiteSpace: "nowrap",
+  flexShrink: 0,
+  selectors: {
+    [phone]: { flex: "1 1 100%", minWidth: 0 },
+  },
+});
+
 /* ── Quiet Board Card (matches League Standings boardCard) ── */
 const boardCols = "minmax(0, 1fr) 156px 140px";
 const boardColsCompact = "minmax(0, 1fr) 116px";

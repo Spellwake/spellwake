@@ -61,6 +61,7 @@ export const controlTokens = createGlobalTheme(":root", {
     toolbarSelectSm: "180px",
     toolbarSelectMd: "216px",
     toolbarSelectLg: "256px",
+    toolbarAction: "216px",
   },
   space: { xs: "6px", sm: "10px", md: "16px", lg: "22px", xl: "28px" },
   preference: {

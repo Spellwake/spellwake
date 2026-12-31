@@ -188,7 +188,7 @@ export const toolbarActions = style({
 });
 
 export const sortWrap = style({
-  width: t.size.toolbarSelectLg,
+  width: t.size.toolbarSelectMd,
   flexShrink: 0,
 });
 globalStyle(`${sortWrap} [role="option"]`, {
@@ -203,6 +203,7 @@ export const primaryPill = style([
     alignItems: "center",
     justifyContent: "center",
     gap: "8px",
+    minWidth: t.size.toolbarAction,
     minBlockSize: "48px",
     padding: "0 20px",
     borderRadius: "999px",
