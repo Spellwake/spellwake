@@ -109,6 +109,7 @@ export const trackTitle = style({
   lineHeight: 1.15,
   color: shellTokens.ink,
   letterSpacing: "-0.01em",
+  textWrap: "balance",
   selectors: {
     [phone]: { fontSize: t.type.xl },
   },
@@ -521,6 +522,7 @@ export const offerTitle = style({
   fontWeight: 500,
   lineHeight: 1.2,
   color: shellTokens.ink,
+  textWrap: "balance",
 });
 
 export const offerMetaChamber = style({

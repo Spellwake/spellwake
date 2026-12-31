@@ -233,7 +233,7 @@ export const bannerAction = style({
   position: "relative",
   zIndex: 2,
   whiteSpace: "nowrap",
-  "@container": { [ONE]: { gridColumn: "1 / -1", width: "100%" } },
+  "@container": { [ONE]: { gridColumn: "1 / -1", width: "100%", minWidth: 0 } },
 });
 
 export const toolbar = style({

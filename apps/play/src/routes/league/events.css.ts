@@ -1,5 +1,6 @@
-import { style } from "@vanilla-extract/css";
+import { keyframes, style } from "@vanilla-extract/css";
 import { controlTokens as t } from "@spellwake/ui/tokens";
+import { standardMotion } from "@spellwake/ui/motion";
 import { shellTokens } from "../../components/shell/shell.css";
 import { HAIRLINE_CUT_X } from "../../components/stage/split-stage.css";
 
@@ -212,6 +213,101 @@ export const bannerRight = style({
   alignItems: "center",
   gap: "10px",
   flexShrink: 0,
+});
+
+const skeletonBreathe = keyframes({
+  "0%, 100%": { opacity: 0.45 },
+  "50%": { opacity: 0.8 },
+});
+
+const skeletonBarBase = {
+  borderRadius: t.radius.sm,
+  "@media": {
+    [standardMotion]: {
+      animation: `${skeletonBreathe} 1.8s ease-in-out infinite`,
+    },
+  },
+} as const;
+
+export const bannerSkeletonIcon = style({
+  width: "50px",
+  height: "50px",
+  borderRadius: "999px",
+  backgroundColor: t.glass.recessed,
+  border: `1px solid ${t.glass.divider}`,
+  "@media": {
+    [standardMotion]: {
+      animation: `${skeletonBreathe} 1.8s ease-in-out infinite`,
+    },
+  },
+});
+
+export const bannerSkeletonTitle = style({
+  ...skeletonBarBase,
+  height: "24px",
+  width: "min(280px, 68%)",
+  backgroundColor: t.chrome.hover,
+});
+
+export const bannerSkeletonDetail = style({
+  ...skeletonBarBase,
+  height: "14px",
+  width: "min(360px, 84%)",
+  backgroundColor: t.glass.divider,
+});
+
+export const bannerSkeletonPill = style({
+  ...skeletonBarBase,
+  width: t.size.toolbarAction,
+  height: "48px",
+  borderRadius: t.radius.pill,
+  backgroundColor: t.glass.recessed,
+  border: `1px solid ${t.glass.divider}`,
+});
+
+export const calendarSkeletonCell = style({
+  display: "flex",
+  flexDirection: "column",
+  gap: "8px",
+  padding: "11px 12px",
+  borderRadius: t.radius.md,
+  border: `1px solid ${t.glass.divider}`,
+  backgroundColor: t.glass.recessed,
+  "@media": {
+    [standardMotion]: {
+      animation: `${skeletonBreathe} 1.8s ease-in-out infinite`,
+    },
+  },
+});
+
+export const calendarSkeletonTime = style({
+  height: "12px",
+  width: "44%",
+  borderRadius: t.radius.sm,
+  backgroundColor: t.glass.divider,
+});
+
+export const calendarSkeletonTitle = style({
+  height: "15px",
+  width: "82%",
+  borderRadius: t.radius.sm,
+  backgroundColor: t.chrome.hover,
+});
+
+export const calendarSkeletonMeta = style({
+  height: "12px",
+  width: "58%",
+  borderRadius: t.radius.sm,
+  backgroundColor: t.glass.divider,
+});
+
+export const srOnly = style({
+  position: "absolute",
+  width: "1px",
+  height: "1px",
+  overflow: "hidden",
+  clipPath: "inset(50%)",
+  whiteSpace: "nowrap",
 });
 
 export const countdownPill = style({

@@ -761,6 +761,7 @@ export function TablesBrowserPage({
         <ActionButton
           emphasis="primary"
           treatment="toolbar"
+          className={s.toolbarAction}
           icon={hostDisabled ? undefined : <Plus size={16} />}
           disabled={hostDisabled}
           title={

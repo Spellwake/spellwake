@@ -34,7 +34,6 @@ import type {
 import {
   EmptyState,
   LoadingShape,
-  LoadingState,
   SplitStageDialog,
   toast,
   useAllowsControlMotion,
@@ -48,13 +47,16 @@ import {
 } from "../../lib/friendly-errors";
 import { formatCoinText } from "../../lib/coin-text";
 import {
+  eventsCalendarWindow,
   formatEventEntrySummary,
   setDisplayName,
+  startOfLocalWeek,
   SYSTEM_EVENT_OPEN_WINDOW_MS,
   type CollectionCalendarEvent,
 } from "../../league/event-calendar";
 import { StageEmpty } from "../../components/StageEmpty";
-import { SealedPreviewStage, stageStyles } from "../../components/stage";
+import { SealedPreviewStage } from "../../components/stage";
+import * as marketCss from "../market/market.css";
 import { grip } from "../cards/card-interaction.css";
 import { CardFace } from "../cards/CardFace";
 import { toEventCardZoomCard } from "../events/event-card-inspection";
@@ -395,17 +397,6 @@ function mapServerOccurrence(o: CollectionCalendarOccurrence): DisplayEvent {
   };
 }
 
-function startOfLocalWeek(anchor: Date, weekOffset: number): Date {
-  const d = new Date(
-    anchor.getFullYear(),
-    anchor.getMonth(),
-    anchor.getDate(),
-  );
-  const mondayShift = (d.getDay() + 6) % 7;
-  d.setDate(d.getDate() - mondayShift + weekOffset * 7);
-  return d;
-}
-
 function localDateKey(date: Date): string {
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, "0");
@@ -650,7 +641,7 @@ function EventHeroBanner({
             />
             <button
               type="button"
-              className={stageStyles.primaryPillAction}
+              className={marketCss.primaryPill}
               onClick={() => onOpenEvent(event)}
             >
               {entered ? (
@@ -666,7 +657,7 @@ function EventHeroBanner({
         ) : phase === "full" || phase === "running" ? (
           <button
             type="button"
-            className={stageStyles.primaryPillAction}
+            className={marketCss.primaryPill}
             disabled={phase === "full" && !entered}
             onClick={() => onOpenEvent(event)}
           >
@@ -834,29 +825,14 @@ export function EventsPage(): ReactElement {
 
   const todayDate = useMemo(() => new Date(nowMs), [nowMs]);
   const todayKey = useMemo(() => localDateKey(todayDate), [todayDate]);
-  const currentWeekMonday = useMemo(
-    () => startOfLocalWeek(todayDate, 0),
-    [todayDate],
-  );
   const weekMonday = useMemo(
     () => startOfLocalWeek(todayDate, weekOffset),
     [todayDate, weekOffset],
   );
-  const calendarWindow = useMemo(() => {
-    // Preload previous, current, and next week in one stable window so jumping
-    // between adjacent weeks never triggers a loading flicker.
-    const defaultFromMs = currentWeekMonday.getTime() - 8 * 86_400_000;
-    const fromMs = Math.min(defaultFromMs, weekMonday.getTime() - 86_400_000);
-    const rawUntilMs = Math.max(
-      currentWeekMonday.getTime() + 15 * 86_400_000,
-      weekMonday.getTime() + 8 * 86_400_000,
-    );
-    const maxUntilMs = fromMs + 58 * 86_400_000;
-    return {
-      from: new Date(fromMs).toISOString(),
-      until: new Date(Math.min(rawUntilMs, maxUntilMs)).toISOString(),
-    };
-  }, [currentWeekMonday, weekMonday]);
+  const calendarWindow = useMemo(
+    () => eventsCalendarWindow(todayDate, weekOffset),
+    [todayDate, weekOffset],
+  );
 
   const calendarQuery = useQuery({
     queryKey: [
@@ -1338,7 +1314,7 @@ export function EventsPage(): ReactElement {
 
   return (
     <div className={s.page}>
-      {featuredEvent && (
+      {featuredEvent ? (
         <EventHeroBanner
           event={featuredEvent.event}
           phase={featuredEvent.phase}
@@ -1346,7 +1322,20 @@ export function EventsPage(): ReactElement {
           onOpenEvent={(ev) => setSelectedEventSnapshot(ev)}
           onCountdownZero={handleCountdownZero}
         />
-      )}
+      ) : calendarQuery.isPending ? (
+        <div className={s.banner} aria-hidden="true">
+          <div className={s.bannerIconWrap}>
+            <span className={s.bannerSkeletonIcon} />
+          </div>
+          <div className={s.bannerCopy}>
+            <div className={s.bannerSkeletonTitle} />
+            <div className={s.bannerSkeletonDetail} />
+          </div>
+          <div className={s.bannerRight}>
+            <div className={s.bannerSkeletonPill} />
+          </div>
+        </div>
+      ) : null}
 
       <div className={s.calToolbar}>
         <div className={s.calNav}>
@@ -1412,9 +1401,39 @@ export function EventsPage(): ReactElement {
       </div>
 
       {calendarQuery.isPending ? (
-        <LoadingState label="Loading weekly schedule…">
-          <LoadingShape width={280} height={40} />
-        </LoadingState>
+        <div
+          className={s.calendarShell}
+          role="status"
+          aria-busy="true"
+        >
+          <span className={s.srOnly}>Loading weekly schedule…</span>
+          <div className={s.calendarGrid} aria-hidden="true">
+            {weekDays.map((day) => (
+              <section
+                key={day.key}
+                className={s.dayColumn}
+                data-today={day.isToday ? "true" : "false"}
+              >
+                <header className={s.dayHeader}>
+                  <span className={s.dayName}>{day.weekdayShort}</span>
+                  <span className={s.dayDate}>{day.dayNum}</span>
+                </header>
+                <div className={s.dayEvents}>
+                  <div className={s.calendarSkeletonCell}>
+                    <span className={s.calendarSkeletonTime} />
+                    <span className={s.calendarSkeletonTitle} />
+                    <span className={s.calendarSkeletonMeta} />
+                  </div>
+                  <div className={s.calendarSkeletonCell}>
+                    <span className={s.calendarSkeletonTime} />
+                    <span className={s.calendarSkeletonTitle} />
+                    <span className={s.calendarSkeletonMeta} />
+                  </div>
+                </div>
+              </section>
+            ))}
+          </div>
+        </div>
       ) : calendarQuery.isError ? (
         <StageEmpty>
           <EmptyState title="Schedule unavailable" />

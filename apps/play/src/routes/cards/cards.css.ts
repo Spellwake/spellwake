@@ -83,6 +83,17 @@ export const sortWrap = style({
   flexShrink: 0,
   "@container": { [TOOLBAR_TWO_ROWS]: { flex: "1 1 160px", width: "auto" } },
 });
+export const toolbarAction = style({
+  minWidth: t.size.toolbarAction,
+  height: "48px",
+  minHeight: "48px",
+  whiteSpace: "nowrap",
+  flexShrink: 0,
+  "@container": {
+    [TOOLBAR_TWO_ROWS]: { flex: "1 1 160px", minWidth: 0 },
+  },
+  "@media": { [touch]: { minHeight: TOUCH_TARGET } },
+});
 globalStyle(`${toolbar} > *`, { minWidth: 0 });
 
 /** The Filters trigger: quiet smoked-glass capsule matching Market Listings. */
