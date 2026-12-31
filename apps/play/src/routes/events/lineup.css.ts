@@ -525,38 +525,37 @@ export const stepper = style({
   gap: 0,
   position: "relative",
 });
-export const home = style({
-  ...touch,
-  ...surface,
-  height: "66px",
-  paddingInline: "25px",
-  borderRadius: radius.pill,
-  font: "600 " + type.md + "/1.3 " + font.face,
-  ":disabled": { color: ink.goldBright },
-});
 globalStyle(stepper + " > button", {
   ...touch,
   minWidth: "56px",
   height: "56px",
   borderRadius: radius.pill,
 });
-globalStyle(stepper + " > button[aria-expanded]", { minWidth: "222px" });
+globalStyle(stepper + " > button[aria-expanded]", {
+  width: "222px",
+  flexShrink: 0,
+  whiteSpace: "nowrap",
+  fontVariantNumeric: "tabular-nums",
+});
 export const ranges = style({
   ...surface,
   position: "absolute",
   top: "80px",
-  left: "calc(50% + 80px)",
+  left: "50%",
   transform: "translateX(-50%)",
   display: "grid",
   gridTemplateColumns: "repeat(4,minmax(0,1fr))",
   width: "min(630px,90vw)",
   padding: "13px",
   gap: "6px",
-  background: glass.elevated,
+  background: t.glass.opaque,
+  backgroundColor: t.glass.opaque,
+  backdropFilter: "none",
+  WebkitBackdropFilter: "none",
   maxHeight: "50vh",
   overflowY: "auto",
   "@media": {
-    [small]: { gridTemplateColumns: "repeat(2,minmax(0,1fr))", left: "50%" },
+    [small]: { gridTemplateColumns: "repeat(2,minmax(0,1fr))" },
   },
 });
 globalStyle(ranges + " button", {

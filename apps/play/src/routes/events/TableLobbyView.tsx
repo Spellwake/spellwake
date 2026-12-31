@@ -28,7 +28,6 @@ import {
   Users,
   Scroll,
   MessageSquare,
-  Search,
   Lock,
   X,
   UserPlus,
@@ -353,10 +352,8 @@ export function TableLobbyView({
     isHost && table.allowAiBots && !isSystemFlight && table.state === "lobby";
   const advanced = canUseAdvanced(quota);
   const basicAvailable = canUseBasic(quota);
-  const [tool, setTool] = useState<"chat" | "rules" | "search" | "pack" | null>(
-    null,
-  );
-  const sideTab = blind && (tool === "chat" || tool === "search") ? null : tool;
+  const [tool, setTool] = useState<"chat" | "rules" | "pack" | null>(null);
+  const sideTab = blind && tool === "chat" ? null : tool;
   const [unreadChat, setUnread] = useState(false);
   const previousMessages = useRef(messages);
   const lastTrigger = useRef<HTMLElement | null>(null);
@@ -793,19 +790,26 @@ export function TableLobbyView({
     return cmds;
   }
 
+  const constructedMeta = isConstructed
+    ? [
+        displayFormat &&
+        displayFormat.trim().toLowerCase() !== table.title.trim().toLowerCase()
+          ? displayFormat
+          : null,
+        table.commanderBracket !== null ? `B${table.commanderBracket}` : null,
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : null;
   const headerMetaLine = [
     table.playMode === "open" ? "Open Play" : "Collection",
     isConstructed
-      ? [
-          displayFormat ?? "Constructed",
-          table.commanderBracket !== null ? `B${table.commanderBracket}` : null,
-        ]
-          .filter(Boolean)
-          .join(" · ")
+      ? constructedMeta
       : cardSourceLabel(table.cardSource),
     !isConstructed
       ? structureLabel(table.tournamentStructure, table.totalRounds)
       : null,
+    table.isRanked ? "Ranked" : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -1090,10 +1094,6 @@ export function TableLobbyView({
         <div className={c.titleGroup}>
           <div className={c.titleRow}>
             <h1 title={table.title}>{table.title}</h1>
-            {table.flightLabel && (
-              <span className={s.hostTag}>{table.flightLabel}</span>
-            )}
-            {table.isRanked && <span className={s.hostTag}>Ranked</span>}
           </div>
           <span className={c.subtitle}>{headerMetaLine}</span>
         </div>
@@ -1188,22 +1188,11 @@ export function TableLobbyView({
             ) : (
               <span className={c.privacy}>{visibilityContent}</span>
             ))}
-          {blind ? (
+          {blind && (
             <span className={c.privacy}>
               <Lock size={15} />
               Blind draft
             </span>
-          ) : (
-            isLargeTournament && (
-              <ActionButton
-                treatment="form"
-                icon={<Search size={17} />}
-                aria-expanded={sideTab === "search"}
-                onClick={(e) => togglePanel("search", e.currentTarget)}
-              >
-                Find player
-              </ActionButton>
-            )
           )}
           {hasGlobalUtilities && (
             <div className={c.utilities}>
@@ -1234,8 +1223,6 @@ export function TableLobbyView({
         advanced={advanced}
         basicAvailable={basicAvailable}
         checking={checkingQuota}
-        searchOpen={sideTab === "search"}
-        closeSearch={closePanel}
         onProfile={openPlayerProfile}
         onAdd={onAddBot}
         onJoin={onSwitchTeam}
@@ -1635,7 +1622,7 @@ export function TableLobbyView({
           {rulesTitle}
         </button>
       </nav>
-      {sideTab && sideTab !== "search" && (
+      {sideTab && (
         <aside
           className={c.panel}
           data-short={sideTab === "rules" && (shortRules || simpleDraft)}
