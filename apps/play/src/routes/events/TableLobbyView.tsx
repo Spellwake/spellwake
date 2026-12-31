@@ -616,24 +616,44 @@ export function TableLobbyView({
 
   const selectedDeckRevId = selfParticipant?.deckRevisionId ?? "";
 
-  // Only the explicit Play action on a shelf deck supplies a preference.
-  const initialDeck = preferredDeckId
+  // Prefer an explicit deck passed from the shelf Play action; otherwise
+  // auto-select the first eligible issue-free deck when entering a lobby.
+  const preferredDeck = preferredDeckId
     ? eligibleDecks.find((d) => d.id === preferredDeckId && !d.hasIssues)
     : undefined;
-  const autoPickedDeckRef = useRef(false);
+  const fallbackDeck =
+    !preferredDeckId || !findingDeck
+      ? eligibleDecks.find((d) => !d.hasIssues)
+      : undefined;
+  const initialDeck = preferredDeck ?? fallbackDeck;
+  const autoPickedTableRef = useRef<string | null>(null);
   useEffect(() => {
+    if (!selfParticipant) return;
+    if (selfParticipant.deckRevisionId) {
+      autoPickedTableRef.current = table.id;
+      return;
+    }
     if (
       !locked &&
-      !autoPickedDeckRef.current &&
+      autoPickedTableRef.current !== table.id &&
       isConstructed &&
-      selfParticipant &&
-      !selfParticipant.deckRevisionId &&
+      !eligibility.pending &&
+      !eligibility.error &&
       initialDeck
     ) {
-      autoPickedDeckRef.current = true;
+      autoPickedTableRef.current = table.id;
       onSelectDeck(initialDeck.revisionId);
     }
-  }, [initialDeck, isConstructed, locked, onSelectDeck, selfParticipant]);
+  }, [
+    eligibility.error,
+    eligibility.pending,
+    initialDeck,
+    isConstructed,
+    locked,
+    onSelectDeck,
+    selfParticipant,
+    table.id,
+  ]);
 
   const { lentIdsByParticipant, loanNames } = useMemo(() => {
     const ids = new Map<string, string[]>();
@@ -671,7 +691,7 @@ export function TableLobbyView({
   const autoDeck =
     !selectedDeckRevId &&
     selfParticipant &&
-    (!autoPickedDeckRef.current || busyAction === "deck")
+    (autoPickedTableRef.current !== table.id || busyAction === "deck")
       ? initialDeck
       : null;
   const selectingDeck =
@@ -821,6 +841,13 @@ export function TableLobbyView({
     table.rangeOfInfluence === null &&
     !table.hostIsSpectator;
   const waitingForDraft = isSystemFlight && !isConstructed;
+  const canInvite = Boolean(
+    !assigned &&
+      table.state === "lobby" &&
+      (isHost ||
+        (selfParticipant &&
+          (isSystemFlight || table.visibility === "open"))),
+  );
   const visibilityContent = (
     <>
       <span className={c.visibilityLabel}>
@@ -1119,6 +1146,19 @@ export function TableLobbyView({
                 <i className={c.divider} />
               </>
             )}
+          {isSystemFlight && canInvite && (
+            <div className={c.accessSplit}>
+              <button
+                type="button"
+                className={c.accessSplitPart}
+                disabled={locked}
+                onClick={() => setInviteOpen(true)}
+              >
+                <UserPlus size={16} aria-hidden="true" />
+                <span>Invite</span>
+              </button>
+            </div>
+          )}
           {!isSystemFlight &&
             !assigned &&
             (isHost && table.state === "lobby" ? (
@@ -1185,6 +1225,20 @@ export function TableLobbyView({
                     onUpdateVisibility(opt.value);
                 }}
               />
+            ) : canInvite ? (
+              <div className={c.accessSplit}>
+                <span className={c.accessSplitLabel}>{visibilityContent}</span>
+                <span className={c.accessSplitSeam} aria-hidden="true" />
+                <button
+                  type="button"
+                  className={c.accessSplitPart}
+                  disabled={locked}
+                  onClick={() => setInviteOpen(true)}
+                >
+                  <UserPlus size={16} aria-hidden="true" />
+                  <span>Invite</span>
+                </button>
+              </div>
             ) : (
               <span className={c.privacy}>{visibilityContent}</span>
             ))}
@@ -2204,18 +2258,14 @@ export function TableLobbyView({
         </aside>
       )}
 
-      {inviteOpen &&
-        isHost &&
-        !isSystemFlight &&
-        table.state === "lobby" &&
-        !isCountingDown && (
-          <TableInviteDialog
-            key={table.visibility}
-            table={table}
-            participants={participants}
-            onClose={() => setInviteOpen(false)}
-          />
-        )}
+      {inviteOpen && canInvite && !isCountingDown && (
+        <TableInviteDialog
+          key={table.visibility}
+          table={table}
+          participants={participants}
+          onClose={() => setInviteOpen(false)}
+        />
+      )}
 
       {lendTarget && (
         <LendDeckDialog

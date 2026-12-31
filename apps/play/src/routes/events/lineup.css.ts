@@ -181,6 +181,17 @@ export const accessSplitPart = style({
     },
   },
 });
+export const accessSplitLabel = style({
+  color: ink.secondary,
+  font: "500 " + t.type.md + "/1 " + font.face,
+  height: "100%",
+  paddingInline: "15px",
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "7px",
+  whiteSpace: "nowrap",
+  cursor: "default",
+});
 export const accessSplitSeam = style({
   width: "1px",
   height: "20px",
