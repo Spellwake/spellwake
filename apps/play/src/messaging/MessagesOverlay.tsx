@@ -302,7 +302,7 @@ export function MessagesOverlay({
   if (!value) return null;
   return (
     <OverlayErrorBoundary
-      key={value}
+      resetKey={value}
       label="messages"
       onClose={() => void setValue(null)}
     >

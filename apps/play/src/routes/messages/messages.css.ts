@@ -46,10 +46,7 @@ export const panel = style({
   gridTemplateColumns: "268px minmax(0, 1fr)",
   border: `1px solid ${glassEdge}`,
   borderRadius: t.radius.xl,
-  background: t.glass.elevated,
   backgroundColor: t.glass.opaque,
-  backdropFilter: t.glass.blurPanel,
-  WebkitBackdropFilter: t.glass.blurPanel,
   boxShadow: `${t.shadow.modal}, inset 0 1px 0 rgba(255, 255, 255, 0.06)`,
   overflow: "hidden",
   "@media": {
