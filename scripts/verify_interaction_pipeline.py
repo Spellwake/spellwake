@@ -26,7 +26,7 @@ SOURCES = {
     "contract": CONTRACT + "player-decisions.ts",
     "draft": CLIENT + "decision-drafts.ts",
     "route": CLIENT + "decision-routing.ts",
-    "fallback": SERVICE + "ai_runtime/affordances.rs",
+    "fixture": SERVICE + "ai_runtime/affordances/fixtures.rs",
     "schema": SERVICE + "ai_runtime/compact.rs",
 }
 
@@ -63,7 +63,7 @@ def audit(files: dict[str, str]) -> tuple[list[str], list[str]]:
     issues = []
     rows = ["# Decision inventory", "",
             "Line numbers identify source references. They do not certify the outcome, "
-            "coverage of every branch, privacy or fallback quality.", ""]
+            "coverage of every branch, privacy or fixture quality.", ""]
     for key, path in SOURCES.items():
         rows.append(f"- {key} — " + "`" + path + "`")
     for key, enum, checks in [
@@ -72,20 +72,20 @@ def audit(files: dict[str, str]) -> tuple[list[str], list[str]]:
             ("projection", r"PlayerDomain::{}"),
             ("contract", r'kind:\s*z\.(?:literal\(|enum\(\[[^\]]*)"{}"'),
             ("route", r'^\s+"?{}"?:\s*"(\w+)"'),
-            ("fallback", r"PlayerDomain::{}"),
+            ("fixture", r"PlayerDomain::{}"),
             ("schema", r"PlayerDomain::{}"),
         ]),
         ("wire", "PlayerPromptDomain", [
             ("projection", r"PlayerPromptDomain::{}"),
             ("contract", r'kind:\s*z\.literal\("{}"'),
             ("draft", r'"{}"'),
-            ("fallback", r"PlayerPromptDomain::{}"),
+            ("fixture", r"PlayerPromptDomain::{}"),
             ("schema", r"PlayerPromptDomain::{}"),
         ]),
         ("actions", "PlayerPromptReply", [
             ("translation", r"PlayerPromptReply::{}"),
             ("draft", r'kind:\s*"{}"'),
-            ("fallback", r"PlayerPromptReply::{}"),
+            ("fixture", r"PlayerPromptReply::{}"),
         ]),
         ("kinds", "DecisionKind", [("projection", r"DecisionKind::{}"), ("contract", r'"{}"')]),
         ("actions", "PlayerAction", [("translation", r"PlayerAction::{}")]),
@@ -103,7 +103,7 @@ def audit(files: dict[str, str]) -> tuple[list[str], list[str]]:
                 literal = kebab(name) if target in ("route", "contract", "draft") else name
                 pattern = template.format(re.escape(literal)) + (r"\b" if "::" in template else "")
                 source = files[target]
-                if target in ("fallback", "schema", "translation"):
+                if target in ("fixture", "schema", "translation"):
                     source = source.split("#[cfg(test)]\nmod tests")[0]
                 line = position(source, pattern)
                 if name in COMPATIBILITY.get(enum, set()) and target in ("projection", "translation"):

@@ -1,3 +1,4 @@
+import { CopyField } from "../../components/CopyField";
 import { useEffect, useState, type ReactElement } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -8,7 +9,7 @@ import {
   designPixels,
   toast,
 } from "@spellwake/ui";
-import { Check, Copy } from "@spellwake/ui/icons";
+import { Check } from "@spellwake/ui/icons";
 import { Portrait } from "../../account/Portrait";
 import {
   usePrefetchPublicPlayerIdentities,
@@ -43,6 +44,7 @@ function FriendPortrait({
       portrait={identity.portrait}
       sealId={identity.sealId}
       diameter={diameter}
+      seed={personId}
     />
   );
 }
@@ -62,7 +64,6 @@ export function TableInviteDialog({
   const [search, setSearch] = useState("");
   const [sending, setSending] = useState<string | null>(null);
   const [sent, setSent] = useState<readonly string[]>([]);
-  const [copied, setCopied] = useState(false);
   const people = useSocialPeople("threads", "", true);
   const { hasNextPage, fetchNextPage, isFetching, isFetchNextPageError } =
     people;
@@ -73,7 +74,9 @@ export function TableInviteDialog({
 
   const info = useQuery({
     queryKey: ["table-invite", table.id, owner?.sessionId, table.visibility],
-    enabled: Boolean(services && owner?.accountId && table.isHost),
+    enabled: Boolean(
+      services && owner?.accountId && (table.isHost || table.visibility === "open"),
+    ),
     gcTime: 0,
     retry: 1,
     queryFn: async ({ signal }) => {
@@ -124,21 +127,6 @@ export function TableInviteDialog({
   const full =
     Math.max(table.filledSeats, participants.length) >= table.targetSeats;
 
-  async function copy() {
-    if (!link) return;
-    try {
-      await navigator.clipboard.writeText(link);
-      setCopied(true);
-    } catch {
-      toast.error("Select the link and copy it manually.");
-    }
-  }
-  useEffect(() => {
-    if (!copied) return;
-    const timer = window.setTimeout(() => setCopied(false), 1800);
-    return () => clearTimeout(timer);
-  }, [copied]);
-
   async function invite(id: string) {
     if (!services || sending || full) return;
     setSending(id);
@@ -154,61 +142,22 @@ export function TableInviteDialog({
   }
 
   return (
-    <Dialog open onClose={onClose} title="Invite to table">
+    <Dialog
+      open
+      onClose={onClose}
+      title={table.origin !== "player" ? "Invite to event" : "Invite to table"}
+    >
       <div className={s.body}>
         <div>
           <span className={s.label} aria-hidden="true">
             Invite link
           </span>
-          <div className={s.row}>
-            <div className={s.fill}>
-              <TextField
-                id="table-invite-url"
-                label="Invite link"
-                hideLabel
-                readOnly
-                value={link}
-                onValueChange={() => {}}
-                onFocus={(e) => e.currentTarget.select()}
-                onClick={(e) => e.currentTarget.select()}
-                placeholder={info.isError ? "Link unavailable" : "Loading…"}
-              />
-            </div>
-            {info.isError ? (
-              <ActionButton
-                treatment="form"
-                onClick={() => void info.refetch()}
-              >
-                Retry
-              </ActionButton>
-            ) : (
-              <ActionButton
-                treatment="form"
-                emphasis="primary"
-                className={s.copyButton}
-                disabled={!link}
-                icon={copied ? <Check size={16} /> : <Copy size={16} />}
-                onClick={() => void copy()}
-              >
-                <span className={s.copyLabel}>
-                  <span
-                    className={s.copyText}
-                    data-hidden={copied ? "true" : undefined}
-                    aria-hidden={copied || undefined}
-                  >
-                    Copy
-                  </span>
-                  <span
-                    className={s.copyText}
-                    data-hidden={!copied ? "true" : undefined}
-                    aria-hidden={!copied || undefined}
-                  >
-                    Copied
-                  </span>
-                </span>
-              </ActionButton>
-            )}
-          </div>
+          <CopyField
+            id="table-invite-url"
+            label="Invite link"
+            value={link}
+            onRetry={info.isError ? () => void info.refetch() : undefined}
+          />
         </div>
         <section aria-label="Invite friends" className={s.friends}>
           <h3 className={s.label}>Friends</h3>

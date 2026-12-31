@@ -6955,7 +6955,7 @@ fn build114_round7_mana_ability_inputs_feed_the_cycle_carve_no_generic_and_utf8_
             }],
         }),
     };
-    let fallback_choice = crate::ai_runtime::affordances::fallback_choice_for_domain(
+    let fallback_choice = crate::ai_runtime::affordances::fixture_choice_for_domain(
         &dawn_domain,
         DecisionKind::ResolutionPayment,
     )

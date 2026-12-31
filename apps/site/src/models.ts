@@ -57,7 +57,11 @@ function studio(selector: string, extent: number) {
     camera,
     setLens,
     canvas,
+    compiling: false,
+    needsCompile: true,
     draw(size: number, x: number, y: number, minDpr = 1, viewport?: ModelPose) {
+      // Never force synchronous WebGL shader compilation during scroll; wait for compileAsync.
+      if (this.compiling || this.needsCompile) return;
       const width = viewport?.w ?? Math.round(size);
       const height = viewport?.h ?? Math.round(size);
       canvas.style.left = (viewport ? width / 2 : x) + "px";
@@ -100,30 +104,59 @@ export function prepareModels(
   hand.scene.add(key, edge, bounce, new THREE.HemisphereLight(0xffffff, 0xe3e5ff, 1.25));
   signal.addEventListener("abort", () => env?.dispose(), { once: true });
 
-  // Coalesce arrivals, then do a tiny offscreen pass to upload the textures.
-  // An early scroll can draw immediately without waiting for this work.
+  // Coalesce arrivals, precompile every shader variant asynchronously (including
+  // initially hidden meshes like the instanced sleeve stack and card etching), and
+  // only render/blit after compileAsync completes so scrolling never stalls on D3D11/ANGLE.
   const pending = new Set<ReturnType<typeof studio>>();
   const scratch = document.createElement("canvas");
+  function flushWarm(stage: ReturnType<typeof studio>) {
+    if (signal.aborted || !renderer || stage.compiling) return;
+    stage.compiling = true;
+    stage.needsCompile = false;
+    const hidden: THREE.Object3D[] = [];
+    stage.scene.traverse((obj) => {
+      if (!obj.visible) {
+        hidden.push(obj);
+        obj.visible = true;
+      }
+    });
+    let compilation: Promise<THREE.Object3D>;
+    try {
+      compilation = renderer.compileAsync(stage.scene, stage.camera);
+    } finally {
+      for (const obj of hidden) obj.visible = false;
+    }
+    void compilation
+      .then(() => {
+        stage.compiling = false;
+        if (signal.aborted) return;
+        if (stage.needsCompile) {
+          flushWarm(stage);
+          return;
+        }
+        if (!stage.canvas.style.width) {
+          sharedWebGLStudio.renderAndBlit(stage.scene, stage.camera, scratch, 32, 32, 1, 1.12);
+        }
+        redraw();
+      })
+      .catch(() => {
+        stage.compiling = false;
+        stage.needsCompile = false;
+        if (!signal.aborted) redraw();
+      });
+  }
   function warm(stage: ReturnType<typeof studio>) {
     if (signal.aborted) return;
-    redraw();
-    if (pending.has(stage)) return;
+    stage.needsCompile = true;
+    if (pending.has(stage) || stage.compiling) return;
     pending.add(stage);
     requestAnimationFrame(() => {
       pending.delete(stage);
-      if (signal.aborted || !renderer) return;
-      void renderer
-        .compileAsync(stage.scene, stage.camera)
-        .then(() => {
-          if (signal.aborted || pending.has(stage) || stage.canvas.style.width) return;
-          sharedWebGLStudio.renderAndBlit(stage.scene, stage.camera, scratch, 32, 32, 1, 1.12);
-        })
-        .catch(() => {
-          /* Normal rendering can still initialize materials on demand. */
-        });
+      flushWarm(stage);
     });
   }
   const layoutHand = prepareHand(cards, hand.scene, hand.camera, signal, () => warm(hand));
+  warm(hand);
   const seals: THREE.Group[] = [];
   const credits = document.querySelectorAll<HTMLAnchorElement>(".portrait-credits a");
   portraits.forEach(async (image, i) => {

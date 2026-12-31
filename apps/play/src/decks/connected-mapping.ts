@@ -185,7 +185,8 @@ export function appearanceForSettings(
 ): AppearanceSelection {
   if (!chosen || sameAppearance(chosen, held)) return held;
   if (chosen.petId === null && held.petId === undefined) {
-    const { petId: _omitted, ...fourSlot } = chosen;
+    const fourSlot = { ...chosen };
+    delete fourSlot.petId;
     return fourSlot;
   }
   return chosen;
@@ -195,7 +196,7 @@ export function appearanceForSettings(
 export const settingsOf = (deck: DeckSummary): DeckSettings => ({
   name: deck.name,
   mode: deck.mode,
-  formatId: deck.format.id,
+  formatId: deck.cardPool?.id ?? deck.format.id,
   appearance: deck.appearance,
 });
 

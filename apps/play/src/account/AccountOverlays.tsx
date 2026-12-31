@@ -2,11 +2,13 @@ import {
   Suspense,
   lazy,
   useCallback,
+  useEffect,
+  useRef,
   type ReactElement,
   type RefObject,
 } from "react";
 import { atom, useAtom, useSetAtom } from "jotai";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import {
   parseAsString,
   parseAsStringLiteral,
@@ -130,6 +132,7 @@ export function useOpenPolicy(): () => void {
     void setOverlays({
       policy: DEFAULT_POLICY_SECTION,
       messages: null,
+      player: null,
     });
 }
 
@@ -140,8 +143,10 @@ export function useOpenCosmetics(): {
 } {
   const [, setOverlays] = useQueryStates(OVERLAY_MUTUAL_EXCLUSION);
   return {
-    openCosmetics: () => void setOverlays({ cosmetics: "owned", messages: null }),
-    openShop: () => void setOverlays({ cosmetics: "all", messages: null }),
+    openCosmetics: () =>
+      void setOverlays({ cosmetics: "owned", messages: null, player: null }),
+    openShop: () =>
+      void setOverlays({ cosmetics: "all", messages: null, player: null }),
   };
 }
 
@@ -160,7 +165,8 @@ function AccountCosmetics(props: CosmeticsProps): ReactElement {
 /** Opens Account settings at Profile, which is what View profile leads to. */
 export function useOpenAccountSettings(): () => void {
   const [, setOverlays] = useQueryStates(OVERLAY_MUTUAL_EXCLUSION);
-  return () => void setOverlays({ account: "profile", messages: null });
+  return () =>
+    void setOverlays({ account: "profile", messages: null, player: null });
 }
 
 type SettingsProps = {
@@ -261,11 +267,24 @@ export function AccountOverlays({
   /** The header's account control, where focus returns when a dialog closes. */
   accountButton: RefObject<HTMLElement | null>;
 }): ReactElement {
+  const { pathname } = useLocation();
+  const prevPathnameRef = useRef(pathname);
   const [open, setOpen] = useQueryState("account", section);
   const [player, setPlayer] = useQueryState("player", parseAsString);
   const [view, setView] = useQueryState("cosmetics", cosmeticView);
   const [policy, setPolicy] = useQueryState("policy", policySection);
   const [reportBug, setReportBug] = useAtom(reportBugStateAtom);
+  useEffect(() => {
+    if (prevPathnameRef.current === pathname) return;
+    prevPathnameRef.current = pathname;
+    if (
+      player &&
+      typeof window !== "undefined" &&
+      !new URLSearchParams(window.location.search).has("player")
+    ) {
+      void setPlayer(null);
+    }
+  }, [pathname, player, setPlayer]);
   return (
     <>
       {reportBug.open && (

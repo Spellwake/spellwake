@@ -216,7 +216,7 @@ export function prepareHand(
     let etching: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> | undefined;
     if (i === buttons.length - 1 && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
       const canvas = document.createElement("canvas");
-      void etchCard(canvas, image).then(() => {
+      void etchCard(canvas, image, signal).then(() => {
         if (signal.aborted) return;
         const texture = new THREE.CanvasTexture(canvas);
         texture.colorSpace = THREE.SRGBColorSpace;
@@ -234,6 +234,7 @@ export function prepareHand(
           texture.dispose();
           material.dispose();
         });
+        warm();
       });
     }
     warm();

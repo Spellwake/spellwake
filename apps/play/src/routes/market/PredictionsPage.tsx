@@ -570,7 +570,6 @@ function PredictionInspector({
                 <div className={s.payoutRow}>
                   <span className={s.payoutLabel}>Your profit</span>
                   <span className={s.payoutProfitVal}>
-                    <span>+</span>
                     <img className={s.payoutCoin} src={COIN} alt="coins" />
                     <span>{profit.toLocaleString()}</span>
                     <span className={s.payoutPct}>{`(+${profitPct}%)`}</span>

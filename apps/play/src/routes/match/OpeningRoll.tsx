@@ -363,7 +363,12 @@ export function OpeningTable({
     const index = arrival.seats.findIndex(seat => seat.seatId === localSeat);
     if (index >= 0) setViewerIndex(index);
   }, [arrival, localSeat, viewerIndex, showTable]);
-  const [canThrow] = useState(() => roll && !opening.firstSeatId && !children);
+  const chooserIsAi = Boolean(
+    arrival.seats.find((s) => s.seatId === arrival.chooserSeatId)?.aiTier,
+  );
+  const [canThrow] = useState(
+    () => roll && (!opening.firstSeatId || chooserIsAi) && (!children || chooserIsAi),
+  );
   const interactive = canThrow && viewerIndex >= 0;
   const toss = useCallback((vx = 0, vy = 0) => {
     if (scene?.openingGesture({ kind: "throw", vx, vy })) {
@@ -372,10 +377,15 @@ export function OpeningTable({
     }
   }, [scene, playDieCue]);
   useEffect(() => {
-    if (waiting && (children || opening.firstSeatId || spikeFastMode)) toss();
-  }, [waiting, children, opening.firstSeatId, spikeFastMode, toss]);
+    if (
+      waiting &&
+      (spikeFastMode || (!chooserIsAi && (children || opening.firstSeatId)))
+    ) {
+      toss();
+    }
+  }, [waiting, children, opening.firstSeatId, chooserIsAi, spikeFastMode, toss]);
   const syncThrow = services?.openingThrow;
-  const admitted = !!children || !!opening.firstSeatId;
+  const admitted = !chooserIsAi && (!!children || !!opening.firstSeatId);
   const releasePeer = useCallback((index: number) => {
     if (scene?.openingGesture({ kind: "peer", index })) {
       setPeerCount(count => count + 1);
@@ -386,12 +396,13 @@ export function OpeningTable({
   // window. Missing signals, older clients and bots cannot stall admission.
   useEffect(() => {
     if (!scene || !anchor || settled) return;
+    if (waiting && !admitted && !spikeFastMode) return;
     const timers = seats.slice(1).map(({ seat }, i) => {
-      const delay = admitted || spikeFastMode ? 0 : seat.aiTier ? 750 + i * 340 : 10000;
+      const delay = admitted || spikeFastMode ? 0 : seat.aiTier ? 280 + i * 260 : 10000;
       return window.setTimeout(() => releasePeer(i + 1), delay);
     });
     return () => timers.forEach(id => window.clearTimeout(id));
-  }, [scene, anchor, settled, seats, admitted, spikeFastMode, releasePeer]);
+  }, [scene, anchor, settled, waiting, seats, admitted, spikeFastMode, releasePeer]);
   useEffect(() => {
     if (!scene || !anchor || !syncThrow || admitted || settled) return;
     const controller = new AbortController();
@@ -489,6 +500,16 @@ export function OpeningTable({
       scene.setOpeningRoll(null);
     };
   }, [scene, renderer, request, onFailure, setLoaded]);
+  // Stage the dice and lock the opening camera while MatchLoadingScreen still
+  // covers the canvas so the empty main table never flashes before the roll.
+  useLayoutEffect(() => {
+    if (arrival.preparing || !scene || clearing.current || !roll) return;
+    if (!seats.length) {
+      onFailure(new Error("Invalid opening rolls"));
+      return;
+    }
+    scene.setOpeningRoll(seats);
+  }, [arrival.preparing, scene, seats, roll, onFailure]);
   useLayoutEffect(() => {
     if (!showTable || arrival.preparing || !scene || clearing.current) return;
     if (!seats.length) {

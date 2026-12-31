@@ -1,3 +1,4 @@
+import { useSavedFormats, formatOptions } from "../pools/pool-data";
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
 import { useNavigate } from "react-router-dom";
@@ -25,6 +26,10 @@ import {
   type Outcome,
 } from "../../decks/deck-sources";
 import { ImportDeckDialog } from "../import/ImportDeckDialog";
+import {
+  HostTableOverlay,
+  type HostTableOverlayTarget,
+} from "../events/HostTableOverlay";
 import type { QuestsSource } from "../../play/quest-sources";
 import { DECK_BOX_MODEL_URL } from "../../lib/deck-box-model";
 import { QuestStrip } from "./QuestStrip";
@@ -47,7 +52,6 @@ export type PlayProps = {
   onClose: () => void;
 };
 
-
 /**
  * A mode's deck shelf. Collection and Open Play share this body inside
  * different navigation frames, built on the shared ObjectShelfLayout.
@@ -69,47 +73,85 @@ export function DeckShelfPage({
 )): ReactElement {
   const navigate = useNavigate();
   const [query, setQuery] = useQueryState("q", DECK_QUERY_PARSER);
-  // The address carries the format's name, which reads the same from either source.
+  // Built-ins use names. Custom names can collide, so filter those by revision.
   const [formatName, setFormatName] = useQueryState("format", parseAsString);
   const scrollRef = useRef<HTMLDivElement>(null);
   useScrollTopOnChange(scrollRef, `${query}|${formatName ?? ""}`);
   const [playing, setPlaying] = useState<PlayProps["deck"] | null>(null);
+  const [hosting, setHosting] = useState<HostTableOverlayTarget | null>(null);
   const [isImporting, setIsImporting] = useQueryState("import", parseAsBoolean);
   const searchRegion = useRef<HTMLDivElement>(null);
 
   // Start downloading the shared 3D leather deck box model and PBR maps immediately.
   useEffect(() => {
-    void preloadDeckBoxAssets(DECK_BOX_MODEL_URL, import.meta.env.BASE_URL).catch(
-      () => undefined,
-    );
+    void preloadDeckBoxAssets(
+      DECK_BOX_MODEL_URL,
+      import.meta.env.BASE_URL,
+    ).catch(() => undefined);
   }, []);
 
   const shelf = source.status === "ready" ? source : null;
   const formats = filterFormatsByScope(shelf?.formats ?? [], "constructed");
   const format = formats.find((choice) => choice.name === formatName) ?? null;
+  const library = useSavedFormats(mode === "open");
+  const pools = mode === "open" ? (library.data?.pools ?? []) : [];
+  // An older revision can remain on a deck after its owner publishes an edit.
+  const byRevision = new Map<
+    string,
+    {
+      id: string;
+      name: string;
+      code?: string;
+      baseId: string;
+      baseName?: string;
+    }
+  >();
+  for (const deck of shelf?.decks ?? []) {
+    if (deck.cardPool && mode === "open")
+      byRevision.set(deck.cardPool.id, {
+        ...deck.cardPool,
+        baseId: deck.format.id,
+        baseName: deck.format.name,
+      });
+  }
+  for (const saved of pools) {
+    if (saved.rules.baseFormatId)
+      byRevision.set(saved.id, {
+        id: saved.id,
+        name: saved.name,
+        code: saved.code,
+        baseId: saved.rules.baseFormatId,
+        ...(saved.rules.baseName ? { baseName: saved.rules.baseName } : {}),
+      });
+  }
+  const pool = byRevision.get(formatName ?? "");
+  const customOptions = formatOptions([...byRevision.values()], formats);
   const needle = query.trim().toLowerCase();
   const visible = (shelf?.decks ?? []).filter(
     (deck) =>
       deck.name.toLowerCase().includes(needle) &&
-      (format === null || deck.format.id === format.id),
+      (pool
+        ? deck.cardPool?.id === pool.id
+        : format === null || (!deck.cardPool && deck.format.id === format.id)),
   );
-  const isFiltered = needle !== "" || format !== null;
+  const isFiltered = needle !== "" || format !== null || !!pool;
 
   const commanderFormatId = formats.find(
     (choice) => choice.name.toLowerCase() === "commander",
   )?.id;
   /** The format a new deck starts in: the shelf's active filter, otherwise Commander. */
   const newDeckFormat = (): string | undefined =>
-    format?.id ?? commanderFormatId ?? formats[0]?.id;
+    pool?.baseId ?? format?.id ?? commanderFormatId ?? formats[0]?.id;
 
   function hostTable(deck: PlayProps["deck"]): void {
-    const params = new URLSearchParams({
-      host: "1",
-      format: deck.format,
-      deck: deck.id,
+    const selected = shelf?.decks.find((d) => d.id === deck.id)?.cardPool;
+    setPlaying(null);
+    setHosting({
+      mode,
+      initialFormat: deck.format,
+      initialPoolId: mode === "open" ? (selected?.id ?? null) : null,
+      hostDeckId: deck.id,
     });
-    const path = mode === "open" ? "/open-play/tables" : "/collection/tables";
-    void navigate(`${path}?${params}`);
   }
 
   function create(): void {
@@ -117,26 +159,25 @@ export function DeckShelfPage({
     if (!shelf || formatId === undefined) return;
     shelf.rememberFormat(formatId);
     void navigate(
-      `/decks/new?mode=${encodeURIComponent(mode)}&format=${encodeURIComponent(formatId)}`,
+      `/decks/new?mode=${encodeURIComponent(mode)}&format=${encodeURIComponent(formatId)}${pool ? "&pool=" + encodeURIComponent(pool.id) : ""}`,
     );
   }
 
   async function importList(
     text: string,
     name?: string,
-    explicitFormatId?: string,
   ): Promise<Outcome> {
-    const formatId = explicitFormatId ?? newDeckFormat();
+    const formatId = pool?.id ?? newDeckFormat();
     if (!shelf || formatId === undefined)
       return failed("Couldn’t import deck.");
     const result = await shelf.importDeck(
       formatId,
       text,
       name,
-      explicitFormatId ? { explicitFormat: true } : undefined,
+      pool ? { explicitFormat: true } : undefined,
     );
     if (result.status !== "success") return result;
-    shelf.rememberFormat(formatId);
+    shelf.rememberFormat(byRevision.get(formatId)?.baseId ?? formatId);
     // Clear `?import=true` in-place before pushing the builder route so Back
     // never reopens the Import Deck modal.
     await setIsImporting(null, { history: "replace" });
@@ -196,8 +237,13 @@ export function DeckShelfPage({
           variant="toolbar"
           valueMode="name"
           includeAll
-          value={format?.name ?? ALL_FORMATS}
+          customOptions={customOptions}
+          value={pool?.id ?? format?.name ?? ALL_FORMATS}
           onValueChange={(value) => {
+            if (byRevision.has(value)) {
+              void setFormatName(value);
+              return;
+            }
             const chosen = formats.find((choice) => choice.name === value);
             void setFormatName(chosen?.name ?? null);
             if (chosen) shelf?.rememberFormat(chosen.id);
@@ -218,7 +264,7 @@ export function DeckShelfPage({
           key={deck.id}
           index={index}
           title={deck.name}
-          subtitle={deck.format.name}
+          subtitle={deck.cardPool?.name ?? deck.format.name}
           issues={deck.issues ?? null}
           onOpenIssues={() => void navigate(`/decks/${deck.id}`)}
           actionLabel="Play"
@@ -256,10 +302,7 @@ export function DeckShelfPage({
               {...GAP_COPY[source.status]}
               action={
                 source.status === "unavailable" && source.retry ? (
-                  <ActionButton
-                    treatment="compact-form"
-                    onClick={source.retry}
-                  >
+                  <ActionButton treatment="compact-form" onClick={source.retry}>
                     Try again
                   </ActionButton>
                 ) : undefined
@@ -298,13 +341,9 @@ export function DeckShelfPage({
           onCreateTable: () => hostTable(playing),
           onClose: () => setPlaying(null),
         })}
+      <HostTableOverlay target={hosting} onClose={() => setHosting(null)} />
       {isImporting && shelf && (
         <ImportDeckDialog
-          formats={formats.map((choice) => ({
-            value: choice.id,
-            label: choice.name,
-          }))}
-          initialFormatId={newDeckFormat()}
           onImport={importList}
           onResolveLink={resolveDeckLink}
           onClose={() => void setIsImporting(null)}

@@ -732,7 +732,7 @@ fn collective_attack_fallback_skips_paid_attacker_for_free_alternative() {
     };
     assert_eq!(choices.len(), 2);
     let snapshot = project_test(&mut view).unwrap();
-    let fallback = crate::ai_runtime::affordances::fallback_command(&snapshot).unwrap();
+    let fallback = crate::ai_runtime::affordances::fixture_command(&snapshot).unwrap();
     let after = view.propose(&fallback).unwrap().into_parts().3.into_state();
     let combat = after.execution().combat().expect("no payment prompt");
     assert_eq!(combat.attackers().count(), 1);
@@ -796,7 +796,7 @@ fn collective_blocks_keep_the_engine_witness_for_multiple_distinct_obligations()
         );
         assert!(view.propose(&incomplete).is_err());
         let snapshot = project_test(&mut view).unwrap();
-        let fallback = crate::ai_runtime::affordances::fallback_command(&snapshot).unwrap();
+        let fallback = crate::ai_runtime::affordances::fixture_command(&snapshot).unwrap();
         assert!(
             matches!(&fallback.action, PlayerAction::Choose {response:PlayerChoice::Blockers {assignments}, .. } if assignments == staged_plan)
         );
@@ -860,7 +860,7 @@ fn collective_block_fallback_chooses_a_free_block_and_preserves_the_helper() {
     let chosen = view.object(&free.blocker).unwrap();
     assert!([3, 4].iter().any(|&id| object(&state, id) == chosen));
     let snapshot = project_test(&mut view).unwrap();
-    let fallback = crate::ai_runtime::affordances::fallback_command(&snapshot).unwrap();
+    let fallback = crate::ai_runtime::affordances::fixture_command(&snapshot).unwrap();
     assert!(matches!(
         &fallback.action,
         PlayerAction::Choose { response: PlayerChoice::Blockers { assignments }, .. }
@@ -1184,8 +1184,7 @@ fn shared_block_limit_and_staged_group_survive_projection_and_fallback() {
         assert!(view.propose(&valid).is_ok());
     }
     let fallback =
-        crate::ai_runtime::affordances::fallback_command(&project_test(&mut view).unwrap())
-            .unwrap();
+        crate::ai_runtime::affordances::fixture_command(&project_test(&mut view).unwrap()).unwrap();
     decision
         .validate_response(&fallback, ROSTER[3], &ROSTER, &[])
         .unwrap();
@@ -1269,7 +1268,7 @@ fn shared_menace_groups_need_distinct_helpers_in_either_teammate_order() {
                         .is_err()
                 );
                 assert!(view.propose(&incomplete).is_err());
-                let fallback = crate::ai_runtime::affordances::fallback_command(
+                let fallback = crate::ai_runtime::affordances::fixture_command(
                     &project_test(&mut view).unwrap(),
                 )
                 .unwrap();
@@ -1828,7 +1827,7 @@ fn staged_blocker_needs_a_companion_or_all_eligible_teammates() {
         );
         assert!(view.propose(&skip).is_err());
         let fallback =
-            crate::ai_runtime::affordances::fallback_command(&project_test(&mut view).unwrap())
+            crate::ai_runtime::affordances::fixture_command(&project_test(&mut view).unwrap())
                 .unwrap();
         let done = view.propose(&fallback).unwrap().into_parts().3.into_state();
         assert_eq!(
@@ -1997,7 +1996,7 @@ fn a_staged_minimum_and_another_requirement_need_a_single_payable_team_declarati
         );
         assert!(view.propose(&lost).is_err());
         let fallback =
-            crate::ai_runtime::affordances::fallback_command(&project_test(&mut view).unwrap())
+            crate::ai_runtime::affordances::fixture_command(&project_test(&mut view).unwrap())
                 .unwrap();
         let pending = view.propose(&fallback).unwrap().into_parts().3.into_state();
         let (view, decision) = team_decision(&pending, 3);

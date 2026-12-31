@@ -240,7 +240,7 @@ export const toolbar = style({
   display: "flex",
   flexWrap: "wrap",
   alignItems: "center",
-  gap: "12px 14px",
+  gap: "10px",
   margin: 0,
 });
 export const search = style({

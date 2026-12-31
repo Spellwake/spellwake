@@ -229,27 +229,51 @@ pub(super) async fn search_cards_rich(State(state): State<ApiState>, request: Re
     {
         return fail(StatusCode::BAD_REQUEST, "query", "invalid");
     }
+    let q_norm = query.query.trim().to_lowercase();
+    let rarity_norm = query.rarity.as_deref().map(|r| r.trim().to_lowercase());
+    let cache_key = format!(
+        "catalogue_cards:{q_norm}:{:?}:{:?}:{:?}:{:?}:{limit}:{}",
+        query.format_id, rarity_norm, query.set_id, query.after, query.unique_cards
+    );
+    let cache = state.read_cache.clone();
+    if cache.cached_account_id(&token).is_some()
+        && let Some(cached) = cache.get_shared_json(&cache_key)
+    {
+        return (StatusCode::OK, Json(ApiResponse::Success { data: cached })).into_response();
+    }
+    let lobby_permit = match cache.acquire_lobby_read_permit().await {
+        Ok(permit) => permit,
+        Err(()) => return unavailable(),
+    };
     state
         .blocking(move |config| {
-            relay_rpc(
-                config.actor().and_then(|c| {
-                    c.authenticated_rpc(
-                        &token,
-                        "search_cards_rich",
-                        &json!({
-                            "p_query": query.query,
-                            "p_format": query.format_id,
-                            "p_rarity": query.rarity,
-                            "p_set_id": query.set_id,
-                            "p_after": query.after,
-                            "p_limit": limit,
-                            "p_unique_cards": query.unique_cards,
-                        }),
-                    )
-                }),
-                &[],
-                StatusCode::OK,
-            )
+            let _lobby_permit = lobby_permit;
+            if let Some(cached) = cache.get_shared_json(&cache_key) {
+                if let Err(resp) = cache.verify_active_caller(config, &token) {
+                    return resp;
+                }
+                return (StatusCode::OK, Json(ApiResponse::Success { data: cached }))
+                    .into_response();
+            }
+            let result = config.actor().and_then(|c| {
+                c.authenticated_rpc(
+                    &token,
+                    "search_cards_rich",
+                    &json!({
+                        "p_query": query.query,
+                        "p_format": query.format_id,
+                        "p_rarity": query.rarity,
+                        "p_set_id": query.set_id,
+                        "p_after": query.after,
+                        "p_limit": limit,
+                        "p_unique_cards": query.unique_cards,
+                    }),
+                )
+            });
+            if let Ok(ApiResponse::Success { ref data }) = result {
+                cache.put_shared_json(cache_key, data.clone(), Duration::from_secs(300));
+            }
+            relay_rpc(result, &[], StatusCode::OK)
         })
         .await
 }

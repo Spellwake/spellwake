@@ -82,6 +82,7 @@ function Host({
   trigger,
   activeLobby,
   onInviteToTable,
+  onJoinTable,
 }: {
   value: string;
   source: MessagingSource;
@@ -89,6 +90,7 @@ function Host({
   trigger: RefObject<HTMLElement | null>;
   activeLobby: ActiveLobbyInviteTarget | null;
   onInviteToTable: ((personId: string, personName: string) => Promise<void>) | null;
+  onJoinTable?: ((eventId: string) => void) | undefined;
 }): ReactElement {
   const [, setValue] = useMessagesParam();
   const [, setOverlayParams] = useQueryStates(OVERLAY_QUERY_PARSERS);
@@ -175,6 +177,10 @@ function Host({
   const handleJoin = useCallback(
     (target?: { roomId?: string; eventId?: string }) => {
       if (target?.eventId) {
+        if (onJoinTable) {
+          onJoinTable(target.eventId);
+          return;
+        }
         void navigate(
           tableInviteLocation({ eventId: target.eventId, inviteCode: null }),
         );
@@ -182,7 +188,7 @@ function Host({
       }
       void navigate("/open-play/tables");
     },
-    [navigate],
+    [navigate, onJoinTable],
   );
   const handleOpenProfile = useCallback(
     (personId: string) => void setOverlayParams({ player: personId }),
@@ -226,6 +232,7 @@ function AccountHost(props: {
   value: string;
   updates: UpdatesSource;
   trigger: RefObject<HTMLElement | null>;
+  onJoinTable?: ((eventId: string) => void) | undefined;
 }) {
   const { state, services } = useAccount();
   const queryClient = useQueryClient();
@@ -294,19 +301,26 @@ function AccountHost(props: {
 export function MessagesOverlay({
   trigger,
   updates,
+  onJoinTable,
 }: {
   trigger: RefObject<HTMLElement | null>;
   updates: UpdatesSource;
+  onJoinTable?: ((eventId: string) => void) | undefined;
 }): ReactElement | null {
   const [value, setValue] = useMessagesParam();
   if (!value) return null;
   return (
     <OverlayErrorBoundary
-      key={value}
+      resetKey={value}
       label="messages"
       onClose={() => void setValue(null)}
     >
-      <AccountHost value={value} updates={updates} trigger={trigger} />
+      <AccountHost
+        value={value}
+        updates={updates}
+        trigger={trigger}
+        onJoinTable={onJoinTable}
+      />
     </OverlayErrorBoundary>
   );
 }
@@ -315,8 +329,9 @@ export function MessagesOverlay({
 export function useUpdates(
   enrichDetails = true,
   enabled = true,
+  onJoinTable?: (eventId: string) => void,
 ): UpdatesSource {
-  return useConnectedUpdates(enrichDetails, enabled);
+  return useConnectedUpdates(enrichDetails, enabled, onJoinTable);
 }
 
 /**

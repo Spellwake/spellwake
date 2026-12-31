@@ -33,6 +33,7 @@ export type ExportFaceCardMetadata = z.infer<typeof exportFaceCardSchema>;
 export const deckExportMetadataSchema = z.object({
   name: z.string().trim().min(1).max(120).optional(),
   format: z.string().trim().min(1).max(80).optional(),
+  cardPoolId: z.string().uuid().optional(),
   formatId: z.string().trim().min(1).max(128).optional(),
   faceCard: exportFaceCardSchema.optional(),
   appearance: exportAppearanceMetadataSchema.optional(),
@@ -174,6 +175,7 @@ export function formatDeckMetadataHeader(meta: SpellwakeDeckMetadata): string {
   const payload = compactObject({
     name: meta.name?.trim() || undefined,
     format: meta.format?.trim() || undefined,
+    cardPoolId: meta.cardPoolId,
     formatId: meta.formatId?.trim() || undefined,
     faceCard: meta.faceCard,
     appearance: meta.appearance,
@@ -315,7 +317,7 @@ export function parseForgeMetadataName(text: string): string | null {
     const nameMatch = /^name\s*=\s*(.+)$/i.exec(line);
     if (nameMatch) {
       const cleaned = (nameMatch[1] ?? "")
-        .replace(/[\u0000-\u001f\u007f]/g, "")
+        .replace(/(?![\u0080-\u009f])\p{Cc}/gu, "")
         .trim()
         .slice(0, 128);
       return cleaned || null;

@@ -1,4 +1,6 @@
+import { useEligibleDecks, useFormatName } from "../pools/pool-data";
 import { useEffect, useMemo, useState, type ReactElement } from "react";
+import { useAtomValue } from "jotai";
 import {
   classifyMtgjsonProductLine,
   resolveSealedModelKind,
@@ -9,53 +11,52 @@ import {
   Dialog,
   QuantityStepper,
 } from "@spellwake/ui";
-import { ArrowRight, CircleAlert, X } from "@spellwake/ui/icons";
+import { ArrowRight, X } from "@spellwake/ui/icons";
+import { deckIssuesCacheAtom } from "../../atoms/deck-shelf";
 import { SetBadge } from "../../components/SetBadge";
+import { useDeckLibrary } from "../../data/account";
 import { COIN_ICON_SRC } from "../../lib/coin-asset";
 import { SealedProductStill } from "../packs/SealedProductStill";
 import type { LimitedPackOption } from "./HostTableDialog";
-import { PrizeSummaryInline } from "./PrizeBreakdown";
-import type { LobbyDeckOption } from "./TableLobbyView";
-import { TableDeckPicker } from "./TableDeckPicker";
+import { CoinPayoutRowsView } from "./PrizeBreakdown";
 import {
   cardSourceLabel,
+  computeCoinPayoutRows,
+  effectivePrizePoolSeats,
   limitedOwnershipLabel,
+  resolveTablePayoutModel,
   totalEntryCoins,
   totalPrizePoolCoins,
   type TableSummary,
 } from "./tables-types";
+import * as prizeCss from "./prize-breakdown.css";
 import * as tl from "./table-lobby.css";
 import * as s from "./join-table-dialog.css";
 
 export interface JoinTableConfirmPayload {
   ownedPacksToUse: number;
   ownedPackMix?: Record<string, number>;
-  deckRevisionId: string | null;
   poolId: string | null;
 }
 
-/** Open Play guests may take a seat without a deck and borrow one from the host. */
 export function JoinTableDialog({
   table,
   formatName,
   packs,
-  ownDecks,
   coinBalance = null,
   joining,
   onClose,
-  onOpenDecks,
   onConfirm,
 }: {
   table: TableSummary | null;
   formatName: string | null;
   packs: readonly LimitedPackOption[];
-  ownDecks: readonly LobbyDeckOption[];
   coinBalance?: number | null;
   joining: boolean;
   onClose: () => void;
-  onOpenDecks: (playMode: "open" | "collection") => void;
   onConfirm: (table: TableSummary, payload: JoinTableConfirmPayload) => void;
 }): ReactElement {
+  const displayFormat = useFormatName(table, formatName);
   const isConstructed = table?.cardSource === "constructed";
   const isSealed =
     table?.cardSource === "sealed_deck" ||
@@ -162,19 +163,6 @@ export function JoinTableDialog({
     : 0;
   const nonPackCoins = Math.max(0, baseTotalCoins - guaranteedPackCoins);
 
-  const validEligibleDecks = useMemo(() => {
-    if (!table || !isConstructed) return [];
-    const byFormat = table.formatId
-      ? ownDecks.filter((d) => d.formatId === table.formatId)
-      : ownDecks;
-    return byFormat.filter((d) => !d.hasIssues);
-  }, [isConstructed, ownDecks, table]);
-
-  const [chosenDeck, setChosenDeck] = useState<string | null>(null);
-  const deckRevisionId =
-    validEligibleDecks.find((d) => d.revisionId === chosenDeck)?.revisionId ??
-    validEligibleDecks[0]?.revisionId ??
-    null;
   const [ownedPacksToUse, setOwnedPacksToUse] = useState(0);
   const [ownedMixMap, setOwnedMixMap] = useState<Record<string, number>>({});
 
@@ -183,7 +171,6 @@ export function JoinTableDialog({
     if (!table) return;
     setOwnedPacksToUse(0);
     setOwnedMixMap({});
-    setChosenDeck(null);
   }, [table?.id]);
 
   const clampedOwnedMix = useMemo(() => {
@@ -211,28 +198,119 @@ export function JoinTableDialog({
     : clampedOwnedPacks * unitPackCoins;
   const netCoinsDue = Math.max(0, baseTotalCoins - packSubsidyCoins);
 
-  const missingValidDeck =
-    table?.playMode === "collection" && isConstructed && !deckRevisionId;
   const isFull = Boolean(table && table.filledSeats >= table.targetSeats);
   const insufficientCoins =
     typeof coinBalance === "number" &&
     netCoinsDue > 0 &&
     coinBalance < netCoinsDue;
-  const canConfirm = !missingValidDeck && !insufficientCoins && !isFull;
+
+  // Collection Constructed tables require owning at least one eligible deck for
+  // the format before joining (Open Play stays unblocked so hosts can lend decks).
+  // Deck selection itself remains in the lobby.
+  const needsDeckEligibility = Boolean(
+    table && table.playMode === "collection" && isConstructed,
+  );
+  const deckLibrary = useDeckLibrary(needsDeckEligibility);
+  const deckIssuesCache = useAtomValue(deckIssuesCacheAtom);
+  const {
+    fetchNextPage,
+    hasNextPage,
+    isFetching: isFetchingDecks,
+    isFetchNextPageError,
+  } = deckLibrary;
+  useEffect(() => {
+    if (
+      needsDeckEligibility &&
+      hasNextPage &&
+      !isFetchingDecks &&
+      !isFetchNextPageError
+    ) {
+      void fetchNextPage();
+    }
+  }, [
+    needsDeckEligibility,
+    hasNextPage,
+    isFetchingDecks,
+    isFetchNextPageError,
+    fetchNextPage,
+  ]);
+
+  const candidateDecks = useMemo(() => {
+    if (!needsDeckEligibility || !table) return [];
+    const pages = deckLibrary.data?.pages ?? [];
+    const targetFormatName = (displayFormat ?? formatName)?.trim().toLowerCase();
+    return pages.flatMap((page) =>
+      page.items.flatMap((deck) => {
+        if (deck.mode !== "collection" || !deck.currentRevisionId) return [];
+        const matchesFormat = table.cardPoolId
+          ? !table.formatId || deck.format.id === table.formatId
+          : table.formatId
+            ? deck.format.id === table.formatId
+            : targetFormatName
+              ? deck.format.name.trim().toLowerCase() === targetFormatName
+              : true;
+        if (!matchesFormat) return [];
+        const cached = deckIssuesCache[deck.id];
+        const hasIssues =
+          cached?.revisionId === deck.currentRevisionId &&
+          cached?.formatId === deck.format.id &&
+          cached.issues.length > 0;
+        if (hasIssues) return [];
+        return [{ id: deck.id, revisionId: deck.currentRevisionId }];
+      }),
+    );
+  }, [
+    needsDeckEligibility,
+    table,
+    deckLibrary.data?.pages,
+    displayFormat,
+    formatName,
+    deckIssuesCache,
+  ]);
+
+  const poolEligibility = useEligibleDecks(
+    needsDeckEligibility && candidateDecks.length > 0
+      ? table?.cardPoolId
+      : null,
+    candidateDecks,
+  );
+  const hasEligibleDeck =
+    !needsDeckEligibility || poolEligibility.decks.length > 0;
+  const checkingDeck = Boolean(
+    needsDeckEligibility &&
+      !deckLibrary.isError &&
+      !poolEligibility.error &&
+      (deckLibrary.isPending ||
+        poolEligibility.pending ||
+        (hasNextPage && !hasEligibleDeck)),
+  );
+  const missingEligibleDeck = Boolean(
+    needsDeckEligibility &&
+      !checkingDeck &&
+      !deckLibrary.isError &&
+      !poolEligibility.error &&
+      !hasEligibleDeck,
+  );
+  const canConfirm =
+    !insufficientCoins && !isFull && !checkingDeck && !missingEligibleDeck;
 
   const ownership =
     table && !isConstructed
       ? limitedOwnershipLabel(table.limitedOwnership)
       : null;
 
+  const kindLabel = table
+    ? isConstructed
+      ? (displayFormat ?? "Constructed")
+      : cardSourceLabel(table.cardSource)
+    : null;
   const metaParts: string[] = [];
   if (table) {
-    metaParts.push(table.title);
-    const kindLabel = isConstructed
-      ? (formatName ?? "Constructed")
-      : cardSourceLabel(table.cardSource);
-    if (kindLabel.toLowerCase() !== table.title.toLowerCase()) {
+    if (kindLabel && kindLabel.toLowerCase() !== table.title.toLowerCase()) {
       metaParts.push(kindLabel);
+    }
+    if (table.commanderBracket !== null) {
+      metaParts.push(`Bracket ${table.commanderBracket}`);
     }
     metaParts.push(`${table.filledSeats}/${table.targetSeats} seats`);
     if (ownership) metaParts.push(ownership);
@@ -253,10 +331,74 @@ export function JoinTableDialog({
   );
   const modelKind = resolveSealedModelKind(productLine, resolvedPackName);
 
-  const hasPrizes =
-    table !== null &&
-    (totalPrizePoolCoins(table) > 0 || (table.prizeSlotCount ?? 0) > 0);
-  const showEntry = showPackSubsidy || baseTotalCoins === 0;
+  const prizePoolCoins = table ? totalPrizePoolCoins(table) : 0;
+  const prizeSlotCount = table?.prizeSlotCount ?? 0;
+  const payoutModel = table ? resolveTablePayoutModel(table) : "swiss_place";
+  const payoutSeats = table ? effectivePrizePoolSeats(table) : 2;
+  const isSystemFlight = Boolean(table && table.origin !== "player");
+  const isVariableSystemSwiss = isSystemFlight && payoutModel === "swiss_place";
+  const coinRows = useMemo(
+    () =>
+      table && prizePoolCoins > 0
+        ? computeCoinPayoutRows({
+            prizePoolCoins,
+            targetSeats: payoutSeats,
+            payoutModel,
+            groupTiedRanks: true,
+          })
+        : [],
+    [table, prizePoolCoins, payoutSeats, payoutModel],
+  );
+  const hasPrizes = coinRows.length > 0 || prizeSlotCount > 0;
+  const houseBonus = table?.systemHouseBonusCoins ?? 0;
+  const prizeHeaderMeta =
+    prizePoolCoins <= 0
+      ? prizeSlotCount > 0
+        ? `${prizeSlotCount} ${prizeSlotCount === 1 ? "prize" : "prizes"}`
+        : null
+      : isVariableSystemSwiss
+        ? houseBonus > 0
+          ? (
+              <>
+                <span>{payoutSeats} players · +</span>
+                <img
+                  src={COIN_ICON_SRC}
+                  alt="Coins"
+                  className={prizeCss.prizeMetaCoinIcon}
+                />
+                <span>{houseBonus.toLocaleString()} / player</span>
+              </>
+            )
+          : (
+              <span>{payoutSeats} players</span>
+            )
+        : payoutModel === "record_pod" ||
+            payoutModel === "pod_winner" ||
+            payoutModel === "team_winner"
+          ? (
+              <span>{payoutSeats}-player pod</span>
+            )
+          : (
+              <>
+                <img
+                  src={COIN_ICON_SRC}
+                  alt="Coins"
+                  className={prizeCss.prizeMetaCoinIcon}
+                />
+                <span>{prizePoolCoins.toLocaleString()} pool</span>
+                {prizeSlotCount > 0 && (
+                  <span>
+                    · +{prizeSlotCount} {prizeSlotCount === 1 ? "prize" : "prizes"}
+                  </span>
+                )}
+              </>
+            );
+  const prizeFootnote =
+    prizePoolCoins > 0 && isVariableSystemSwiss
+      ? prizeSlotCount > 0
+        ? `Payouts scale as more players join · Plus ${prizeSlotCount} hosted ${prizeSlotCount === 1 ? "prize" : "prizes"}.`
+        : "Payouts scale as more players join."
+      : null;
 
   function handleConfirm() {
     if (!table || !canConfirm) return;
@@ -265,7 +407,6 @@ export function JoinTableDialog({
       ...(clampedOwnedMix && Object.keys(clampedOwnedMix).length > 0
         ? { ownedPackMix: clampedOwnedMix }
         : {}),
-      deckRevisionId,
       poolId: isMultiPack ? null : (matchedPack?.poolId ?? null),
     });
   }
@@ -275,7 +416,7 @@ export function JoinTableDialog({
       open={table !== null}
       onClose={onClose}
       busy={joining}
-      title="Join Table"
+      title={table?.title || "Join Table"}
       className={s.dialog}
       actions={
         <div className={s.footerBar}>
@@ -295,148 +436,155 @@ export function JoinTableDialog({
                   )}
                 </div>
                 {insufficientCoins && coinBalance !== null && (
-                  <span className={s.dueLabel}>
+                  <span className={s.dueError}>
                     Not enough coins · {coinBalance.toLocaleString()} available
                   </span>
                 )}
               </>
             )}
+            {missingEligibleDeck && (
+              <span className={s.dueError}>
+                {displayFormat
+                  ? `No eligible ${displayFormat} deck`
+                  : "No eligible deck"}
+              </span>
+            )}
           </div>
           <div className={s.footerActions}>
-            {missingValidDeck && table ? (
-              <ActionButton
-                treatment="form"
-                emphasis="primary"
-                onClick={() => {
-                  onClose();
-                  onOpenDecks(table.playMode);
-                }}
-              >
-                Open Decks
-              </ActionButton>
-            ) : (
-              <ActionButton
-                treatment="compact-form"
-                disabled={joining}
-                onClick={onClose}
-              >
-                Cancel
-              </ActionButton>
-            )}
-            {!missingValidDeck && (
-              <ActionButton
-                emphasis="primary"
-                treatment="form"
-                pending={joining}
-                pendingPlacement="center"
-                disabled={!canConfirm}
-                onClick={handleConfirm}
-              >
-                <span>
-                  {isFull
-                    ? "Table full"
+            <ActionButton
+              treatment="compact-form"
+              disabled={joining}
+              onClick={onClose}
+            >
+              Cancel
+            </ActionButton>
+
+            <ActionButton
+              emphasis="primary"
+              treatment="form"
+              pending={joining}
+              pendingPlacement="center"
+              disabled={!canConfirm}
+              onClick={handleConfirm}
+            >
+              <span>
+                {isFull
+                  ? "Table full"
+                  : checkingDeck
+                    ? "Checking decks…"
                     : netCoinsDue > 0
                       ? "Pay & Join"
                       : "Join table"}
-                </span>
-                {canConfirm && <ArrowRight size={15} aria-hidden="true" />}
-              </ActionButton>
-            )}
+              </span>
+              {canConfirm && <ArrowRight size={15} aria-hidden="true" />}
+            </ActionButton>
           </div>
         </div>
       }
     >
       {table && (
         <div className={s.body}>
-          <p className={s.subtitle}>{metaParts.join(" · ")}</p>
-          {deckRevisionId && (
-            <TableDeckPicker
-              decks={validEligibleDecks}
-              value={deckRevisionId}
-              disabled={joining}
-              onChange={setChosenDeck}
-            />
+          {metaParts.length > 0 && (
+            <p className={s.subtitle}>{metaParts.join(" · ")}</p>
           )}
-
-          {(showEntry || hasPrizes) && (
-            <div className={s.summaryGroup}>
-              {showEntry && (
-                <div className={s.entrySummaryRow}>
-                  <span>Entry fee</span>
-                  <span className={tl.entryFeeValueGroup}>
-                    {baseTotalCoins > 0 ? (
-                      <CoinAmount
-                        amount={baseTotalCoins}
-                        iconSrc={COIN_ICON_SRC}
-                        className={tl.entryEstimateCoin}
-                      />
-                    ) : (
-                      <span className={s.freeLabel}>Free</span>
-                    )}
-                    {showPackSubsidy && (
-                      <span className={tl.entryBreakdownInline}>
-                        <span>(</span>
-                        {isMultiPack ? (
-                          multiPackLines.map((line, idx) => (
-                            <span
-                              key={line.sealedProductId}
-                              className={tl.entryBreakdownPart}
-                            >
-                              {idx > 0 && (
-                                <span className={tl.entryBreakdownOp}>+</span>
-                              )}
-                              <span>{line.requiredQty}</span>
-                              <X size={9} aria-hidden="true" />
-                              <span className={tl.entryBreakdownSetWrap}>
-                                <SetBadge
-                                  setCode={line.setCode}
-                                  setName={line.setName}
-                                  size="md"
-                                />
-                              </span>
-                            </span>
-                          ))
-                        ) : (
-                          <span className={tl.entryBreakdownPart}>
-                            <span>{requiredQty}</span>
-                            <X size={9} aria-hidden="true" />
-                            {resolvedSetCode ? (
-                              <span className={tl.entryBreakdownSetWrap}>
-                                <SetBadge
-                                  setCode={resolvedSetCode}
-                                  setName={
-                                    matchedPack?.setName ?? resolvedPackName
-                                  }
-                                  size="md"
-                                />
-                              </span>
-                            ) : (
-                              <span>packs</span>
-                            )}
-                          </span>
-                        )}
-                        {nonPackCoins > 0 && (
-                          <span className={tl.entryBreakdownPart}>
+          <dl className={s.summaryCard}>
+            <div className={s.summaryRow}>
+              <dt>Entry</dt>
+              <dd className={s.summaryVal}>
+                {baseTotalCoins > 0 ? (
+                  <CoinAmount
+                    amount={baseTotalCoins}
+                    iconSrc={COIN_ICON_SRC}
+                    className={tl.entryEstimateCoin}
+                  />
+                ) : (
+                  <span className={s.freeLabel}>Free</span>
+                )}
+                {showPackSubsidy && (
+                  <span className={tl.entryBreakdownInline}>
+                    <span>(</span>
+                    {isMultiPack ? (
+                      multiPackLines.map((line, idx) => (
+                        <span
+                          key={line.sealedProductId}
+                          className={tl.entryBreakdownPart}
+                        >
+                          {idx > 0 && (
                             <span className={tl.entryBreakdownOp}>+</span>
-                            <img
-                              src={COIN_ICON_SRC}
-                              alt="Spellwake coins"
-                              className={tl.entryBreakdownCoinIcon}
+                          )}
+                          <span>{line.requiredQty}</span>
+                          <X size={9} aria-hidden="true" />
+                          <span className={tl.entryBreakdownSetWrap}>
+                            <SetBadge
+                              setCode={line.setCode}
+                              setName={line.setName}
+                              size="md"
                             />
-                            <span>{nonPackCoins.toLocaleString()}</span>
                           </span>
+                        </span>
+                      ))
+                    ) : (
+                      <span className={tl.entryBreakdownPart}>
+                        <span>{requiredQty}</span>
+                        <X size={9} aria-hidden="true" />
+                        {resolvedSetCode ? (
+                          <span className={tl.entryBreakdownSetWrap}>
+                            <SetBadge
+                              setCode={resolvedSetCode}
+                              setName={matchedPack?.setName ?? resolvedPackName}
+                              size="md"
+                            />
+                          </span>
+                        ) : (
+                          <span>packs</span>
                         )}
-                        <span>)</span>
                       </span>
                     )}
+                    {nonPackCoins > 0 && (
+                      <span className={tl.entryBreakdownPart}>
+                        <span className={tl.entryBreakdownOp}>+</span>
+                        <img
+                          src={COIN_ICON_SRC}
+                          alt="Spellwake coins"
+                          className={tl.entryBreakdownCoinIcon}
+                        />
+                        <span>{nonPackCoins.toLocaleString()}</span>
+                      </span>
+                    )}
+                    <span>)</span>
                   </span>
-                </div>
-              )}
-              {hasPrizes && (
-                <div className={s.entrySummaryRow}>
-                  <span>Prizes</span>
-                  <PrizeSummaryInline table={table} />
-                </div>
+                )}
+              </dd>
+            </div>
+            {ownership && (
+              <div className={s.summaryRow}>
+                <dt>Cards</dt>
+                <dd className={s.summaryVal}>{ownership}</dd>
+              </div>
+            )}
+          </dl>
+
+          {hasPrizes && (
+            <div className={s.prizeSection}>
+              <div className={prizeCss.prizeHeader}>
+                <span className={prizeCss.prizeTitle}>Prizes</span>
+                {prizeHeaderMeta && (
+                  <span className={prizeCss.prizeMeta}>{prizeHeaderMeta}</span>
+                )}
+              </div>
+              {coinRows.length > 0 ? (
+                <CoinPayoutRowsView
+                  rows={coinRows}
+                  showCoins
+                  showSharePercent={isVariableSystemSwiss}
+                  footnote={prizeFootnote}
+                />
+              ) : (
+                <p className={prizeCss.prizeFootnote}>
+                  {prizeSlotCount === 1
+                    ? "1 hosted prize awarded after the event."
+                    : `${prizeSlotCount} hosted prizes awarded after the event.`}
+                </p>
               )}
             </div>
           )}
@@ -566,21 +714,6 @@ export function JoinTableDialog({
                 </div>
               )}
             </>
-          )}
-
-          {missingValidDeck && (
-            <div className={s.deckError} role="alert">
-              <CircleAlert
-                size={16}
-                className={s.deckErrorIcon}
-                aria-hidden="true"
-              />
-              <p className={s.deckErrorTitle}>
-                {formatName
-                  ? `No eligible ${formatName} deck`
-                  : "No eligible deck"}
-              </p>
-            </div>
           )}
         </div>
       )}

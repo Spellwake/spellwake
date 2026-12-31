@@ -121,6 +121,7 @@ function PersonPortrait({
         portrait={portrait}
         sealId={identity.sealId}
         diameter={diameter}
+        seed={personId}
       />
     );
   if (!presence) return avatar;

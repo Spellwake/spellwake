@@ -106,7 +106,7 @@ export const count = style({
 export const indicator = style({
   position: "absolute",
   left: 0,
-  bottom: "-1px",
+  bottom: "0px",
   height: "2px",
   borderRadius: t.radius.pill,
   /* token-allow: canonical Spellwake champagne-gold tab underline gradient + ambient glow */

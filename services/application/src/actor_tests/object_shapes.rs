@@ -226,6 +226,24 @@ fn owner_wallet_inventory_and_deck_records_require_objects() {
         ],
     );
     let deck = json!({"id":id,"name":"Deck","mode":"collection","currentRevisionId":id,"format":{"id":id,"key":"standard","name":"Standard"},"appearance":appearance});
+    let mut shared = deck.clone();
+    shared["mode"] = json!("open");
+    shared["cardPool"] = json!({"id":id, "name":"Winter league"});
+    let projected: crate::account::DeckSummary = serde_json::from_value(shared.clone()).unwrap();
+    projected.validate().unwrap();
+    assert_eq!(
+        serde_json::to_value(projected).unwrap()["cardPool"],
+        shared["cardPool"]
+    );
+    shared["mode"] = json!("collection");
+    assert!(
+        serde_json::from_value::<crate::account::DeckSummary>(shared.clone())
+            .unwrap()
+            .validate()
+            .is_err()
+    );
+    shared["cardPool"] = json!([id, "Winter league"]);
+    assert!(serde_json::from_value::<crate::account::DeckSummary>(shared).is_err());
     projection_matrix::<crate::account::DeckLibraryPage>(
         json!({"items":[deck],"nextCursor":null}),
         &[

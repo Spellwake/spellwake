@@ -145,8 +145,10 @@ export function UnifiedEventLobbyRoute({
 
   const hostParam = searchParams.get("host") === "1";
   const hostFormatParam = searchParams.get("format");
+  const hostPoolParam = searchParams.get("pool");
   const hostDeckParam = searchParams.get("deck");
   const hostCubeParam = searchParams.get("cube");
+  const [hostPoolId, setHostPoolId] = useState(hostParam ? hostPoolParam : null);
   const [hostDeckId, setHostDeckId] = useState<string | null>(
     hostParam ? hostDeckParam : null,
   );
@@ -161,6 +163,7 @@ export function UnifiedEventLobbyRoute({
   );
   useEffect(() => {
     if (!hostParam && !hostCubeParam) return;
+    setHostPoolId(hostParam ? hostPoolParam : null);
     if (hostParam) {
       setHostInitialFormat(hostFormatParam);
       if (hostDeckParam) {
@@ -177,12 +180,12 @@ export function UnifiedEventLobbyRoute({
     next.delete("host");
     next.delete("format");
     next.delete("deck");
+    next.delete("pool");
     next.delete("cube");
     setSearchParams(next, { replace: true });
-  }, [hostParam, hostFormatParam, hostDeckParam, hostCubeParam, searchParams, setSearchParams]);
+  }, [hostParam, hostFormatParam, hostPoolParam, hostDeckParam, hostCubeParam, searchParams, setSearchParams]);
   const [joinTarget, setJoinTarget] = useState<TableSummary | null>(null);
   const [submittingHost, setSubmittingHost] = useState(false);
-  const [hostSubmitError, setHostSubmitError] = useState<string | null>(null);
   const [joiningId, setJoiningId] = useState<string | null>(null);
   const [leavingId, setLeavingId] = useState<string | null>(null);
   const [leaveConfirmTarget, setLeaveConfirmTarget] =
@@ -511,9 +514,9 @@ export function UnifiedEventLobbyRoute({
     },
   });
 
-  const deckLibraryQuery = useDeckLibrary();
-  // The join picker and a host's loan menu both need the full library.
-  const needsDeckPages = Boolean(eventId || joinTarget);
+  // Deck selection and lending happen only after the viewer is seated.
+  const needsDeckPages = Boolean(eventId && !activeInvite);
+  const deckLibraryQuery = useDeckLibrary(needsDeckPages);
   const { fetchNextPage, hasNextPage, isFetching, isFetchNextPageError } =
     deckLibraryQuery;
   useEffect(() => {
@@ -600,7 +603,10 @@ export function UnifiedEventLobbyRoute({
               colors: (d.colorIdentity ?? []) as readonly ManaColor[],
               faceArt: artUrl,
             },
-            hasIssues: (deckIssuesCache[d.id]?.issues.length ?? 0) > 0,
+            hasIssues:
+              deckIssuesCache[d.id]?.revisionId === d.currentRevisionId &&
+              deckIssuesCache[d.id]?.formatId === d.format.id &&
+              (deckIssuesCache[d.id]?.issues.length ?? 0) > 0,
           };
         }),
     );
@@ -615,12 +621,9 @@ export function UnifiedEventLobbyRoute({
 
   async function handleCreateTable(payload: HostTablePayload) {
     if (!owner || !services) {
-      const msg = "Sign in to create a table.";
-      setHostSubmitError(msg);
-      toast.error(msg);
+      toast.error("Sign in to create a table.");
       return;
     }
-    setHostSubmitError(null);
     setSubmittingHost(true);
     const lobbyModule = import("./TableLobbyView").catch(() => null);
     try {
@@ -632,6 +635,7 @@ export function UnifiedEventLobbyRoute({
         tournamentStructure: payload.tournamentStructure,
         tableProfileRevisionId: payload.tableProfileRevisionId,
         ...(payload.formatId ? { formatId: payload.formatId } : {}),
+        ...(payload.cardPoolId ? { cardPoolId: payload.cardPoolId } : {}),
         ...(payload.commanderBracket !== undefined
           ? { commanderBracket: payload.commanderBracket }
           : {}),
@@ -676,7 +680,6 @@ export function UnifiedEventLobbyRoute({
       });
       if (res.status === "success") {
         const created = res.data.eventId;
-        setHostSubmitError(null);
         setHostDialogOpen(false);
         setHostDeckId(null);
         setHostInitialFormat(null);
@@ -703,7 +706,6 @@ export function UnifiedEventLobbyRoute({
           const recoveredId =
             active?.status === "success" ? active.data.activeSyncEvent?.eventId : null;
           if (recoveredId) {
-            setHostSubmitError(null);
             setHostDialogOpen(false);
             setHostDeckId(null);
             setHostInitialFormat(null);
@@ -713,16 +715,14 @@ export function UnifiedEventLobbyRoute({
             return;
           }
         }
-        const msg = gameModeErrorMessage(
-          extractFailMessage(res, "Could not create table."),
+        toast.error(
+          gameModeErrorMessage(
+            extractFailMessage(res, "Could not create table."),
+          ),
         );
-        setHostSubmitError(msg);
-        toast.error(msg);
       }
     } catch {
-      const msg = "Couldn’t create the table. Try again.";
-      setHostSubmitError(msg);
-      toast.error(msg);
+      toast.error("Couldn’t create the table. Try again.");
     } finally {
       setSubmittingHost(false);
     }
@@ -1008,14 +1008,10 @@ export function UnifiedEventLobbyRoute({
           table={table}
           formatName={table.formatId ? (formatNameById.get(table.formatId) ?? null) : null}
           packs={resolvedPacks}
-          ownDecks={ownDecks}
           coinBalance={Number.isSafeInteger(Number(accountSummary?.wallet.available))
             ? Number(accountSummary?.wallet.available) : null}
           joining={joiningId === table.id}
           onClose={onClose}
-          onOpenDecks={(playMode) =>
-            navigate(playMode === "open" ? "/open-play/decks" : "/collection/decks")
-          }
           onConfirm={(target, payload) => void handleConfirmJoin(target, payload)}
         />
       </Suspense>
@@ -1024,10 +1020,12 @@ export function UnifiedEventLobbyRoute({
 
   if (eventId && activeInvite) {
     if (preview?.state === "seated") return <Navigate to={`/events/${eventId}`} replace />;
-    if (previewQuery.isPending || (inviteTable && deckLibraryQuery.isPending)) {
+    if (previewQuery.isPending) {
       return (
         <StageEmpty>
-          <LoadingState label={invitation ? "Opening invitation…" : "Loading table…"}>
+          <LoadingState
+            label={invitation ? "Opening invitation…" : "Loading table…"}
+          >
             {null}
           </LoadingState>
         </StageEmpty>
@@ -1618,9 +1616,6 @@ export function UnifiedEventLobbyRoute({
         Object.keys(payload.ownedPackMix).length > 0
           ? { ownedPackMix: payload.ownedPackMix }
           : {}),
-        ...(payload.deckRevisionId
-          ? { deckRevisionId: payload.deckRevisionId }
-          : {}),
         ...(payload.poolId ? { poolId: payload.poolId } : {}),
       });
       if (res.status === "success") {
@@ -1681,17 +1676,16 @@ export function UnifiedEventLobbyRoute({
         leavingId={leavingId}
         onRetryLoad={() => void tablesListQuery.refetch({ cancelRefetch: false })}
         onOpenHostDialog={() => {
+          setHostPoolId(null);
           setHostDeckId(null);
           setHostInitialFormat(null);
           setHostInitialCubeId(null);
-          setHostSubmitError(null);
           setHostDialogOpen(true);
         }}
         onJoinTable={(table) => {
           if (table.playMode === "open") {
             void handleConfirmJoin(table, {
               ownedPacksToUse: 0,
-              deckRevisionId: null,
               poolId: null,
             });
             return;
@@ -1737,9 +1731,11 @@ export function UnifiedEventLobbyRoute({
         <ConfirmationDialog
           open
           title="Create table"
-          description={loadingOptions
-            ? "Loading formats and game modes…"
-            : "Couldn’t load the available formats and game modes."}
+          description={
+            loadingOptions
+              ? "Loading formats and game modes…"
+              : "Couldn’t load the available formats and game modes."
+          }
           cancelLabel="Cancel"
           confirmLabel="Retry"
           pending={loadingOptions}
@@ -1758,9 +1754,12 @@ export function UnifiedEventLobbyRoute({
             profiles={resolvedProfiles}
             formats={formatOptions}
             initialFormat={hostInitialFormat}
+            initialPoolId={activeMode === "open" ? hostPoolId : null}
             initialCubeId={hostInitialCubeId}
             packs={resolvedPacks}
-            supplyLoading={!supplyPacksQuery.data && supplyPacksQuery.isFetching}
+            supplyLoading={
+              !supplyPacksQuery.data && supplyPacksQuery.isFetching
+            }
             retrySupply={
               !supplyPacksQuery.data && supplyPacksQuery.isError
                 ? () => void supplyPacksQuery.refetch()
@@ -1770,11 +1769,8 @@ export function UnifiedEventLobbyRoute({
             hostPrizeAssets={resolvedHostPrizeAssets}
             tradeRestricted={tradeRestricted}
             submitting={submittingHost}
-            error={hostSubmitError}
-            onDismissError={() => setHostSubmitError(null)}
             onClose={() => {
               setHostDialogOpen(false);
-              setHostSubmitError(null);
               setHostDeckId(null);
               setHostInitialFormat(null);
             }}
