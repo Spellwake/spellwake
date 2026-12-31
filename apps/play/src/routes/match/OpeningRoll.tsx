@@ -29,7 +29,6 @@ import { MatchLoadingScreen } from "./MatchLoadingScreen";
 import { useOpeningLoad } from "./use-opening-load";
 import { watchOpeningProgress } from "../../match/opening-load";
 import * as s from "./opening.css";
-import * as progress from "./match-progress.css";
 
 function seatName(
   seat: TableOpening["seats"][number],
@@ -42,18 +41,27 @@ function seatName(
   );
 }
 
-function RollPanel({ children, label }: { children: ReactNode; label?: string }) {
+function RollPanel({
+  children,
+  label,
+  compact = false,
+}: {
+  children: ReactNode;
+  label?: string;
+  compact?: boolean;
+}) {
   const present = useIsPresent();
   return (
     <animated.section
       aria-label={label}
       inert={!present}
       className={s.rollPanel}
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
+      data-compact={compact || undefined}
+      initial={{ opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, y: 6 }}
     >
-      {children}
+      <div className={compact ? s.rollPill : s.rollCard}>{children}</div>
     </animated.section>
   );
 }
@@ -129,7 +137,7 @@ function OpeningChoice({
   return (
     <RollPanel label="Starting player">
       <div className={s.rollFocus}>
-        <h2 className={s.title} role="status">
+        <h2 className={s.rollTitle} role="status">
           {first
             ? `${seatName(first, seatNames)} plays first`
             : canChoose
@@ -148,8 +156,9 @@ function OpeningChoice({
                 className={s.roll}
                 data-winner={seat.seatId === opening.chooserSeatId}
               >
-                {avatar(seat, 36)}
-                {seatName(seat, seatNames)} · {faces.join(" → ")}
+                {avatar(seat, 22)}
+                <span>{seatName(seat, seatNames)}</span>
+                <span className={s.rollScore}>{faces.join(" → ")}</span>
               </span>
             ))}
           </div>
@@ -162,9 +171,11 @@ function OpeningChoice({
               return (
                 <ActionButton
                   key={seat.seatId}
+                  treatment="form"
+                  emphasis={self ? "primary" : "neutral"}
                   title={seats.length > 2 ? seatName(seat, seatNames) : undefined}
-                  className={self ? progress.next : progress.other}
-                  icon={seats.length > 2 ? avatar(seat, 36) : undefined}
+                  className={s.rollChoiceBtn}
+                  icon={seats.length > 2 ? avatar(seat, 22) : undefined}
                   pending={pending === seat.seatId}
                   disabled={!!pending}
                   onClick={() => void choose(seat.seatId)}
@@ -199,11 +210,12 @@ function RollPrompt({ scene, anchor, onThrow }: {
   const [dragging, setDragging] = useState(false);
   const present = useIsPresent();
   useEffect(() => {
+    if (dragging) return;
     // The opening decision has a server deadline. An unattended client
     // must still uncover that decision and admit the incoming game.
-    const timer = window.setTimeout(() => onThrow(), 10000);
+    const timer = window.setTimeout(() => onThrow(), 25000);
     return () => window.clearTimeout(timer);
-  }, [onThrow]);
+  }, [dragging, onThrow]);
   return (
     <>
       <button
@@ -259,18 +271,23 @@ function RollPrompt({ scene, anchor, onThrow }: {
           setDragging(false);
           scene.openingGesture({ kind: "cancel" });
         }}
-        onClick={() => onThrow()}
+        onClick={(e) => {
+          if (e.detail === 0) onThrow();
+        }}
       />
-      <RollPanel>
-        <div className={s.rollFocus}>
+      <RollPanel compact>
+        <div className={s.rollPromptRow}>
           <span key={dragging ? "release" : "grab"} className={s.throwHint}>
-            {dragging ? "Release to throw" : "Throw or click your die"}
+            {dragging ? "Release to throw" : "Drag or click your die"}
           </span>
-          <div className={s.rollActions}>
-            <ActionButton className={`${progress.next} ${s.throwButton}`} icon={<DiceD20 />} onClick={() => onThrow()}>
-              Roll
-            </ActionButton>
-          </div>
+          <ActionButton
+            emphasis="primary"
+            treatment="compact-form"
+            icon={<DiceD20 size={15} />}
+            onClick={() => onThrow()}
+          >
+            Roll
+          </ActionButton>
         </div>
       </RollPanel>
     </>
@@ -571,7 +588,7 @@ export function OpeningTable({
                 <RollPrompt key="roll" anchor={anchor} scene={scene} onThrow={toss} />
               )}
               {waitingForRoll && peerCount < seats.length - 1 && !settled && (
-                <RollPanel key="waiting">
+                <RollPanel key="waiting" compact>
                   <span className={s.throwHint} role="status">
                     Waiting for the other {seats.length === 2 ? "roll" : "rolls"}…
                   </span>
@@ -589,7 +606,7 @@ export function OpeningTable({
                 />
               )}
               {settled && Boolean(firstSeatId) && !live && (
-                <RollPanel key="starting" label="Starting game">
+                <RollPanel key="starting" label="Starting game" compact>
                   <span className={s.throwHint} role="status">
                     Starting game…
                   </span>

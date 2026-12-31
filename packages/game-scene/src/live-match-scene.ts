@@ -3095,7 +3095,9 @@ export function mountLiveMatchScene(
     destination = next;
     if (openingRoll || cut || reducedMotion || !prior) {
       glide = dragOrigin = null;
-      cameraPose = next;
+      cameraPose = openingRoll
+        ? openingRoll.camera(next, activeFovDeg)
+        : next;
     } else if (state.cameraDrag && state.tilted) {
       glide = null;
       dragOrigin ??= cameraPose;
@@ -11978,6 +11980,7 @@ export function mountLiveMatchScene(
         handGroup.position.y = 0;
         handGroup.visible = !freeLookEnabled && !next;
         boardShadowCheckNeeded = forceProject = materialsChanged = true;
+        if (next) next.update(performance.now(), reducedMotion, fastMode);
         if (latestState && currentStage.height > 0) syncCamera(latestState, false);
       }
       if (onSettled) openingRoll?.play(onSettled, onReady);

@@ -330,6 +330,7 @@ export class OpeningRoll {
     // All players must see the first bounce, even on a cold texture cache.
     if (this.dice.some(die => die.assembly.loading)) {
       this.group.visible = false;
+      this.elapsed = fastMode || reducedMotion ? null : -approachMs;
       return true;
     }
     this.group.visible = true;
