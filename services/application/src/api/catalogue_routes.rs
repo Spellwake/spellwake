@@ -48,11 +48,45 @@ pub(super) async fn cards(State(state): State<ApiState>, request: Request) -> Re
     {
         return fail(StatusCode::BAD_REQUEST, "query", "invalid");
     }
+    let cache_key = format!(
+        "cards:{}:{}:{:?}:{limit}",
+        query.query.trim().to_lowercase(),
+        query.exact,
+        query.after
+    );
+    let cache = state.read_cache.clone();
+    if cache.cached_account_id(&token).is_some()
+        && let Some(cached) = cache.get_shared_json(&cache_key)
+    {
+        return (StatusCode::OK, Json(ApiResponse::Success { data: cached })).into_response();
+    }
+    let lobby_permit = match cache.acquire_lobby_read_permit().await {
+        Ok(permit) => permit,
+        Err(()) => return unavailable(),
+    };
     state
         .blocking(move |config| {
-            projection(config.actor().and_then(|client| {
+            let _lobby_permit = lobby_permit;
+            if let Some(cached) = cache.get_shared_json(&cache_key) {
+                if let Err(resp) = cache.verify_active_caller(config, &token) {
+                    return resp;
+                }
+                return (StatusCode::OK, Json(ApiResponse::Success { data: cached }))
+                    .into_response();
+            }
+            let result = config.actor().and_then(|client| {
                 client.cards(&token, &query.query, query.exact, query.after, limit)
-            }))
+            });
+            if let Ok(ApiResponse::Success { ref data }) = result
+                && !data
+                    .items
+                    .iter()
+                    .any(|c| c.oracle_ref.starts_with("custom:"))
+                && let Ok(value) = serde_json::to_value(data)
+            {
+                cache.put_shared_json(cache_key, value, Duration::from_secs(300));
+            }
+            projection(result)
         })
         .await
 }
@@ -110,9 +144,28 @@ pub(super) async fn printings(
     if !(1..=100).contains(&limit) || query.after.is_some_and(|id| id.is_nil()) {
         return fail(StatusCode::BAD_REQUEST, "query", "invalid");
     }
+    let cache_key = format!("printings:def:{definition}:{:?}:{limit}", query.after);
+    let cache = state.read_cache.clone();
+    if cache.cached_account_id(&token).is_some()
+        && let Some(cached) = cache.get_shared_json(&cache_key)
+    {
+        return (StatusCode::OK, Json(ApiResponse::Success { data: cached })).into_response();
+    }
+    let lobby_permit = match cache.acquire_lobby_read_permit().await {
+        Ok(permit) => permit,
+        Err(()) => return unavailable(),
+    };
     state
         .blocking(move |config| {
-            projection(config.actor().and_then(|client| {
+            let _lobby_permit = lobby_permit;
+            if let Some(cached) = cache.get_shared_json(&cache_key) {
+                if let Err(resp) = cache.verify_active_caller(config, &token) {
+                    return resp;
+                }
+                return (StatusCode::OK, Json(ApiResponse::Success { data: cached }))
+                    .into_response();
+            }
+            let result = config.actor().and_then(|client| {
                 client.printings(
                     &token,
                     &PrintingFilter {
@@ -124,7 +177,17 @@ pub(super) async fn printings(
                     query.after,
                     limit,
                 )
-            }))
+            });
+            if let Ok(ApiResponse::Success { ref data }) = result
+                && !data
+                    .items
+                    .iter()
+                    .any(|p| p.external_printing_ref.starts_with("custom:"))
+                && let Ok(value) = serde_json::to_value(data)
+            {
+                cache.put_shared_json(cache_key, value, Duration::from_secs(300));
+            }
+            projection(result)
         })
         .await
 }
@@ -150,9 +213,34 @@ pub(super) async fn named_printings(State(state): State<ApiState>, request: Requ
     {
         return fail(StatusCode::BAD_REQUEST, "query", "invalid");
     }
+    let cache_key = format!(
+        "printings:name:{}:{:?}:{:?}:{:?}:{limit}",
+        query.name.trim().to_lowercase(),
+        query.set_code.as_deref().map(str::to_lowercase),
+        query.collector_number.as_deref().map(str::to_lowercase),
+        query.after
+    );
+    let cache = state.read_cache.clone();
+    if cache.cached_account_id(&token).is_some()
+        && let Some(cached) = cache.get_shared_json(&cache_key)
+    {
+        return (StatusCode::OK, Json(ApiResponse::Success { data: cached })).into_response();
+    }
+    let lobby_permit = match cache.acquire_lobby_read_permit().await {
+        Ok(permit) => permit,
+        Err(()) => return unavailable(),
+    };
     state
         .blocking(move |config| {
-            projection(config.actor().and_then(|client| {
+            let _lobby_permit = lobby_permit;
+            if let Some(cached) = cache.get_shared_json(&cache_key) {
+                if let Err(resp) = cache.verify_active_caller(config, &token) {
+                    return resp;
+                }
+                return (StatusCode::OK, Json(ApiResponse::Success { data: cached }))
+                    .into_response();
+            }
+            let result = config.actor().and_then(|client| {
                 client.printings(
                     &token,
                     &PrintingFilter {
@@ -164,7 +252,17 @@ pub(super) async fn named_printings(State(state): State<ApiState>, request: Requ
                     query.after,
                     limit,
                 )
-            }))
+            });
+            if let Ok(ApiResponse::Success { ref data }) = result
+                && !data
+                    .items
+                    .iter()
+                    .any(|p| p.external_printing_ref.starts_with("custom:"))
+                && let Ok(value) = serde_json::to_value(data)
+            {
+                cache.put_shared_json(cache_key, value, Duration::from_secs(300));
+            }
+            projection(result)
         })
         .await
 }
@@ -292,13 +390,43 @@ pub(super) async fn sets(State(state): State<ApiState>, request: Request) -> Res
     {
         return super::command_routes::private(fail(StatusCode::BAD_REQUEST, "query", "invalid"));
     }
+    let cache_key = format!(
+        "sets:{}:{:?}:{limit}",
+        query.query.trim().to_lowercase(),
+        query.after
+    );
+    let cache = state.read_cache.clone();
+    if cache.cached_account_id(&token).is_some()
+        && let Some(cached) = cache.get_shared_json(&cache_key)
+    {
+        return super::command_routes::private(
+            (StatusCode::OK, Json(ApiResponse::Success { data: cached })).into_response(),
+        );
+    }
+    let lobby_permit = match cache.acquire_lobby_read_permit().await {
+        Ok(permit) => permit,
+        Err(()) => return super::command_routes::private(unavailable()),
+    };
     state
         .blocking(move |config| {
-            super::command_routes::private(projection(
-                config
-                    .actor()
-                    .and_then(|client| client.sets(&token, &query.query, query.after, limit)),
-            ))
+            let _lobby_permit = lobby_permit;
+            if let Some(cached) = cache.get_shared_json(&cache_key) {
+                if let Err(resp) = cache.verify_active_caller(config, &token) {
+                    return super::command_routes::private(resp);
+                }
+                return super::command_routes::private(
+                    (StatusCode::OK, Json(ApiResponse::Success { data: cached })).into_response(),
+                );
+            }
+            let result = config
+                .actor()
+                .and_then(|client| client.sets(&token, &query.query, query.after, limit));
+            if let Ok(ApiResponse::Success { ref data }) = result
+                && let Ok(value) = serde_json::to_value(data)
+            {
+                cache.put_shared_json(cache_key, value, Duration::from_secs(300));
+            }
+            super::command_routes::private(projection(result))
         })
         .await
 }
