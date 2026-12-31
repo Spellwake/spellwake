@@ -176,7 +176,6 @@ export {
   resolveDecisionDropTarget,
   type LivePhysicalDecisionCard,
   type LivePhysicalDecisionDrag,
-  type LivePhysicalDecisionTrayBounds,
   type LivePhysicalDecisionTrayState,
   type LivePhysicalDecisionZone,
   type LivePhysicalOpeningHandCard,
