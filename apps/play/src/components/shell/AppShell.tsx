@@ -131,7 +131,20 @@ export function AppShell(): ReactElement {
   const messagesButton = useRef<HTMLButtonElement>(null);
   const [messages, setMessages] = useMessagesParam();
   const isMessagesOpen = Boolean(messages);
-  const updates = useUpdates(isMessagesOpen, hasChrome || isMessagesOpen);
+  const [joiningSystemEvent, setJoiningSystemEvent] =
+    useState<ActiveSystemEventSummary | null>(null);
+  const onJoinTableInvite = useCallback(
+    (eventId: string) => {
+      void setMessages(null);
+      setJoiningSystemEvent({ id: eventId, title: "Join Table" });
+    },
+    [setMessages],
+  );
+  const updates = useUpdates(
+    isMessagesOpen,
+    hasChrome || isMessagesOpen,
+    onJoinTableInvite,
+  );
   const newUpdates = useMessagingUnreadCount(
     updates,
     hasChrome,
@@ -144,8 +157,6 @@ export function AppShell(): ReactElement {
     !isEntering && !isRestricted,
   );
   const activeSystemEvent = useActiveSystemEvent(hasChrome);
-  const [joiningSystemEvent, setJoiningSystemEvent] =
-    useState<ActiveSystemEventSummary | null>(null);
   const onJoinSystemEvent = useCallback(
     (event: ActiveSystemEventSummary) => {
       if (event.table?.isMember) {
@@ -344,7 +355,11 @@ export function AppShell(): ReactElement {
             {/* Account settings and profiles belong to the signed-in app, not to account entry. */}
             {!isEntering && <AccountOverlays accountButton={accountButton} />}
             {!isEntering && (
-              <MessagesOverlay trigger={messagesButton} updates={updates} />
+              <MessagesOverlay
+                trigger={messagesButton}
+                updates={updates}
+                onJoinTable={onJoinTableInvite}
+              />
             )}
             {hasChrome && destination && !isMessagesOpen && (
               <SystemAnnouncements />

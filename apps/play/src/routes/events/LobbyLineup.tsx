@@ -3,8 +3,6 @@ import {
   ActionButton,
   ActionMenu,
   SelectMenu,
-  EmptyState,
-  TextField,
   type MenuCommand,
 } from "@spellwake/ui";
 import {
@@ -16,7 +14,6 @@ import {
   Crown,
   EllipsisVertical,
   Plus,
-  X,
 } from "@spellwake/ui/icons";
 import {
   botTierLabel,
@@ -45,8 +42,6 @@ type Props = {
   advanced: boolean;
   basicAvailable: boolean;
   checking: boolean;
-  searchOpen: boolean;
-  closeSearch: () => void;
   onProfile: (id: string) => void;
   onAdd: (
     index: number,
@@ -74,8 +69,6 @@ export function LobbyLineup({
   advanced,
   basicAvailable,
   checking,
-  searchOpen,
-  closeSearch,
   onProfile,
   onAdd,
   onJoin,
@@ -106,7 +99,6 @@ export function LobbyLineup({
   const [picker, setPicker] = useState(false);
   const stepper = useRef<HTMLDivElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
-  const [query, setQuery] = useState("");
   const large = table.targetSeats > 8 && !assigned;
   const dense = large || group.seats.length > 6;
   const diameter = large ? 132 : dense ? 176 : 187;
@@ -135,21 +127,6 @@ export function LobbyLineup({
       document.removeEventListener("keydown", escape, true);
     };
   }, [picker]);
-  const results =
-    searchOpen && !blind
-      ? pages.flatMap((g, i) =>
-          g.seats.flatMap(({ player }) =>
-            player &&
-            player.username.toLowerCase().includes(query.trim().toLowerCase())
-              ? [{ player, i }]
-              : [],
-          ),
-        )
-      : [];
-  function find(i: number, p: Player) {
-    jump(i, p.id);
-    closeSearch();
-  }
   const chooseTeams = openTeams(table.tableProfileKey);
   const issue = teamIssue(table.tableProfileKey, players);
   function renderSeat(
@@ -505,23 +482,6 @@ export function LobbyLineup({
                 </div>
               )}
             </div>
-            {self && (
-              <button
-                type="button"
-                className={s.home}
-                disabled={page === home}
-                onClick={() => jump(home)}
-              >
-                {page === home && <Check size={15} />}
-                {page === home
-                  ? assigned
-                    ? "Your pod"
-                    : "Your seat"
-                  : assigned
-                    ? "Back to pod " + (home + 1)
-                    : "Back to seat " + (self.seatIndex + 1)}
-              </button>
-            )}
           </nav>
         )}
         {assigned && blind && <h2 className={s.navigator}>Your draft pod</h2>}
@@ -540,56 +500,6 @@ export function LobbyLineup({
           </div>
         )}
       </section>
-      {searchOpen && !blind && (
-        <aside className={s.panel} data-search="true" aria-label="Find player">
-          <header className={s.panelHeader}>
-            <h2>Find player</h2>
-            <button
-              type="button"
-              aria-label="Close panel"
-              onClick={closeSearch}
-            >
-              <X size={18} />
-            </button>
-          </header>
-          <TextField
-            autoFocus
-            hideLabel
-            label="Player name"
-            type="search"
-            placeholder="Player name…"
-            className={s.searchField}
-            value={query}
-            onValueChange={setQuery}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && results[0])
-                find(results[0].i, results[0].player);
-            }}
-          />
-          <div className={s.results}>
-            {!results.length && (
-              <EmptyState title="No players found" treatment="quiet" />
-            )}
-            {results.map(({ player: p, i }) => (
-              <button type="button" key={p.id} onClick={() => find(i, p)}>
-                <TableSeatAvatar
-                  accountId={p.accountId}
-                  isBot={p.controllerKind === "ai"}
-                  aiTier={p.aiTier}
-                  diameter={44}
-                />
-                {p.username}
-                <small>
-                  {assigned
-                    ? pages[i]?.label.split(" of ")[0]
-                    : "Seat " + (p.seatIndex + 1)}
-                </small>
-                <ChevronRight size={14} />
-              </button>
-            ))}
-          </div>
-        </aside>
-      )}
     </>
   );
 }

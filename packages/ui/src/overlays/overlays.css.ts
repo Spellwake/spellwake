@@ -45,9 +45,7 @@ export const menu = style([
     maxWidth: "calc(100vw - 16px)",
     outline: "none",
     borderRadius: t.radius.lg,
-    background: t.glass.elevated,
-    backdropFilter: t.glass.blurPanel,
-    WebkitBackdropFilter: t.glass.blurPanel,
+    backgroundColor: t.glass.opaque,
     border: `1px solid ${t.glass.border}`,
     boxShadow:
       "0 28px 72px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.06)",

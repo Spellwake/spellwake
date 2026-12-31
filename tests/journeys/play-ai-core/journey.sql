@@ -1018,11 +1018,15 @@ BEGIN
     RAISE EXCEPTION 'Switching Advanced -> Basic should fail silently at cap: %', v_res;
   END IF;
 
-  -- Real friend joins via production RPC join_event_lobby with their legal sealed deck under authenticated role!
+  -- Real friend joins via production RPC join_event_lobby, selects their legal sealed deck, and readies up!
   PERFORM set_config('request.jwt.claims', v_claims_friend, true);
   v_res := app.join_event_lobby(v_ev, NULL, v_rev_friend, 0::smallint, NULL, v_ev_invite);
   IF v_res->>'status' IS DISTINCT FROM 'success' THEN
     RAISE EXCEPTION 'Friend join_event_lobby failed while host Basic bots were on cooldown: %', v_res;
+  END IF;
+  v_res := app.select_event_deck(v_ev, v_rev_friend);
+  IF v_res->>'status' IS DISTINCT FROM 'success' THEN
+    RAISE EXCEPTION 'Friend select_event_deck failed: %', v_res;
   END IF;
   v_res := app.set_event_ready(v_ev, true);
   IF v_res->>'status' IS DISTINCT FROM 'success' THEN

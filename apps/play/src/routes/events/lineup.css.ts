@@ -181,6 +181,17 @@ export const accessSplitPart = style({
     },
   },
 });
+export const accessSplitLabel = style({
+  color: ink.secondary,
+  font: "500 " + t.type.md + "/1 " + font.face,
+  height: "100%",
+  paddingInline: "15px",
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "7px",
+  whiteSpace: "nowrap",
+  cursor: "default",
+});
 export const accessSplitSeam = style({
   width: "1px",
   height: "20px",
@@ -525,38 +536,37 @@ export const stepper = style({
   gap: 0,
   position: "relative",
 });
-export const home = style({
-  ...touch,
-  ...surface,
-  height: "66px",
-  paddingInline: "25px",
-  borderRadius: radius.pill,
-  font: "600 " + type.md + "/1.3 " + font.face,
-  ":disabled": { color: ink.goldBright },
-});
 globalStyle(stepper + " > button", {
   ...touch,
   minWidth: "56px",
   height: "56px",
   borderRadius: radius.pill,
 });
-globalStyle(stepper + " > button[aria-expanded]", { minWidth: "222px" });
+globalStyle(stepper + " > button[aria-expanded]", {
+  width: "222px",
+  flexShrink: 0,
+  whiteSpace: "nowrap",
+  fontVariantNumeric: "tabular-nums",
+});
 export const ranges = style({
   ...surface,
   position: "absolute",
   top: "80px",
-  left: "calc(50% + 80px)",
+  left: "50%",
   transform: "translateX(-50%)",
   display: "grid",
   gridTemplateColumns: "repeat(4,minmax(0,1fr))",
   width: "min(630px,90vw)",
   padding: "13px",
   gap: "6px",
-  background: glass.elevated,
+  background: t.glass.opaque,
+  backgroundColor: t.glass.opaque,
+  backdropFilter: "none",
+  WebkitBackdropFilter: "none",
   maxHeight: "50vh",
   overflowY: "auto",
   "@media": {
-    [small]: { gridTemplateColumns: "repeat(2,minmax(0,1fr))", left: "50%" },
+    [small]: { gridTemplateColumns: "repeat(2,minmax(0,1fr))" },
   },
 });
 globalStyle(ranges + " button", {
@@ -802,7 +812,10 @@ export const panel = style({
   right: "49px",
   bottom: "181px",
   width: "456px",
-  background: glass.elevated,
+  background: t.glass.opaque,
+  backgroundColor: t.glass.opaque,
+  backdropFilter: "none",
+  WebkitBackdropFilter: "none",
   overflow: "hidden",
   zIndex: 5,
   height: "min(661px,calc(100% - 311px))",
@@ -822,25 +835,6 @@ export const panel = style({
       bottom: "93px",
       height: "min(64dvh,674px)",
       width: "auto",
-    },
-  },
-});
-// Shift seats left of the open side panel (Table chat / Rules) on desktop so
-// Seat 4-6 are never occluded by the floating drawer.
-globalStyle(`${lineup}:has(~ ${panel})`, {
-  paddingRight: "525px",
-  transition: "padding-right 180ms ease",
-  "@media": {
-    [small]: {
-      paddingRight: "16px",
-    },
-  },
-});
-globalStyle(`${lineup}[data-dense=true]:has(~ ${panel})`, {
-  vars: { "--diameter": "160px", "--seat-width": "196px" },
-  "@media": {
-    [small]: {
-      vars: { "--diameter": "176px", "--seat-width": "218px" },
     },
   },
 });

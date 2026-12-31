@@ -114,6 +114,7 @@ export function PlayDialog({
       <div ref={dialog} className={s.split} data-motion={motion}>
         <div className={s.showcase}>
           <SplitStageBackdrop artUrl={deck.appearance.faceArt} />
+          <span className={s.showcaseGlow} aria-hidden="true" />
           <DeckBoxStill
             className={s.box}
             appearance={deck.appearance}
@@ -123,34 +124,36 @@ export function PlayDialog({
         </div>
         <div className={s.controls}>
           <div className={s.heading}>
+            <div className={s.formatEyebrow}>{deck.format}</div>
             <div className={s.title} title={deck.name}>
               {deck.name}
             </div>
-            <div className={s.detail}>{deck.format}</div>
           </div>
-          <div className={s.rank}>
+          <div className={s.rankCard}>
             <Portrait
               portrait={player?.portrait ?? null}
               sealId={seal}
-              diameter={78}
+              diameter={54}
             />
-            <div>
+            <div className={s.rankMeta}>
               <div className={s.rankName}>{rank}</div>
-              {detail && <div className={s.detail}>{detail}</div>}
+              {detail && <div className={s.rankDetail}>{detail}</div>}
             </div>
           </div>
           {hasBothLengths && (
-            <RadioGroup
-              treatment="segmented"
-              label="Match length"
-              disabled={isStarting}
-              value={length}
-              onValueChange={setChosenLength}
-              options={[
-                { value: "single", label: LENGTH_LABEL.single },
-                { value: "three", label: LENGTH_LABEL.three },
-              ]}
-            />
+            <div className={s.lengthSection}>
+              <RadioGroup
+                treatment="segmented"
+                label="Match length"
+                disabled={isStarting}
+                value={length}
+                onValueChange={setChosenLength}
+                options={[
+                  { value: "single", label: LENGTH_LABEL.single },
+                  { value: "three", label: LENGTH_LABEL.three },
+                ]}
+              />
+            </div>
           )}
           <div className={s.actions}>
             <ActionButton
@@ -170,15 +173,15 @@ export function PlayDialog({
             >
               Play ranked
             </ActionButton>
-            <button
-              type="button"
-              className={s.create}
+            <ActionButton
+              treatment="compact-form"
+              className={s.secondary}
               disabled={isStarting}
               onClick={onCreateTable}
             >
               <Plus className={s.plus} aria-hidden="true" />
-              Create table
-            </button>
+              <span>Create table</span>
+            </ActionButton>
           </div>
         </div>
       </div>
