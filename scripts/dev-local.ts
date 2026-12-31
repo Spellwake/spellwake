@@ -450,6 +450,80 @@ export function selectApiBinary(
  * explicit shell overrides, resolved Supabase keys, native runtime cache, and
  * local Codex CLI discovery.
  */
+/**
+ * Opt into Infisical for Pass 2 TypeSafe Jev username/table-title moderation
+ * (`TYPESAFE_API_KEY`) when the local project binding is set, while preserving
+ * offline startup and explicit env overrides for other contributors.
+ */
+export function configureLocalModeration(
+  env: Record<string, string>,
+  readSecret?: (projectId: string, profile?: string) => string | null,
+): boolean {
+  const existing =
+    env["TYPESAFE_API_KEY"]?.trim() ||
+    env["SPELLWAKE_TYPESAFE_API_KEY"]?.trim() ||
+    env["SPELLWAKE_AI_TYPESAFE_API_KEY"]?.trim() ||
+    env["JEV_API_KEY"]?.trim();
+  if (existing) return true;
+
+  const projectId = env["SPELLWAKE_INFISICAL_PROJECT_ID"]?.trim();
+  if (!projectId) return false;
+  const profile = env["SPELLWAKE_INFISICAL_PROFILE"]?.trim() || undefined;
+
+  const fetched = readSecret
+    ? readSecret(projectId, profile)
+    : readInfisicalTypesafeApiKey(projectId, profile);
+  if (!fetched) return false;
+  env["TYPESAFE_API_KEY"] = fetched;
+  return true;
+}
+
+function readInfisicalTypesafeApiKey(
+  projectId: string,
+  profile?: string,
+): string | null {
+  const cli = Bun.which("infisical");
+  if (!cli) return null;
+  const result = Bun.spawnSync(
+    [
+      cli,
+      "secrets-manager",
+      "secrets",
+      "get",
+      "TYPESAFE_API_KEY",
+      "--projectId",
+      projectId,
+      "--env",
+      "dev",
+      "--recursive",
+      "--output",
+      "json",
+      "--silent",
+      ...(profile ? ["--profile", profile] : []),
+    ],
+    { stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: 20_000 },
+  );
+  if (result.exitCode !== 0) return null;
+  try {
+    const entries = JSON.parse(result.stdout.toString()) as unknown;
+    if (!Array.isArray(entries)) return null;
+    for (const entry of entries) {
+      if (
+        entry &&
+        typeof entry === "object" &&
+        (entry as { secretKey?: unknown }).secretKey === "TYPESAFE_API_KEY" &&
+        typeof (entry as { secretValue?: unknown }).secretValue === "string"
+      ) {
+        const value = (entry as { secretValue: string }).secretValue.trim();
+        if (value.length > 0) return value;
+      }
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 export function buildApiEnvironment(params: {
   baseEnv: Record<string, string | undefined>;
   dotEnv: Record<string, string>;
@@ -1411,6 +1485,9 @@ async function main(): Promise<number> {
         console.warn("[api] Could not enable local cosmetic_checkout provider.");
       }
       console.log("[api] Stripe test mode enabled.");
+    }
+    if (configureLocalModeration(apiEnv.env)) {
+      console.log("[api] TypeSafe Jev moderation enabled.");
     }
     for (const note of apiEnv.notes) {
       console.log(`[api] ${note}`);

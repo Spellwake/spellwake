@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   buildApiEnvironment,
+  configureLocalModeration,
   discoverNativeRuntimeAssets,
   ensureLocalAiDeckPool,
   LOCAL_API_BIND,
@@ -488,5 +489,45 @@ describe("dev-local AI deck pool auto-sync", () => {
       { domains: ["scryfall_catalog"] },
       { domains: ["commander_brackets", "canlander_points", "ai_system_pool"] },
     ]);
+  });
+});
+
+describe("dev-local TypeSafe Jev moderation auto-load", () => {
+  test("preserves existing TYPESAFE_API_KEY without calling Infisical", () => {
+    let called = false;
+    const env: Record<string, string> = {
+      TYPESAFE_API_KEY: "explicit-key",
+      SPELLWAKE_INFISICAL_PROJECT_ID: "proj-1",
+    };
+    expect(
+      configureLocalModeration(env, () => {
+        called = true;
+        return "from-infisical";
+      }),
+    ).toBe(true);
+    expect(called).toBe(false);
+    expect(env["TYPESAFE_API_KEY"]).toBe("explicit-key");
+  });
+
+  test("auto-loads TYPESAFE_API_KEY from Infisical when project binding is set", () => {
+    const calls: Array<{ projectId: string; profile?: string }> = [];
+    const env: Record<string, string> = {
+      SPELLWAKE_INFISICAL_PROJECT_ID: "proj-1",
+      SPELLWAKE_INFISICAL_PROFILE: "work",
+    };
+    expect(
+      configureLocalModeration(env, (projectId, profile) => {
+        calls.push({ projectId, profile });
+        return "fetched-jev-key";
+      }),
+    ).toBe(true);
+    expect(calls).toEqual([{ projectId: "proj-1", profile: "work" }]);
+    expect(env["TYPESAFE_API_KEY"]).toBe("fetched-jev-key");
+  });
+
+  test("returns false cleanly when no Infisical binding is present", () => {
+    const env: Record<string, string> = {};
+    expect(configureLocalModeration(env, () => "unused")).toBe(false);
+    expect(env["TYPESAFE_API_KEY"]).toBeUndefined();
   });
 });
