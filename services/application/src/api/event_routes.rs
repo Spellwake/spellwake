@@ -1,9 +1,33 @@
 //! Authenticated HTTP routes for Spellwake's Unified Event & Lobby System:
 //! create/list/detail/join/leave/cancel/bots/start/drop + `/v1/me/active-session`.
 
+use super::shared_read_cache::SharedReadCache;
 use super::*;
 
 const MAX_EVENT_BODY_BYTES: usize = 64 * 1024;
+const EVENT_DETAIL_ACTIVE_TTL: Duration = Duration::from_secs(5);
+const EVENT_DETAIL_TERMINAL_TTL: Duration = Duration::from_secs(60);
+
+fn event_detail_cache_key(event_id: Uuid) -> String {
+    format!("event:{event_id}")
+}
+
+fn invalidate_event_detail_on_reply(
+    cache: &SharedReadCache,
+    event_id: Uuid,
+    res: &Result<ApiResponse<Value>, ActorError>,
+) {
+    let should_invalidate = match res {
+        Ok(ApiResponse::Success { .. }) => true,
+        Ok(ApiResponse::Fail { data }) => {
+            !(data.len() == 1 && data.get("session").is_some_and(|v| v == "unauthorized"))
+        }
+        _ => false,
+    };
+    if should_invalidate {
+        cache.invalidate_all_accounts_key(&event_detail_cache_key(event_id));
+    }
+}
 
 // Older clients have no request ID. Only identified writes are safe to replay.
 fn event_write(
@@ -414,11 +438,26 @@ pub(super) async fn detail(
         Ok(v) => v,
         Err(e) => return actor_error(e),
     };
+    let cache_key = event_detail_cache_key(event_id);
     let cache = state.read_cache.clone();
-    // Detail fans out into multiple PostgREST reads per poll. Queue before
-    // entering spawn_blocking and hold capacity through caller cancellation.
-    let Ok(lobby_permit) = cache.acquire_event_detail_permit().await else {
-        return unavailable();
+    if let Some(account_id) = cache.cached_account_id(&token)
+        && let Some(cached) = cache.get_account_json(account_id, &cache_key)
+    {
+        return (StatusCode::OK, Json(ApiResponse::Success { data: cached })).into_response();
+    }
+    // Detail fans out into up to three concurrent PostgREST reads per wave. Queue
+    // before entering spawn_blocking and hold capacity through caller cancellation.
+    let lobby_permit = match cache.acquire_event_detail_permit().await {
+        Ok(permit) => permit,
+        Err(()) => {
+            if let Some(account_id) = cache.cached_account_id(&token)
+                && let Some(cached) = cache.get_account_json_any(account_id, &cache_key)
+            {
+                return (StatusCode::OK, Json(ApiResponse::Success { data: cached }))
+                    .into_response();
+            }
+            return unavailable();
+        }
     };
     state
         .blocking(move |config| {
@@ -431,8 +470,23 @@ pub(super) async fn detail(
                 Ok(a) => a,
                 Err(response) => return response,
             };
-            // One RLS-scoped read for the event and its ordered child collections.
-            // Keep participants separate: dropped seats are filtered only in the lobby.
+            let cached_account = if cache.is_enabled() {
+                actor.account().and_then(|account_id| {
+                    actor.ensure_unexpired().ok()?;
+                    Some(account_id)
+                })
+            } else {
+                None
+            };
+            if let Some(account_id) = cached_account
+                && let Some(cached) = cache.get_account_json(account_id, &cache_key)
+            {
+                return (StatusCode::OK, Json(ApiResponse::Success { data: cached }))
+                    .into_response();
+            }
+            // Wave 1 (3 concurrent reads == EVENT_DETAIL_PEAK): participant handles,
+            // event + embedded prizes/messages, and all participants (dropped rows are
+            // filtered in Rust for lobby state to avoid a sequential second round-trip).
             let event_url = format!(
                 concat!(
                     "/rest/v1/event?id=eq.{event_id}&select=id,origin,host_account_id,host_is_spectator,play_mode,visibility,title,flight_label,card_source,tournament_structure,table_profile_revision_id,table_profile:table_profile_revision_id(key),format_id,commander_bracket,cube_revision_id,cube_revision:cube_revision_id(card_count,cube:cube_id(name,is_commander_cube,default_pack_count,default_pack_size,default_picks_per_pass,min_deck_size,starting_life)),limited_ownership,pack_funding_mode,required_sealed_product_id,required_product:required_sealed_product_id(set_code,title,product_line,physical_model_kind,pack_equivalent_units,set:set_id(name)),required_product_qty,pack_mix,pack_mix_label,conspiracy_enabled,target_seats,min_seats,total_rounds,current_round,allow_ai_bots,allow_custom_cards,share_host_decks,planechase_enabled,range_of_influence,is_two_headed_giant,is_ranked,entry_product_unit_coins,prize_fee_per_player_coins,host_extra_fee_coins,system_entry_coins,system_burn_coins,system_house_bonus_coins,system_house_bonus_max_players,spectator_delay_seconds,organizer_zero_delay,state,starts_at,lobby_expires_at,countdown_ends_at,trophy_title,created_at,started_at,completed_at",
@@ -442,7 +496,10 @@ pub(super) async fn detail(
                 ),
                 event_id = event_id,
             );
-            let (handle_res, events_res) = std::thread::scope(|s| {
+            let participants_url = format!(
+                "/rest/v1/event_participant?event_id=eq.{event_id}&order=seat_index.asc&select=id,event_id,seat_index,pod_index,team_ref,is_emperor,account_id,controller_kind,sponsor_account_id,ai_tier,deck_revision_id,is_ready,owned_packs_used,match_points,matches_played,game_wins,game_losses,consecutive_no_shows,auto_pick_mode,dropped,active_commitment,final_rank,joined_at"
+            );
+            let (handle_res, events_res, participants_res) = std::thread::scope(|s| {
                 let h = s.spawn(|| {
                     client.authenticated_rpc(
                         &token,
@@ -451,9 +508,11 @@ pub(super) async fn detail(
                     )
                 });
                 let e = s.spawn(|| client.authenticated_table_get(&token, &event_url));
+                let p = client.authenticated_table_get(&token, &participants_url);
                 (
                     h.join().unwrap_or(Err(ActorError::Unavailable)),
                     e.join().unwrap_or(Err(ActorError::Unavailable)),
+                    p,
                 )
             });
             let handle_resp = match handle_res {
@@ -536,15 +595,7 @@ pub(super) async fn detail(
                 .and_then(Value::as_str)
                 .unwrap_or("lobby")
                 .to_owned();
-            let participant_filter = if ev_state == "lobby" {
-                "&dropped=eq.false"
-            } else {
-                ""
-            };
             let is_lobby = ev_state == "lobby";
-            let participants_url = format!(
-                "/rest/v1/event_participant?event_id=eq.{event_id}{participant_filter}&order=seat_index.asc&select=id,event_id,seat_index,pod_index,team_ref,is_emperor,account_id,controller_kind,sponsor_account_id,ai_tier,deck_revision_id,is_ready,owned_packs_used,match_points,matches_played,game_wins,game_losses,consecutive_no_shows,auto_pick_mode,dropped,active_commitment,final_rank,joined_at"
-            );
             let Some((prize_slots, messages)) = take_event_collections(&mut event_row) else {
                 return unavailable();
             };
@@ -557,35 +608,37 @@ pub(super) async fn detail(
             let pod_seats_url = format!(
                 "/rest/v1/event_pod_seat?event_id=eq.{event_id}&order=round_number.asc,pod_number.asc,seat_position.asc&select=id,event_id,round_number,pod_number,seat_position,participant_id,match_id,points_awarded,is_final_pod,state,winner_participant_id,is_draw,created_at,completed_at"
             );
-            let (participants_res, lent_decks_res) = std::thread::scope(|s| {
-                let p = s.spawn(|| client.authenticated_table_get(&token, &participants_url));
-                let ld = s.spawn(|| {
-                    match client.authenticated_rpc(
-                        &token,
-                        "read_event_lent_decks_for_event",
-                        &json!({ "p_event_id": event_id }),
-                    ) {
-                        Ok(ApiResponse::Success { data })
-                            if data.get("items").is_some_and(|v| v.is_array()) =>
-                        {
-                            Ok(data.get("items").cloned().unwrap_or_else(|| json!([])))
-                        }
-                        _ => client.authenticated_table_get(
-                            &token,
-                            &format!(
-                                "/rest/v1/event_lent_deck?event_id=eq.{event_id}&select=id,participant_id,deck_id,deck_revision_id,deck:deck_id(name)"
-                            ),
-                        ),
-                    }
-                });
-                (
-                    p.join().unwrap_or(Err(ActorError::Unavailable)),
-                    ld.join().unwrap_or(Err(ActorError::Unavailable)),
-                )
-            });
             let mut participants = match participants_res {
                 Ok(v) => v,
                 Err(e) => return actor_error(e),
+            };
+            if is_lobby && let Some(rows) = participants.as_array_mut() {
+                rows.retain(|row| row.get("dropped").and_then(Value::as_bool) != Some(true));
+            }
+            // Deck lending is only permitted for Open Play Constructed events
+            // (enforced by app.set_event_lent_decks); skip the extra DB round-trip otherwise.
+            let can_lend_decks = event_row.get("play_mode").and_then(Value::as_str) == Some("open")
+                && event_row.get("card_source").and_then(Value::as_str) == Some("constructed");
+            let lent_decks_res = if can_lend_decks {
+                match client.authenticated_rpc(
+                    &token,
+                    "read_event_lent_decks_for_event",
+                    &json!({ "p_event_id": event_id }),
+                ) {
+                    Ok(ApiResponse::Success { data })
+                        if data.get("items").is_some_and(|v| v.is_array()) =>
+                    {
+                        Ok(data.get("items").cloned().unwrap_or_else(|| json!([])))
+                    }
+                    _ => client.authenticated_table_get(
+                        &token,
+                        &format!(
+                            "/rest/v1/event_lent_deck?event_id=eq.{event_id}&select=id,participant_id,deck_id,deck_revision_id,deck:deck_id(name)"
+                        ),
+                    ),
+                }
+            } else {
+                Ok(json!([]))
             };
             // Enrich host & participant display handles while preserving blind-pod privacy.
             if let ApiResponse::Success { data: handle_data } = handle_resp {
@@ -793,7 +846,7 @@ pub(super) async fn detail(
                     active_match_id.map_or(Value::Null, Value::String),
                 );
             }
-            success(json!({
+            let payload = json!({
                 "event": event_row,
                 "participants": participants,
                 "prizeSlots": prize_slots,
@@ -802,7 +855,16 @@ pub(super) async fn detail(
                 "pairings": pairings,
                 "podSeats": pod_seats,
                 "myDeck": my_deck,
-            }))
+            });
+            if let Some(account_id) = cached_account {
+                let ttl = if matches!(ev_state.as_str(), "completed" | "canceled") {
+                    EVENT_DETAIL_TERMINAL_TTL
+                } else {
+                    EVENT_DETAIL_ACTIVE_TTL
+                };
+                cache.put_account_json(account_id, cache_key, payload.clone(), ttl);
+            }
+            success(payload)
         })
         .await
 }
@@ -1064,6 +1126,7 @@ pub(super) async fn join(
                     }),
                 )
             });
+            invalidate_event_detail_on_reply(&cache, event_id, &res);
             if matches!(
                 res,
                 Ok(ApiResponse::Success { .. } | ApiResponse::Fail { .. })
@@ -1107,6 +1170,7 @@ pub(super) async fn leave(
                     &json!({ "p_event_id": event_id }),
                 )
             });
+            invalidate_event_detail_on_reply(&cache, event_id, &res);
             if matches!(
                 res,
                 Ok(ApiResponse::Success { .. } | ApiResponse::Fail { .. })
@@ -1146,6 +1210,7 @@ pub(super) async fn cancel(
                     &json!({ "p_event_id": event_id }),
                 )
             });
+            invalidate_event_detail_on_reply(&cache, event_id, &res);
             if matches!(
                 res,
                 Ok(ApiResponse::Success { .. } | ApiResponse::Fail { .. })
@@ -1195,29 +1260,28 @@ pub(super) async fn add_bot(
             "Bots are unavailable on this server.",
         );
     }
+    let cache = state.read_cache.clone();
     state
         .blocking(move |config| {
-            relay_event_rpc(
-                config.actor().and_then(|c| {
-                    c.with_lobby_pins(
-                        config.commander_admission.as_deref(),
-                        config.admission.as_deref(),
-                    )
-                    .authenticated_rpc(
-                        &token,
-                        "add_event_ai_bot_seat",
-                        &json!({
-                            "p_event_id": event_id,
-                            "p_ai_tier": input.ai_tier,
-                            "p_seat_index": input.seat_index,
-                            "p_team_ref": input.team_ref,
-                            "p_pool_id": input.pool_id,
-                        }),
-                    )
-                }),
-                &["event"],
-                StatusCode::CREATED,
-            )
+            let res = config.actor().and_then(|c| {
+                c.with_lobby_pins(
+                    config.commander_admission.as_deref(),
+                    config.admission.as_deref(),
+                )
+                .authenticated_rpc(
+                    &token,
+                    "add_event_ai_bot_seat",
+                    &json!({
+                        "p_event_id": event_id,
+                        "p_ai_tier": input.ai_tier,
+                        "p_seat_index": input.seat_index,
+                        "p_team_ref": input.team_ref,
+                        "p_pool_id": input.pool_id,
+                    }),
+                )
+            });
+            invalidate_event_detail_on_reply(&cache, event_id, &res);
+            relay_event_rpc(res, &["event"], StatusCode::CREATED)
         })
         .await
 }
@@ -1245,27 +1309,26 @@ pub(super) async fn set_bot_tier(
         Ok(v) => v,
         Err(resp) => return resp,
     };
+    let cache = state.read_cache.clone();
     state
         .blocking(move |config| {
-            relay_event_rpc(
-                config.actor().and_then(|c| {
-                    c.with_lobby_pins(
-                        config.commander_admission.as_deref(),
-                        config.admission.as_deref(),
-                    )
-                    .authenticated_rpc(
-                        &token,
-                        "set_event_ai_bot_tier",
-                        &json!({
-                            "p_event_id": event_id,
-                            "p_participant_id": input.participant_id,
-                            "p_ai_tier": input.ai_tier,
-                        }),
-                    )
-                }),
-                &["event", "participant"],
-                StatusCode::OK,
-            )
+            let res = config.actor().and_then(|c| {
+                c.with_lobby_pins(
+                    config.commander_admission.as_deref(),
+                    config.admission.as_deref(),
+                )
+                .authenticated_rpc(
+                    &token,
+                    "set_event_ai_bot_tier",
+                    &json!({
+                        "p_event_id": event_id,
+                        "p_participant_id": input.participant_id,
+                        "p_ai_tier": input.ai_tier,
+                    }),
+                )
+            });
+            invalidate_event_detail_on_reply(&cache, event_id, &res);
+            relay_event_rpc(res, &["event", "participant"], StatusCode::OK)
         })
         .await
 }
@@ -1339,6 +1402,7 @@ pub(super) async fn start(
             });
             let start_rpc_ms = started.elapsed().as_millis() as u64;
             tracing::info!(%event_id, start_rpc_ms, "lobby start_event RPC timing");
+            invalidate_event_detail_on_reply(&cache, event_id, &start_result);
             let mut data = match start_result {
                 Ok(ApiResponse::Success { data }) => {
                     if let Some(account_id) = cache.cached_account_id(&token) {
@@ -1394,6 +1458,7 @@ pub(super) async fn start(
             let admission = std::time::Instant::now();
             let launch =
                 admit_and_open_single_match(&backend, config, runtime, &manifest, event_id);
+            cache.invalidate_all_accounts_key(&event_detail_cache_key(event_id));
             tracing::info!(
                 %event_id,
                 admission_ms = admission.elapsed().as_millis() as u64,
@@ -1965,19 +2030,25 @@ pub(super) async fn drop_participant(
         Ok(v) => v,
         Err(e) => return actor_error(e),
     };
+    let cache = state.read_cache.clone();
     state
         .blocking(move |config| {
-            relay_event_rpc(
-                config.actor().and_then(|c| {
-                    c.authenticated_rpc(
-                        &token,
-                        "drop_from_event",
-                        &json!({ "p_event_id": event_id }),
-                    )
-                }),
-                &["event"],
-                StatusCode::OK,
-            )
+            let res = config.actor().and_then(|c| {
+                c.authenticated_rpc(
+                    &token,
+                    "drop_from_event",
+                    &json!({ "p_event_id": event_id }),
+                )
+            });
+            invalidate_event_detail_on_reply(&cache, event_id, &res);
+            if matches!(
+                res,
+                Ok(ApiResponse::Success { .. } | ApiResponse::Fail { .. })
+            ) && let Some(account_id) = cache.cached_account_id(&token)
+            {
+                cache.invalidate_account_prefix(account_id, "events:");
+            }
+            relay_event_rpc(res, &["event"], StatusCode::OK)
         })
         .await
 }
@@ -2219,22 +2290,28 @@ pub(super) async fn update_visibility(
     ) {
         return fail(StatusCode::BAD_REQUEST, "visibility", "invalid");
     }
+    let cache = state.read_cache.clone();
     state
         .blocking(move |config| {
-            relay_event_rpc(
-                config.actor().and_then(|c| {
-                    c.authenticated_rpc(
-                        &token,
-                        "update_event_visibility",
-                        &json!({
-                            "p_event_id": event_id,
-                            "p_visibility": input.visibility,
-                        }),
-                    )
-                }),
-                &["event"],
-                StatusCode::OK,
-            )
+            let res = config.actor().and_then(|c| {
+                c.authenticated_rpc(
+                    &token,
+                    "update_event_visibility",
+                    &json!({
+                        "p_event_id": event_id,
+                        "p_visibility": input.visibility,
+                    }),
+                )
+            });
+            invalidate_event_detail_on_reply(&cache, event_id, &res);
+            if matches!(
+                res,
+                Ok(ApiResponse::Success { .. } | ApiResponse::Fail { .. })
+            ) && let Some(account_id) = cache.cached_account_id(&token)
+            {
+                cache.invalidate_account_prefix(account_id, "events:");
+            }
+            relay_event_rpc(res, &["event"], StatusCode::OK)
         })
         .await
 }
@@ -2269,28 +2346,27 @@ pub(super) async fn submit_tournament_deck(
     if input.round == 0 || input.main.len() > 256 {
         return fail(StatusCode::BAD_REQUEST, "deck", "invalid");
     }
+    let cache = state.read_cache.clone();
     state
         .blocking(move |config| {
-            relay_event_rpc(
-                config.actor().and_then(|c| {
-                    event_write(
-                        &c,
-                        &token,
-                        input.request_id,
-                        "submit_tournament_deck",
-                        &json!({
-                            "p_event_id": event_id,
-                            "p_round": input.round,
-                            "p_expected": input.revision_id,
-                            "p_main": input.main,
-                            "p_basics": input.basics,
-                            "p_side_basics": input.side_basics,
-                        }),
-                    )
-                }),
-                &["event"],
-                StatusCode::OK,
-            )
+            let res = config.actor().and_then(|c| {
+                event_write(
+                    &c,
+                    &token,
+                    input.request_id,
+                    "submit_tournament_deck",
+                    &json!({
+                        "p_event_id": event_id,
+                        "p_round": input.round,
+                        "p_expected": input.revision_id,
+                        "p_main": input.main,
+                        "p_basics": input.basics,
+                        "p_side_basics": input.side_basics,
+                    }),
+                )
+            });
+            invalidate_event_detail_on_reply(&cache, event_id, &res);
+            relay_event_rpc(res, &["event"], StatusCode::OK)
         })
         .await
 }
@@ -2337,26 +2413,25 @@ pub(super) async fn submit_phantom(
     if !input.valid_selection() {
         return fail(StatusCode::BAD_REQUEST, "itemIds", "invalid");
     }
+    let cache = state.read_cache.clone();
     state
         .blocking(move |config| {
-            relay_event_rpc(
-                config.actor().and_then(|c| {
-                    event_write(
-                        &c,
-                        &token,
-                        input.request_id,
-                        "submit_phantom_action",
-                        &json!({
-                            "p_event_id": event_id,
-                            "p_item_ids": input.item_ids,
-                            "p_basics": input.basics,
-                            "p_burn_item_id": input.burn_item_id,
-                        }),
-                    )
-                }),
-                &["event"],
-                StatusCode::OK,
-            )
+            let res = config.actor().and_then(|c| {
+                event_write(
+                    &c,
+                    &token,
+                    input.request_id,
+                    "submit_phantom_action",
+                    &json!({
+                        "p_event_id": event_id,
+                        "p_item_ids": input.item_ids,
+                        "p_basics": input.basics,
+                        "p_burn_item_id": input.burn_item_id,
+                    }),
+                )
+            });
+            invalidate_event_detail_on_reply(&cache, event_id, &res);
+            relay_event_rpc(res, &["event"], StatusCode::OK)
         })
         .await
 }
@@ -2382,26 +2457,25 @@ pub(super) async fn select_deck(
         Ok(v) => v,
         Err(resp) => return resp,
     };
+    let cache = state.read_cache.clone();
     state
         .blocking(move |config| {
-            relay_event_rpc(
-                config.actor().and_then(|c| {
-                    c.with_lobby_pins(
-                        config.commander_admission.as_deref(),
-                        config.admission.as_deref(),
-                    )
-                    .authenticated_rpc(
-                        &token,
-                        "select_event_deck",
-                        &json!({
-                            "p_event_id": event_id,
-                            "p_deck_revision_id": input.deck_revision_id,
-                        }),
-                    )
-                }),
-                &["event"],
-                StatusCode::OK,
-            )
+            let res = config.actor().and_then(|c| {
+                c.with_lobby_pins(
+                    config.commander_admission.as_deref(),
+                    config.admission.as_deref(),
+                )
+                .authenticated_rpc(
+                    &token,
+                    "select_event_deck",
+                    &json!({
+                        "p_event_id": event_id,
+                        "p_deck_revision_id": input.deck_revision_id,
+                    }),
+                )
+            });
+            invalidate_event_detail_on_reply(&cache, event_id, &res);
+            relay_event_rpc(res, &["event"], StatusCode::OK)
         })
         .await
 }
@@ -2428,6 +2502,7 @@ pub(super) async fn set_ready(
         Ok(v) => v,
         Err(resp) => return resp,
     };
+    let cache = state.read_cache.clone();
     state
         .blocking(move |config| {
             if input.ready && input.failed_deadline.is_some() {
@@ -2436,31 +2511,29 @@ pub(super) async fn set_ready(
             if input.ready && outdated && !continuing_tournament(config, &token, event_id) {
                 return client_version::reject();
             }
-            relay_event_rpc(
-                config.actor().and_then(|c| {
-                    if let Some(deadline) = input.failed_deadline {
-                        return c.authenticated_rpc(
-                            &token,
-                            "release_failed_event_ready",
-                            &json!({ "p_event_id": event_id, "p_deadline": deadline }),
-                        );
-                    }
-                    c.with_lobby_pins(
-                        config.commander_admission.as_deref(),
-                        config.admission.as_deref(),
-                    )
-                    .authenticated_rpc(
+            let res = config.actor().and_then(|c| {
+                if let Some(deadline) = input.failed_deadline {
+                    return c.authenticated_rpc(
                         &token,
-                        "set_event_ready",
-                        &json!({
-                            "p_event_id": event_id,
-                            "p_ready": input.ready,
-                        }),
-                    )
-                }),
-                &["event"],
-                StatusCode::OK,
-            )
+                        "release_failed_event_ready",
+                        &json!({ "p_event_id": event_id, "p_deadline": deadline }),
+                    );
+                }
+                c.with_lobby_pins(
+                    config.commander_admission.as_deref(),
+                    config.admission.as_deref(),
+                )
+                .authenticated_rpc(
+                    &token,
+                    "set_event_ready",
+                    &json!({
+                        "p_event_id": event_id,
+                        "p_ready": input.ready,
+                    }),
+                )
+            });
+            invalidate_event_detail_on_reply(&cache, event_id, &res);
+            relay_event_rpc(res, &["event"], StatusCode::OK)
         })
         .await
 }
@@ -2485,26 +2558,25 @@ pub(super) async fn kick(
         Ok(v) => v,
         Err(resp) => return resp,
     };
+    let cache = state.read_cache.clone();
     state
         .blocking(move |config| {
-            relay_event_rpc(
-                config.actor().and_then(|c| {
-                    c.with_lobby_pins(
-                        config.commander_admission.as_deref(),
-                        config.admission.as_deref(),
-                    )
-                    .authenticated_rpc(
-                        &token,
-                        "kick_event_participant",
-                        &json!({
-                            "p_event_id": event_id,
-                            "p_participant_id": input.participant_id,
-                        }),
-                    )
-                }),
-                &["event"],
-                StatusCode::OK,
-            )
+            let res = config.actor().and_then(|c| {
+                c.with_lobby_pins(
+                    config.commander_admission.as_deref(),
+                    config.admission.as_deref(),
+                )
+                .authenticated_rpc(
+                    &token,
+                    "kick_event_participant",
+                    &json!({
+                        "p_event_id": event_id,
+                        "p_participant_id": input.participant_id,
+                    }),
+                )
+            });
+            invalidate_event_detail_on_reply(&cache, event_id, &res);
+            relay_event_rpc(res, &["event"], StatusCode::OK)
         })
         .await
 }
@@ -2531,23 +2603,22 @@ pub(super) async fn switch_team(
         Ok(v) => v,
         Err(resp) => return resp,
     };
+    let cache = state.read_cache.clone();
     state
         .blocking(move |config| {
-            relay_event_rpc(
-                config.actor().and_then(|c| {
-                    c.authenticated_rpc(
-                        &token,
-                        "switch_event_team",
-                        &json!({
-                            "p_event_id": event_id,
-                            "p_team_ref": input.team_ref,
-                            "p_participant_id": input.participant_id,
-                        }),
-                    )
-                }),
-                &["event"],
-                StatusCode::OK,
-            )
+            let res = config.actor().and_then(|c| {
+                c.authenticated_rpc(
+                    &token,
+                    "switch_event_team",
+                    &json!({
+                        "p_event_id": event_id,
+                        "p_team_ref": input.team_ref,
+                        "p_participant_id": input.participant_id,
+                    }),
+                )
+            });
+            invalidate_event_detail_on_reply(&cache, event_id, &res);
+            relay_event_rpc(res, &["event"], StatusCode::OK)
         })
         .await
 }
@@ -2574,22 +2645,21 @@ pub(super) async fn designate_emperor(
         Ok(v) => v,
         Err(resp) => return resp,
     };
+    let cache = state.read_cache.clone();
     state
         .blocking(move |config| {
-            relay_event_rpc(
-                config.actor().and_then(|c| {
-                    c.authenticated_rpc(
-                        &token,
-                        "designate_event_emperor",
-                        &json!({
-                            "p_event_id": event_id,
-                            "p_participant_id": input.participant_id,
-                        }),
-                    )
-                }),
-                &["event"],
-                StatusCode::OK,
-            )
+            let res = config.actor().and_then(|c| {
+                c.authenticated_rpc(
+                    &token,
+                    "designate_event_emperor",
+                    &json!({
+                        "p_event_id": event_id,
+                        "p_participant_id": input.participant_id,
+                    }),
+                )
+            });
+            invalidate_event_detail_on_reply(&cache, event_id, &res);
+            relay_event_rpc(res, &["event"], StatusCode::OK)
         })
         .await
 }
@@ -2616,27 +2686,26 @@ pub(super) async fn set_lent_decks(
             Ok(v) => v,
             Err(resp) => return resp,
         };
+    let cache = state.read_cache.clone();
     state
         .blocking(move |config| {
-            relay_event_rpc(
-                config.actor().and_then(|c| {
-                    c.with_lobby_pins(
-                        config.commander_admission.as_deref(),
-                        config.admission.as_deref(),
-                    )
-                    .authenticated_rpc(
-                        &token,
-                        "set_event_lent_decks",
-                        &json!({
-                            "p_event_id": event_id,
-                            "p_participant_id": input.participant_id,
-                            "p_deck_ids": input.deck_ids,
-                        }),
-                    )
-                }),
-                &["event"],
-                StatusCode::OK,
-            )
+            let res = config.actor().and_then(|c| {
+                c.with_lobby_pins(
+                    config.commander_admission.as_deref(),
+                    config.admission.as_deref(),
+                )
+                .authenticated_rpc(
+                    &token,
+                    "set_event_lent_decks",
+                    &json!({
+                        "p_event_id": event_id,
+                        "p_participant_id": input.participant_id,
+                        "p_deck_ids": input.deck_ids,
+                    }),
+                )
+            });
+            invalidate_event_detail_on_reply(&cache, event_id, &res);
+            relay_event_rpc(res, &["event"], StatusCode::OK)
         })
         .await
 }
@@ -2662,24 +2731,23 @@ pub(super) async fn send_message(
         Ok(v) => v,
         Err(resp) => return resp,
     };
+    let cache = state.read_cache.clone();
     state
         .blocking(move |config| {
-            relay_event_rpc(
-                config.actor().and_then(|c| {
-                    event_write(
-                        &c,
-                        &token,
-                        input.request_id,
-                        "send_event_chat_message",
-                        &json!({
-                            "p_event_id": event_id,
-                            "p_body": input.body,
-                        }),
-                    )
-                }),
-                &["event"],
-                StatusCode::CREATED,
-            )
+            let res = config.actor().and_then(|c| {
+                event_write(
+                    &c,
+                    &token,
+                    input.request_id,
+                    "send_event_chat_message",
+                    &json!({
+                        "p_event_id": event_id,
+                        "p_body": input.body,
+                    }),
+                )
+            });
+            invalidate_event_detail_on_reply(&cache, event_id, &res);
+            relay_event_rpc(res, &["event"], StatusCode::CREATED)
         })
         .await
 }

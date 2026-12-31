@@ -41,7 +41,13 @@ pub(super) async fn read(
                 return Err(Box::new(unavailable()));
             };
             let repository = delivery::repository(config, "spellwake-native-history")?;
-            let _ = runtime.flush_live_game(&repository, query.game_id);
+            if let Err(error) = runtime.flush_live_game(&repository, query.game_id) {
+                return delivery::guard(
+                    &actor,
+                    auth.resolve(&token),
+                    delivery::source_error(&error),
+                );
+            }
             let response = match runtime.history_page(&repository, &actor, &query) {
                 Ok(NativeReadOutcome::Ready(NativeHistoryRead::Page(page))) => {
                     delivery::bounded_success(*page)

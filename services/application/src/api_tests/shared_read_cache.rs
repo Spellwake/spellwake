@@ -967,3 +967,388 @@ async fn catalogue_search_and_printings_cache_across_callers_and_reject_unauth()
 
     assert_eq!(backend.finish().len(), 9);
 }
+
+#[tokio::test]
+async fn event_detail_caches_per_account_skips_lending_for_collection_and_invalidates_all_callers_on_write()
+ {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let (token_a, session_a) = active_identity();
+    let (token_b, session_b) = active_identity();
+    let (token_unauth, _) = identity();
+    let account_a = session_a["data"]["accountId"].as_str().unwrap().to_owned();
+    let account_b = session_b["data"]["accountId"].as_str().unwrap().to_owned();
+    let event_collection = Uuid::new_v4();
+    let event_open = Uuid::new_v4();
+    let part_a = Uuid::new_v4();
+    let part_b = Uuid::new_v4();
+    let part_dropped = Uuid::new_v4();
+    let deck_rev_a = Uuid::new_v4().to_string();
+    let deck_rev_b = Uuid::new_v4().to_string();
+
+    #[derive(Clone)]
+    struct MockState {
+        token_a: String,
+        token_b: String,
+        session_a: Value,
+        session_b: Value,
+        account_a: String,
+        account_b: String,
+        event_collection: Uuid,
+        event_open: Uuid,
+        part_a: Uuid,
+        part_b: Uuid,
+        part_dropped: Uuid,
+        deck_rev_a: String,
+        deck_rev_b: String,
+        handles_hits: Arc<AtomicUsize>,
+        event_hits: Arc<AtomicUsize>,
+        participants_hits: Arc<AtomicUsize>,
+        lent_hits: Arc<AtomicUsize>,
+        ready_state: Arc<std::sync::atomic::AtomicBool>,
+    }
+
+    let mock_state = MockState {
+        token_a: token_a.clone(),
+        token_b: token_b.clone(),
+        session_a,
+        session_b,
+        account_a: account_a.clone(),
+        account_b: account_b.clone(),
+        event_collection,
+        event_open,
+        part_a,
+        part_b,
+        part_dropped,
+        deck_rev_a: deck_rev_a.clone(),
+        deck_rev_b: deck_rev_b.clone(),
+        handles_hits: Arc::new(AtomicUsize::new(0)),
+        event_hits: Arc::new(AtomicUsize::new(0)),
+        participants_hits: Arc::new(AtomicUsize::new(0)),
+        lent_hits: Arc::new(AtomicUsize::new(0)),
+        ready_state: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+    };
+
+    let bearer_from = |headers: &axum::http::HeaderMap| -> Option<String> {
+        headers
+            .get(header::AUTHORIZATION)?
+            .to_str()
+            .ok()?
+            .strip_prefix("Bearer ")
+            .map(str::to_owned)
+    };
+
+    let mock_router = axum::Router::new()
+        .route(
+            "/rest/v1/rpc/read_current_session",
+            axum::routing::post({
+                move |State(st): State<MockState>, headers: axum::http::HeaderMap| async move {
+                    match bearer_from(&headers).as_deref() {
+                        Some(t) if t == st.token_a => Json(st.session_a.clone()),
+                        Some(t) if t == st.token_b => Json(st.session_b.clone()),
+                        _ => Json(json!({"status":"fail","data":{"session":"unauthorized"}})),
+                    }
+                }
+            }),
+        )
+        .route(
+            "/rest/v1/rpc/read_event_participant_handles",
+            axum::routing::post({
+                move |State(st): State<MockState>, headers: axum::http::HeaderMap| async move {
+                    st.handles_hits.fetch_add(1, Ordering::SeqCst);
+                    let caller = bearer_from(&headers);
+                    let is_a = caller.as_deref() == Some(st.token_a.as_str());
+                    let is_b = caller.as_deref() == Some(st.token_b.as_str());
+                    Json(json!({
+                        "status": "success",
+                        "data": {
+                            "hostUsername": "Alice",
+                            "allReady": st.ready_state.load(Ordering::SeqCst),
+                            "participants": {
+                                st.part_a.to_string(): { "username": "Alice", "is_self": is_a },
+                                st.part_b.to_string(): { "username": "Bob", "is_self": is_b }
+                            }
+                        }
+                    }))
+                }
+            }),
+        )
+        .route(
+            "/rest/v1/event",
+            axum::routing::get({
+                move |State(st): State<MockState>, uri: axum::http::Uri| async move {
+                    st.event_hits.fetch_add(1, Ordering::SeqCst);
+                    let query = uri.query().unwrap_or("");
+                    let is_open = query.contains(&st.event_open.to_string());
+                    let id = if is_open {
+                        st.event_open
+                    } else {
+                        st.event_collection
+                    };
+                    let play_mode = if is_open { "open" } else { "collection" };
+                    Json(json!([{
+                        "id": id,
+                        "play_mode": play_mode,
+                        "card_source": "constructed",
+                        "state": "lobby",
+                        "title": "Table Test",
+                        "allow_ai_bots": true,
+                        "prizes": [],
+                        "messages": []
+                    }]))
+                }
+            }),
+        )
+        .route(
+            "/rest/v1/event_participant",
+            axum::routing::get({
+                move |State(st): State<MockState>| async move {
+                    st.participants_hits.fetch_add(1, Ordering::SeqCst);
+                    let ready_b = st.ready_state.load(Ordering::SeqCst);
+                    Json(json!([
+                        {
+                            "id": st.part_a,
+                            "seat_index": 0,
+                            "account_id": st.account_a,
+                            "deck_revision_id": st.deck_rev_a,
+                            "is_ready": true,
+                            "dropped": false
+                        },
+                        {
+                            "id": st.part_b,
+                            "seat_index": 1,
+                            "account_id": st.account_b,
+                            "deck_revision_id": st.deck_rev_b,
+                            "is_ready": ready_b,
+                            "dropped": false
+                        },
+                        {
+                            "id": st.part_dropped,
+                            "seat_index": 2,
+                            "account_id": Uuid::new_v4(),
+                            "deck_revision_id": null,
+                            "is_ready": false,
+                            "dropped": true
+                        }
+                    ]))
+                }
+            }),
+        )
+        .route(
+            "/rest/v1/rpc/read_event_lent_decks_for_event",
+            axum::routing::post({
+                move |State(st): State<MockState>| async move {
+                    st.lent_hits.fetch_add(1, Ordering::SeqCst);
+                    Json(json!({
+                        "status": "success",
+                        "data": { "items": [{ "id": Uuid::new_v4(), "deck": { "name": "Loaner" } }] }
+                    }))
+                }
+            }),
+        )
+        .route(
+            "/rest/v1/rpc/set_event_ready",
+            axum::routing::post({
+                move |State(st): State<MockState>, headers: axum::http::HeaderMap| async move {
+                    if bearer_from(&headers).as_deref() != Some(st.token_b.as_str()) {
+                        return Json(json!({"status":"fail","data":{"session":"unauthorized"}}));
+                    }
+                    st.ready_state.store(true, Ordering::SeqCst);
+                    Json(json!({"status":"success","data":{"ready":true}}))
+                }
+            }),
+        )
+        .with_state(mock_state.clone());
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        let _ = axum::serve(listener, mock_router).await;
+    });
+
+    let app = router(config(&format!("http://{addr}")).with_read_cache(true));
+
+    // 1. Caller A misses on Collection lobby: 1 wave, 0 lent-deck RPCs, dropped seat filtered, B's deck redacted
+    let r_a1 = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/v1/events/{event_collection}"))
+                .header(header::AUTHORIZATION, format!("Bearer {token_a}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r_a1.status(), StatusCode::OK);
+    let b_a1 = body(r_a1).await;
+    let parts_a1 = b_a1["data"]["participants"].as_array().unwrap();
+    assert_eq!(parts_a1.len(), 2, "dropped lobby seat must be filtered out");
+    assert_eq!(parts_a1[0]["deck_revision_id"], json!(deck_rev_a));
+    assert_eq!(parts_a1[1]["deck_revision_id"], Value::Null);
+    assert_eq!(parts_a1[1]["is_ready"], json!(false));
+    assert_eq!(mock_state.handles_hits.load(Ordering::SeqCst), 1);
+    assert_eq!(mock_state.event_hits.load(Ordering::SeqCst), 1);
+    assert_eq!(mock_state.participants_hits.load(Ordering::SeqCst), 1);
+    assert_eq!(mock_state.lent_hits.load(Ordering::SeqCst), 0);
+
+    // 2. Caller A second poll hits RAM cache (0 DB calls)
+    let r_a2 = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/v1/events/{event_collection}"))
+                .header(header::AUTHORIZATION, format!("Bearer {token_a}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r_a2.status(), StatusCode::OK);
+    assert_eq!(mock_state.event_hits.load(Ordering::SeqCst), 1);
+
+    // 3. Caller B gets its OWN per-account view (B's deck visible, A's redacted)
+    let r_b1 = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/v1/events/{event_collection}"))
+                .header(header::AUTHORIZATION, format!("Bearer {token_b}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r_b1.status(), StatusCode::OK);
+    let b_b1 = body(r_b1).await;
+    let parts_b1 = b_b1["data"]["participants"].as_array().unwrap();
+    assert_eq!(parts_b1[0]["deck_revision_id"], Value::Null);
+    assert_eq!(parts_b1[1]["deck_revision_id"], json!(deck_rev_b));
+    assert_eq!(mock_state.event_hits.load(Ordering::SeqCst), 2);
+
+    // 4. Caller B second poll hits RAM cache (0 DB calls)
+    let r_b2 = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/v1/events/{event_collection}"))
+                .header(header::AUTHORIZATION, format!("Bearer {token_b}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r_b2.status(), StatusCode::OK);
+    assert_eq!(mock_state.event_hits.load(Ordering::SeqCst), 2);
+
+    // 5. Unauthorized read fails 401; unauthorized write fails 401 and does NOT bust Caller A's cache
+    let r_unauth = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/v1/events/{event_collection}"))
+                .header(header::AUTHORIZATION, format!("Bearer {token_unauth}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r_unauth.status(), StatusCode::UNAUTHORIZED);
+
+    let w_unauth = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/v1/events/{event_collection}/ready"))
+                .header(header::AUTHORIZATION, format!("Bearer {token_unauth}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({"ready": true}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(w_unauth.status(), StatusCode::UNAUTHORIZED);
+
+    let r_a_still_cached = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/v1/events/{event_collection}"))
+                .header(header::AUTHORIZATION, format!("Bearer {token_a}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r_a_still_cached.status(), StatusCode::OK);
+    assert_eq!(mock_state.event_hits.load(Ordering::SeqCst), 2);
+
+    // 6. Caller B toggles ready -> invalidates Caller A's cached event view immediately
+    let w_b = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/v1/events/{event_collection}/ready"))
+                .header(header::AUTHORIZATION, format!("Bearer {token_b}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({"ready": true}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(w_b.status(), StatusCode::OK);
+
+    let r_a3 = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/v1/events/{event_collection}"))
+                .header(header::AUTHORIZATION, format!("Bearer {token_a}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r_a3.status(), StatusCode::OK);
+    let b_a3 = body(r_a3).await;
+    assert_eq!(b_a3["data"]["participants"][1]["is_ready"], json!(true));
+    assert_eq!(b_a3["data"]["event"]["allReady"], json!(true));
+    assert_eq!(mock_state.event_hits.load(Ordering::SeqCst), 3);
+
+    // 7. Open Play Constructed event DOES fetch read_event_lent_decks_for_event and caches it
+    let r_open1 = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/v1/events/{event_open}"))
+                .header(header::AUTHORIZATION, format!("Bearer {token_a}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r_open1.status(), StatusCode::OK);
+    let b_open1 = body(r_open1).await;
+    assert_eq!(
+        b_open1["data"]["lentDecks"][0]["deck"]["name"],
+        json!("Loaner")
+    );
+    assert_eq!(mock_state.lent_hits.load(Ordering::SeqCst), 1);
+
+    let r_open2 = app
+        .oneshot(
+            Request::builder()
+                .uri(format!("/v1/events/{event_open}"))
+                .header(header::AUTHORIZATION, format!("Bearer {token_a}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r_open2.status(), StatusCode::OK);
+    assert_eq!(mock_state.lent_hits.load(Ordering::SeqCst), 1);
+
+    server.abort();
+}
