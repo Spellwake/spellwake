@@ -2,12 +2,16 @@ import { globalStyle, style } from "@vanilla-extract/css";
 import { controlTokens as t } from "@spellwake/ui/tokens";
 import * as s from "./cosmetics.css";
 
-// Keep the five tabletop choices and the Effects menu together when space permits.
+// Keep the five tabletop choices and the Effects menu on a single row; let the
+// Effects trigger truncate with an ellipsis before wrapping.
 export const categoryRow = style([
   s.categoryRow,
-  { containerType: "inline-size", gap: "7px" },
+  { containerType: "inline-size", gap: "6px" },
 ]);
-globalStyle(`${categoryRow} ${s.categoryPill}`, {
+globalStyle(`${categoryRow} ${s.categoryPills}`, {
+  gap: "6px",
+});
+globalStyle(`${categoryRow} ${s.categoryPill}, ${categoryRow} ${s.effectsTrigger}`, {
   paddingInline: "10px",
   "@container": {
     "(inline-size < 33rem)": { paddingInline: "8px" },
