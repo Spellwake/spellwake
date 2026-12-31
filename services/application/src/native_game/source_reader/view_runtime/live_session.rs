@@ -25,10 +25,33 @@ use std::{
 const ENTROPY_REFILL_THRESHOLD: usize = 256;
 const RAM_FLUSH_INTERVAL: Duration = Duration::from_secs(120);
 const RAM_FLUSH_IDLE: Duration = Duration::from_secs(45);
+const RAM_FLUSH_RETRY_BACKOFF: Duration = Duration::from_secs(5);
 const RAM_FLUSH_STEP_THRESHOLD: usize = 128;
+const RAM_MAX_PENDING_STEPS_BEFORE_BACKPRESSURE: usize = 256;
+const RAM_BACKPRESSURE_FAILURE_THRESHOLD: u8 = 3;
+const RAM_SHUTDOWN_FLUSH_ATTEMPTS: usize = 3;
 const RAM_EVICT_IDLE: Duration = Duration::from_secs(600);
 const RAM_MAX_BATCH_CHUNK: usize = 128;
 const RAM_MAX_RECEIPTS_PER_GAME: usize = 512;
+
+enum FlushError {
+    /// Transient transport, Storage, timeout, or Postgres overload failure.
+    /// Pending ACK'd steps MUST remain resident in RAM and retry without eviction.
+    Transient(NativeSourceError),
+    /// Postgres authoritatively confirmed this host lost the fence epoch or the
+    /// game is no longer active/available, so further commits on this fence are impossible.
+    OwnershipLost(NativeSourceError),
+}
+
+fn is_ownership_lost_fail(data: &BTreeMap<String, String>) -> bool {
+    data.contains_key("fence") || data.get("game").map(String::as_str) == Some("unavailable")
+}
+
+fn should_apply_backpressure_for(pending_len: usize, flush_failures: u8) -> bool {
+    pending_len > 0
+        && (pending_len >= RAM_MAX_PENDING_STEPS_BEFORE_BACKPRESSURE
+            || flush_failures >= RAM_BACKPRESSURE_FAILURE_THRESHOLD)
+}
 
 fn refusal(field: &str, reason: &str) -> ApiResponse<PlayerCommandAck> {
     ApiResponse::Fail {
@@ -60,6 +83,8 @@ pub(super) struct LiveGameSession {
     last_flushed_paused: Option<BTreeMap<Uuid, bool>>,
     flush_failures: u8,
     last_flush_error_tag: Option<String>,
+    last_flush_attempt_at: Option<Instant>,
+    pending_entropy_refill: Option<(Uuid, NativeHostOwner)>,
     pending: Vec<PendingRamStep>,
     receipts: HashMap<Uuid, (PlayerCommand, ApiResponse<PlayerCommandAck>)>,
     /// Cached views for the current `checkpoint.basis().revision` keyed by `viewer_seat_id`.
@@ -109,6 +134,8 @@ impl LiveGameSession {
             last_flushed_paused: None,
             flush_failures: 0,
             last_flush_error_tag: None,
+            last_flush_attempt_at: None,
+            pending_entropy_refill: None,
             pending: Vec::new(),
             receipts: HashMap::new(),
             views_revision: flushed_revision,
@@ -167,6 +194,14 @@ impl LiveGameSession {
         if self.pending.is_empty() {
             return false;
         }
+        if self.checkpoint.state().outcome().is_some()
+            || self.pending_entropy_refill.is_some()
+            || self.flush_failures > 0
+        {
+            return self
+                .last_flush_attempt_at
+                .is_none_or(|at| at.elapsed() >= RAM_FLUSH_RETRY_BACKOFF);
+        }
         // Deterministic per-game jitter (0..59s) spreads background SQL flushes evenly
         // instead of creating synchronized 60s checkpoint bursts on small Postgres tiers.
         let jitter = Duration::from_secs((self.game_id.as_u128() % 60) as u64);
@@ -175,8 +210,29 @@ impl LiveGameSession {
             || self.last_activity_at.elapsed() >= RAM_FLUSH_IDLE
     }
 
+    fn should_apply_backpressure(&self) -> bool {
+        should_apply_backpressure_for(self.pending.len(), self.flush_failures)
+    }
+
     fn is_evictable(&self) -> bool {
-        self.pending.is_empty() && self.last_activity_at.elapsed() >= RAM_EVICT_IDLE
+        self.pending.is_empty()
+            && self.pending_entropy_refill.is_none()
+            && self.last_activity_at.elapsed() >= RAM_EVICT_IDLE
+    }
+
+    fn record_flush_failure(&mut self, pending_count: usize, err: &NativeSourceError) {
+        self.flush_failures = self.flush_failures.saturating_add(1);
+        self.last_flush_attempt_at = Some(Instant::now());
+        let reason = self
+            .last_flush_error_tag
+            .clone()
+            .unwrap_or_else(|| err.to_string());
+        crate::overload_monitor::record_ram_flush_failure(
+            self.game_id,
+            pending_count,
+            self.flush_failures,
+            &reason,
+        );
     }
 }
 
@@ -254,8 +310,51 @@ impl NativeGameRuntime {
 
     /// Evict any cached RAM live-game session after an out-of-band host commit
     /// (such as an anti-rope timeout) advances the authoritative SQL frontier.
+    /// Refuses to drop a session that still holds un-flushed ACK'd pending moves.
     pub(super) fn evict_live_session(&self, game_id: Uuid) {
-        self.remove_live_session(game_id);
+        if let Ok(mut guard) = self.live_games.lock() {
+            if let Some(existing) = guard.get(&game_id)
+                && let Ok(session) = existing.lock()
+                && !session.pending.is_empty()
+            {
+                tracing::error!(
+                    game_id = %game_id,
+                    pending_steps = session.pending.len(),
+                    "refusing to evict RAM live session with un-flushed pending moves"
+                );
+                return;
+            }
+            guard.remove(&game_id);
+        }
+        self.evict_game_caches(game_id);
+    }
+
+    fn finish_post_flush_action(
+        &self,
+        repository: &NativeSourceRepository,
+        game_id: Uuid,
+        action: Option<FlushReason>,
+    ) {
+        let Some(reason) = action else {
+            return;
+        };
+        match reason {
+            FlushReason::Terminal | FlushReason::OwnershipLost => {
+                self.remove_live_session(game_id);
+            }
+            FlushReason::EntropyLow { viewer, owner } => {
+                if let Err(err) =
+                    self.refill_entropy_best_effort(repository, &owner, viewer, game_id)
+                {
+                    tracing::warn!(
+                        game_id = %game_id,
+                        error = %err,
+                        "best-effort mid-game entropy refill failed after RAM flush"
+                    );
+                }
+                self.remove_live_session(game_id);
+            }
+        }
     }
 
     /// Flush every dirty RAM session that has been idle for at least `min_idle`
@@ -277,6 +376,7 @@ impl NativeGameRuntime {
                 .map(|(id, arc)| (*id, Arc::clone(arc)))
                 .collect()
         };
+        let mut evict_lost = Vec::new();
         for (game_id, session_arc) in candidates {
             let Ok(mut session) = session_arc.lock() else {
                 continue;
@@ -284,13 +384,33 @@ impl NativeGameRuntime {
             if session.pending.is_empty() || session.last_activity_at.elapsed() < min_idle {
                 continue;
             }
-            if let Err(err) = self.flush_locked_session(repository, &mut session) {
-                tracing::warn!(
-                    game_id = %game_id,
-                    error = %err,
-                    "idle RAM live-game flush failed before anti-rope sweep"
-                );
+            let pending_count = session.pending.len();
+            match self.flush_locked_session(repository, &mut session) {
+                Ok(()) => {}
+                Err(FlushError::Transient(err)) => {
+                    session.record_flush_failure(pending_count, &err);
+                    tracing::warn!(
+                        game_id = %game_id,
+                        pending_steps = pending_count,
+                        failures = session.flush_failures,
+                        error = %err,
+                        "idle RAM live-game flush failed before anti-rope sweep; retaining pending moves"
+                    );
+                }
+                Err(FlushError::OwnershipLost(err)) => {
+                    session.record_flush_failure(pending_count, &err);
+                    tracing::warn!(
+                        game_id = %game_id,
+                        pending_steps = pending_count,
+                        error = %err,
+                        "idle RAM live-game flush lost host ownership; evicting stale session"
+                    );
+                    evict_lost.push(game_id);
+                }
             }
+        }
+        for game_id in evict_lost {
+            self.remove_live_session(game_id);
         }
     }
 
@@ -385,49 +505,73 @@ impl NativeGameRuntime {
                 }
             }
         };
-        let Ok(mut session) = session_arc.lock() else {
-            return Ok(None);
+        let mut post_flush = None;
+        let result = {
+            let Ok(mut session) = session_arc.lock() else {
+                return Ok(None);
+            };
+            if session.checkpoint.state().outcome().is_some() {
+                if !session.pending.is_empty() {
+                    let pending_count = session.pending.len();
+                    match self.flush_locked_session(repository, &mut session) {
+                        Ok(()) => {
+                            post_flush = Some(FlushReason::Terminal);
+                            Ok(None)
+                        }
+                        Err(FlushError::OwnershipLost(_)) => {
+                            post_flush = Some(FlushReason::OwnershipLost);
+                            Ok(None)
+                        }
+                        Err(FlushError::Transient(err)) => {
+                            session.record_flush_failure(pending_count, &err);
+                            Err(err)
+                        }
+                    }
+                } else {
+                    Ok(None)
+                }
+            } else {
+                let Some(viewer_seat_id) = session.seat_for_account(account_id, context_id) else {
+                    return Ok(None);
+                };
+                session.last_activity_at = Instant::now();
+                let match_id = session.match_id;
+                let roster = session.roster.clone();
+                let through_event_sequence = session.last_event_sequence.clone();
+                let cached = session
+                    .get_or_build_view(&self.programs, viewer_seat_id)?
+                    .clone();
+                let binding = session
+                    .checkpoint
+                    .binding(viewer_seat_id)
+                    .map_err(|error| NativeSourceError(Failure::Checkpoint(error)))?;
+                let restored = crate::native_game::input_codec::RestoredNativeView::from_cached(
+                    session.checkpoint.state(),
+                    binding,
+                    cached.reference.clone(),
+                    cached,
+                )
+                .map_err(|error| NativeSourceError(Failure::View(error)))?;
+                let mut snapshot = restored.snapshot().clone();
+                self.attach_movements_for_scope(
+                    restored.scope(),
+                    &mut snapshot,
+                    NativeDisclosure::LiveParticipant,
+                    None,
+                    allow_forward_movements,
+                    crate::player_wire::PlayerMovementContinuityMode::SnapshotReset,
+                );
+                Ok(Some(RamLiveView {
+                    match_id,
+                    viewer_seat_id,
+                    roster,
+                    snapshot,
+                    through_event_sequence,
+                }))
+            }
         };
-        if session.checkpoint.state().outcome().is_some() {
-            return Ok(None);
-        }
-        let Some(viewer_seat_id) = session.seat_for_account(account_id, context_id) else {
-            return Ok(None);
-        };
-        session.last_activity_at = Instant::now();
-        let match_id = session.match_id;
-        let roster = session.roster.clone();
-        let through_event_sequence = session.last_event_sequence.clone();
-        let cached = session
-            .get_or_build_view(&self.programs, viewer_seat_id)?
-            .clone();
-        let binding = session
-            .checkpoint
-            .binding(viewer_seat_id)
-            .map_err(|error| NativeSourceError(Failure::Checkpoint(error)))?;
-        let restored = crate::native_game::input_codec::RestoredNativeView::from_cached(
-            session.checkpoint.state(),
-            binding,
-            cached.reference.clone(),
-            cached,
-        )
-        .map_err(|error| NativeSourceError(Failure::View(error)))?;
-        let mut snapshot = restored.snapshot().clone();
-        self.attach_movements_for_scope(
-            restored.scope(),
-            &mut snapshot,
-            NativeDisclosure::LiveParticipant,
-            None,
-            allow_forward_movements,
-            crate::player_wire::PlayerMovementContinuityMode::SnapshotReset,
-        );
-        Ok(Some(RamLiveView {
-            match_id,
-            viewer_seat_id,
-            roster,
-            snapshot,
-            through_event_sequence,
-        }))
+        self.finish_post_flush_action(repository, game_id, post_flush);
+        result
     }
 
     /// Evaluate a read-only view closure directly against the resident RAM session
@@ -461,31 +605,55 @@ impl NativeGameRuntime {
                 }
             }
         };
-        let Ok(mut session) = session_arc.lock() else {
-            return Ok(None);
+        let mut post_flush = None;
+        let result = {
+            let Ok(mut session) = session_arc.lock() else {
+                return Ok(None);
+            };
+            if session.checkpoint.state().outcome().is_some() {
+                if !session.pending.is_empty() {
+                    let pending_count = session.pending.len();
+                    match self.flush_locked_session(repository, &mut session) {
+                        Ok(()) => {
+                            post_flush = Some(FlushReason::Terminal);
+                            Ok(None)
+                        }
+                        Err(FlushError::OwnershipLost(_)) => {
+                            post_flush = Some(FlushReason::OwnershipLost);
+                            Ok(None)
+                        }
+                        Err(FlushError::Transient(err)) => {
+                            session.record_flush_failure(pending_count, &err);
+                            Err(err)
+                        }
+                    }
+                } else {
+                    Ok(None)
+                }
+            } else {
+                let Some(viewer_seat_id) = session.seat_for_account(account_id, context_id) else {
+                    return Ok(None);
+                };
+                session.last_activity_at = Instant::now();
+                let cached = session
+                    .get_or_build_view(&self.programs, viewer_seat_id)?
+                    .clone();
+                let binding = session
+                    .checkpoint
+                    .binding(viewer_seat_id)
+                    .map_err(|error| NativeSourceError(Failure::Checkpoint(error)))?;
+                let view = crate::native_game::input_codec::RestoredNativeView::from_cached(
+                    session.checkpoint.state(),
+                    binding,
+                    cached.reference.clone(),
+                    cached,
+                )
+                .map_err(|error| NativeSourceError(Failure::View(error)))?;
+                Ok(Some(compose(&view)?))
+            }
         };
-        if session.checkpoint.state().outcome().is_some() {
-            return Ok(None);
-        }
-        let Some(viewer_seat_id) = session.seat_for_account(account_id, context_id) else {
-            return Ok(None);
-        };
-        session.last_activity_at = Instant::now();
-        let cached = session
-            .get_or_build_view(&self.programs, viewer_seat_id)?
-            .clone();
-        let binding = session
-            .checkpoint
-            .binding(viewer_seat_id)
-            .map_err(|error| NativeSourceError(Failure::Checkpoint(error)))?;
-        let view = crate::native_game::input_codec::RestoredNativeView::from_cached(
-            session.checkpoint.state(),
-            binding,
-            cached.reference.clone(),
-            cached,
-        )
-        .map_err(|error| NativeSourceError(Failure::View(error)))?;
-        Ok(Some(compose(&view)?))
+        self.finish_post_flush_action(repository, game_id, post_flush);
+        result
     }
 
     /// Check if `game_id` is currently warm in RAM and return its current revision
@@ -516,8 +684,8 @@ impl NativeGameRuntime {
             original.action,
             crate::player_wire::PlayerAction::Developer { .. }
         ) {
-            // Flush any pending RAM moves so developer adjustments see the exact latest cut.
-            let _ = self.flush_live_game(repository, original.basis.game_id);
+            // Flush any pending RAM moves durably before developer adjustments drop RAM state.
+            self.flush_live_game(repository, original.basis.game_id)?;
             self.remove_live_session(original.basis.game_id);
             return Ok(RamCommandOutcome::NotRamEligible);
         }
@@ -530,7 +698,7 @@ impl NativeGameRuntime {
             return Ok(RamCommandOutcome::NotRamEligible);
         };
         let mut flush_reason: Option<FlushReason> = None;
-        let outcome = {
+        let outcome: Result<RamCommandOutcome, NativeSourceError> = (|| {
             let Ok(mut session) = session_arc.lock() else {
                 return Err(invalid());
             };
@@ -538,12 +706,48 @@ impl NativeGameRuntime {
             else {
                 return Ok(RamCommandOutcome::Unavailable);
             };
-            if let Some((prior_cmd, prior_resp)) = session.receipts.get(&original.request_id) {
-                let response = if prior_cmd == original {
-                    prior_resp.clone()
+            if let Some((prior_cmd, prior_resp)) =
+                session.receipts.get(&original.request_id).cloned()
+            {
+                let response = if prior_cmd == *original {
+                    prior_resp
                 } else {
                     refusal("request", "conflict")
                 };
+                // Never return a cached Success ACK for a terminal or entropy-low transition
+                // while its pending flush is still un-committed in Postgres.
+                if matches!(response, ApiResponse::Success { .. })
+                    && !session.pending.is_empty()
+                    && (session.checkpoint.state().outcome().is_some()
+                        || session.pending_entropy_refill.is_some())
+                {
+                    let pending_count = session.pending.len();
+                    match self.flush_locked_session(repository, &mut session) {
+                        Ok(()) => {
+                            let rev = session.checkpoint.basis().revision.get();
+                            if session.checkpoint.state().outcome().is_some() {
+                                flush_reason = Some(FlushReason::Terminal);
+                            } else if let Some((viewer, refill_owner)) =
+                                session.pending_entropy_refill.take()
+                            {
+                                flush_reason = Some(FlushReason::EntropyLow {
+                                    viewer,
+                                    owner: refill_owner,
+                                });
+                            }
+                            self.notify_game(original.basis.game_id, rev);
+                        }
+                        Err(FlushError::Transient(err)) => {
+                            session.record_flush_failure(pending_count, &err);
+                            return Err(err);
+                        }
+                        Err(FlushError::OwnershipLost(err)) => {
+                            session.record_flush_failure(pending_count, &err);
+                            flush_reason = Some(FlushReason::OwnershipLost);
+                            return Err(err);
+                        }
+                    }
+                }
                 let snapshot = if wants_view && matches!(response, ApiResponse::Success { .. }) {
                     session
                         .get_or_build_view(&self.programs, seat_id)
@@ -553,6 +757,30 @@ impl NativeGameRuntime {
                     None
                 };
                 return Ok(RamCommandOutcome::Handled { response, snapshot });
+            }
+            if session.pending_entropy_refill.is_some() || session.should_apply_backpressure() {
+                let pending_count = session.pending.len();
+                match self.flush_locked_session(repository, &mut session) {
+                    Ok(()) => {
+                        if let Some((viewer, refill_owner)) = session.pending_entropy_refill.take()
+                        {
+                            flush_reason = Some(FlushReason::EntropyLow {
+                                viewer,
+                                owner: refill_owner,
+                            });
+                            return Ok(RamCommandOutcome::NotRamEligible);
+                        }
+                    }
+                    Err(FlushError::Transient(err)) => {
+                        session.record_flush_failure(pending_count, &err);
+                        return Err(err);
+                    }
+                    Err(FlushError::OwnershipLost(err)) => {
+                        session.record_flush_failure(pending_count, &err);
+                        flush_reason = Some(FlushReason::OwnershipLost);
+                        return Err(err);
+                    }
+                }
             }
             let current = session.checkpoint.basis().clone();
             if original.basis.game_id != current.game_id
@@ -712,47 +940,40 @@ impl NativeGameRuntime {
                 .entropy()
                 .is_some_and(|tape| tape.remaining() < ENTROPY_REFILL_THRESHOLD)
             {
+                session.pending_entropy_refill = Some((seat_id, owner.clone()));
                 flush_reason = Some(FlushReason::EntropyLow {
                     viewer: seat_id,
                     owner: owner.clone(),
                 });
             }
 
-            if let Some(reason) = flush_reason.as_ref() {
-                self.flush_locked_session(repository, &mut session)?;
-                if matches!(reason, FlushReason::Terminal) {
-                    // Evict after releasing lock below.
+            if flush_reason.is_some() {
+                let pending_count = session.pending.len();
+                match self.flush_locked_session(repository, &mut session) {
+                    Ok(()) => {
+                        session.pending_entropy_refill = None;
+                    }
+                    Err(FlushError::Transient(err)) => {
+                        // Keep pending moves and receipt intact so idempotent retry or the
+                        // background sweeper commits cleanly once Postgres/Storage recovers.
+                        session.record_flush_failure(pending_count, &err);
+                        flush_reason = None;
+                        return Err(err);
+                    }
+                    Err(FlushError::OwnershipLost(err)) => {
+                        session.record_flush_failure(pending_count, &err);
+                        flush_reason = Some(FlushReason::OwnershipLost);
+                        return Err(err);
+                    }
                 }
             }
 
             self.notify_game(original.basis.game_id, next_rev);
-            RamCommandOutcome::Handled { response, snapshot }
-        };
+            Ok(RamCommandOutcome::Handled { response, snapshot })
+        })();
 
-        if let Some(reason) = flush_reason {
-            match reason {
-                FlushReason::Terminal => {
-                    self.remove_live_session(original.basis.game_id);
-                }
-                FlushReason::EntropyLow { viewer, owner } => {
-                    if let Err(err) = self.refill_entropy_best_effort(
-                        repository,
-                        &owner,
-                        viewer,
-                        original.basis.game_id,
-                    ) {
-                        tracing::warn!(
-                            game_id = %original.basis.game_id,
-                            error = %err,
-                            "best-effort mid-game entropy refill failed after RAM flush"
-                        );
-                    }
-                    // Reload clean base including the entropy revision on next access.
-                    self.remove_live_session(original.basis.game_id);
-                }
-            }
-        }
-        Ok(outcome)
+        self.finish_post_flush_action(repository, original.basis.game_id, flush_reason);
+        outcome
     }
 
     /// Execute a human mana-and-cast batch (0..=32 mana activations + 1 cast/activation)
@@ -783,7 +1004,7 @@ impl NativeGameRuntime {
             return Ok(RamCommandOutcome::NotRamEligible);
         };
         let mut flush_reason: Option<FlushReason> = None;
-        let outcome = {
+        let outcome: Result<RamCommandOutcome, NativeSourceError> = (|| {
             let Ok(mut session) = session_arc.lock() else {
                 return Err(invalid());
             };
@@ -792,13 +1013,46 @@ impl NativeGameRuntime {
             };
             // Check if the batch was already accepted/rejected in RAM (retry idempotency).
             if let Some(last) = originals.last()
-                && let Some((prior_cmd, prior_resp)) = session.receipts.get(&last.request_id)
+                && let Some((prior_cmd, prior_resp)) =
+                    session.receipts.get(&last.request_id).cloned()
             {
                 let response = if prior_cmd.action == last.action {
-                    prior_resp.clone()
+                    prior_resp
                 } else {
                     refusal("request", "conflict")
                 };
+                if matches!(response, ApiResponse::Success { .. })
+                    && !session.pending.is_empty()
+                    && (session.checkpoint.state().outcome().is_some()
+                        || session.pending_entropy_refill.is_some())
+                {
+                    let pending_count = session.pending.len();
+                    match self.flush_locked_session(repository, &mut session) {
+                        Ok(()) => {
+                            let rev = session.checkpoint.basis().revision.get();
+                            if session.checkpoint.state().outcome().is_some() {
+                                flush_reason = Some(FlushReason::Terminal);
+                            } else if let Some((viewer, refill_owner)) =
+                                session.pending_entropy_refill.take()
+                            {
+                                flush_reason = Some(FlushReason::EntropyLow {
+                                    viewer,
+                                    owner: refill_owner,
+                                });
+                            }
+                            self.notify_game(first.basis.game_id, rev);
+                        }
+                        Err(FlushError::Transient(err)) => {
+                            session.record_flush_failure(pending_count, &err);
+                            return Err(err);
+                        }
+                        Err(FlushError::OwnershipLost(err)) => {
+                            session.record_flush_failure(pending_count, &err);
+                            flush_reason = Some(FlushReason::OwnershipLost);
+                            return Err(err);
+                        }
+                    }
+                }
                 let snapshot = if wants_view && matches!(response, ApiResponse::Success { .. }) {
                     session
                         .get_or_build_view(&self.programs, seat_id)
@@ -808,6 +1062,30 @@ impl NativeGameRuntime {
                     None
                 };
                 return Ok(RamCommandOutcome::Handled { response, snapshot });
+            }
+            if session.pending_entropy_refill.is_some() || session.should_apply_backpressure() {
+                let pending_count = session.pending.len();
+                match self.flush_locked_session(repository, &mut session) {
+                    Ok(()) => {
+                        if let Some((viewer, refill_owner)) = session.pending_entropy_refill.take()
+                        {
+                            flush_reason = Some(FlushReason::EntropyLow {
+                                viewer,
+                                owner: refill_owner,
+                            });
+                            return Ok(RamCommandOutcome::NotRamEligible);
+                        }
+                    }
+                    Err(FlushError::Transient(err)) => {
+                        session.record_flush_failure(pending_count, &err);
+                        return Err(err);
+                    }
+                    Err(FlushError::OwnershipLost(err)) => {
+                        session.record_flush_failure(pending_count, &err);
+                        flush_reason = Some(FlushReason::OwnershipLost);
+                        return Err(err);
+                    }
+                }
             }
             let current = session.checkpoint.basis().clone();
             if first.basis.epoch != current.epoch || first.basis.revision > current.revision {
@@ -955,46 +1233,42 @@ impl NativeGameRuntime {
             if is_terminal {
                 flush_reason = Some(FlushReason::Terminal);
             } else if low_entropy {
+                session.pending_entropy_refill = Some((seat_id, owner.clone()));
                 flush_reason = Some(FlushReason::EntropyLow {
                     viewer: seat_id,
                     owner: owner.clone(),
                 });
             }
             if flush_reason.is_some() {
-                self.flush_locked_session(repository, &mut session)?;
+                let pending_count = session.pending.len();
+                match self.flush_locked_session(repository, &mut session) {
+                    Ok(()) => {
+                        session.pending_entropy_refill = None;
+                    }
+                    Err(FlushError::Transient(err)) => {
+                        session.record_flush_failure(pending_count, &err);
+                        flush_reason = None;
+                        return Err(err);
+                    }
+                    Err(FlushError::OwnershipLost(err)) => {
+                        session.record_flush_failure(pending_count, &err);
+                        flush_reason = Some(FlushReason::OwnershipLost);
+                        return Err(err);
+                    }
+                }
             }
 
             self.notify_game(first.basis.game_id, final_rev);
-            RamCommandOutcome::Handled { response, snapshot }
-        };
+            Ok(RamCommandOutcome::Handled { response, snapshot })
+        })();
 
-        if let Some(reason) = flush_reason {
-            match reason {
-                FlushReason::Terminal => {
-                    self.remove_live_session(first.basis.game_id);
-                }
-                FlushReason::EntropyLow { viewer, owner } => {
-                    if let Err(err) = self.refill_entropy_best_effort(
-                        repository,
-                        &owner,
-                        viewer,
-                        first.basis.game_id,
-                    ) {
-                        tracing::warn!(
-                            game_id = %first.basis.game_id,
-                            error = %err,
-                            "best-effort mid-game entropy refill failed after RAM cast-batch flush"
-                        );
-                    }
-                    self.remove_live_session(first.basis.game_id);
-                }
-            }
-        }
-        Ok(outcome)
+        self.finish_post_flush_action(repository, first.basis.game_id, flush_reason);
+        outcome
     }
 
     /// Flush all pending transitions for one game durably to Storage and Postgres.
     /// Safe to call even if the game is not in RAM or already clean.
+    /// Never evicts un-flushed ACK'd moves on transient failures.
     pub(crate) fn flush_live_game(
         &self,
         repository: &NativeSourceRepository,
@@ -1003,32 +1277,54 @@ impl NativeGameRuntime {
         let Some(session_arc) = self.get_live_session(game_id) else {
             return Ok(());
         };
-        let mut evict = false;
+        let mut post_flush = None;
         let res = {
             let Ok(mut session) = session_arc.lock() else {
                 return Ok(());
             };
+            let pending_count = session.pending.len();
             match self.flush_locked_session(repository, &mut session) {
                 Ok(()) => {
-                    if session.checkpoint.state().outcome().is_some() {
-                        evict = true;
+                    if let Some((viewer, owner)) = session.pending_entropy_refill.take() {
+                        post_flush = Some(FlushReason::EntropyLow { viewer, owner });
+                    } else if session.checkpoint.state().outcome().is_some()
+                        && session.pending.is_empty()
+                    {
+                        post_flush = Some(FlushReason::Terminal);
                     }
                     Ok(())
                 }
-                Err(err) => {
-                    evict = true;
+                Err(FlushError::Transient(err)) => {
+                    session.record_flush_failure(pending_count, &err);
+                    tracing::warn!(
+                        game_id = %game_id,
+                        pending_steps = pending_count,
+                        failures = session.flush_failures,
+                        error = %err,
+                        "on-demand RAM live-game flush failed transiently; preserving pending moves"
+                    );
+                    Err(err)
+                }
+                Err(FlushError::OwnershipLost(err)) => {
+                    session.record_flush_failure(pending_count, &err);
+                    tracing::warn!(
+                        game_id = %game_id,
+                        pending_steps = pending_count,
+                        error = %err,
+                        "on-demand RAM live-game flush lost host ownership; evicting stale session"
+                    );
+                    post_flush = Some(FlushReason::OwnershipLost);
                     Err(err)
                 }
             }
         };
-        if evict {
-            self.remove_live_session(game_id);
-        }
+        self.finish_post_flush_action(repository, game_id, post_flush);
         res
     }
 
     /// Periodic background sweep: flush dirty sessions that exceeded age/step/idle
     /// thresholds and evict clean sessions idle for >10 minutes.
+    /// Never evicts a session with un-flushed ACK'd moves on transient failures.
     pub(crate) fn flush_due_live_games(&self, repository: &NativeSourceRepository) {
         if !self.ram_mode {
             return;
@@ -1043,12 +1339,14 @@ impl NativeGameRuntime {
                 .collect()
         };
         let to_evict: Mutex<Vec<Uuid>> = Mutex::new(Vec::new());
+        let to_refill: Mutex<Vec<(Uuid, Uuid, NativeHostOwner)>> = Mutex::new(Vec::new());
         // Bound background SQL batch flush concurrency to 2 per VM so checkpoints never
         // starve foreground interactive RPCs on small Postgres tiers.
         let worker_count = candidates.len().clamp(1, 2);
         let chunk_size = candidates.len().div_ceil(worker_count).max(1);
         std::thread::scope(|scope| {
             let evict_ref = &to_evict;
+            let refill_ref = &to_refill;
             for chunk in candidates.chunks(chunk_size) {
                 scope.spawn(move || {
                     for (game_id, session_arc) in chunk {
@@ -1065,40 +1363,69 @@ impl NativeGameRuntime {
                             continue;
                         }
                         let pending_count = session.pending.len();
-                        if let Err(err) = self.flush_locked_session(repository, &mut session) {
-                            session.flush_failures = session.flush_failures.saturating_add(1);
-                            let reason = session
-                                .last_flush_error_tag
-                                .clone()
-                                .unwrap_or_else(|| err.to_string());
-                            crate::overload_monitor::record_ram_flush_failure(
-                                *game_id,
-                                pending_count,
-                                session.flush_failures,
-                                &reason,
-                            );
-                            tracing::warn!(
-                                game_id = %game_id,
-                                pending_steps = pending_count,
-                                failures = session.flush_failures,
-                                rpc_error = %reason,
-                                error = %err,
-                                "background RAM live-game flush failed"
-                            );
-                            if session.flush_failures >= 3
-                                && let Ok(mut list) = evict_ref.lock()
-                            {
-                                list.push(*game_id);
+                        match self.flush_locked_session(repository, &mut session) {
+                            Ok(()) => {
+                                if let Some((viewer, owner)) = session.pending_entropy_refill.take()
+                                    && let Ok(mut list) = refill_ref.lock()
+                                {
+                                    list.push((*game_id, viewer, owner));
+                                } else if session.checkpoint.state().outcome().is_some()
+                                    && session.pending.is_empty()
+                                {
+                                    self.notify_game(
+                                        *game_id,
+                                        session.checkpoint.basis().revision.get(),
+                                    );
+                                    if let Ok(mut list) = evict_ref.lock() {
+                                        list.push(*game_id);
+                                    }
+                                }
                             }
-                        } else if session.checkpoint.state().outcome().is_some()
-                            && let Ok(mut list) = evict_ref.lock()
-                        {
-                            list.push(*game_id);
+                            Err(FlushError::Transient(err)) => {
+                                session.record_flush_failure(pending_count, &err);
+                                let reason = session
+                                    .last_flush_error_tag
+                                    .clone()
+                                    .unwrap_or_else(|| err.to_string());
+                                tracing::warn!(
+                                    game_id = %game_id,
+                                    pending_steps = pending_count,
+                                    failures = session.flush_failures,
+                                    rpc_error = %reason,
+                                    error = %err,
+                                    "background RAM live-game flush failed transiently; retaining pending moves for retry"
+                                );
+                            }
+                            Err(FlushError::OwnershipLost(err)) => {
+                                session.record_flush_failure(pending_count, &err);
+                                let reason = session
+                                    .last_flush_error_tag
+                                    .clone()
+                                    .unwrap_or_else(|| err.to_string());
+                                tracing::error!(
+                                    game_id = %game_id,
+                                    pending_steps = pending_count,
+                                    rpc_error = %reason,
+                                    error = %err,
+                                    "background RAM live-game flush lost host ownership; evicting stale session"
+                                );
+                                if let Ok(mut list) = evict_ref.lock() {
+                                    list.push(*game_id);
+                                }
+                            }
                         }
                     }
                 });
             }
         });
+        let refill_list = to_refill.into_inner().unwrap_or_default();
+        for (game_id, viewer, owner) in refill_list {
+            self.finish_post_flush_action(
+                repository,
+                game_id,
+                Some(FlushReason::EntropyLow { viewer, owner }),
+            );
+        }
         let evict_list = to_evict.into_inner().unwrap_or_default();
         if !evict_list.is_empty() {
             if let Ok(mut guard) = self.live_games.lock() {
@@ -1113,12 +1440,12 @@ impl NativeGameRuntime {
     }
 
     /// Graceful `SIGTERM` drain: flush every dirty RAM live-game session concurrently
-    /// before process exit so Fly deploys never lose active match progress.
+    /// with bounded retries before process exit so Fly deploys never lose active match progress.
     pub(crate) fn flush_all_live_games(&self, repository: &NativeSourceRepository) -> usize {
         if !self.ram_mode {
             return 0;
         }
-        let sessions: Vec<(Uuid, Arc<Mutex<LiveGameSession>>)> = {
+        let mut remaining: Vec<(Uuid, Arc<Mutex<LiveGameSession>>)> = {
             let Ok(guard) = self.live_games.lock() else {
                 return 0;
             };
@@ -1127,40 +1454,84 @@ impl NativeGameRuntime {
                 .map(|(id, arc)| (*id, Arc::clone(arc)))
                 .collect()
         };
-        if sessions.is_empty() {
+        if remaining.is_empty() {
             return 0;
         }
         let flushed = std::sync::atomic::AtomicUsize::new(0);
-        // Cap shutdown flush workers at 8 so draining many dirty RAM games does not
-        // exhaust PostgREST's connection pool on small Postgres instances.
-        let chunk_size = sessions.len().div_ceil(8).max(1);
-        std::thread::scope(|scope| {
-            for chunk in sessions.chunks(chunk_size) {
-                let flushed_ref = &flushed;
-                scope.spawn(move || {
-                    for (game_id, session_arc) in chunk {
-                        let Ok(mut session) = session_arc.lock() else {
-                            continue;
-                        };
-                        if session.pending.is_empty() {
-                            continue;
-                        }
-                        match self.flush_locked_session(repository, &mut session) {
-                            Ok(()) => {
-                                flushed_ref.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        for attempt in 1..=RAM_SHUTDOWN_FLUSH_ATTEMPTS {
+            let retry_next: Mutex<Vec<(Uuid, Arc<Mutex<LiveGameSession>>)>> =
+                Mutex::new(Vec::new());
+            // Cap shutdown flush workers at 8 so draining many dirty RAM games does not
+            // exhaust PostgREST's connection pool on small Postgres instances.
+            let chunk_size = remaining.len().div_ceil(8).max(1);
+            std::thread::scope(|scope| {
+                for chunk in remaining.chunks(chunk_size) {
+                    let flushed_ref = &flushed;
+                    let retry_ref = &retry_next;
+                    scope.spawn(move || {
+                        for (game_id, session_arc) in chunk {
+                            let Ok(mut session) = session_arc.lock() else {
+                                continue;
+                            };
+                            if session.pending.is_empty() {
+                                continue;
                             }
-                            Err(err) => {
-                                tracing::warn!(
-                                    game_id = %game_id,
-                                    error = %err,
-                                    "shutdown RAM live-game flush failed"
-                                );
+                            let pending_count = session.pending.len();
+                            match self.flush_locked_session(repository, &mut session) {
+                                Ok(()) => {
+                                    flushed_ref.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                                }
+                                Err(FlushError::Transient(err)) => {
+                                    session.record_flush_failure(pending_count, &err);
+                                    tracing::warn!(
+                                        game_id = %game_id,
+                                        attempt,
+                                        pending_steps = pending_count,
+                                        error = %err,
+                                        "shutdown RAM live-game flush failed transiently"
+                                    );
+                                    if let Ok(mut list) = retry_ref.lock() {
+                                        list.push((*game_id, Arc::clone(session_arc)));
+                                    }
+                                }
+                                Err(FlushError::OwnershipLost(err)) => {
+                                    session.record_flush_failure(pending_count, &err);
+                                    tracing::warn!(
+                                        game_id = %game_id,
+                                        attempt,
+                                        pending_steps = pending_count,
+                                        error = %err,
+                                        "shutdown RAM live-game flush lost host ownership"
+                                    );
+                                }
                             }
                         }
-                    }
-                });
+                    });
+                }
+            });
+            remaining = retry_next.into_inner().unwrap_or_default();
+            if remaining.is_empty() {
+                break;
             }
-        });
+            if attempt < RAM_SHUTDOWN_FLUSH_ATTEMPTS {
+                std::thread::sleep(Duration::from_millis(
+                    400 * u64::try_from(attempt).unwrap_or(1),
+                ));
+            }
+        }
+        if !remaining.is_empty() {
+            for (game_id, session_arc) in &remaining {
+                let pending_steps = session_arc
+                    .lock()
+                    .map(|session| session.pending.len())
+                    .unwrap_or(0);
+                tracing::error!(
+                    game_id = %game_id,
+                    pending_steps,
+                    "shutdown RAM live-game flush exhausted retries with un-flushed moves"
+                );
+            }
+        }
         if let Ok(mut guard) = self.live_games.lock() {
             guard.clear();
         }
@@ -1171,10 +1542,11 @@ impl NativeGameRuntime {
         &self,
         repository: &NativeSourceRepository,
         session: &mut LiveGameSession,
-    ) -> Result<(), NativeSourceError> {
+    ) -> Result<(), FlushError> {
         if session.pending.is_empty() {
             return Ok(());
         }
+        session.last_flush_attempt_at = Some(Instant::now());
         let (op_owner, fence, _, _, _) = session.recovered_base.source().operational_basis();
         let op_owner = op_owner.to_owned();
         let fence = fence.clone();
@@ -1200,14 +1572,18 @@ impl NativeGameRuntime {
                 session.last_flushed_paused.clone();
 
             for step in batch_slice {
-                let event_proof = step
-                    .next_checkpoint
-                    .prepare_activity_event()
-                    .map_err(|error| NativeSourceError(Failure::Checkpoint(error)))?;
-                let results_proof = step
-                    .next_checkpoint
-                    .prepare_activity_results()
-                    .map_err(|error| NativeSourceError(Failure::Checkpoint(error)))?;
+                let event_proof =
+                    step.next_checkpoint
+                        .prepare_activity_event()
+                        .map_err(|error| {
+                            FlushError::Transient(NativeSourceError(Failure::Checkpoint(error)))
+                        })?;
+                let results_proof =
+                    step.next_checkpoint
+                        .prepare_activity_results()
+                        .map_err(|error| {
+                            FlushError::Transient(NativeSourceError(Failure::Checkpoint(error)))
+                        })?;
                 uploads.push((
                     step.original.basis.game_id,
                     step.original.basis.context_id,
@@ -1233,17 +1609,18 @@ impl NativeGameRuntime {
                     results_proof.original_bytes().to_vec(),
                 ));
 
-                let (candidate, next_paused) =
-                    session.recovered_base.prepare_activity_candidate_between(
+                let (candidate, next_paused) = session
+                    .recovered_base
+                    .prepare_activity_candidate_between(
                         &step.prior_checkpoint,
                         &step.next_checkpoint,
                         prior_paused.as_ref(),
-                    )?;
+                    )
+                    .map_err(FlushError::Transient)?;
                 let raw_candidate: &serde_json::value::RawValue =
                     serde_json::from_str(candidate.original_json()).map_err(|error| {
-                        NativeSourceError(Failure::Backend(BackendError::caused(
-                            "candidate",
-                            error,
+                        FlushError::Transient(NativeSourceError(Failure::Backend(
+                            BackendError::caused("candidate", error),
                         )))
                     })?;
                 let prepared = json!({
@@ -1293,7 +1670,7 @@ impl NativeGameRuntime {
             if let Ok(mut slot) = upload_error.lock()
                 && let Some(err) = slot.take()
             {
-                return Err(err);
+                return Err(FlushError::Transient(err));
             }
 
             let response: ObjectResponse<RamBatchAck> = match repository.backend.rpc_diagnostic(
@@ -1316,9 +1693,9 @@ impl NativeGameRuntime {
                         "commit_native_ram_batch RPC failed"
                     );
                     session.last_flush_error_tag = Some(safe_tag);
-                    return Err(NativeSourceError(Failure::Backend(
+                    return Err(FlushError::Transient(NativeSourceError(Failure::Backend(
                         crate::backend::BackendError::Request,
-                    )));
+                    ))));
                 }
             };
 
@@ -1345,20 +1722,31 @@ impl NativeGameRuntime {
                     session.last_flushed_paused = prior_paused;
                     session.flush_failures = 0;
                     session.last_flush_error_tag = None;
+                    session.last_flush_attempt_at = None;
                     session.last_flushed_at = Instant::now();
                     let _ = (data.accepted_revision, data.committed_steps);
                 }
                 ApiResponse::Fail { data } => {
-                    let tag = format!("rpc_fail_{}", data.len());
+                    let ownership_lost = is_ownership_lost_fail(&data);
+                    let tag = if ownership_lost {
+                        "rpc_fail_ownership_lost".to_owned()
+                    } else {
+                        format!("rpc_fail_{}", data.len())
+                    };
                     tracing::warn!(
                         game_id = %session.game_id,
                         flushed_revision = session.flushed_revision,
                         batch_steps = take,
+                        ownership_lost,
                         fail_data = ?data,
                         "commit_native_ram_batch rejected batch with Fail response"
                     );
                     session.last_flush_error_tag = Some(tag);
-                    return Err(invalid());
+                    return Err(if ownership_lost {
+                        FlushError::OwnershipLost(invalid())
+                    } else {
+                        FlushError::Transient(invalid())
+                    });
                 }
                 ApiResponse::Error { message, code } => {
                     let tag = format!("rpc_err_{code}");
@@ -1371,7 +1759,7 @@ impl NativeGameRuntime {
                         "commit_native_ram_batch rejected batch with Error response"
                     );
                     session.last_flush_error_tag = Some(tag);
-                    return Err(invalid());
+                    return Err(FlushError::Transient(invalid()));
                 }
                 ApiResponse::Success { data } => {
                     tracing::warn!(
@@ -1380,7 +1768,7 @@ impl NativeGameRuntime {
                         "commit_native_ram_batch returned mismatched game_id"
                     );
                     session.last_flush_error_tag = Some("rpc_game_id_mismatch".to_owned());
-                    return Err(invalid());
+                    return Err(FlushError::Transient(invalid()));
                 }
             }
         }
@@ -1390,6 +1778,7 @@ impl NativeGameRuntime {
 
 enum FlushReason {
     Terminal,
+    OwnershipLost,
     EntropyLow {
         viewer: Uuid,
         owner: NativeHostOwner,
@@ -1426,5 +1815,33 @@ mod tests {
         assert_ne!(c0.cursor().token.as_str(), c1.cursor().token.as_str());
         assert!(c1.cursor().validate_progress_from(&c0.cursor()).is_ok());
         assert!(c0.cursor().validate_progress_from(&c1.cursor()).is_err());
+    }
+
+    #[test]
+    fn ownership_lost_classification_is_strictly_scoped() {
+        let fence_fail = BTreeMap::from([("fence".to_owned(), "stale or unavailable".to_owned())]);
+        let game_gone = BTreeMap::from([("game".to_owned(), "unavailable".to_owned())]);
+        let transient_batch = BTreeMap::from([("batch".to_owned(), "rejected".to_owned())]);
+        let conflict = BTreeMap::from([("request".to_owned(), "conflict".to_owned())]);
+
+        assert!(is_ownership_lost_fail(&fence_fail));
+        assert!(is_ownership_lost_fail(&game_gone));
+        assert!(!is_ownership_lost_fail(&transient_batch));
+        assert!(!is_ownership_lost_fail(&conflict));
+    }
+
+    #[test]
+    fn backpressure_and_retry_thresholds_protect_unflushed_batches() {
+        const {
+            assert!(RAM_BACKPRESSURE_FAILURE_THRESHOLD == 3);
+            assert!(RAM_MAX_PENDING_STEPS_BEFORE_BACKPRESSURE == 256);
+            assert!(RAM_SHUTDOWN_FLUSH_ATTEMPTS >= 3);
+        }
+        assert!(RAM_FLUSH_RETRY_BACKOFF < RAM_FLUSH_IDLE);
+        assert!(!should_apply_backpressure_for(0, 10));
+        assert!(!should_apply_backpressure_for(1, 0));
+        assert!(!should_apply_backpressure_for(255, 2));
+        assert!(should_apply_backpressure_for(1, 3));
+        assert!(should_apply_backpressure_for(256, 0));
     }
 }
