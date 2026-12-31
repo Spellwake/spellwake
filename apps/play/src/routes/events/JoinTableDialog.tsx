@@ -1,5 +1,6 @@
-import { useFormatName } from "../pools/pool-data";
+import { useEligibleDecks, useFormatName } from "../pools/pool-data";
 import { useEffect, useMemo, useState, type ReactElement } from "react";
+import { useAtomValue } from "jotai";
 import {
   classifyMtgjsonProductLine,
   resolveSealedModelKind,
@@ -11,7 +12,9 @@ import {
   QuantityStepper,
 } from "@spellwake/ui";
 import { ArrowRight, X } from "@spellwake/ui/icons";
+import { deckIssuesCacheAtom } from "../../atoms/deck-shelf";
 import { SetBadge } from "../../components/SetBadge";
+import { useDeckLibrary } from "../../data/account";
 import { COIN_ICON_SRC } from "../../lib/coin-asset";
 import { SealedProductStill } from "../packs/SealedProductStill";
 import type { LimitedPackOption } from "./HostTableDialog";
@@ -200,7 +203,96 @@ export function JoinTableDialog({
     typeof coinBalance === "number" &&
     netCoinsDue > 0 &&
     coinBalance < netCoinsDue;
-  const canConfirm = !insufficientCoins && !isFull;
+
+  // Collection Constructed tables require owning at least one eligible deck for
+  // the format before joining (Open Play stays unblocked so hosts can lend decks).
+  // Deck selection itself remains in the lobby.
+  const needsDeckEligibility = Boolean(
+    table && table.playMode === "collection" && isConstructed,
+  );
+  const deckLibrary = useDeckLibrary(needsDeckEligibility);
+  const deckIssuesCache = useAtomValue(deckIssuesCacheAtom);
+  const {
+    fetchNextPage,
+    hasNextPage,
+    isFetching: isFetchingDecks,
+    isFetchNextPageError,
+  } = deckLibrary;
+  useEffect(() => {
+    if (
+      needsDeckEligibility &&
+      hasNextPage &&
+      !isFetchingDecks &&
+      !isFetchNextPageError
+    ) {
+      void fetchNextPage();
+    }
+  }, [
+    needsDeckEligibility,
+    hasNextPage,
+    isFetchingDecks,
+    isFetchNextPageError,
+    fetchNextPage,
+  ]);
+
+  const candidateDecks = useMemo(() => {
+    if (!needsDeckEligibility || !table) return [];
+    const pages = deckLibrary.data?.pages ?? [];
+    const targetFormatName = (displayFormat ?? formatName)?.trim().toLowerCase();
+    return pages.flatMap((page) =>
+      page.items.flatMap((deck) => {
+        if (deck.mode !== "collection" || !deck.currentRevisionId) return [];
+        const matchesFormat = table.cardPoolId
+          ? !table.formatId || deck.format.id === table.formatId
+          : table.formatId
+            ? deck.format.id === table.formatId
+            : targetFormatName
+              ? deck.format.name.trim().toLowerCase() === targetFormatName
+              : true;
+        if (!matchesFormat) return [];
+        const cached = deckIssuesCache[deck.id];
+        const hasIssues =
+          cached?.revisionId === deck.currentRevisionId &&
+          cached?.formatId === deck.format.id &&
+          cached.issues.length > 0;
+        if (hasIssues) return [];
+        return [{ id: deck.id, revisionId: deck.currentRevisionId }];
+      }),
+    );
+  }, [
+    needsDeckEligibility,
+    table,
+    deckLibrary.data?.pages,
+    displayFormat,
+    formatName,
+    deckIssuesCache,
+  ]);
+
+  const poolEligibility = useEligibleDecks(
+    needsDeckEligibility && candidateDecks.length > 0
+      ? table?.cardPoolId
+      : null,
+    candidateDecks,
+  );
+  const hasEligibleDeck =
+    !needsDeckEligibility || poolEligibility.decks.length > 0;
+  const checkingDeck = Boolean(
+    needsDeckEligibility &&
+      !deckLibrary.isError &&
+      !poolEligibility.error &&
+      (deckLibrary.isPending ||
+        poolEligibility.pending ||
+        (hasNextPage && !hasEligibleDeck)),
+  );
+  const missingEligibleDeck = Boolean(
+    needsDeckEligibility &&
+      !checkingDeck &&
+      !deckLibrary.isError &&
+      !poolEligibility.error &&
+      !hasEligibleDeck,
+  );
+  const canConfirm =
+    !insufficientCoins && !isFull && !checkingDeck && !missingEligibleDeck;
 
   const ownership =
     table && !isConstructed
@@ -350,6 +442,13 @@ export function JoinTableDialog({
                 )}
               </>
             )}
+            {missingEligibleDeck && (
+              <span className={s.dueError}>
+                {displayFormat
+                  ? `No eligible ${displayFormat} deck`
+                  : "No eligible deck"}
+              </span>
+            )}
           </div>
           <div className={s.footerActions}>
             <ActionButton
@@ -371,9 +470,11 @@ export function JoinTableDialog({
               <span>
                 {isFull
                   ? "Table full"
-                  : netCoinsDue > 0
-                    ? "Pay & Join"
-                    : "Join table"}
+                  : checkingDeck
+                    ? "Checking decks…"
+                    : netCoinsDue > 0
+                      ? "Pay & Join"
+                      : "Join table"}
               </span>
               {canConfirm && <ArrowRight size={15} aria-hidden="true" />}
             </ActionButton>

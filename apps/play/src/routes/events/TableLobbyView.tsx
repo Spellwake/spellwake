@@ -28,7 +28,6 @@ import {
   Users,
   Scroll,
   MessageSquare,
-  Search,
   Lock,
   X,
   UserPlus,
@@ -353,10 +352,8 @@ export function TableLobbyView({
     isHost && table.allowAiBots && !isSystemFlight && table.state === "lobby";
   const advanced = canUseAdvanced(quota);
   const basicAvailable = canUseBasic(quota);
-  const [tool, setTool] = useState<"chat" | "rules" | "search" | "pack" | null>(
-    null,
-  );
-  const sideTab = blind && (tool === "chat" || tool === "search") ? null : tool;
+  const [tool, setTool] = useState<"chat" | "rules" | "pack" | null>(null);
+  const sideTab = blind && tool === "chat" ? null : tool;
   const [unreadChat, setUnread] = useState(false);
   const previousMessages = useRef(messages);
   const lastTrigger = useRef<HTMLElement | null>(null);
@@ -619,24 +616,44 @@ export function TableLobbyView({
 
   const selectedDeckRevId = selfParticipant?.deckRevisionId ?? "";
 
-  // Only the explicit Play action on a shelf deck supplies a preference.
-  const initialDeck = preferredDeckId
+  // Prefer an explicit deck passed from the shelf Play action; otherwise
+  // auto-select the first eligible issue-free deck when entering a lobby.
+  const preferredDeck = preferredDeckId
     ? eligibleDecks.find((d) => d.id === preferredDeckId && !d.hasIssues)
     : undefined;
-  const autoPickedDeckRef = useRef(false);
+  const fallbackDeck =
+    !preferredDeckId || !findingDeck
+      ? eligibleDecks.find((d) => !d.hasIssues)
+      : undefined;
+  const initialDeck = preferredDeck ?? fallbackDeck;
+  const autoPickedTableRef = useRef<string | null>(null);
   useEffect(() => {
+    if (!selfParticipant) return;
+    if (selfParticipant.deckRevisionId) {
+      autoPickedTableRef.current = table.id;
+      return;
+    }
     if (
       !locked &&
-      !autoPickedDeckRef.current &&
+      autoPickedTableRef.current !== table.id &&
       isConstructed &&
-      selfParticipant &&
-      !selfParticipant.deckRevisionId &&
+      !eligibility.pending &&
+      !eligibility.error &&
       initialDeck
     ) {
-      autoPickedDeckRef.current = true;
+      autoPickedTableRef.current = table.id;
       onSelectDeck(initialDeck.revisionId);
     }
-  }, [initialDeck, isConstructed, locked, onSelectDeck, selfParticipant]);
+  }, [
+    eligibility.error,
+    eligibility.pending,
+    initialDeck,
+    isConstructed,
+    locked,
+    onSelectDeck,
+    selfParticipant,
+    table.id,
+  ]);
 
   const { lentIdsByParticipant, loanNames } = useMemo(() => {
     const ids = new Map<string, string[]>();
@@ -674,7 +691,7 @@ export function TableLobbyView({
   const autoDeck =
     !selectedDeckRevId &&
     selfParticipant &&
-    (!autoPickedDeckRef.current || busyAction === "deck")
+    (autoPickedTableRef.current !== table.id || busyAction === "deck")
       ? initialDeck
       : null;
   const selectingDeck =
@@ -793,19 +810,26 @@ export function TableLobbyView({
     return cmds;
   }
 
+  const constructedMeta = isConstructed
+    ? [
+        displayFormat &&
+        displayFormat.trim().toLowerCase() !== table.title.trim().toLowerCase()
+          ? displayFormat
+          : null,
+        table.commanderBracket !== null ? `B${table.commanderBracket}` : null,
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : null;
   const headerMetaLine = [
     table.playMode === "open" ? "Open Play" : "Collection",
     isConstructed
-      ? [
-          displayFormat ?? "Constructed",
-          table.commanderBracket !== null ? `B${table.commanderBracket}` : null,
-        ]
-          .filter(Boolean)
-          .join(" · ")
+      ? constructedMeta
       : cardSourceLabel(table.cardSource),
     !isConstructed
       ? structureLabel(table.tournamentStructure, table.totalRounds)
       : null,
+    table.isRanked ? "Ranked" : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -817,6 +841,13 @@ export function TableLobbyView({
     table.rangeOfInfluence === null &&
     !table.hostIsSpectator;
   const waitingForDraft = isSystemFlight && !isConstructed;
+  const canInvite = Boolean(
+    !assigned &&
+      table.state === "lobby" &&
+      (isHost ||
+        (selfParticipant &&
+          (isSystemFlight || table.visibility === "open"))),
+  );
   const visibilityContent = (
     <>
       <span className={c.visibilityLabel}>
@@ -1090,10 +1121,6 @@ export function TableLobbyView({
         <div className={c.titleGroup}>
           <div className={c.titleRow}>
             <h1 title={table.title}>{table.title}</h1>
-            {table.flightLabel && (
-              <span className={s.hostTag}>{table.flightLabel}</span>
-            )}
-            {table.isRanked && <span className={s.hostTag}>Ranked</span>}
           </div>
           <span className={c.subtitle}>{headerMetaLine}</span>
         </div>
@@ -1119,6 +1146,19 @@ export function TableLobbyView({
                 <i className={c.divider} />
               </>
             )}
+          {isSystemFlight && canInvite && (
+            <div className={c.accessSplit}>
+              <button
+                type="button"
+                className={c.accessSplitPart}
+                disabled={locked}
+                onClick={() => setInviteOpen(true)}
+              >
+                <UserPlus size={16} aria-hidden="true" />
+                <span>Invite</span>
+              </button>
+            </div>
+          )}
           {!isSystemFlight &&
             !assigned &&
             (isHost && table.state === "lobby" ? (
@@ -1185,25 +1225,28 @@ export function TableLobbyView({
                     onUpdateVisibility(opt.value);
                 }}
               />
+            ) : canInvite ? (
+              <div className={c.accessSplit}>
+                <span className={c.accessSplitLabel}>{visibilityContent}</span>
+                <span className={c.accessSplitSeam} aria-hidden="true" />
+                <button
+                  type="button"
+                  className={c.accessSplitPart}
+                  disabled={locked}
+                  onClick={() => setInviteOpen(true)}
+                >
+                  <UserPlus size={16} aria-hidden="true" />
+                  <span>Invite</span>
+                </button>
+              </div>
             ) : (
               <span className={c.privacy}>{visibilityContent}</span>
             ))}
-          {blind ? (
+          {blind && (
             <span className={c.privacy}>
               <Lock size={15} />
               Blind draft
             </span>
-          ) : (
-            isLargeTournament && (
-              <ActionButton
-                treatment="form"
-                icon={<Search size={17} />}
-                aria-expanded={sideTab === "search"}
-                onClick={(e) => togglePanel("search", e.currentTarget)}
-              >
-                Find player
-              </ActionButton>
-            )
           )}
           {hasGlobalUtilities && (
             <div className={c.utilities}>
@@ -1234,8 +1277,6 @@ export function TableLobbyView({
         advanced={advanced}
         basicAvailable={basicAvailable}
         checking={checkingQuota}
-        searchOpen={sideTab === "search"}
-        closeSearch={closePanel}
         onProfile={openPlayerProfile}
         onAdd={onAddBot}
         onJoin={onSwitchTeam}
@@ -1635,7 +1676,7 @@ export function TableLobbyView({
           {rulesTitle}
         </button>
       </nav>
-      {sideTab && sideTab !== "search" && (
+      {sideTab && (
         <aside
           className={c.panel}
           data-short={sideTab === "rules" && (shortRules || simpleDraft)}
@@ -2217,18 +2258,14 @@ export function TableLobbyView({
         </aside>
       )}
 
-      {inviteOpen &&
-        isHost &&
-        !isSystemFlight &&
-        table.state === "lobby" &&
-        !isCountingDown && (
-          <TableInviteDialog
-            key={table.visibility}
-            table={table}
-            participants={participants}
-            onClose={() => setInviteOpen(false)}
-          />
-        )}
+      {inviteOpen && canInvite && !isCountingDown && (
+        <TableInviteDialog
+          key={table.visibility}
+          table={table}
+          participants={participants}
+          onClose={() => setInviteOpen(false)}
+        />
+      )}
 
       {lendTarget && (
         <LendDeckDialog

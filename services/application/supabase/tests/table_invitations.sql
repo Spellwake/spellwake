@@ -90,5 +90,51 @@ BEGIN
     THEN RAISE EXCEPTION 'Named join failed %',result; END IF;
   IF app.list_friend_event_invitations(host)->0->>'state' IS DISTINCT FROM 'joined'
     THEN RAISE EXCEPTION 'Joined DM table invite state incorrect'; END IF;
+
+  -- Seated non-host players may invite their friends to open player tables and
+  -- system events, but never to private or friends-only player tables.
+  DECLARE
+    third_subject uuid := gen_random_uuid();
+    third uuid := gen_random_uuid();
+    sys_ev uuid;
+  BEGIN
+    INSERT INTO auth.users(id) VALUES(third_subject);
+    PERFORM test_fixture.seed_auth_authority(third_subject,gen_random_uuid());
+    INSERT INTO app.account(id,auth_subject,username,sign_in_method,created_at,state) VALUES
+      (third,third_subject,'Third'||left(md5(third::text),12),'email_code',now(),'active');
+    INSERT INTO app.friendship(account_low_id,account_high_id,requested_by_id,state,accepted_at)
+      VALUES(least(guest,third),greatest(guest,third),guest,'accepted',now());
+    UPDATE app.event SET target_seats=4 WHERE id=ev;
+
+    -- Guest is seated in ev, which is still invite_only: guest must not be able to invite third.
+    IF app.invite_event_friend(ev,third) THEN RAISE EXCEPTION 'Guest invited into private table'; END IF;
+    UPDATE app.event SET visibility='friends_only' WHERE id=ev;
+    IF app.invite_event_friend(ev,third) THEN RAISE EXCEPTION 'Guest invited into friends_only table'; END IF;
+
+    -- Switch to open: now seated guest can invite third, and both see the DM invite card.
+    UPDATE app.event SET visibility='open' WHERE id=ev;
+    IF NOT app.invite_event_friend(ev,third) THEN RAISE EXCEPTION 'Seated guest could not invite to open table'; END IF;
+    IF app.read_event_invitation(ev,null)->'invited' IS DISTINCT FROM jsonb_build_array(third)
+      THEN RAISE EXCEPTION 'Seated guest invited list incorrect'; END IF;
+    IF jsonb_array_length(app.list_friend_event_invitations(third))<>1
+      OR app.list_friend_event_invitations(third)->0->>'senderId' IS DISTINCT FROM guest::text
+      THEN RAISE EXCEPTION 'Seated guest DM invite card missing'; END IF;
+
+    -- System scheduled event: seated participant can invite their friend.
+    DELETE FROM app.event_participant WHERE event_id=ev AND account_id=guest;
+    UPDATE app.event SET state='canceled' WHERE id=ev;
+    INSERT INTO app.event(origin,host_account_id,play_mode,title,card_source,tournament_structure,
+      table_profile_revision_id,format_id,target_seats,min_seats,allow_ai_bots,visibility,state)
+      VALUES('system_scheduled',NULL,'collection','Weekly Spotlight','constructed','swiss',profile,fmt,16,4,false,'open','lobby')
+      RETURNING id INTO sys_ev;
+    IF app.invite_event_friend(sys_ev,third) THEN RAISE EXCEPTION 'Unseated user invited to system event'; END IF;
+    INSERT INTO app.event_participant(event_id,seat_index,controller_kind,account_id)
+      VALUES(sys_ev,0,'human',guest);
+    IF NOT app.invite_event_friend(sys_ev,third) THEN RAISE EXCEPTION 'Seated participant could not invite to system event'; END IF;
+    IF app.read_event_invitation(sys_ev,null)->'invited' IS DISTINCT FROM jsonb_build_array(third)
+      THEN RAISE EXCEPTION 'System event invited list incorrect'; END IF;
+    IF jsonb_array_length(app.list_friend_event_invitations(third))<>2
+      THEN RAISE EXCEPTION 'System event DM invite card missing'; END IF;
+  END;
 END $test$;
 ROLLBACK;

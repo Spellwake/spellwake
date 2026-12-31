@@ -16,7 +16,7 @@ import {
   type MessageReactionSummary,
 } from "@spellwake/application-contracts";
 import { Tooltip } from "@spellwake/ui";
-import { ArrowUp } from "@spellwake/ui/icons";
+import { Send } from "@spellwake/ui/icons";
 import { formatReactorTooltip } from "./use-message-reactions";
 import * as s from "./messages.css";
 
@@ -277,20 +277,20 @@ export const MessageBubble = memo(function MessageBubble({
             }}
           >
             <svg
-              width="13"
-              height="13"
+              width="16"
+              height="16"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
-              strokeWidth="2"
+              strokeWidth="1.9"
               strokeLinecap="round"
               strokeLinejoin="round"
               aria-hidden="true"
             >
               <circle cx="12" cy="12" r="9" />
-              <path d="M8.5 14.5s1.2 1.8 3.5 1.8 3.5-1.8 3.5-1.8" />
-              <line x1="9" y1="9.5" x2="9.01" y2="9.5" />
-              <line x1="15" y1="9.5" x2="15.01" y2="9.5" />
+              <path d="M8.5 14.2s1.3 2 3.5 2 3.5-2 3.5-2" />
+              <circle cx="9.25" cy="9.75" r="0.85" fill="currentColor" stroke="none" />
+              <circle cx="14.75" cy="9.75" r="0.85" fill="currentColor" stroke="none" />
             </svg>
           </button>
         )}
@@ -438,7 +438,7 @@ export function MessageComposer({
           aria-label="Send"
           disabled={!ready}
         >
-          <ArrowUp aria-hidden="true" />
+          <Send aria-hidden="true" />
         </button>
       </form>
     </div>
