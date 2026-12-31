@@ -203,6 +203,8 @@ export function CubeShelfPage({
       onCreateClick={() => handleCreate()}
       scrollRef={scrollRef}
       listLabel="Cube library"
+      loading={source.status === "loading"}
+      loadingLabel="Loading cubes"
       hasItems={source.status === "ready" && visible.length > 0}
       items={visible.map((cube, index) => (
         <ShelfTile
