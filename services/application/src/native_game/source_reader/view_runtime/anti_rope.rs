@@ -224,7 +224,15 @@ pub(crate) fn sweep_anti_rope_timeouts_with_runtime(
 
     let mut applied = 0usize;
     for row in &page.items {
-        let _ = runtime.flush_live_game(&repository, row.game_id);
+        if let Err(err) = runtime.flush_live_game(&repository, row.game_id) {
+            tracing::warn!(
+                game_id = %row.game_id,
+                match_id = %row.match_id,
+                error = %err,
+                "skipping anti-rope timeout because RAM flush failed"
+            );
+            continue;
+        }
         match process_idle_game(&repository, runtime, owner, row) {
             Ok(true) => {
                 applied += 1;

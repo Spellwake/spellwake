@@ -3,11 +3,6 @@ primary_region = "iad"
 kill_signal = "SIGTERM"
 kill_timeout = "60s"
 
-[env]
-  # A failed RAM batch can be evicted after players have received ACKs.
-  # Keep hosted games on the durable command path until recovery is lossless.
-  SPELLWAKE_LIVE_GAME_RAM_MODE = "off"
-
 [http_service]
   internal_port = 8080
   force_https = true

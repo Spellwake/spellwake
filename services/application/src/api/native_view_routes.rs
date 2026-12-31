@@ -219,34 +219,43 @@ async fn participant(
                 };
                 (targets, combat, mana, prices, probe)
             };
-            let outcome = if runtime.is_ram_live_enabled()
-                && let Ok(Some((snapshot, targets, combat, mana, prices, probe))) = runtime
-                    .with_ram_human_view(
-                        &repository,
-                        config.native_host_owner.as_ref(),
-                        &actor,
-                        query.game_id,
-                        query.context_id,
-                        |view| {
-                            let (targets, combat, mana, prices, probe) = resolve_view_pages(view);
-                            let mut snapshot = view.snapshot().clone();
-                            if page.is_none() {
-                                runtime.attach_movements_for_scope(
-                                    view.scope(),
-                                    &mut snapshot,
-                                    crate::native_game::NativeDisclosure::LiveParticipant,
-                                    None,
-                                    false,
-                                    crate::player_wire::PlayerMovementContinuityMode::SnapshotReset,
-                                );
-                            }
-                            Ok((snapshot, targets, combat, mana, prices, probe))
-                        },
-                    ) {
-                let fresh = actor.ensure_unexpired().map(|()| actor.clone());
-                Ok(NativeReadOutcome::Ready((
-                    snapshot, targets, combat, mana, prices, probe, fresh, None,
-                )))
+            let ram_outcome = if runtime.is_ram_live_enabled() {
+                match runtime.with_ram_human_view(
+                    &repository,
+                    config.native_host_owner.as_ref(),
+                    &actor,
+                    query.game_id,
+                    query.context_id,
+                    |view| {
+                        let (targets, combat, mana, prices, probe) = resolve_view_pages(view);
+                        let mut snapshot = view.snapshot().clone();
+                        if page.is_none() {
+                            runtime.attach_movements_for_scope(
+                                view.scope(),
+                                &mut snapshot,
+                                crate::native_game::NativeDisclosure::LiveParticipant,
+                                None,
+                                false,
+                                crate::player_wire::PlayerMovementContinuityMode::SnapshotReset,
+                            );
+                        }
+                        Ok((snapshot, targets, combat, mana, prices, probe))
+                    },
+                ) {
+                    Ok(Some((snapshot, targets, combat, mana, prices, probe))) => {
+                        let fresh = actor.ensure_unexpired().map(|()| actor.clone());
+                        Some(Ok(NativeReadOutcome::Ready((
+                            snapshot, targets, combat, mana, prices, probe, fresh, None,
+                        ))))
+                    }
+                    Ok(None) => None,
+                    Err(error) => Some(Err(error)),
+                }
+            } else {
+                None
+            };
+            let outcome = if let Some(ram_outcome) = ram_outcome {
+                ram_outcome
             } else {
                 runtime.with_human_view_options(
                     &repository,
