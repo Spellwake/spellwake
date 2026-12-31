@@ -602,6 +602,7 @@ export function CosmeticsDialog({
                       type="button"
                       className={s.effectsTrigger}
                       data-active={isEffectKind ? "true" : undefined}
+                      title={isEffectKind ? PILL_LABEL[kind] : undefined}
                     >
                       {isEffectKind && (
                         <motion.span
@@ -611,7 +612,9 @@ export function CosmeticsDialog({
                         />
                       )}
                       <span className={s.pillLabel}>
-                        <span>{isEffectKind ? PILL_LABEL[kind] : "Effects"}</span>
+                        <span className={s.effectsLabel}>
+                          {isEffectKind ? PILL_LABEL[kind] : "Effects"}
+                        </span>
                         <ChevronDown aria-hidden="true" />
                       </span>
                     </button>

@@ -253,7 +253,11 @@ export {
 
 export { petForId, type PetSpec } from "./pets";
 
-export { createDicePreview, type DicePreviewInput } from "./dice-preview";
+export {
+  createDicePreview,
+  type DicePreviewInput,
+  type DicePreviewPiece,
+} from "./dice-preview";
 export type { PlanarOutcome } from "./planar-die";
 
 export {
