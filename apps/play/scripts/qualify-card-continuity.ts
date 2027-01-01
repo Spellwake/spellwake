@@ -25,6 +25,7 @@
  * Usage:
  *   bun run play:qualify-card-continuity -- --baseline
  *   bun run play:qualify-card-continuity -- --strict --phase=3
+ *   bun run play:qualify-card-continuity -- --strict --swiftshader --soak-cycles=2
  */
 import type { BrowserContext, Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -35,6 +36,7 @@ import type { CardDiagnosticsSnapshot } from "@spellwake/game-scene";
 import { previewSnapshot } from "../src/match/preview-table.ts";
 import {
   evaluateContinuityReport,
+  isSoftwareRenderer,
   parseContinuityCliArgs,
   summarizeDistributionMs,
   type CardContinuityReport,
@@ -985,6 +987,27 @@ async function readDiagnostics(page: Page): Promise<CardDiagnosticsSnapshot> {
   return snap;
 }
 
+// Board hit boxes follow the 3D projection at subpixel precision. Wait for a
+// clickable center instead of requiring identical bounds on consecutive frames.
+async function clickBoardButton(page: Page, selector: string): Promise<void> {
+  const pointHandle = await page.waitForFunction(
+    (selector) => {
+      const button = document.querySelector<HTMLButtonElement>(selector);
+      if (!button || button.matches(":disabled")) return null;
+      const rect = button.getBoundingClientRect();
+      const x = rect.left + rect.width / 2;
+      const y = rect.top + rect.height / 2;
+      return button.contains(document.elementFromPoint(x, y)) ? { x, y } : null;
+    },
+    selector,
+    { timeout: 15_000 },
+  );
+  const point = await pointHandle.jsonValue();
+  assertCondition(point !== null, `Missing clickable center for ${selector}`);
+  await page.mouse.click(point.x, point.y);
+  await pointHandle.dispose();
+}
+
 async function waitForTabletopReady(page: Page): Promise<void> {
   await page
     .locator("[data-match-table][data-room-id]:not([inert])")
@@ -1058,7 +1081,7 @@ const matchUrl = (origin: string) =>
 
 await withPlayE2eRuntime(
   "card-continuity",
-  { authPort: 59961, apiPort: 59962 },
+  { authPort: 59961, apiPort: 59962, swiftShader: cliOptions.swiftShader },
   async (runtime) => {
     const wireMatchRoutes = async (context: BrowserContext): Promise<void> => {
       await context.addInitScript(WEBGL_INSTRUMENTATION_SCRIPT);
@@ -1199,12 +1222,15 @@ await withPlayE2eRuntime(
           return {
             renderer,
             webgl2ContextsBaseline: gl?.webgl2Contexts ?? 0,
-            isSoftwareRenderer:
-              /swiftshader|llvmpipe|softpipe|software|basic render/i.test(
-                renderer ?? "",
-              ),
           };
         });
+        if (cliOptions.swiftShader) {
+          assertCondition(
+            /swiftshader/i.test(glInfo.renderer ?? ""),
+            `Requested SwiftShader, got ${glInfo.renderer ?? "unknown renderer"}`,
+          );
+        }
+        const softwareRenderer = isSoftwareRenderer(glInfo.renderer);
 
         // ── Scenario 1: Hand hover sweep (7 cards) ──────────────────────────
         const handHoverSweep = await (async () => {
@@ -1425,6 +1451,14 @@ await withPlayE2eRuntime(
           };
         })();
 
+        // This card has one cast offer. Primary click and Enter cast it, while
+        // the pointer and keyboard context-menu gestures open inspection.
+        const handInspectTarget = page
+          .locator(`[data-anchor="card:${CAST_SOURCE_HANDLE}"] > button`)
+          .first();
+        const inspectHandCard = () =>
+          handInspectTarget.click({ button: "right", timeout: 15_000 });
+
         // ── Scenario 2: Mid-lift interruption (hand hover + foreground inspect) ──
         const midLiftInterruption = await (async () => {
           const waitFrames = (count = 2) =>
@@ -1551,10 +1585,7 @@ await withPlayE2eRuntime(
             inspectBefore !== null,
             `Expected hand actor for ${CAST_SOURCE_HANDLE}`,
           );
-          const inspectTarget = page
-            .locator(`[data-anchor="card:${CAST_SOURCE_HANDLE}"] > button`)
-            .first();
-          await inspectTarget.click({ timeout: 15_000 });
+          await inspectHandCard();
           const inspectMidHandle = await page.waitForFunction(
             (handle: string) => {
               const diag = (
@@ -1750,9 +1781,6 @@ await withPlayE2eRuntime(
 
         // ── Scenario 3: Card inspection (click + keyboard) & 50-cycle soak ──
         const cardInspection = await (async () => {
-          const targetLocator = page
-            .locator(`[data-anchor="card:${CAST_SOURCE_HANDLE}"] > button`)
-            .first();
           const inspectLocator = page
             .locator("[data-zoom-card], [data-physical-inspect]")
             .first();
@@ -1768,8 +1796,8 @@ await withPlayE2eRuntime(
           );
 
           const clickStart = performance.now();
-          await targetLocator.click({ timeout: 15_000 });
-          await inspectLocator.waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
+          await inspectHandCard();
+          await inspectLocator.waitFor({ state: "visible", timeout: 15_000 });
           const clickToInspectLatencyMs = Number(
             (performance.now() - clickStart).toFixed(2),
           );
@@ -1855,9 +1883,6 @@ await withPlayE2eRuntime(
 
           // 3A-2: Inspect a foil battlefield permanent
           await page.mouse.move(40, 120);
-          const bfFoilLocator = page
-            .locator(`[data-anchor="card:${BF_HOVER_HANDLE}"] > button`)
-            .first();
           const beforeBfFoil = await readDiagnostics(page);
           const actorBeforeBfFoil =
             beforeBfFoil.scene!.actorsByKey[BF_HOVER_HANDLE] ?? null;
@@ -1865,7 +1890,7 @@ await withPlayE2eRuntime(
             actorBeforeBfFoil !== null,
             `Expected foil battlefield actor for ${BF_HOVER_HANDLE}`,
           );
-          await bfFoilLocator.click({ timeout: 15_000 });
+          await clickBoardButton(page, `[data-anchor="card:${BF_HOVER_HANDLE}"] > button`);
           await inspectLocator.waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
           await page.waitForFunction(
             (handle: string) => {
@@ -1936,9 +1961,6 @@ await withPlayE2eRuntime(
 
           // 3A-3: Inspect a tapped battlefield permanent
           await page.mouse.move(40, 120);
-          const tappedLocator = page
-            .locator(`[data-anchor="card:${TAPPED_BF_HANDLE}"] > button`)
-            .first();
           const beforeTapped = await readDiagnostics(page);
           const actorBeforeTapped =
             beforeTapped.scene!.actorsByKey[TAPPED_BF_HANDLE] ?? null;
@@ -1946,7 +1968,7 @@ await withPlayE2eRuntime(
             actorBeforeTapped !== null,
             `Expected tapped battlefield actor for ${TAPPED_BF_HANDLE}`,
           );
-          await tappedLocator.click({ timeout: 15_000 });
+          await clickBoardButton(page, `[data-anchor="card:${TAPPED_BF_HANDLE}"] > button`);
           await inspectLocator.waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
           // Wait until foreground inspection rotates the tapped card cleanly upright.
           await page.waitForFunction(
@@ -2036,14 +2058,14 @@ await withPlayE2eRuntime(
               afterTapped.scene!.actorsDisposed - beforeTapped.scene!.actorsDisposed,
           };
 
-          // 3B. Keyboard inspection (focus button + Enter)
+          // 3B. Keyboard inspection via the focused card's context menu
           const beforeKey = await readDiagnostics(page);
           const actorBeforeKey =
             beforeKey.scene!.actorsByKey[CAST_SOURCE_HANDLE] ?? null;
-          await targetLocator.focus();
+          await handInspectTarget.focus();
           const keyStart = performance.now();
-          await page.keyboard.press("Enter");
-          await inspectLocator.waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
+          await page.keyboard.press("Shift+F10");
+          await inspectLocator.waitFor({ state: "visible", timeout: 15_000 });
           const keyToInspectLatencyMs = Number(
             (performance.now() - keyStart).toFixed(2),
           );
@@ -2127,8 +2149,8 @@ await withPlayE2eRuntime(
           for (let cycle = 1; cycle <= totalCycles; cycle += 1) {
             const preCycle = await readDiagnostics(page);
             const tOpen = performance.now();
-            await targetLocator.click({ timeout: 15_000 });
-            await inspectLocator.waitFor({ state: "visible", timeout: 10_000 }).catch(() => {});
+            await inspectHandCard();
+            await inspectLocator.waitFor({ state: "visible", timeout: 10_000 });
             openLatencies.push(performance.now() - tOpen);
 
             if (clickHasLegacyZoom) {
@@ -2237,13 +2259,14 @@ await withPlayE2eRuntime(
         })();
 
         // ── Scenario 4: Graveyard open -> inspect -> dismiss ────────────────
+        // Scene physics advances at most 50 ms per frame. Software WebGL can
+        // take much longer to draw each frame, especially during pile travel.
+        // Keep the measured frame budgets independent of these wait deadlines.
+        const settleTimeout = (hardwareMs: number) =>
+          softwareRenderer ? 45_000 : hardwareMs;
+        const graveyardButton = `button[data-board-card="${VIEWER_SEAT}"][data-pile="graveyard"]`;
         const graveyardBrowseInspect = await (async () => {
-          const gyButton = page
-            .locator(
-              `button[data-board-card="${BASE_SNAPSHOT.viewerSeatId}"][data-pile="graveyard"]`,
-            )
-            .first();
-          await gyButton.waitFor({ state: "visible", timeout: 15_000 });
+          await page.locator(graveyardButton).first().waitFor({ state: "visible", timeout: 15_000 });
 
           const pileDialogSelector =
             'dialog:has([role="listbox"][aria-orientation="horizontal"])';
@@ -2331,7 +2354,7 @@ await withPlayE2eRuntime(
           });
 
           const openStart = performance.now();
-          await gyButton.click({ timeout: 15_000 });
+          await clickBoardButton(page, graveyardButton);
           const pileCard = page.locator('[data-pile-index="0"]').first();
           await pileCard.waitFor({ state: "visible", timeout: 15_000 });
           const openToFanLatencyMs = Number(
@@ -2347,7 +2370,7 @@ await withPlayE2eRuntime(
               return Boolean(st && st.settledConsecutiveFrames >= 3);
             },
             undefined,
-            { timeout: 10_000 },
+            { timeout: settleTimeout(10_000) },
           );
           const emergeResult = await page.evaluate(() => {
             const st = (
@@ -2451,7 +2474,7 @@ await withPlayE2eRuntime(
           const inspectLocator = page
             .locator("[data-physical-inspect], [data-zoom-card]")
             .first();
-          await inspectLocator.waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
+          await inspectLocator.waitFor({ state: "visible", timeout: 15_000 });
           const fanToInspectLatencyMs = Number(
             (performance.now() - inspectStart).toFixed(2),
           );
@@ -2494,7 +2517,7 @@ await withPlayE2eRuntime(
 
           const dismissStart = performance.now();
           await page.keyboard.press("Escape");
-          await inspectLocator.waitFor({ state: "hidden", timeout: 10_000 }).catch(() => {});
+          await inspectLocator.waitFor({ state: "hidden", timeout: 10_000 });
           await pileCard.waitFor({ state: "visible", timeout: 10_000 });
           const inspectDismissToFanLatencyMs = Number(
             (performance.now() - dismissStart).toFixed(2),
@@ -2512,8 +2535,7 @@ await withPlayE2eRuntime(
           await page.keyboard.press("Escape");
           await page
             .locator(`${physicalGySelector}, ${pileDialogSelector}`)
-            .waitFor({ state: "hidden", timeout: 10_000 })
-            .catch(() => {});
+            .waitFor({ state: "hidden", timeout: 10_000 });
 
           return {
             foldedStackDialogMounted: openState.foldedStackDialogMounted,
@@ -2531,8 +2553,8 @@ await withPlayE2eRuntime(
 
         // ── Scenario 5: Library open & scrub ────────────────────────────────
         const libraryOpenScrub = await (async () => {
-          const libButton = page.locator("button[data-home-library]").first();
-          await libButton.waitFor({ state: "visible", timeout: 15_000 });
+          const libButton = "button[data-home-library]";
+          await page.locator(libButton).first().waitFor({ state: "visible", timeout: 15_000 });
 
           const before = await readDiagnostics(page);
           const glReadbackBefore = await page.evaluate(() => {
@@ -2554,7 +2576,7 @@ await withPlayE2eRuntime(
             };
           });
           const openStart = performance.now();
-          await libButton.click({ timeout: 15_000 });
+          await clickBoardButton(page, libButton);
 
           const pileDialogSelector =
             'dialog:has([role="listbox"][aria-orientation="horizontal"])';
@@ -2596,7 +2618,14 @@ await withPlayE2eRuntime(
               ? Math.round(sliderMax) + 1
               : 0;
 
-          // Wait for the library fan entrance to settle before establishing the scrub baseline.
+          // Newly mounted actors have zero velocity until the first scene tick.
+          // Let the fan start moving before testing for a settled scrub baseline.
+          await page.evaluate(
+            () =>
+              new Promise<void>((r) =>
+                requestAnimationFrame(() => requestAnimationFrame(() => r())),
+              ),
+          );
           await page.waitForFunction(
             () => {
               const diag = (
@@ -2618,13 +2647,7 @@ await withPlayE2eRuntime(
               );
             },
             undefined,
-            { timeout: 10_000 },
-          );
-          await page.evaluate(
-            () =>
-              new Promise<void>((r) =>
-                requestAnimationFrame(() => requestAnimationFrame(() => r())),
-              ),
+            { timeout: settleTimeout(10_000) },
           );
 
           // Scrub through the library with 5 confirmed keyboard increments while
@@ -2762,8 +2785,7 @@ await withPlayE2eRuntime(
           await page.keyboard.press("Escape");
           await page
             .locator(`${physicalLibSelector}, ${pileDialogSelector}`)
-            .waitFor({ state: "hidden", timeout: 10_000 })
-            .catch(() => {});
+            .waitFor({ state: "hidden", timeout: 10_000 });
 
           return {
             foldedStackDialogMounted: libDom.foldedStackDialogMounted,
@@ -2824,9 +2846,11 @@ await withPlayE2eRuntime(
             );
           }, detail);
         };
-        const waitTravelSettled = async () => {
+        // No actors are moving on the frame before an SSE update either.
+        // Require the expected movement sequence before sampling the outcome.
+        const waitTravelSettled = async (sequence: string) => {
           await page.waitForFunction(
-            () => {
+            (expectedSequence) => {
               const diag = (
                 window as unknown as {
                   __SPELLWAKE_CARD_DIAGNOSTICS__?: {
@@ -2835,12 +2859,13 @@ await withPlayE2eRuntime(
                 }
               ).__SPELLWAKE_CARD_DIAGNOSTICS__?.getSnapshot();
               return (
-                (diag?.scene?.activeTransientTravelCount ?? 0) === 0 &&
-                (diag?.scene?.leavingActorCount ?? 0) === 0
+                diag?.scene?.lastMovementSequence === expectedSequence &&
+                diag.scene.activeTransientTravelCount === 0 &&
+                diag.scene.leavingActorCount === 0
               );
             },
-            undefined,
-            { timeout: 15_000 },
+            sequence,
+            { timeout: settleTimeout(15_000) },
           );
         };
         const dragHandCard = async (handle: string) => {
@@ -3334,7 +3359,7 @@ await withPlayE2eRuntime(
               await page
                 .locator('[data-physical-stack="1"]')
                 .waitFor({ state: "visible", timeout: 15_000 });
-              await waitTravelSettled();
+              await waitTravelSettled(resolveInstSeq);
               const afterInstant = await readDiagnostics(page);
               const instantTravel =
                 [...(afterInstant.scene!.recentTravelEvents ?? [])]
@@ -3682,8 +3707,7 @@ await withPlayE2eRuntime(
                 `[data-physical-cast="${CAST_SOURCE_HANDLE}"], [data-cast-handle="${CAST_SOURCE_HANDLE}"]`,
               )
               .first();
-            await castEl.waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
-            const castBox = await castEl.boundingBox();
+            await castEl.waitFor({ state: "visible", timeout: 15_000 });
             const domCastSourceMounted = await page.evaluate(() => {
               return (
                 document.querySelector("[data-cast-handle]") !== null ||
@@ -3742,12 +3766,18 @@ await withPlayE2eRuntime(
               await page.mouse.move(40, 120);
             }
 
+            // The casting caption tracks the moving card from its release point.
+            // Measure its destination while the server response is still held.
+            const castHost = await castEl.elementHandle();
+            await castHost.waitForElementState("stable", { timeout: settleTimeout(15_000) });
+            const castBox = await castHost.boundingBox();
+
             // Release cast-batch -> spell commits to stack with rotated handle.
             finishCast();
             const stackLocator = page
               .locator('[data-physical-stack="1"], [data-match-stack="1"]')
               .first();
-            await stackLocator.waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
+            await stackLocator.waitFor({ state: "visible", timeout: 15_000 });
             const stackFrontBox = await page
               .locator('[data-physical-stack="1"] [data-front]')
               .first()
@@ -3949,7 +3979,7 @@ await withPlayE2eRuntime(
             secondRotatedHandle,
             { timeout: 15_000 },
           );
-          await waitTravelSettled();
+          await waitTravelSettled(seq1);
           const afterFirst = await readDiagnostics(page);
           const firstTravel =
             [...(afterFirst.scene!.recentTravelEvents ?? [])]
@@ -4022,7 +4052,7 @@ await withPlayE2eRuntime(
                     : z,
             ),
           });
-          await waitTravelSettled();
+          await waitTravelSettled(seq2);
           const afterSecond = await readDiagnostics(page);
           const secondTravel =
             [...(afterSecond.scene!.recentTravelEvents ?? [])]
@@ -4169,15 +4199,10 @@ await withPlayE2eRuntime(
               return z;
             }),
           });
-          await waitTravelSettled();
+          await waitTravelSettled(seq);
 
           // Open and close graveyard once more to exercise CardActorPool reuse live on the pooled actors!
-          const gyBtn = page
-            .locator(
-              `button[data-board-card="${VIEWER_SEAT}"][data-pile="graveyard"]`,
-            )
-            .first();
-          await gyBtn.click({ timeout: 15_000 });
+          await clickBoardButton(page, graveyardButton);
           await page
             .locator('[data-pile-index="0"]')
             .first()
@@ -4185,9 +4210,8 @@ await withPlayE2eRuntime(
           await page.keyboard.press("Escape");
           await page
             .locator('[data-physical-pile="graveyard"]')
-            .waitFor({ state: "hidden", timeout: 10_000 })
-            .catch(() => {});
-          await waitTravelSettled();
+            .waitFor({ state: "hidden", timeout: 10_000 });
+          await waitTravelSettled(seq);
 
           const after = await readDiagnostics(page);
           const wipeTravels = (after.scene!.recentTravelEvents ?? []).filter(
@@ -4299,7 +4323,7 @@ await withPlayE2eRuntime(
             probeHandle,
             { timeout: 20_000 },
           );
-          await waitTravelSettled();
+          await waitTravelSettled(seq);
 
           const after = await readDiagnostics(page);
           const presentAuthoritativeHandlesCount = expectedActiveHandles.filter(
@@ -4389,7 +4413,7 @@ await withPlayE2eRuntime(
             BF_HOVER_HANDLE,
             { timeout: 15_000 },
           );
-          await waitTravelSettled();
+          await waitTravelSettled("2");
           const afterFwd1 = await readDiagnostics(page);
           const fwdReq1 =
             replayRequestsObserved.find((r) => r.atEventSequence === "2") ??
@@ -4420,7 +4444,7 @@ await withPlayE2eRuntime(
             undefined,
             { timeout: 15_000 },
           );
-          await waitTravelSettled();
+          await waitTravelSettled("3");
 
           // Seek backward 2 -> 1 (seq "3" -> "2"): MUST emit replay-seek with ZERO invented transitions!
           const beforeBackDiag = await readDiagnostics(page);
@@ -4450,7 +4474,7 @@ await withPlayE2eRuntime(
             undefined,
             { timeout: 15_000 },
           );
-          await waitTravelSettled();
+          await waitTravelSettled("2");
           const afterBackDiag = await readDiagnostics(page);
           const backReq =
             replayRequestsObserved.slice(reqCountBeforeBack).at(-1) ?? null;
@@ -4505,7 +4529,7 @@ await withPlayE2eRuntime(
         report = {
           viewport: { ...CI_VIEWPORT },
           renderer: glInfo.renderer,
-          isSoftwareRenderer: glInfo.isSoftwareRenderer,
+          isSoftwareRenderer: softwareRenderer,
           webgl2ContextsDelta: matchContextsDelta + replayContextsDelta,
           webgl2ContextLost:
             glAfterMatch.contextLost || glAfterReplay.contextLost,

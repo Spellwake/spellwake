@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import {
   evaluateContinuityReport,
+  isSoftwareRenderer,
   parseContinuityCliArgs,
   summarizeDistributionMs,
   type CardContinuityReport,
@@ -627,6 +628,46 @@ describe("card-continuity-gates", () => {
       soakCycles: 10,
     });
     expect(() => parseContinuityCliArgs(["--phase=9"])).toThrow();
+    expect(parseContinuityCliArgs(["--strict", "--swiftshader"]).swiftShader).toBe(true);
+  });
+
+  it("recognizes CPU renderers without classifying ANGLE itself as software", () => {
+    expect(isSoftwareRenderer("ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)))")).toBe(true);
+    expect(isSoftwareRenderer("llvmpipe (LLVM 18.1.8, 256 bits)")).toBe(true);
+    expect(isSoftwareRenderer("ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 Ti, D3D11)")).toBe(false);
+    expect(isSoftwareRenderer(null)).toBe(false);
+  });
+
+  it("accepts measured SwiftShader timings only on software and still rejects stalled draws", () => {
+    const report = strictPassingReport();
+    const hover = report.handHoverSweep;
+    hover.frameTimesMs = { samples: 87, medianMs: 640.2, p95Ms: 1249.9, worstMs: 2002.6 };
+    hover.inputToRenderLatencyMs = { samples: 7, medianMs: 646.9, p95Ms: 660.6, worstMs: 663.6 };
+    hover.rapidSweepInputToRenderLatencyMs = { samples: 12, medianMs: 647.3, p95Ms: 689.3, worstMs: 728.2 };
+    report.libraryOpenScrub.scrubFrameTimesMs = {
+      samples: 7, medianMs: 892.2, p95Ms: 894.9, worstMs: 896.6,
+    };
+    const failures = () => evaluateContinuityReport(report, {
+      mode: "strict", phases: ["3", "4"], soakCycles: 50,
+    }).filter((gate) => !gate.pass).map((gate) => gate.id);
+    const hoverGate = "strict.phase3.hand-hover-zero-rebuilds";
+    const scrubGate = "strict.phase4.library-zero-gpu-readback";
+    expect(failures()).toEqual([]);
+    report.isSoftwareRenderer = false;
+    expect(failures()).toEqual([hoverGate, scrubGate]);
+
+    report.isSoftwareRenderer = true;
+    hover.fullSceneRebuildsDelta = 1;
+    report.libraryOpenScrub.gpuReadbackCountDelta = 1;
+    expect(failures()).toEqual([hoverGate, scrubGate]);
+    hover.fullSceneRebuildsDelta = 0;
+    report.libraryOpenScrub.gpuReadbackCountDelta = 0;
+    hover.inputToRenderLatencyMs.worstMs = 3_001;
+    expect(failures()).toEqual([hoverGate]);
+    hover.inputToRenderLatencyMs.worstMs = 663.6;
+    hover.frameTimesMs = { samples: 87, medianMs: 1_501, p95Ms: 1_800, worstMs: 2_003 };
+    report.libraryOpenScrub.scrubFrameTimesMs.worstMs = 3_001;
+    expect(failures()).toEqual([hoverGate, scrubGate]);
   });
 
   it("summarizes timing distributions accurately", () => {
