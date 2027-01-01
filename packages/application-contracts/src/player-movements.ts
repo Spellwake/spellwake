@@ -153,6 +153,8 @@ export const playerMovementBatchSchema = z
     fromEventSequence: amountSchema,
     toEventSequence: amountSchema,
     continuityMode: playerMovementContinuityModeSchema,
+    coinFlipped: z.boolean().optional(),
+    dieRolled: z.boolean().optional(),
     events: z.array(playerMovementEventSchema).max(PLAYER_ITEMS),
     handleContinuity: z
       .array(playerHandleContinuitySchema)
@@ -163,6 +165,8 @@ export const playerMovementBatchSchema = z
     const from = BigInt(batch.fromEventSequence);
     const to = BigInt(batch.toEventSequence);
     if (from > to) return false;
+    if ((batch.coinFlipped || batch.dieRolled) &&
+        (from === to || batch.continuityMode !== "forward")) return false;
     if (
       batch.continuityMode !== "forward" &&
       (batch.events.length > 0 || (batch.handleContinuity?.length ?? 0) > 0)

@@ -1,6 +1,8 @@
 import { useEligibleDecks, useFormatName } from "../pools/pool-data";
+import { useLobbyDeckReadiness } from "./lobby-deck-readiness";
 import { useEffect, useMemo, useState, type ReactElement } from "react";
 import { useAtomValue } from "jotai";
+import { CubeBoxStill } from "@spellwake/deck-box";
 import {
   classifyMtgjsonProductLine,
   resolveSealedModelKind,
@@ -19,16 +21,19 @@ import { COIN_ICON_SRC } from "../../lib/coin-asset";
 import { SealedProductStill } from "../packs/SealedProductStill";
 import type { LimitedPackOption } from "./HostTableDialog";
 import { CoinPayoutRowsView } from "./PrizeBreakdown";
+import { useTableBackdropArt } from "./table-backdrop";
+import { TableShowcase } from "./TableShowcase";
 import {
-  cardSourceLabel,
   computeCoinPayoutRows,
   effectivePrizePoolSeats,
   limitedOwnershipLabel,
   resolveTablePayoutModel,
+  structureLabel,
   totalEntryCoins,
   totalPrizePoolCoins,
   type TableSummary,
 } from "./tables-types";
+import * as d from "./event-dialog.css";
 import * as prizeCss from "./prize-breakdown.css";
 import * as tl from "./table-lobby.css";
 import * as s from "./join-table-dialog.css";
@@ -252,9 +257,10 @@ export function JoinTableDialog({
         if (!matchesFormat) return [];
         const cached = deckIssuesCache[deck.id];
         const hasIssues =
-          cached?.revisionId === deck.currentRevisionId &&
-          cached?.formatId === deck.format.id &&
-          cached.issues.length > 0;
+          (cached?.revisionId === deck.currentRevisionId &&
+            cached?.formatId === deck.format.id &&
+            cached.issues.length > 0) ||
+          (!table.allowCustomCards && Boolean(deck.hasCustomCards));
         if (hasIssues) return [];
         return [{ id: deck.id, revisionId: deck.currentRevisionId }];
       }),
@@ -274,14 +280,31 @@ export function JoinTableDialog({
       : null,
     candidateDecks,
   );
+  const deckReadiness = useLobbyDeckReadiness({
+    enabled: Boolean(
+      needsDeckEligibility &&
+        !deckLibrary.isError &&
+        !poolEligibility.pending &&
+        !poolEligibility.error &&
+        poolEligibility.decks.length > 0,
+    ),
+    decks: poolEligibility.decks,
+    allowCustomCards: Boolean(table?.allowCustomCards),
+    stopOnFirstValid: true,
+  });
   const hasEligibleDeck =
-    !needsDeckEligibility || poolEligibility.decks.length > 0;
+    !needsDeckEligibility ||
+    (poolEligibility.decks.length > 0 &&
+      (deckReadiness.hasValidDeck ||
+        deckReadiness.error ||
+        deckReadiness.hadFetchError));
   const checkingDeck = Boolean(
     needsDeckEligibility &&
       !deckLibrary.isError &&
       !poolEligibility.error &&
       (deckLibrary.isPending ||
         poolEligibility.pending ||
+        deckReadiness.pending ||
         (hasNextPage && !hasEligibleDeck)),
   );
   const missingEligibleDeck = Boolean(
@@ -289,6 +312,7 @@ export function JoinTableDialog({
       !checkingDeck &&
       !deckLibrary.isError &&
       !poolEligibility.error &&
+      !deckReadiness.error &&
       !hasEligibleDeck,
   );
   const canConfirm =
@@ -299,22 +323,17 @@ export function JoinTableDialog({
       ? limitedOwnershipLabel(table.limitedOwnership)
       : null;
 
-  const kindLabel = table
-    ? isConstructed
-      ? (displayFormat ?? "Constructed")
-      : cardSourceLabel(table.cardSource)
+  const showcaseDetail = table
+    ? [
+        table.commanderBracket !== null
+          ? `Bracket ${table.commanderBracket}`
+          : null,
+        `${table.filledSeats}/${table.targetSeats} seats`,
+      ]
+        .filter(Boolean)
+        .join(" · ")
     : null;
-  const metaParts: string[] = [];
-  if (table) {
-    if (kindLabel && kindLabel.toLowerCase() !== table.title.toLowerCase()) {
-      metaParts.push(kindLabel);
-    }
-    if (table.commanderBracket !== null) {
-      metaParts.push(`Bracket ${table.commanderBracket}`);
-    }
-    metaParts.push(`${table.filledSeats}/${table.targetSeats} seats`);
-    if (ownership) metaParts.push(ownership);
-  }
+  const backdropArt = useTableBackdropArt(table, displayFormat);
 
   const resolvedSetCode =
     matchedPack?.setCode ??
@@ -411,310 +430,353 @@ export function JoinTableDialog({
     });
   }
 
+  const subject =
+    table && isPackLimited && resolvedSetCode ? (
+      <SealedProductStill
+        eager
+        fillHeight={modelKind === "booster_pack"}
+        className={s.subjectStill}
+        setCode={resolvedSetCode}
+        setName={matchedPack?.setName ?? table.setName ?? resolvedPackName}
+        title={resolvedPackName}
+        productLine={productLine}
+        modelKind={modelKind}
+      />
+    ) : table?.cubeRevisionId ? (
+      <CubeBoxStill
+        faceArt={table.cubeFaceArtUrl ?? null}
+        assetBaseUrl={import.meta.env.BASE_URL}
+        className={s.subjectStill}
+      />
+    ) : undefined;
+
   return (
     <Dialog
       open={table !== null}
       onClose={onClose}
       busy={joining}
+      chrome="bare"
       title={table?.title || "Join Table"}
-      className={s.dialog}
-      actions={
-        <div className={s.footerBar}>
-          <div className={s.dueGroup}>
-            {baseTotalCoins > 0 && (
-              <>
-                <span className={s.dueLabel}>Entry cost</span>
-                <div className={s.dueValueRow}>
-                  {netCoinsDue > 0 ? (
-                    <CoinAmount
-                      amount={netCoinsDue}
-                      iconSrc={COIN_ICON_SRC}
-                      className={tl.entryEstimateCoin}
-                    />
-                  ) : (
-                    <span className={s.freeLabel}>Free</span>
-                  )}
-                </div>
-                {insufficientCoins && coinBalance !== null && (
-                  <span className={s.dueError}>
-                    Not enough coins · {coinBalance.toLocaleString()} available
-                  </span>
-                )}
-              </>
-            )}
-            {missingEligibleDeck && (
-              <span className={s.dueError}>
-                {displayFormat
-                  ? `No eligible ${displayFormat} deck`
-                  : "No eligible deck"}
-              </span>
-            )}
-          </div>
-          <div className={s.footerActions}>
-            <ActionButton
-              treatment="compact-form"
-              disabled={joining}
-              onClick={onClose}
-            >
-              Cancel
-            </ActionButton>
-
-            <ActionButton
-              emphasis="primary"
-              treatment="form"
-              pending={joining}
-              pendingPlacement="center"
-              disabled={!canConfirm}
-              onClick={handleConfirm}
-            >
-              <span>
-                {isFull
-                  ? "Table full"
-                  : checkingDeck
-                    ? "Checking decks…"
-                    : netCoinsDue > 0
-                      ? "Pay & Join"
-                      : "Join table"}
-              </span>
-              {canConfirm && <ArrowRight size={15} aria-hidden="true" />}
-            </ActionButton>
-          </div>
-        </div>
-      }
+      className={hasPrizes || showPackSubsidy ? d.tallShell : d.splitShell}
     >
       {table && (
-        <div className={s.body}>
-          {metaParts.length > 0 && (
-            <p className={s.subtitle}>{metaParts.join(" · ")}</p>
-          )}
-          <dl className={s.summaryCard}>
-            <div className={s.summaryRow}>
-              <dt>Entry</dt>
-              <dd className={s.summaryVal}>
-                {baseTotalCoins > 0 ? (
-                  <CoinAmount
-                    amount={baseTotalCoins}
-                    iconSrc={COIN_ICON_SRC}
-                    className={tl.entryEstimateCoin}
-                  />
-                ) : (
-                  <span className={s.freeLabel}>Free</span>
-                )}
-                {showPackSubsidy && (
-                  <span className={tl.entryBreakdownInline}>
-                    <span>(</span>
-                    {isMultiPack ? (
-                      multiPackLines.map((line, idx) => (
-                        <span
-                          key={line.sealedProductId}
-                          className={tl.entryBreakdownPart}
-                        >
-                          {idx > 0 && (
-                            <span className={tl.entryBreakdownOp}>+</span>
-                          )}
-                          <span>{line.requiredQty}</span>
-                          <X size={9} aria-hidden="true" />
-                          <span className={tl.entryBreakdownSetWrap}>
-                            <SetBadge
-                              setCode={line.setCode}
-                              setName={line.setName}
-                              size="md"
-                            />
-                          </span>
-                        </span>
-                      ))
-                    ) : (
-                      <span className={tl.entryBreakdownPart}>
-                        <span>{requiredQty}</span>
-                        <X size={9} aria-hidden="true" />
-                        {resolvedSetCode ? (
-                          <span className={tl.entryBreakdownSetWrap}>
-                            <SetBadge
-                              setCode={resolvedSetCode}
-                              setName={matchedPack?.setName ?? resolvedPackName}
-                              size="md"
-                            />
-                          </span>
-                        ) : (
-                          <span>packs</span>
-                        )}
-                      </span>
-                    )}
-                    {nonPackCoins > 0 && (
-                      <span className={tl.entryBreakdownPart}>
-                        <span className={tl.entryBreakdownOp}>+</span>
-                        <img
-                          src={COIN_ICON_SRC}
-                          alt="Spellwake coins"
-                          className={tl.entryBreakdownCoinIcon}
-                        />
-                        <span>{nonPackCoins.toLocaleString()}</span>
-                      </span>
-                    )}
-                    <span>)</span>
-                  </span>
-                )}
-              </dd>
+        <div className={d.split}>
+          <TableShowcase
+            artUrl={table.cubeFaceArtUrl ?? backdropArt}
+            title={table.title || "Join Table"}
+            detail={showcaseDetail}
+            seats={table.participantsPreview}
+            filledSeats={table.filledSeats}
+            targetSeats={table.targetSeats}
+            subject={subject}
+          />
+          <div className={d.controls}>
+            <div className={d.paneTitle}>
+              {table.origin !== "player" ? "Join event" : "Join table"}
             </div>
-            {ownership && (
-              <div className={s.summaryRow}>
-                <dt>Cards</dt>
-                <dd className={s.summaryVal}>{ownership}</dd>
-              </div>
-            )}
-          </dl>
-
-          {hasPrizes && (
-            <div className={s.prizeSection}>
-              <div className={prizeCss.prizeHeader}>
-                <span className={prizeCss.prizeTitle}>Prizes</span>
-                {prizeHeaderMeta && (
-                  <span className={prizeCss.prizeMeta}>{prizeHeaderMeta}</span>
-                )}
-              </div>
-              {coinRows.length > 0 ? (
-                <CoinPayoutRowsView
-                  rows={coinRows}
-                  showCoins
-                  showSharePercent={isVariableSystemSwiss}
-                  footnote={prizeFootnote}
-                />
-              ) : (
-                <p className={prizeCss.prizeFootnote}>
-                  {prizeSlotCount === 1
-                    ? "1 hosted prize awarded after the event."
-                    : `${prizeSlotCount} hosted prizes awarded after the event.`}
-                </p>
-              )}
-            </div>
-          )}
-
-          {showPackSubsidy && (
-            <>
-              <div className={tl.packTrayWell}>
-                <div className={tl.packTrayHeader}>
-                  <span className={tl.packTrayTitle}>Bring your own packs</span>
-                </div>
-                {isMultiPack ? (
-                  multiPackLines.map((line) => (
-                    <div key={line.sealedProductId} className={s.packRowCard}>
-                      <div className={s.rowLeft}>
-                        <div className={s.packStillWrap}>
-                          <SealedProductStill
-                            eager
-                            fillHeight={line.modelKind === "booster_pack"}
-                            className={tl.packStillBox}
-                            setCode={line.setCode}
-                            setName={line.setName}
-                            title={line.title}
-                            productLine={line.productLine}
-                            modelKind={line.modelKind}
-                          />
-                        </div>
-                        <div className={s.packTextGroup}>
-                          <div className={s.rowName}>{line.title}</div>
-                          <div className={s.rowMeta}>
-                            <span>{`Up to ${line.requiredQty}`}</span>
-                            {line.unitCoins > 0 && (
-                              <>
-                                <span>·</span>
-                                <img
-                                  src={COIN_ICON_SRC}
-                                  alt="Spellwake coins"
-                                  className={s.inlineCoinIcon}
-                                />
-                                <span>{line.unitCoins.toLocaleString()}</span>
-                                <span>each</span>
-                              </>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                      <div className={s.rowRight}>
-                        <QuantityStepper
-                          treatment="pill"
-                          value={clampedOwnedMix?.[line.sealedProductId] ?? 0}
-                          min={0}
-                          max={line.maxSubsidizable}
-                          disabled={joining || line.maxSubsidizable === 0}
-                          ariaLabel={`Use owned ${line.title}`}
-                          onChange={(nextVal) =>
-                            setOwnedMixMap((prev) => ({
-                              ...prev,
-                              [line.sealedProductId]: nextVal,
-                            }))
-                          }
-                        />
-                      </div>
-                    </div>
-                  ))
-                ) : (
-                  <div className={s.packRowCard}>
-                    <div className={s.rowLeft}>
-                      {resolvedSetCode && (
-                        <div className={s.packStillWrap}>
-                          <SealedProductStill
-                            eager
-                            fillHeight={modelKind === "booster_pack"}
-                            className={tl.packStillBox}
-                            setCode={resolvedSetCode}
-                            setName={
-                              matchedPack?.setName ??
-                              table.setName ??
-                              resolvedPackName
-                            }
-                            title={resolvedPackName}
-                            productLine={productLine}
-                            modelKind={modelKind}
-                          />
-                        </div>
-                      )}
-                      <div className={s.packTextGroup}>
-                        <div className={s.rowName}>{resolvedPackName}</div>
-                        <div className={s.rowMeta}>
-                          <span>{`Up to ${requiredQty}`}</span>
-                          {unitPackCoins > 0 && (
-                            <>
-                              <span>·</span>
-                              <img
-                                src={COIN_ICON_SRC}
-                                alt="Spellwake coins"
-                                className={s.inlineCoinIcon}
-                              />
-                              <span>{unitPackCoins.toLocaleString()}</span>
-                              <span>each</span>
-                            </>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                    <div className={s.rowRight}>
-                      <QuantityStepper
-                        treatment="pill"
-                        value={clampedOwnedPacks}
-                        min={0}
-                        max={maxSubsidizablePacks}
-                        disabled={joining || maxSubsidizablePacks === 0}
-                        ariaLabel={`Use owned ${resolvedPackName}`}
-                        onChange={setOwnedPacksToUse}
+            <div className={d.scroll}>
+              <dl className={d.ledger}>
+                <div className={d.ledgerRow}>
+                  <dt>Entry</dt>
+                  <dd>
+                    {baseTotalCoins > 0 ? (
+                      <CoinAmount
+                        amount={baseTotalCoins}
+                        iconSrc={COIN_ICON_SRC}
+                        className={tl.entryEstimateCoin}
                       />
-                    </div>
+                    ) : (
+                      <span className={s.freeLabel}>Free</span>
+                    )}
+                    {showPackSubsidy && (
+                      <span className={tl.entryBreakdownInline}>
+                        <span>(</span>
+                        {isMultiPack ? (
+                          multiPackLines.map((line, idx) => (
+                            <span
+                              key={line.sealedProductId}
+                              className={tl.entryBreakdownPart}
+                            >
+                              {idx > 0 && (
+                                <span className={tl.entryBreakdownOp}>+</span>
+                              )}
+                              <span>{line.requiredQty}</span>
+                              <X size={9} aria-hidden="true" />
+                              <span className={tl.entryBreakdownSetWrap}>
+                                <SetBadge
+                                  setCode={line.setCode}
+                                  setName={line.setName}
+                                  size="md"
+                                />
+                              </span>
+                            </span>
+                          ))
+                        ) : (
+                          <span className={tl.entryBreakdownPart}>
+                            <span>{requiredQty}</span>
+                            <X size={9} aria-hidden="true" />
+                            {resolvedSetCode ? (
+                              <span className={tl.entryBreakdownSetWrap}>
+                                <SetBadge
+                                  setCode={resolvedSetCode}
+                                  setName={matchedPack?.setName ?? resolvedPackName}
+                                  size="md"
+                                />
+                              </span>
+                            ) : (
+                              <span>packs</span>
+                            )}
+                          </span>
+                        )}
+                        {nonPackCoins > 0 && (
+                          <span className={tl.entryBreakdownPart}>
+                            <span className={tl.entryBreakdownOp}>+</span>
+                            <img
+                              src={COIN_ICON_SRC}
+                              alt="Spellwake coins"
+                              className={tl.entryBreakdownCoinIcon}
+                            />
+                            <span>{nonPackCoins.toLocaleString()}</span>
+                          </span>
+                        )}
+                        <span>)</span>
+                      </span>
+                    )}
+                  </dd>
+                </div>
+                {ownership && (
+                  <div className={d.ledgerRow}>
+                    <dt>Cards</dt>
+                    <dd>{ownership}</dd>
                   </div>
                 )}
-              </div>
+                <div className={d.ledgerRow}>
+                  <dt>Structure</dt>
+                  <dd>{structureLabel(table.tournamentStructure, table.totalRounds)}</dd>
+                </div>
+                {table.origin === "player" && (
+                  <div className={d.ledgerRow}>
+                    <dt>Host</dt>
+                    <dd>{table.hostUsername}</dd>
+                  </div>
+                )}
+              </dl>
 
-              {nonPackCoins > 0 && (
-                <div className={s.remainderRow}>
-                  <span>Remainder fee</span>
-                  <CoinAmount
-                    amount={nonPackCoins}
-                    iconSrc={COIN_ICON_SRC}
-                    className={s.remainderCoin}
-                  />
+              {hasPrizes && (
+                <section className={d.section} aria-label="Prizes">
+                  <div className={d.sectionHead}>
+                    <h3 className={d.sectionTitle}>Prizes</h3>
+                    {prizeHeaderMeta && (
+                      <span className={prizeCss.prizeMeta}>{prizeHeaderMeta}</span>
+                    )}
+                  </div>
+                  {coinRows.length > 0 ? (
+                    <CoinPayoutRowsView
+                      rows={coinRows}
+                      showCoins
+                      showSharePercent={isVariableSystemSwiss}
+                      footnote={prizeFootnote}
+                    />
+                  ) : (
+                    <p className={prizeCss.prizeFootnote}>
+                      {prizeSlotCount === 1
+                        ? "1 hosted prize awarded after the event."
+                        : `${prizeSlotCount} hosted prizes awarded after the event.`}
+                    </p>
+                  )}
+                </section>
+              )}
+
+              {showPackSubsidy && (
+                <>
+                  <section
+                    className={d.section}
+                    aria-label="Bring your own packs"
+                  >
+                    <h3 className={d.sectionTitle}>Bring your own packs</h3>
+                    {isMultiPack ? (
+                      multiPackLines.map((line) => (
+                        <div key={line.sealedProductId} className={s.packRowCard}>
+                          <div className={s.rowLeft}>
+                            <div className={s.packStillWrap}>
+                              <SealedProductStill
+                                eager
+                                fillHeight={line.modelKind === "booster_pack"}
+                                className={tl.packStillBox}
+                                setCode={line.setCode}
+                                setName={line.setName}
+                                title={line.title}
+                                productLine={line.productLine}
+                                modelKind={line.modelKind}
+                              />
+                            </div>
+                            <div className={s.packTextGroup}>
+                              <div className={s.rowName}>{line.title}</div>
+                              <div className={s.rowMeta}>
+                                <span>{`Up to ${line.requiredQty}`}</span>
+                                {line.unitCoins > 0 && (
+                                  <>
+                                    <span>·</span>
+                                    <img
+                                      src={COIN_ICON_SRC}
+                                      alt="Spellwake coins"
+                                      className={s.inlineCoinIcon}
+                                    />
+                                    <span>{line.unitCoins.toLocaleString()}</span>
+                                    <span>each</span>
+                                  </>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                          <div className={s.rowRight}>
+                            <QuantityStepper
+                              size="sm"
+                              value={clampedOwnedMix?.[line.sealedProductId] ?? 0}
+                              min={0}
+                              max={line.maxSubsidizable}
+                              disabled={joining || line.maxSubsidizable === 0}
+                              ariaLabel={`Use owned ${line.title}`}
+                              onChange={(nextVal) =>
+                                setOwnedMixMap((prev) => ({
+                                  ...prev,
+                                  [line.sealedProductId]: nextVal,
+                                }))
+                              }
+                            />
+                          </div>
+                        </div>
+                      ))
+                    ) : (
+                      <div className={s.packRowCard}>
+                        <div className={s.rowLeft}>
+                          {resolvedSetCode && (
+                            <div className={s.packStillWrap}>
+                              <SealedProductStill
+                                eager
+                                fillHeight={modelKind === "booster_pack"}
+                                className={tl.packStillBox}
+                                setCode={resolvedSetCode}
+                                setName={
+                                  matchedPack?.setName ??
+                                  table.setName ??
+                                  resolvedPackName
+                                }
+                                title={resolvedPackName}
+                                productLine={productLine}
+                                modelKind={modelKind}
+                              />
+                            </div>
+                          )}
+                          <div className={s.packTextGroup}>
+                            <div className={s.rowName}>{resolvedPackName}</div>
+                            <div className={s.rowMeta}>
+                              <span>{`Up to ${requiredQty}`}</span>
+                              {unitPackCoins > 0 && (
+                                <>
+                                  <span>·</span>
+                                  <img
+                                    src={COIN_ICON_SRC}
+                                    alt="Spellwake coins"
+                                    className={s.inlineCoinIcon}
+                                  />
+                                  <span>{unitPackCoins.toLocaleString()}</span>
+                                  <span>each</span>
+                                </>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                        <div className={s.rowRight}>
+                          <QuantityStepper
+                            size="sm"
+                            value={clampedOwnedPacks}
+                            min={0}
+                            max={maxSubsidizablePacks}
+                            disabled={joining || maxSubsidizablePacks === 0}
+                            ariaLabel={`Use owned ${resolvedPackName}`}
+                            onChange={setOwnedPacksToUse}
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </section>
+
+                  {nonPackCoins > 0 && (
+                    <div className={s.remainderRow}>
+                      <span>Remainder fee</span>
+                      <CoinAmount
+                        amount={nonPackCoins}
+                        iconSrc={COIN_ICON_SRC}
+                        className={s.remainderCoin}
+                      />
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+            <div className={d.foot}>
+              {(baseTotalCoins > 0 || missingEligibleDeck) && (
+                <div className={s.due}>
+                  {baseTotalCoins > 0 && (
+                    <div className={s.dueRow}>
+                      <span className={s.dueLabel}>Entry cost</span>
+                      {netCoinsDue > 0 ? (
+                        <CoinAmount
+                          amount={netCoinsDue}
+                          iconSrc={COIN_ICON_SRC}
+                          className={s.dueCoin}
+                        />
+                      ) : (
+                        <span className={s.freeLabel}>Free</span>
+                      )}
+                    </div>
+                  )}
+                  {insufficientCoins && coinBalance !== null && (
+                    <span className={s.dueError}>
+                      Not enough coins · {coinBalance.toLocaleString()} available
+                    </span>
+                  )}
+                  {missingEligibleDeck && (
+                    <span className={s.dueError}>
+                      {displayFormat
+                        ? `No eligible ${displayFormat} deck`
+                        : "No eligible deck"}
+                    </span>
+                  )}
                 </div>
               )}
-            </>
-          )}
+              <div className={d.actions}>
+                <ActionButton
+                  treatment="form"
+                  disabled={joining}
+                  onClick={onClose}
+                >
+                  Cancel
+                </ActionButton>
+                <ActionButton
+                  emphasis="primary"
+                  treatment="form"
+                  className={d.primaryAction}
+                  pending={joining}
+                  pendingPlacement="center"
+                  disabled={!canConfirm}
+                  onClick={handleConfirm}
+                >
+                  <span>
+                    {isFull
+                      ? "Table full"
+                      : checkingDeck
+                        ? "Checking decks…"
+                        : netCoinsDue > 0
+                          ? "Pay & Join"
+                          : "Join table"}
+                  </span>
+                  {canConfirm && <ArrowRight size={15} aria-hidden="true" />}
+                </ActionButton>
+              </div>
+            </div>
+          </div>
         </div>
       )}
     </Dialog>

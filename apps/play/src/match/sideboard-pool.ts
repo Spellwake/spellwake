@@ -1,30 +1,71 @@
 import type { PoolCard } from "../routes/events/limited-pool";
+import type { MatchPrint } from "./match-prints";
 import type { SideboardCard } from "./sideboard";
+
+export type SideboardFaceInput =
+  | string
+  | null
+  | {
+      faceUrl: string | null;
+      print?: MatchPrint | undefined;
+    };
 
 /** Sideboard basics are registered copies, never a source of free lands. */
 export function registeredPool(
   cards: readonly SideboardCard[],
-  face: (card: SideboardCard) => string | null,
+  face: (card: SideboardCard) => SideboardFaceInput,
 ) {
   const main: PoolCard[] = [];
   const side: PoolCard[] = [];
   for (const card of cards) {
-    const faceUrl = face(card);
-    const typeLine = card.typeLine ?? "";
+    const resolved = face(card);
+    const faceUrl =
+      typeof resolved === "string" || resolved === null
+        ? resolved
+        : resolved.faceUrl;
+    const print =
+      resolved && typeof resolved === "object" ? resolved.print : undefined;
+    const typeLine = card.typeLine ?? print?.typeLine ?? "";
     const colors = card.colors ?? [];
+    const rarity =
+      print?.rarity === "uncommon" ||
+      print?.rarity === "rare" ||
+      print?.rarity === "mythic"
+        ? print.rarity
+        : "common";
     for (let i = 0; i < card.main + card.side; i++) {
       (i < card.main ? main : side).push({
         id: card.key + ":" + i,
         poolKey: card.key,
         name: card.name,
         faceUrl,
-        artUrl: faceUrl?.includes("/normal/") ? faceUrl.replace("/normal/", "/art_crop/") : null,
+        backUrl: print?.backUrl ?? null,
+        artUrl:
+          print?.artCropUrl ??
+          (faceUrl?.includes("/normal/")
+            ? faceUrl.replace("/normal/", "/art_crop/")
+            : null),
         typeLine,
         manaValue: card.manaValue ?? 0,
-        color: /\bLand\b/.test(typeLine) ? "L" : colors.length > 1 ? "M" : colors[0] ?? "C",
+        color: /\bLand\b/.test(typeLine)
+          ? "L"
+          : colors.length > 1
+            ? "M"
+            : colors[0] ?? "C",
         cost: card.cost ?? [],
         oracleText: "",
-        rarity: "common",
+        rarity,
+        finish: print?.finish ?? null,
+        setCode: print?.setCode ?? null,
+        collectorNumber: print?.collectorNumber ?? null,
+        layout: print?.layout ?? null,
+        promoTypes: print?.promoTypes ?? null,
+        frameEffects: print?.frameEffects ?? null,
+        borderColor: print?.treatment.borderColor ?? null,
+        squareCorners: print?.squareCorners === true,
+        serialNumber: print?.treatment.serialNumber ?? null,
+        ...(print?.treatment.neonColor ? { neonColor: print.treatment.neonColor } : {}),
+        ...(print?.treatment.patternKind ? { patternKind: print.treatment.patternKind } : {}),
       });
     }
   }

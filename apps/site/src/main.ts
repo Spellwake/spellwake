@@ -27,7 +27,7 @@ const sound = select("#sound");
 const progress = all("[data-jump]");
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 const stage = chapterStage();
-const audio = ambience((enabled) => {
+const audio = ambience(select<HTMLAudioElement>("#theme"), (enabled) => {
   sound.setAttribute("aria-pressed", String(enabled));
   sound.title = enabled ? "Turn sound off" : "Turn sound on";
 });
@@ -239,7 +239,6 @@ function updateControls() {
   if (creditList.inert !== creditsHidden) creditList.inert = creditsHidden;
   const value = time < 6.49 ? -1 : chapter;
   if (active === value) return;
-  if (chapter > 0 && active >= 0) audio.accent([146.83, 329.63, 220, 164.81, 293.66][chapter], 2);
   active = value;
   if (chapter > 0) requestPainting(chapter + 1);
   for (const el of progress)
@@ -555,8 +554,6 @@ function animate(now: number) {
     clockTime += dt;
     const before = time;
     time = Math.min(SWEEP, time + dt);
-    if (before < 3.67 && time >= 3.67) audio.accent(220, 2.3);
-    if (before < 4.98 && time >= 4.98) audio.accent(55, 3.1);
     if (before < MARK_RELEASE && time >= MARK_RELEASE) markPress.clear();
     if (before < SWEEP && time >= SWEEP && target === 0 && scrollY > 0) {
       scrollTo({ top: 0, behavior: "instant" });

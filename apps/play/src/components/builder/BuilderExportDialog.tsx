@@ -2,7 +2,8 @@ import { useEffect, useState, type ReactElement } from "react";
 import { Check, Copy } from "@spellwake/ui/icons";
 import { ActionButton, Dialog, toast } from "@spellwake/ui";
 import { saveTextFile, textFileName } from "../../lib/save-text-file";
-import * as s from "../../routes/builder/builder.css";
+import * as stage from "../stage-dialog.css";
+import * as s from "./builder-export.css";
 
 export type BuilderExportDialogProps = {
   open: boolean;
@@ -17,8 +18,8 @@ export type BuilderExportDialogProps = {
 
 /**
  * Shared export dialog for Deck Builder and Cube Builder:
- * read-only list preview, clipboard copy with inline confirmation,
- * and `.txt` file download.
+ * the list fills a read-only chamber, with copy (confirmed in place) and
+ * `.txt` download together in the footer.
  */
 export function BuilderExportDialog({
   open,
@@ -41,48 +42,55 @@ export function BuilderExportDialog({
     <Dialog
       open={open}
       title={`Export ${kind}`}
+      {...(itemName.trim() ? { subtitle: itemName } : {})}
+      className={s.shell}
       onClose={() => {
         setCopyCount(0);
         onClose();
       }}
       actions={
-        <ActionButton
-          treatment="compact-form"
-          emphasis="primary"
-          disabled={isEmpty}
-          onClick={() =>
-            void saveTextFile(textFileName(itemName, kind), exportText).then(
-              (outcome) => {
-                if (outcome === "saved") toast.success(`${label} list saved.`);
-                if (outcome === "failed")
-                  toast.error("Couldn’t save the file.");
-              },
-            )
-          }
-        >
-          Download .txt
-        </ActionButton>
+        <>
+          <ActionButton
+            treatment="form"
+            className={s.copy}
+            icon={copied ? <Check /> : <Copy />}
+            aria-label={copied ? `Copied ${kind} list` : `Copy ${kind} list`}
+            title={copied ? "Copied" : `Copy ${kind} list`}
+            data-copied={copied ? "true" : undefined}
+            disabled={isEmpty}
+            onClick={() => {
+              void navigator.clipboard.writeText(exportText).then(
+                () => setCopyCount((count) => count + 1),
+                () => toast.error("Couldn’t copy list."),
+              );
+            }}
+          >
+            {copied ? "Copied" : "Copy"}
+          </ActionButton>
+          <ActionButton
+            treatment="form"
+            emphasis="primary"
+            className={stage.footerAction}
+            disabled={isEmpty}
+            onClick={() =>
+              void saveTextFile(textFileName(itemName, kind), exportText).then(
+                (outcome) => {
+                  if (outcome === "saved")
+                    toast.success(`${label} list saved.`);
+                  if (outcome === "failed")
+                    toast.error("Couldn’t save the file.");
+                },
+              )
+            }
+          >
+            Download .txt
+          </ActionButton>
+        </>
       }
     >
-      <div className={s.exportBox}>
-        <button
-          type="button"
-          className={s.exportCopy}
-          aria-label={copied ? `Copied ${kind} list` : `Copy ${kind} list`}
-          title={copied ? "Copied" : `Copy ${kind} list`}
-          data-copied={copied ? "true" : undefined}
-          disabled={isEmpty}
-          onClick={() => {
-            void navigator.clipboard.writeText(exportText).then(
-              () => setCopyCount((count) => count + 1),
-              () => toast.error("Couldn’t copy list."),
-            );
-          }}
-        >
-          {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
-        </button>
+      <div className={stage.chamber}>
         <textarea
-          className={s.exportText}
+          className={stage.listText}
           aria-label={`${label} list`}
           readOnly
           value={exportText || "No cards yet."}

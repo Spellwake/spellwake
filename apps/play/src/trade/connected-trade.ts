@@ -11,7 +11,12 @@ import { useWholeInventory } from "../collection/connected-inventory";
 import { ownerBearer, useAccountSummary } from "../data/account";
 import { usePackProducts } from "../data/economy-queries";
 import { scryfallImage } from "../data/scryfall-images";
-import { formatPrintingTreatment } from "../cosmetics/card-foils";
+import {
+  formatPrintingTreatment,
+  parseBorderColor,
+  resolveBackFaceUrl,
+  type CardBorderColor,
+} from "../cosmetics/card-foils";
 import {
   capQuantity,
   COINS_ID,
@@ -50,6 +55,11 @@ type ResolvedPrintingMeta = {
   finish: string;
   layout: string | null;
   typeLine: string | null;
+  backUrl: string | null;
+  collectorNumber: string | null;
+  promoTypes: readonly string[] | null;
+  borderColor: CardBorderColor | null;
+  squareCorners: boolean;
   externalPrintingRef: string;
 };
 
@@ -78,6 +88,12 @@ function assetFromSessionItem(
       finish: existing.finish ?? null,
       layout: existing.layout ?? null,
       typeLine: existing.typeLine ?? null,
+      backUrl: existing.backUrl ?? null,
+      collectorNumber: existing.collectorNumber ?? null,
+      promoTypes: existing.promoTypes ?? null,
+      borderColor: existing.borderColor ?? null,
+      squareCorners: existing.squareCorners === true,
+      serialNumber: existing.serialNumber ?? null,
       setName: existing.setName,
       quantity: Number(item.quantity) || 0,
     };
@@ -148,6 +164,12 @@ function assetFromSessionItem(
     finish: resolved?.finish ?? (typeof raw["finish"] === "string" ? raw["finish"] : "nonfoil"),
     layout: resolved?.layout ?? (typeof raw["layout"] === "string" ? raw["layout"] : null),
     typeLine: resolved?.typeLine ?? (typeof raw["typeLine"] === "string" ? raw["typeLine"] : null),
+    backUrl: resolved?.backUrl ?? null,
+    collectorNumber: resolved?.collectorNumber ?? null,
+    promoTypes: resolved?.promoTypes ?? null,
+    borderColor: resolved?.borderColor ?? null,
+    squareCorners: resolved?.squareCorners === true,
+    serialNumber: typeof raw["serialNumber"] === "string" ? raw["serialNumber"] : null,
     setName:
       resolved?.setName ??
       (typeof raw["setName"] === "string" ? raw["setName"] : null),
@@ -350,6 +372,11 @@ export function useConnectedTrade(partnerId: string): TradeSource {
         setName: string;
         finish: string;
         layout: string | null;
+        backUrl: string | null;
+        collectorNumber: string | null;
+        promoTypes: readonly string[] | null;
+        borderColor: CardBorderColor | null;
+        squareCorners: boolean;
         externalPrintingRef: string;
       }
     >();
@@ -359,17 +386,33 @@ export function useConnectedTrade(partnerId: string): TradeSource {
         if (card.typeLine) cardTypeLines.set(card.id, card.typeLine);
       }
       for (const p of page?.printings ?? []) {
+        const isRawNonfoil = /^non-?foil$/i.test(p.finish.trim());
+        const promoTypes =
+          !isRawNonfoil && p.promoTypes && p.promoTypes.length > 0
+            ? p.promoTypes
+            : null;
+        const faceUrl = scryfallImage(p.externalPrintingRef, "normal");
         printings.set(p.id, {
           definitionId: p.definitionId,
           setCode: p.set.code?.toUpperCase() ?? null,
           setName: p.set.name,
           finish: formatPrintingTreatment({
             finish: p.finish,
-            promoTypes: p.promoTypes ?? null,
+            promoTypes,
             frameEffects: p.frameEffects ?? null,
             borderColor: p.borderColor ?? null,
           }),
           layout: p.layout ?? null,
+          backUrl: resolveBackFaceUrl({
+            backImageRef: p.backImageRef,
+            externalPrintingRef: p.externalPrintingRef,
+            layout: p.layout,
+            imageUrl: faceUrl,
+          }),
+          collectorNumber: p.collectorNumber,
+          promoTypes,
+          borderColor: parseBorderColor(p.borderColor) ?? null,
+          squareCorners: p.squareCorners === true,
           externalPrintingRef: p.externalPrintingRef,
         });
       }
@@ -385,6 +428,11 @@ export function useConnectedTrade(partnerId: string): TradeSource {
           finish: p.finish,
           layout: p.layout,
           typeLine: cardTypeLines.get(p.definitionId) ?? null,
+          backUrl: p.backUrl,
+          collectorNumber: p.collectorNumber,
+          promoTypes: p.promoTypes,
+          borderColor: p.borderColor,
+          squareCorners: p.squareCorners,
           externalPrintingRef: p.externalPrintingRef,
         });
       }
@@ -411,6 +459,15 @@ export function useConnectedTrade(partnerId: string): TradeSource {
             finish: p.finish,
             layout: p.layout,
             typeLine: p.typeLine,
+            backUrl: p.backUrl,
+            collectorNumber: p.collectorNumber,
+            promoTypes: p.promoTypes,
+            borderColor: p.borderColor,
+            squareCorners: p.squareCorners,
+            serialNumber:
+              "serialNumber" in item.asset && typeof item.asset.serialNumber === "string"
+                ? item.asset.serialNumber
+                : null,
             setName: p.setName,
             owned,
           });

@@ -1,5 +1,10 @@
 import { globalStyle, style } from "@vanilla-extract/css";
-import { controlTokens as t, dividerTokens } from "@spellwake/ui/tokens";
+import {
+  controlTokens as t,
+  dividerBottom,
+  dividerBottomUnlessLast,
+  dividerTokens,
+} from "@spellwake/ui/tokens";
 import { standardMotion } from "@spellwake/ui/motion";
 
 const phone = ':root[data-device="phone"] &';
@@ -73,6 +78,17 @@ export const toolbarSpacer = style({
   },
 });
 
+export const toolbarAction = style({
+  height: "48px",
+  minHeight: "48px",
+  whiteSpace: "nowrap",
+  flexShrink: 0,
+  selectors: {
+    "&&": { minWidth: t.size.toolbarAction },
+    [phone]: { flex: "1 1 100%", minWidth: 0 },
+  },
+});
+
 /* ── Quiet Board Card (matches League Standings boardCard) ── */
 const boardCols = "minmax(0, 1fr) 156px 140px";
 const boardColsCompact = "minmax(0, 1fr) 116px";
@@ -92,26 +108,28 @@ export const boardCard = style({
   overflow: "hidden",
 });
 
-export const boardHead = style({
-  flexShrink: 0,
-  display: "grid",
-  gridTemplateColumns: boardCols,
-  alignItems: "center",
-  gap: "16px",
-  padding: "13px 28px",
-  borderBottom: `1px solid ${t.glass.divider}`,
-  font: `600 ${t.type.xs}/1.2 ${t.font.face}`,
-  letterSpacing: "0.08em",
-  textTransform: "uppercase",
-  color: t.ink.muted,
-  selectors: {
-    [phone]: {
-      gridTemplateColumns: boardColsCompact,
-      gap: "10px",
-      padding: "12px 16px",
+export const boardHead = style([
+  dividerBottom,
+  {
+    flexShrink: 0,
+    display: "grid",
+    gridTemplateColumns: boardCols,
+    alignItems: "center",
+    gap: "16px",
+    padding: "13px 28px",
+    font: `600 ${t.type.xs}/1.2 ${t.font.face}`,
+    letterSpacing: "0.08em",
+    textTransform: "uppercase",
+    color: t.ink.muted,
+    selectors: {
+      [phone]: {
+        gridTemplateColumns: boardColsCompact,
+        gap: "10px",
+        padding: "12px 16px",
+      },
     },
   },
-});
+]);
 
 export const boardHeadEnd = style({
   textAlign: "right",
@@ -165,24 +183,24 @@ export const groupDivider = style({
   },
 });
 
-export const tableRow = style({
-  display: "grid",
-  gridTemplateColumns: boardCols,
-  alignItems: "center",
-  gap: "16px",
-  minHeight: "74px",
-  padding: "10px 28px",
-  borderBottom: `1px solid ${t.glass.divider}`,
-  backgroundColor: "transparent",
-  color: t.ink.primary,
-  textAlign: "left",
-  cursor: "pointer",
-  transition: "background-color 140ms ease, box-shadow 140ms ease",
-  selectors: {
-    "&:last-child": { borderBottom: "none" },
-    "&:hover": {
-      backgroundColor: t.chrome.hover,
-    },
+export const tableRow = style([
+  dividerBottomUnlessLast,
+  {
+    display: "grid",
+    gridTemplateColumns: boardCols,
+    alignItems: "center",
+    gap: "16px",
+    minHeight: "74px",
+    padding: "10px 28px",
+    backgroundColor: "transparent",
+    color: t.ink.primary,
+    textAlign: "left",
+    cursor: "pointer",
+    transition: "background-color 140ms ease, box-shadow 140ms ease",
+    selectors: {
+      "&:hover": {
+        backgroundColor: t.chrome.hover,
+      },
     '&[aria-selected="true"]': {
       backgroundColor: t.chrome.selected,
       boxShadow: `inset 0 1px 0 ${t.chrome.selectedBorder}, inset 0 -1px 0 ${t.chrome.selectedBorder}`,
@@ -204,7 +222,7 @@ export const tableRow = style({
       padding: "10px 16px",
     },
   },
-});
+}]);
 
 export const tableCellMain = style({
   display: "flex",
@@ -464,20 +482,6 @@ export const rosterItem = style({
   minWidth: 0,
 });
 
-export const seatBotCircle = style({
-  width: "34px",
-  height: "34px",
-  borderRadius: t.radius.pill,
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  flexShrink: 0,
-  backgroundColor: t.glass.recessed,
-  border: `1px solid ${t.glass.border}`,
-  font: `600 ${t.type.xs}/1 ${t.font.face}`,
-  color: t.ink.secondary,
-});
-
 export const seatOpenCircle = style({
   width: "34px",
   height: "34px",
@@ -590,4 +594,14 @@ globalStyle(`${ctaButton}:hover:not(:disabled) ${ctaArrow}`, {
 export const fullWidthAction = style({
   width: "100%",
   justifyContent: "center",
+});
+
+/** The same inspector as a dialog, where the page has no room beside the board. */
+export const inspectDialog = style({});
+globalStyle(`${inspectDialog} > [data-dialog-body]`, {
+  padding: "24px 24px 26px",
+});
+// The countdown shares its corner with the close button.
+globalStyle(`${inspectDialog} ${inspectorTopRow}`, {
+  paddingInlineEnd: "calc(44PX + 4px)",
 });

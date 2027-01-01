@@ -1,10 +1,10 @@
 import { style } from "@vanilla-extract/css";
-import { controlTokens as t } from "@spellwake/ui/tokens";
 
-export const activeMatchBody = style({
-  margin: 0,
-  fontFamily: t.font.face,
-  fontSize: t.type.md,
-  lineHeight: 1.5,
-  color: t.ink.secondary,
+const short = "(min-width: 601px) and (max-height: 470px)";
+
+/** Returning to the match leads. The ways out share the row beneath it. */
+export const rejoinAction = style({
+  flex: "1 1 100%",
+  "@media": { [short]: { flex: "2 1 0", order: 1 } },
 });
+export const leaveAction = style({ flex: "1 1 0" });

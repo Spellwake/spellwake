@@ -1,5 +1,11 @@
 import { globalStyle, keyframes, style } from "@vanilla-extract/css";
-import { controlTokens as t, dividerTokens } from "@spellwake/ui/tokens";
+import {
+  controlTokens as t,
+  dividerBottom,
+  dividerBottomUnlessLast,
+  dividerTokens,
+  dividerTop,
+} from "@spellwake/ui/tokens";
 import { standardMotion } from "@spellwake/ui/motion";
 import { shellTokens } from "../../components/shell/shell.css";
 
@@ -10,7 +16,6 @@ const phone = ':root[data-device="phone"] &';
 
 const glassSurface = t.glass.panel;
 const glassEdge = t.glass.border;
-const rowDivider = t.glass.divider;
 const champagne = t.ink.gold;
 const muted = t.ink.muted;
 const brightInk = t.ink.primary;
@@ -62,7 +67,6 @@ const panelHeaderBase = {
   alignItems: "center",
   justifyContent: "space-between",
   gap: "14px",
-  borderBottom: `1px solid ${rowDivider}`,
 } as const;
 
 /* -------------------------------------------------------------------------- */
@@ -85,10 +89,13 @@ export const formatRail = style({
   },
 });
 
-export const railHeader = style({
-  ...panelHeaderBase,
-  padding: "0 24px",
-});
+export const railHeader = style([
+  dividerBottom,
+  {
+    ...panelHeaderBase,
+    padding: "0 24px",
+  },
+]);
 
 export const railTitle = style({
   margin: 0,
@@ -226,13 +233,16 @@ export const boardCard = style({
   overflow: "hidden",
 });
 
-export const boardHeader = style({
-  ...panelHeaderBase,
-  padding: "0 28px",
-  selectors: {
-    [phone]: { height: "64px", padding: "0 18px" },
+export const boardHeader = style([
+  dividerBottom,
+  {
+    ...panelHeaderBase,
+    padding: "0 28px",
+    selectors: {
+      [phone]: { height: "64px", padding: "0 18px" },
+    },
   },
-});
+]);
 
 export const boardTitle = style({
   margin: 0,
@@ -258,27 +268,29 @@ const tableCols =
 const compactCols =
   "38px minmax(0, 1fr) 44px 74px 72px";
 
-export const tableHead = style({
-  flexShrink: 0,
-  display: "grid",
-  gridTemplateColumns: tableCols,
-  alignItems: "center",
-  gap: "14px",
-  padding: "13px 28px",
-  borderBottom: `1px solid ${rowDivider}`,
-  font: `600 ${t.type.xs}/1.2 ${t.font.face}`,
-  letterSpacing: "0.08em",
-  textTransform: "uppercase",
-  color: muted,
-  "@container": {
-    "standings (inline-size < 46rem)": {
-      gridTemplateColumns: compactCols,
-      gap: "8px",
-      padding: "12px 16px",
-      fontSize: t.type.xs,
+export const tableHead = style([
+  dividerBottom,
+  {
+    flexShrink: 0,
+    display: "grid",
+    gridTemplateColumns: tableCols,
+    alignItems: "center",
+    gap: "14px",
+    padding: "13px 28px",
+    font: `600 ${t.type.xs}/1.2 ${t.font.face}`,
+    letterSpacing: "0.08em",
+    textTransform: "uppercase",
+    color: muted,
+    "@container": {
+      "standings (inline-size < 46rem)": {
+        gridTemplateColumns: compactCols,
+        gap: "8px",
+        padding: "12px 16px",
+        fontSize: t.type.xs,
+      },
     },
   },
-});
+]);
 
 export const tableBody = style({
   flex: 1,
@@ -292,43 +304,44 @@ export const tableBody = style({
 });
 globalStyle(`${tableBody}:focus-visible`, focus);
 
-export const row = style({
-  display: "grid",
-  gridTemplateColumns: tableCols,
-  alignItems: "center",
-  gap: "14px",
-  minHeight: "72px",
-  padding: "10px 28px",
-  borderBottom: `1px solid ${rowDivider}`,
-  font: `500 ${t.type.md}/1.3 ${t.font.face}`,
-  color: brightInk,
-  transition: "background-color 120ms ease",
-  selectors: {
-    "&:last-child": { borderBottom: 0 },
-    "&:hover": { backgroundColor: "rgba(255, 255, 255, 0.035)" },
-    '&[data-you="true"]': {
-      backgroundColor: "rgba(231, 207, 159, 0.10)",
+export const row = style([
+  dividerBottomUnlessLast,
+  {
+    display: "grid",
+    gridTemplateColumns: tableCols,
+    alignItems: "center",
+    gap: "14px",
+    minHeight: "72px",
+    padding: "10px 28px",
+    font: `500 ${t.type.md}/1.3 ${t.font.face}`,
+    color: brightInk,
+    transition: "background-color 120ms ease",
+    selectors: {
+      "&:hover": { backgroundColor: "rgba(255, 255, 255, 0.035)" },
+      '&[data-you="true"]': {
+        backgroundColor: "rgba(231, 207, 159, 0.10)",
+      },
+    },
+    "@container": {
+      "standings (inline-size < 46rem)": {
+        gridTemplateColumns: compactCols,
+        gap: "8px",
+        minHeight: "62px",
+        padding: "10px 16px",
+        fontSize: t.type.sm,
+      },
     },
   },
-  "@container": {
-    "standings (inline-size < 46rem)": {
-      gridTemplateColumns: compactCols,
-      gap: "8px",
-      minHeight: "62px",
-      padding: "10px 16px",
-      fontSize: t.type.sm,
-    },
-  },
-});
+]);
 
 export const pinnedRow = style([
   row,
+  dividerTop,
   {
     flexShrink: 0,
-    borderBottom: 0,
-    borderTop: "1px solid rgba(231, 207, 159, 0.28)",
     backgroundColor: "rgba(231, 207, 159, 0.10)",
     selectors: {
+      "&::after": { display: "none" },
       '&[data-hidden="true"]': { display: "none" },
     },
   },

@@ -5,6 +5,7 @@ use super::{
         AiBetweenGameWorkItem, AiDeckbuildWorkItem, AiDraftWorkItem, ValidatedLimitedDeck,
         ValidatedSideboardPlan,
     },
+    provider::AiDecisionProvider,
     quota::AiTier,
 };
 use crate::{
@@ -132,6 +133,13 @@ pub struct AiBindingWorkItem {
     pub start_work: Option<AiStartWorkRow>,
     pub has_pending_stops: bool,
     pub grant: Option<AiGrantRow>,
+}
+
+impl AiBindingWorkItem {
+    pub(super) fn can_provision(&self, provider: &dyn AiDecisionProvider) -> bool {
+        // Continuing matches still need grant delivery, including after a rebind.
+        self.match_seat_id.is_some() || !provider.quota_exhausted(self.ai_tier, None)
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -299,11 +307,12 @@ impl AiLifecycleClient {
         &self,
         item: &AiBindingWorkItem,
         registry: &AiControllerRegistry,
+        provider: &dyn AiDecisionProvider,
     ) -> Result<(), BackendError> {
         if item.has_pending_stops {
             self.drain_stops(item.id, registry)?;
         }
-        if item.desired_state != "running" {
+        if item.desired_state != "running" || !item.can_provision(provider) {
             return Ok(());
         }
 

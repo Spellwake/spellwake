@@ -1,9 +1,19 @@
 import { style } from "@vanilla-extract/css";
+import { CARD_CURSOR_SELECTORS } from "./card-cursor-selectors";
+
+export const cardCursor = style({
+  selectors: {
+    ...CARD_CURSOR_SELECTORS,
+  },
+});
 
 export const grip = style({
   cursor: "grab",
   userSelect: "none",
-  selectors: { "&:active": { cursor: "grabbing" } },
+  selectors: {
+    "&:active": { cursor: "grabbing" },
+    ...CARD_CURSOR_SELECTORS,
+  },
 });
 
 export const turn = style({

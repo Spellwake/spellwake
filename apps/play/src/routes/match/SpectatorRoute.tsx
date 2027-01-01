@@ -4,13 +4,11 @@ import { useQuery } from "@tanstack/react-query";
 import { ActionButton, EmptyState } from "@spellwake/ui";
 import { useAccount } from "../../auth/AccountProvider";
 import { ownerBearer } from "../../data/account";
-import { SpellwakeLogo } from "../../components/shell/SpellwakeLogo";
 import { useConnectedSpectator } from "../../match/connected-spectator";
 import type { SpectatorWindowPolicy } from "../../match/spectator-overlay";
+import { MatchLoadingScreen } from "./MatchLoadingScreen";
 import { RequiredRoom } from "./RequiredRoom";
-import { FireflySwarmCanvas } from "./FireflySwarmCanvas";
 import { WatchGame, type ViewingSource } from "./WatchGame";
-import * as loadingStyles from "./spectator-connecting.css";
 import * as s from "./replay.css";
 
 function SpectatorConnectingScreen({
@@ -21,28 +19,13 @@ function SpectatorConnectingScreen({
   onBack?: () => void;
 }): ReactElement {
   return (
-    <div
-      className={loadingStyles.overlay}
-      data-ready="false"
-      role="status"
-      aria-live="polite"
-      aria-label={label}
-    >
-      <FireflySwarmCanvas active className={loadingStyles.firefliesCanvas} />
-      <div className={loadingStyles.inner}>
-        <header className={loadingStyles.header}>
-          <div className={loadingStyles.logoWrap} aria-hidden="true">
-            <SpellwakeLogo
-              active
-              mode="loader"
-              className={loadingStyles.logo}
-            />
-          </div>
-          <p className={loadingStyles.subtitle}>{label}</p>
-          {onBack && <ActionButton onClick={onBack}>Back</ActionButton>}
-        </header>
-      </div>
-    </div>
+    <MatchLoadingScreen
+      spectating
+      title="Spectating"
+      statusLabel={label}
+      onLeave={onBack}
+      leaveLabel="Back"
+    />
   );
 }
 
@@ -104,7 +87,7 @@ function AuthorizedConnectedSpectator({
         <EmptyState
           title="Spectator unavailable"
           action={
-            <ActionButton onClick={() => void navigate("/open-play/tables")}>
+            <ActionButton treatment="compact-form" onClick={() => void navigate("/open-play/tables")}>
               Back
             </ActionButton>
           }
@@ -117,6 +100,17 @@ function AuthorizedConnectedSpectator({
       seed={matchId}
       seatCount={source.snapshot?.players.length ?? source.seatNames.size}
       onBack={() => void navigate("/open-play/tables")}
+      loading={
+        <MatchLoadingScreen
+          spectating
+          snapshot={source.snapshot ?? undefined}
+          seatNames={source.seatNames}
+          title={source.formatName}
+          statusLabel="Preparing table"
+          onLeave={() => void navigate("/open-play/tables")}
+          leaveLabel="Back"
+        />
+      }
     >
       {(room) => (
         <ReadySpectator
@@ -207,7 +201,7 @@ function ConnectedSpectator({ matchId }: { matchId: string }): ReactElement {
         <EmptyState
           title="Spectator unavailable"
           action={
-            <ActionButton onClick={() => void navigate("/open-play/tables")}>
+            <ActionButton treatment="compact-form" onClick={() => void navigate("/open-play/tables")}>
               Back
             </ActionButton>
           }
@@ -235,7 +229,7 @@ export function SpectatorRoute(): ReactElement {
         <EmptyState
           title="Choose a match to spectate"
           action={
-            <ActionButton onClick={() => void navigate("/open-play/tables")}>
+            <ActionButton treatment="compact-form" onClick={() => void navigate("/open-play/tables")}>
               Back
             </ActionButton>
           }

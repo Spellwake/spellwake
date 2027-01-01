@@ -1,5 +1,8 @@
 import { globalStyle, style } from "@vanilla-extract/css";
-import { controlTokens as t } from "@spellwake/ui/tokens";
+import {
+  controlTokens as t,
+  splitStageTokens as stage,
+} from "@spellwake/ui/tokens";
 import { touch, TOUCH_TARGET } from "../shell/glass.css";
 import * as s from "../../routes/builder/builder.css";
 
@@ -14,8 +17,8 @@ export const dragLabel = style({
   textOverflow: "ellipsis",
   font: `600 ${t.type.md}/1.3 ${t.font.face}`,
   color: t.ink.ivory,
-  background: t.glass.elevated,
-  border: `1px solid ${t.color.goldEdge}`,
+  background: stage.controlsBg,
+  border: `1px solid ${t.chrome.selectedBorder}`,
   borderRadius: t.radius.md,
   padding: `${t.space.sm} ${t.space.md}`,
   boxShadow: t.shadow.card,
@@ -45,12 +48,13 @@ export const heading = style({
   cursor: "pointer",
   background: "none",
   border: 0,
-  color: t.ink.ivory,
-  font: `600 ${t.type.lg}/1.25 ${t.font.display}`,
+  color: t.ink.primary,
+  font: `500 ${t.type.lg}/1.25 ${t.font.display}`,
+  letterSpacing: "-0.005em",
   textAlign: "left",
   overflowWrap: "anywhere",
   selectors: {
-    "&:hover": { color: t.ink.goldBright },
+    "&:hover": { color: t.ink.ivoryHover },
     "&:focus-visible": focus,
   },
   "@media": { [touch]: { minHeight: TOUCH_TARGET } },
@@ -65,7 +69,7 @@ globalStyle(`${heading}[aria-expanded=false] > svg:first-child`, { rotate: "-90d
 export const count = style({
   marginLeft: "auto",
   color: t.ink.muted,
-  font: `600 ${t.type.sm}/1 ${t.font.face}`,
+  font: `500 ${t.type.sm}/1 ${t.font.face}`,
   fontVariantNumeric: "tabular-nums",
 });
 export const stack = style({ display: "flex", flexDirection: "column" });
@@ -94,8 +98,10 @@ globalStyle(`${face} ${s.stackInvalid}`, { left: "-9px", top: "7px" });
 globalStyle(`${face} ${s.stackInvalid} > button`, {
   width: "18px",
   height: "18px",
+  margin: 0,
   backgroundSize: "16px 16px",
 });
+globalStyle(`${face} ${s.invalid}::before`, { width: "18px", height: "18px" });
 globalStyle(`${face} ${s.stackInvalid} svg`, { width: "16px", height: "16px" });
 globalStyle(`${face} ${s.stackQtyBadge}`, {
   top: "10.5%",
@@ -117,13 +123,6 @@ globalStyle(largeRow, {
   },
 });
 globalStyle(`${largeRow} ${s.thumb}`, { width: "100%", height: "48px" });
-globalStyle(
-  `${board} ${s.listRow}[data-editable]:is(:hover,:focus-within,:has([data-open])) ${s.rowEnd}`,
-  {
-    paddingRight: "26px",
-    "@container": { "deck-list (inline-size < 31rem)": { paddingRight: 0 } },
-  },
-);
 export const selectionCount = style({
   display: "flex",
   alignItems: "center",
@@ -172,7 +171,6 @@ export const row = style({
     "&[data-selected], &[data-marked]": {
       background: t.chrome.selected,
       boxShadow: `inset 0 0 0 1px ${t.chrome.selectedBorder}`,
-      color: t.ink.goldBright,
     },
   },
 });
@@ -198,8 +196,8 @@ export const quick = style({
   top: "4px",
   right: "4px",
   display: "flex",
-  borderRadius: t.radius.sm,
-  background: t.glass.elevated,
+  alignItems: "center",
+  gap: "4px",
   color: t.ink.ivory,
   opacity: 0,
   pointerEvents: "none",
@@ -212,19 +210,30 @@ export const quick = style({
     [`${s.listRow} &, ${row} &`]: { top: "50%", transform: "translateY(-50%)" },
   },
 });
+// Only a row that is showing its menu button makes room for it.
+globalStyle(
+  `${board} ${s.listRow}:has(> ${quick}):is(:hover,:focus-within,:has([data-open])) ${s.rowEnd}`,
+  {
+    paddingRight: "26px",
+    "@container": { "deck-list (inline-size < 31rem)": { paddingRight: 0 } },
+  },
+);
 export const quickButton = style({
-  border: 0,
-  background: "none",
+  border: `1px solid ${t.color.formEdge}`,
+  background: stage.showcaseBg,
   color: "inherit",
   display: "grid",
   placeItems: "center",
-  borderRadius: t.radius.sm,
+  borderRadius: t.radius.pill,
   cursor: "pointer",
   padding: 0,
-  width: "32px",
-  height: "32px",
+  width: "28px",
+  height: "28px",
   selectors: {
-    "&:hover": { background: t.chrome.hover, color: t.ink.goldBright },
+    "&:hover": {
+      background: stage.controlsBg,
+      borderColor: t.chrome.selectedBorder,
+    },
     "&:focus-visible": focus,
   },
 });
@@ -257,7 +266,7 @@ globalStyle(`${bulk} strong`, {
   display: "flex",
   alignItems: "center",
   gap: t.space.sm,
-  color: t.ink.goldBright,
+  color: t.ink.primary,
   fontVariantNumeric: "tabular-nums",
   whiteSpace: "nowrap",
   "@container": { "deck (inline-size < 31rem)": { gridColumn: 1 } },
@@ -313,9 +322,14 @@ export const note = style({
   color: t.ink.secondary,
 });
 export const hoverInfo = style({
+  display: "flex",
+  flexDirection: "column",
+  gap: t.space.xs,
   textAlign: "center",
-  font: `500 ${t.type.lg}/1.5 ${t.font.display}`,
-  color: t.ink.ivory,
+  textWrap: "balance",
+  font: `500 ${t.type.xl}/1.2 ${t.font.display}`,
+  letterSpacing: "-0.01em",
+  color: t.ink.primary,
   overflowWrap: "anywhere",
 });
 export const searchTools = style({

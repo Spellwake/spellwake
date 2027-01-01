@@ -98,16 +98,21 @@ export function resetContentWarningRevealsForTests(): void {
   for (const listener of contentWarningListeners) listener();
 }
 
+/** Subscribe a parent component to content-warning reveal updates for list rendering. */
+export function useContentWarningRevision(): number {
+  return useSyncExternalStore(
+    subscribeContentWarning,
+    getContentWarningSnapshot,
+    getContentWarningSnapshot,
+  );
+}
+
 /** Reactive hook subscribing to the single shared content-warning policy. */
 export function useContentWarningBlurred(
   name: string,
   explicitWarning?: boolean | null | undefined,
 ): boolean {
-  useSyncExternalStore(
-    subscribeContentWarning,
-    getContentWarningSnapshot,
-    getContentWarningSnapshot,
-  );
+  useContentWarningRevision();
   return shouldBlurContentWarningCard(name, explicitWarning);
 }
 

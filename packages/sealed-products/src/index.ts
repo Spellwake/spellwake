@@ -110,6 +110,8 @@ export {
 } from "./product-geometry";
 export {
   configureProductStudioLights,
+  frameProduct,
+  productRestAngles,
   renderSealedProductStill,
   type RenderSealedProductStillOptions,
 } from "./product-studio";

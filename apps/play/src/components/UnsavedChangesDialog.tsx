@@ -1,5 +1,6 @@
 import type { ReactElement } from "react";
 import { ActionButton, Dialog } from "@spellwake/ui";
+import * as u from "./utility-dialog.css";
 
 export interface UnsavedChangesDialogProps {
   open: boolean;
@@ -32,21 +33,24 @@ export function UnsavedChangesDialog({
     <Dialog
       open={open}
       size="compact"
+      className={u.shell}
       title="Unsaved changes"
       busy={isSaving}
       onClose={onClose}
       actions={
         <>
           <ActionButton
-            treatment="compact-form"
+            treatment="form"
+            className={u.secondaryAction}
             disabled={isSaving}
             onClick={onDiscard}
           >
             Discard
           </ActionButton>
           <ActionButton
-            treatment="compact-form"
+            treatment="form"
             emphasis="primary"
+            className={u.primaryAction}
             pending={isSaving}
             disabled={isSaving}
             onClick={onSave}
@@ -56,7 +60,9 @@ export function UnsavedChangesDialog({
         </>
       }
     >
-      Save your changes to {itemName}?
+      <p className={u.lead}>
+        Save your changes to <strong>{itemName}</strong>?
+      </p>
     </Dialog>
   );
 }

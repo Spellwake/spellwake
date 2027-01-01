@@ -132,35 +132,56 @@ impl NativeGameRuntime {
                 )
             })
             .map_err(ConfigError::Backend)?;
+        let boot = crate::native_game::dynamic_boot::DynamicBoot::new(&backend);
         if let Some(parent) = release.as_deref() {
-            let saved: BootRules = backend
+            let saved: BootRules = boot
                 .rpc(
                     "dynamic_commander_input_for_boot",
                     &serde_json::json!({"p_parent":parent.release_id}),
                 )
-                .map_err(ConfigError::Backend)?;
-            vocabulary = saved.select(
-                vocabulary,
-                if pool == NativeProgramPool::DynamicCatalog {
-                    crate::automation_sync::creature_rules::catalogue
-                } else {
-                    crate::automation_sync::creature_rules::current
-                },
-            )?;
-        }
-        let programs = NativeProgramSource::from_bytes(pool, &metadata, snapshot, &vocabulary)
-            .map_err(ConfigError::Initial)?;
-        if let Some(release) = release {
-            release
-                .refresh_dynamic(&backend, &programs)
-                .map_err(|code| {
-                    tracing::error!(code, "Commander release refresh rejected");
+                .map_err(|err| {
+                    tracing::error!(
+                        stage = "dynamic_commander_boot_rpc",
+                        error = %err.safe_tag(),
+                        parent = %parent.release_id,
+                        "native runtime startup failed"
+                    );
                     ConfigError::Invalid
                 })?;
+            vocabulary = saved
+                .select(
+                    vocabulary,
+                    if pool == NativeProgramPool::DynamicCatalog {
+                        crate::automation_sync::creature_rules::catalogue
+                    } else {
+                        crate::automation_sync::creature_rules::current
+                    },
+                )
+                .inspect_err(|_| {
+                    tracing::error!(
+                        stage = "dynamic_commander_vocabulary",
+                        "native runtime startup failed"
+                    );
+                })?;
+        }
+        let programs = NativeProgramSource::from_bytes(pool, &metadata, snapshot, &vocabulary)
+            .map_err(|err| {
+                tracing::error!(
+                    stage = "native_program_source",
+                    error = %err,
+                    "native runtime startup failed"
+                );
+                ConfigError::Initial(err)
+            })?;
+        if let Some(release) = release {
+            release.refresh_dynamic(&boot, &programs).map_err(|code| {
+                tracing::error!(code, "Commander release refresh rejected");
+                ConfigError::Invalid
+            })?;
         }
         if let Some(admission) = admission {
             admission
-                .refresh_dynamic(&backend, &programs)
+                .refresh_dynamic(&boot, &programs)
                 .map_err(|code| {
                     tracing::error!(code, "Constructed admission manifest refresh rejected");
                     ConfigError::Invalid
@@ -168,7 +189,13 @@ impl NativeGameRuntime {
         }
         let store = NativeArtifactStore::new(backend, bucket)
             .and_then(NativeArtifactStore::with_r2_from_env)
-            .map_err(ConfigError::Artifact)?;
+            .map_err(|err| {
+                tracing::error!(
+                    stage = "native_artifact_store",
+                    "native runtime startup failed"
+                );
+                ConfigError::Artifact(err)
+            })?;
         Ok(Self::new(programs, store, budget))
     }
 }

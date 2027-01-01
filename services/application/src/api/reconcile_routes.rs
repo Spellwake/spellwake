@@ -16,7 +16,7 @@ use crate::{
         should_alert_on_consecutive_failures,
     },
     automation_sync,
-    deletion_delivery::DeletionDelivery,
+    deletion_delivery::{DeletionDelivery, DeliveryError},
     patreon::{PatreonRefreshService, intake::EvidenceService},
     stripe::service::StripeService,
 };
@@ -333,29 +333,49 @@ pub(super) async fn reconcile(State(state): State<ApiState>, request: Request) -
             let mut deletion_acknowledged: u64 = 0;
             let mut deletion_errors: u64 = 0;
             if run_deletion && started.elapsed() < RECONCILE_BUDGET {
-                if let Ok(delivery) = DeletionDelivery::new(backend_cfg.clone()) {
-                    let mut after = None;
-                    for _ in 0..MAX_BATCHES_PER_DOMAIN {
-                        if started.elapsed() >= RECONCILE_BUDGET {
-                            stopped.store(true, Ordering::Release);
-                            break;
-                        }
-                        match delivery.deliver_cancellable(after, &stopped) {
-                            Ok(batch) => {
-                                deletion_acknowledged += u64::from(batch.acknowledged);
-                                if !batch.more || batch.next_cursor.is_none() {
+                let remaining_timeout = RECONCILE_BUDGET
+                    .saturating_sub(started.elapsed())
+                    .clamp(Duration::from_secs(5), Duration::from_secs(15));
+                match DeletionDelivery::with_timeout(backend_cfg.clone(), remaining_timeout) {
+                    Ok(delivery) => {
+                        let mut after = None;
+                        for _ in 0..MAX_BATCHES_PER_DOMAIN {
+                            if started.elapsed() >= RECONCILE_BUDGET {
+                                stopped.store(true, Ordering::Release);
+                                break;
+                            }
+                            match delivery.deliver_cancellable(after, &stopped) {
+                                Ok(batch) => {
+                                    deletion_acknowledged += u64::from(batch.acknowledged);
+                                    if !batch.more || batch.next_cursor.is_none() {
+                                        break;
+                                    }
+                                    after = batch.next_cursor;
+                                }
+                                Err(DeliveryError::Canceled) => {
                                     break;
                                 }
-                                after = batch.next_cursor;
-                            }
-                            Err(_) => {
-                                deletion_errors += 1;
-                                break;
+                                Err(err) => {
+                                    tracing::warn!(
+                                        stage = err.diagnostic_stage(),
+                                        has_cursor = after.is_some(),
+                                        error = %err,
+                                        "background deletion reconcile batch failed"
+                                    );
+                                    deletion_errors += 1;
+                                    break;
+                                }
                             }
                         }
                     }
-                } else {
-                    deletion_errors += 1;
+                    Err(err) => {
+                        tracing::warn!(
+                            stage = err.diagnostic_stage(),
+                            error = %err,
+                            "background deletion reconcile client init failed"
+                        );
+                        deletion_errors += 1;
+                    }
                 }
             }
 
@@ -775,6 +795,7 @@ pub(super) async fn upsert_crucible_release(
     }
 
     crate::crucible_format::invalidate_published_overlays();
+    state.read_cache.invalidate_crucible_manifest();
     let sync_dispatched = if is_immediate_drop {
         dispatch_bounded_heavy_syncs(state.config.clone(), vec!["crucible_releases".to_owned()])
     } else {
@@ -800,6 +821,7 @@ pub(super) async fn cancel_crucible_release(
         return resp;
     }
 
+    let read_cache = state.read_cache.clone();
     state
         .blocking(move |config| {
             let Ok(backend_cfg) = config.backend_config() else {
@@ -854,6 +876,7 @@ pub(super) async fn cancel_crucible_release(
             }
 
             crate::crucible_format::invalidate_published_overlays();
+            read_cache.invalidate_crucible_manifest();
             success(res.get("data").cloned().unwrap_or(Value::Null))
         })
         .await

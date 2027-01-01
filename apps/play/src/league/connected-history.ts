@@ -21,7 +21,7 @@ import {
   type MatchSummary,
 } from "./history-read";
 import type { HistorySeasonOption, HistorySource } from "./history-sources";
-import { seasonOf } from "./league-sources";
+import { pickCurrentSeason, seasonOf } from "./league-sources";
 
 const seasonPageSchema = z.object({
   items: z.array(
@@ -93,19 +93,19 @@ export function useConnectedHistory(): HistorySource {
       return seasons;
     },
   });
-  const seasonOptions: readonly HistorySeasonOption[] = useMemo(
-    () =>
-      [...(seasonsRead.data ?? [])]
-        .sort((a, b) => Date.parse(b.startAt) - Date.parse(a.startAt))
-        .map((item) => ({
-          id: item.id,
-          label: seasonOf(new Date(item.startAt)).label,
-          startAt: item.startAt,
-          endAt: item.endAt,
-          active: item.state === "active",
-        })),
-    [seasonsRead.data],
-  );
+  const seasonOptions: readonly HistorySeasonOption[] = useMemo(() => {
+    const items = seasonsRead.data ?? [];
+    const current = pickCurrentSeason(items);
+    return [...items]
+      .sort((a, b) => Date.parse(b.startAt) - Date.parse(a.startAt))
+      .map((item) => ({
+        id: item.id,
+        label: seasonOf(new Date(item.startAt)).label,
+        startAt: item.startAt,
+        endAt: item.endAt,
+        active: current ? item.id === current.id : item.state === "active",
+      }));
+  }, [seasonsRead.data]);
 
   const list = useQuery({
     queryKey: ["history-matches", owner?.accountId, owner?.sessionId],

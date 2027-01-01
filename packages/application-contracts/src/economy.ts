@@ -60,6 +60,13 @@ export const sealedPhysicalModelKindSchema = z.enum([
   "vintage_deck_box",
   "multiplayer_board_box",
   "master_carton",
+  "modern_deck_box",
+  "draft_multipack",
+  "collector_tin",
+  "toolkit_box",
+  "multi_deck_display",
+  "secret_lair_bundle_box",
+  "modern_tournament_pack",
 ]);
 export type SealedPhysicalModelKindContract = z.infer<
   typeof sealedPhysicalModelKindSchema

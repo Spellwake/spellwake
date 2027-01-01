@@ -1,6 +1,5 @@
 import { useRef } from "react";
-import { useHoldRepeat } from "./useHoldRepeat";
-import * as s from "./amounts.css";
+import { QuantityControl, type QuantityControlSize } from "./QuantityControl";
 
 export interface QuantityStepperProps {
   /** Visible label on the left (e.g. "Quantity", "Shares"). Optional for solo pills. */
@@ -19,12 +18,10 @@ export interface QuantityStepperProps {
   disabled?: boolean;
   /** Show the "Max" button when `max` is defined. Defaults to `false`. */
   showMax?: boolean;
-  /**
-   * Visual treatment:
-   * - `"row"`: Full-width bordered obsidian row used in Market, Supply, and Predictions inspectors.
-   * - `"pill"`: Compact rounded pill used in listing and buy-order dialogs.
-   */
-  treatment?: "row" | "pill";
+  /** Unified pill sizing scale. Defaults to `"lg"` (matching dialog & market pills). */
+  size?: QuantityControlSize;
+  /** Render Trash2 icon when stepping down removes the item. */
+  removeOnDecrease?: boolean;
   /** Accessible label for the decrease button. */
   decreaseLabel?: string;
   /** Accessible label for the increase button. */
@@ -34,8 +31,7 @@ export interface QuantityStepperProps {
 }
 
 /**
- * Standardized whole-number quantity stepper with immediate press response
- * and press-and-hold acceleration on `−` and `+`.
+ * Thin bounded whole-number adapter over the canonical `QuantityControl` pill stepper.
  */
 export function QuantityStepper({
   label,
@@ -46,7 +42,8 @@ export function QuantityStepper({
   step = 1,
   disabled = false,
   showMax = false,
-  treatment = "row",
+  size = "lg",
+  removeOnDecrease = false,
   decreaseLabel,
   increaseLabel,
   onChange,
@@ -71,98 +68,26 @@ export function QuantityStepper({
     }
   };
 
-  const decreaseHold = useHoldRepeat({
-    onStep: () => stepBy(-step),
-    disabled: !canDecrease,
-  });
-
-  const increaseHold = useHoldRepeat({
-    onStep: () => stepBy(step),
-    disabled: !canIncrease,
-  });
-
   const noun = label ? label.toLowerCase() : "quantity";
   const groupLabel = ariaLabel ?? `Select ${noun}`;
-  const decLabel = decreaseLabel ?? `Decrease ${noun}`;
-  const incLabel = increaseLabel ?? `Increase ${noun}`;
-
-  if (treatment === "pill") {
-    return (
-      <div
-        className={label ? s.stepperPillLine : s.stepperPillSolo}
-        role="group"
-        aria-label={groupLabel}
-      >
-        {label && <span className={s.stepperPillLabel}>{label}</span>}
-        <div className={s.stepperPill}>
-          <button
-            type="button"
-            className={s.stepperPillBtn}
-            aria-label={decLabel}
-            disabled={!canDecrease}
-            {...decreaseHold}
-          >
-            −
-          </button>
-          <span className={s.stepperPillValue}>{value.toLocaleString()}</span>
-          <button
-            type="button"
-            className={s.stepperPillBtn}
-            aria-label={incLabel}
-            disabled={!canIncrease}
-            {...increaseHold}
-          >
-            +
-          </button>
-        </div>
-        {showMax && max !== undefined && (
-          <button
-            type="button"
-            className={s.stepperPillMax}
-            disabled={!canMax}
-            onClick={() => onChange(max)}
-          >
-            Max
-          </button>
-        )}
-      </div>
-    );
-  }
 
   return (
-    <div className={s.stepperRow} role="group" aria-label={groupLabel}>
-      {label && <span className={s.stepperRowLabel}>{label}</span>}
-      <div className={s.stepperRowControls}>
-        <button
-          type="button"
-          className={s.stepperRowBtn}
-          aria-label={decLabel}
-          disabled={!canDecrease}
-          {...decreaseHold}
-        >
-          −
-        </button>
-        <span className={s.stepperRowValue}>{value.toLocaleString()}</span>
-        <button
-          type="button"
-          className={s.stepperRowBtn}
-          aria-label={incLabel}
-          disabled={!canIncrease}
-          {...increaseHold}
-        >
-          +
-        </button>
-        {showMax && max !== undefined && (
-          <button
-            type="button"
-            className={s.stepperRowMax}
-            disabled={!canMax}
-            onClick={() => onChange(max)}
-          >
-            Max
-          </button>
-        )}
-      </div>
-    </div>
+    <QuantityControl
+      label={groupLabel}
+      {...(label ? { displayLabel: label } : {})}
+      value={value.toLocaleString()}
+      size={size}
+      disabled={disabled}
+      canDecrease={canDecrease}
+      canIncrease={canIncrease}
+      removeOnDecrease={removeOnDecrease}
+      showMax={showMax && max !== undefined}
+      canMax={canMax}
+      {...(max !== undefined ? { onMax: () => onChange(max) } : {})}
+      decreaseLabel={decreaseLabel ?? `Decrease ${noun}`}
+      increaseLabel={increaseLabel ?? `Increase ${noun}`}
+      onDecrease={() => stepBy(-step)}
+      onIncrease={() => stepBy(step)}
+    />
   );
 }

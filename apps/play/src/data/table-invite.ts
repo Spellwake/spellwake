@@ -4,7 +4,7 @@ import {
 } from "@spellwake/application-contracts";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
-import type { ApplicationApi } from "./application-api";
+import { isTableUnavailable, type ApplicationApi } from "./application-api";
 
 const code = z.string().regex(/^[a-zA-Z0-9_-]{6,64}$/);
 const invitation = z.object({
@@ -133,6 +133,7 @@ export function tableInvitationClient(
         { kind: "preview", ...invitation.parse(invite) },
         signal,
       );
+      if (isTableUnavailable(res)) return null;
       if (res.status !== "success")
         throw new Error("Couldn’t open this invitation.");
       const result = previewSchema.parse(res.data);

@@ -1,10 +1,10 @@
 import { rotationControl } from "./CardZoomOverlay";
 import { useEffect, useState, type ReactElement, type ReactNode } from "react";
 import { Check, RefreshCw } from "@spellwake/ui/icons";
-import { ActionButton } from "@spellwake/ui";
+import { ActionButton, SplitStageBackdrop } from "@spellwake/ui";
 import { SetBadge } from "../../components/SetBadge";
 import { TreatmentTagList } from "../../components/TreatmentTagList";
-import { InspectorArtStage, stageStyles } from "../../components/stage";
+import { InspectorArtStage } from "../../components/stage";
 import {
   copiesLabel,
   printingLabel,
@@ -50,7 +50,7 @@ function PrintingThumb({
   return (
     <img
       className={blurred ? `${s.thumb} ${s.faceImageBlurred}` : s.thumb}
-      style={blurred ? { clipPath: "inset(0 round 4px)" } : undefined}
+      style={blurred ? { clipPath: "inset(0 round 6px)" } : undefined}
       src={url}
       alt=""
       decoding="async"
@@ -76,7 +76,7 @@ export function CardPrintingsList({
   onSelect: (id: string) => void;
 }): ReactElement {
   return (
-    <>
+    <section className={s.printings} aria-labelledby={headingId}>
       <h3 className={s.printingsHeading} id={headingId}>
         Printings
       </h3>
@@ -116,11 +116,6 @@ export function CardPrintingsList({
               className={s.row}
               onClick={() => onSelect(item.id)}
             >
-              {isChosen ? (
-                <Check className={s.tick} aria-hidden="true" />
-              ) : (
-                <span />
-              )}
               <PrintingThumb
                 url={item.thumbUrl}
                 blurred={Boolean(item.blurThumb)}
@@ -129,6 +124,11 @@ export function CardPrintingsList({
                 <span>{item.primaryLabel}</span>
                 {item.secondaryLabel && <span>{item.secondaryLabel}</span>}
               </span>
+              {isChosen ? (
+                <Check className={s.tick} aria-hidden="true" />
+              ) : (
+                <span />
+              )}
               {item.isUnlimitedBasic ? (
                 <span className={s.rowCopies} aria-label="Unlimited copies">
                   ×∞
@@ -147,7 +147,7 @@ export function CardPrintingsList({
           );
         })}
       </div>
-    </>
+    </section>
   );
 }
 
@@ -197,6 +197,9 @@ export function CardInspector({
     activeRotation,
   );
   const isContentWarningBlurred = useContentWarningBlurred(card.name);
+  const copies = card.isUnlimitedBasic
+    ? "Unlimited copies"
+    : copiesLabel(card.copies);
   const handleToggleFlip = (nextBack: boolean): void => {
     const keepRotated =
       rotated && Boolean(zoomRotationStep(layout, card.type, nextBack));
@@ -215,142 +218,139 @@ export function CardInspector({
   };
 
   return (
-    <div
-      className={stageStyles.inspectorBody}
-      data-in-dialog={inDialog || undefined}
-    >
-      <InspectorArtStage>
-        <CardPreviewStage
-          url={printing.faceUrl}
-          backUrl={flipResolution.backUrl}
-          name={display.inlineText}
-          finish={printing.finish}
-          setCode={printing.setCode}
-          collectorNumber={printing.number}
-          layout={layout}
-          typeLine={card.type}
-          rulesText={card.rules}
-          promoTypes={printing.promoTypes}
-          serialNumber={printing.serialNumber}
-          borderColor={printing.borderColor}
-          squareCorners={printing.squareCorners}
-          rotation={activeRotation}
-          flipped={effectiveBack}
-          onFlippedChange={canFlip ? handleToggleFlip : undefined}
-          onRotationChange={(next) => handleSetRotated(next !== 0)}
-          size={inDialog ? "dialog" : "default"}
-          reportStatus
-          {...(onArtState ? { onStateChange: onArtState } : {})}
+    <div className={s.split} data-in-dialog={inDialog || undefined}>
+      {inDialog && (
+        <SplitStageBackdrop
+          artUrl={
+            isContentWarningBlurred ? null : toArtCropUrl(printing.faceUrl)
+          }
         />
-      </InspectorArtStage>
-      {(canFlip || rotationStep) && (
-        <span className={s.flip}>
-          {canFlip && (
-            <ActionButton
-              treatment="compact-form"
-              icon={<RefreshCw />}
-              onClick={() => handleToggleFlip(!effectiveBack)}
-            >
-              {effectiveBack ? "Show front" : "Flip card"}
-            </ActionButton>
-          )}
-          {rotationStep && (
-            <ActionButton
-              treatment="compact-form"
-              icon={<RotateIcon />}
-              onClick={() => handleSetRotated(!rotated)}
-            >
-              {rotated ? "Reset orientation" : rotationLabel}
-            </ActionButton>
-          )}
-        </span>
       )}
-      {!inDialog && (
-        <div className={s.inspectorHeader}>
-          <div className={s.inspectorTitleGroup}>
-            <h2 className={stageStyles.inspectorTitle}>{display.primary}</h2>
-            {display.oracleSubtitle && (
-              <p className={s.inspectorOracleSubtitle}>
-                {display.oracleSubtitle}
-              </p>
+      <span className={s.showcaseGlow} aria-hidden="true" />
+      <div className={s.showcase}>
+        <InspectorArtStage>
+          <CardPreviewStage
+            url={printing.faceUrl}
+            backUrl={flipResolution.backUrl}
+            name={display.inlineText}
+            finish={printing.finish}
+            setCode={printing.setCode}
+            collectorNumber={printing.number}
+            layout={layout}
+            typeLine={card.type}
+            rulesText={card.rules}
+            promoTypes={printing.promoTypes}
+            serialNumber={printing.serialNumber}
+            borderColor={printing.borderColor}
+            squareCorners={printing.squareCorners}
+            rotation={activeRotation}
+            flipped={effectiveBack}
+            onFlippedChange={canFlip ? handleToggleFlip : undefined}
+            onRotationChange={(next) => handleSetRotated(next !== 0)}
+            size={inDialog ? "dialog" : "default"}
+            reportStatus
+            {...(onArtState ? { onStateChange: onArtState } : {})}
+          />
+        </InspectorArtStage>
+        {(canFlip || rotationStep) && (
+          <span className={s.flip}>
+            {canFlip && (
+              <ActionButton
+                treatment="compact-form"
+                icon={<RefreshCw />}
+                onClick={() => handleToggleFlip(!effectiveBack)}
+              >
+                {effectiveBack ? "Show front" : "Flip card"}
+              </ActionButton>
             )}
-          </div>
-          <span
-            className={s.copiesBadge}
-            aria-label={
-              card.isUnlimitedBasic
-                ? "Unlimited copies"
-                : copiesLabel(card.copies)
-            }
-          >
-            {card.isUnlimitedBasic ? "×∞" : `×${card.copies}`}
+            {rotationStep && (
+              <ActionButton
+                treatment="compact-form"
+                icon={<RotateIcon />}
+                onClick={() => handleSetRotated(!rotated)}
+              >
+                {rotated ? "Reset orientation" : rotationLabel}
+              </ActionButton>
+            )}
           </span>
-        </div>
-      )}
-      <CardPrintingsList
-        headingId={`printings-${card.id}`}
-        selectedId={printing.id}
-        items={card.printings.map((owned) => {
-          const hasSet = Boolean(owned.setCode || owned.setName);
-          const tags = [
-            ...parseTreatmentTags(owned.finish),
-            ...(owned.serialNumber ? [`#${owned.serialNumber}`] : []),
-            ...(owned.squareCorners ? ["Square Corners"] : []),
-            ...(owned.borderColor &&
-            owned.borderColor !== "black" &&
-            owned.borderColor !== "borderless"
-              ? [
-                  `${owned.borderColor.charAt(0).toUpperCase()}${owned.borderColor.slice(1)} Border`,
-                ]
-              : []),
-          ];
-          const rowFlavor = resolveCardDisplayName(
-            card.name,
-            owned.flavorName,
-          );
-          return {
-            id: owned.id,
-            primaryLabel: (
-              <span className={s.rowPrimary}>
-                {hasSet ? (
-                  <SetBadge
-                    setCode={owned.setCode}
-                    setName={owned.setName}
-                    variant="icon"
-                    size="md"
-                  />
-                ) : null}
-                {owned.number ? (
-                  <>
-                    {hasSet && <span aria-hidden="true">·</span>}
-                    <span>{owned.number}</span>
-                  </>
-                ) : !hasSet ? (
-                  <span>{printingLabel(owned)}</span>
-                ) : null}
-                {rowFlavor.oracleSubtitle ? (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <span className={s.rowFlavorName}>{rowFlavor.primary}</span>
-                  </>
-                ) : null}
-              </span>
-            ),
-            secondaryLabel:
-              tags.length > 0 ? <TreatmentTagList tags={tags} /> : null,
-            thumbUrl: owned.faceUrl
-              ? (toArtCropUrl(owned.faceUrl) ?? owned.faceUrl)
-              : null,
-            blurThumb: isContentWarningBlurred,
-            copies: owned.copies,
-            ...(owned.isUnlimitedBasic ? { isUnlimitedBasic: true } : {}),
-          };
-        })}
-        onSelect={(id) => {
-          const found = card.printings.find((p) => p.id === id);
-          if (found) onChoosePrinting(found);
-        }}
-      />
+        )}
+        {!inDialog && (
+          <div className={s.identity}>
+            <h2 className={s.title}>{display.primary}</h2>
+            <p className={s.identityMeta}>
+              {display.oracleSubtitle
+                ? `${display.oracleSubtitle} · ${copies}`
+                : copies}
+            </p>
+          </div>
+        )}
+      </div>
+      <div className={s.details}>
+        <CardPrintingsList
+          headingId={`printings-${card.id}`}
+          selectedId={printing.id}
+          items={card.printings.map((owned) => {
+            const hasSet = Boolean(owned.setCode || owned.setName);
+            const tags = [
+              ...parseTreatmentTags(owned.finish),
+              ...(owned.serialNumber ? [`#${owned.serialNumber}`] : []),
+              ...(owned.squareCorners ? ["Square Corners"] : []),
+              ...(owned.borderColor &&
+              owned.borderColor !== "black" &&
+              owned.borderColor !== "borderless"
+                ? [
+                    `${owned.borderColor.charAt(0).toUpperCase()}${owned.borderColor.slice(1)} Border`,
+                  ]
+                : []),
+            ];
+            const rowFlavor = resolveCardDisplayName(
+              card.name,
+              owned.flavorName,
+            );
+            return {
+              id: owned.id,
+              primaryLabel: (
+                <span className={s.rowPrimary}>
+                  {hasSet ? (
+                    <SetBadge
+                      setCode={owned.setCode}
+                      setName={owned.setName}
+                      variant="icon"
+                      size="md"
+                    />
+                  ) : null}
+                  {owned.number ? (
+                    <>
+                      {hasSet && <span aria-hidden="true">·</span>}
+                      <span>{owned.number}</span>
+                    </>
+                  ) : !hasSet ? (
+                    <span>{printingLabel(owned)}</span>
+                  ) : null}
+                  {rowFlavor.oracleSubtitle ? (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className={s.rowFlavorName}>{rowFlavor.primary}</span>
+                    </>
+                  ) : null}
+                </span>
+              ),
+              secondaryLabel:
+                tags.length > 0 ? <TreatmentTagList tags={tags} /> : null,
+              thumbUrl: owned.faceUrl
+                ? (toArtCropUrl(owned.faceUrl) ?? owned.faceUrl)
+                : null,
+              blurThumb: isContentWarningBlurred,
+              copies: owned.copies,
+              ...(owned.isUnlimitedBasic ? { isUnlimitedBasic: true } : {}),
+            };
+          })}
+          onSelect={(id) => {
+            const found = card.printings.find((p) => p.id === id);
+            if (found) onChoosePrinting(found);
+          }}
+        />
+      </div>
     </div>
   );
 }

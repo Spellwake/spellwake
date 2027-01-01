@@ -35,6 +35,13 @@ const labels = [
   "Starter Deck",
   "Game Night",
   "Master Carton",
+  "Preconstructed Deck",
+  "Draft Pack",
+  "Collector Tin",
+  "Deck Builder's Toolkit",
+  "Deck Display",
+  "Secret Lair Bundle",
+  "Tournament Pack",
 ];
 const hex = (v: number) => "#" + v.toString(16).padStart(6, "0");
 export function pouchPrint(skin: SealedProductSkin, media?: Media): PackPrint {
@@ -83,10 +90,17 @@ export function cleanSecretLairTitle(
   const rawLabel = label.trim();
   const isGenericSldSet = /^secret lair(?:\s+drop)?$/i.test(setName.trim());
   const isBundle = /\bbundle\b/i.test(rawLabel);
-  if (isGenericSldSet && rawLabel && !/^secret lair(?:\s+(?:drop|bundle))?$/i.test(rawLabel)) {
+  if (
+    isGenericSldSet &&
+    rawLabel &&
+    !/^secret lair(?:\s+(?:drop|bundle))?$/i.test(rawLabel)
+  ) {
     const cleaned = rawLabel
       .replace(/^secret lair(?:\s+(?:drop|bundle|promo))?\s*(?:x\s*)?/i, "")
-      .replace(/\s+(?:rainbow\s+foil|non\s*foil|foil(?:\s+edition)?|everything\s+bundle|bundle)$/i, "")
+      .replace(
+        /\s+(?:rainbow\s+foil|non\s*foil|foil(?:\s+edition)?|everything\s+bundle|bundle)$/i,
+        "",
+      )
       .trim();
     return {
       title: cleaned || rawLabel,
@@ -108,12 +122,20 @@ export function panelCopy(
   const label = skin.retailBadgeOverride?.trim() || "";
   const rawName = edition?.title ?? skin.title;
   const secretLair =
-    i === 9 && !edition ? cleanSecretLairTitle(rawName, label) : null;
+    i === 21 || (i === 9 && !edition)
+      ? cleanSecretLairTitle(
+          rawName,
+          i === 21 ? label.replace(/^bundle\s+/i, "") : label,
+        )
+      : null;
   const name = secretLair ? secretLair.title : rawName;
   const qty =
     sku?.quantity ??
+    (i === 20
+      ? Number(label.match(/\bset of (\d+)\b/i)?.[1]) || skin.packCount
+      : undefined) ??
     ([2, 3, 4, 5, 10, 15].includes(i) ? skin.packCount : undefined) ??
-    [1, 1, 6, 36, 12, 9, 1, 1, 2, 1, 3, 1, 4, 1, 5, 6][i] ??
+    [1, 1, 6, 36, 12, 9, 1, 1, 2, 1, 3, 1, 4, 1, 5, 6, 1, 3, 2, 4, 6][i] ??
     1;
   const packTier: PackTier =
     i === 4
@@ -125,8 +147,40 @@ export function panelCopy(
   const theme = (
     edition?.variant ?? label.replace(/theme booster( pack)?/i, "")
   ).trim();
+  const inferredPrereleaseKind =
+    i === 2 && !edition
+      ? /3[-\s]?booster|draft pack/i.test(label)
+        ? "3-Booster Draft Pack"
+        : /\bmultipack\b/i.test(label)
+          ? "Multipack"
+          : /\bblister\b/i.test(label)
+            ? "Blister Pack"
+            : "Prerelease"
+      : null;
+  const inferredBundleKind =
+    i === 5 && !edition
+      ? /deck builder(?:'s|s)?\s*(?:toolkit|box)|\btoolkit\b/i.test(label)
+        ? "Deck Builder's Toolkit"
+        : /\bfinish line\b/i.test(label)
+          ? "Finish Line Bundle"
+          : /\bgift bundle\b/i.test(label)
+            ? "Gift Bundle"
+            : /\bgift box\b/i.test(label)
+              ? "Gift Box"
+              : /\bgift pack\b/i.test(label)
+                ? "Gift Pack"
+                : /\bfat pack\b/i.test(label)
+                  ? "Fat Pack"
+                  : "Bundle"
+      : null;
+  const inferredTomeKind =
+    i === 11 && !edition
+      ? /from the vault/i.test(`${rawName} ${label}`)
+        ? "From the Vault"
+        : "Signature Spellbook"
+      : null;
   const inferredDeckKind =
-    i === 13 && !edition
+    (i === 13 || i === 16) && !edition
       ? /\bwelcome deck\b/i.test(label)
         ? "Welcome Deck"
         : /\btheme deck\b/i.test(label)
@@ -135,24 +189,27 @@ export function panelCopy(
             ? "Event Deck"
             : /\bchallenger deck\b/i.test(label)
               ? "Challenger Deck"
-              : "Starter Deck"
+              : i === 13
+                ? "Starter Deck"
+                : null
       : null;
   const kind =
     i === 1
       ? (theme + " Theme Booster").trim()
-      : secretLair
-        ? secretLair.subtitle
-        : inferredDeckKind
-          ? inferredDeckKind
-          : edition
-            ? labels[i]!
-            : label || labels[i]!;
-  const deckName =
-    sku?.decks[0] ?? cleanDeckLabel(label, name);
+      : i === 21 || i === 22
+        ? labels[i]!
+        : (secretLair?.subtitle ??
+          inferredPrereleaseKind ??
+          inferredBundleKind ??
+          inferredTomeKind ??
+          inferredDeckKind ??
+          (edition && i < 16 ? labels[i]! : label || labels[i]!));
+  const deckName = sku?.decks[0] ?? cleanDeckLabel(label, name);
+  const cardCount = i === 22 ? 75 : sku?.cardCount;
   const count =
     skin.contentsLineOverride ||
-    (sku?.cardCount
-      ? sku.cardCount + " cards"
+    (cardCount
+      ? cardCount + " cards"
       : i === 1
         ? "35 cards"
         : i === 6
@@ -161,13 +218,17 @@ export function panelCopy(
   const packs = qty + " " + packType + (qty === 1 ? "" : "s");
   const contents =
     skin.contentsLineOverride ||
-    (i === 15
-      ? qty + (qty === 1 ? " display" : " displays")
-      : i === 10 && sku?.cardCount
-        ? sku.cardCount + " scene cards    •    " + packs
-        : skin.hideInnerBoosterPacks
-          ? kind
-          : packs);
+    (i === 22
+      ? count
+      : i === 16 || i === 20 || i === 21
+        ? kind
+        : i === 15
+          ? qty + (qty === 1 ? " display" : " displays")
+          : i === 10 && sku?.cardCount
+            ? sku.cardCount + " scene cards    •    " + packs
+            : skin.hideInnerBoosterPacks
+              ? kind
+              : packs);
   return {
     name,
     qty,

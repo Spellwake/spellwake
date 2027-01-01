@@ -1,16 +1,10 @@
 import { style } from "@vanilla-extract/css";
-import { controlTokens as t } from "@spellwake/ui/tokens";
+import { controlTokens as t, dividerBottom } from "@spellwake/ui/tokens";
 
 export const stack = style({
   display: "flex",
   flexDirection: "column",
   gap: "14px",
-});
-
-export const fieldGroup = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "6px",
 });
 
 export const label = style({
@@ -70,14 +64,6 @@ export const messageList = style({
   backgroundColor: t.glass.recessed,
 });
 
-export const disclosure = style({
-  display: "grid",
-  gap: "4px",
-  fontFamily: t.font.face,
-  fontSize: t.type.xs,
-  color: t.ink.muted,
-});
-
 export const previewBox = style({
   display: "flex",
   flexDirection: "column",
@@ -89,14 +75,6 @@ export const previewBox = style({
   fontFamily: t.font.face,
   fontSize: t.type.xs,
   color: t.ink.muted,
-});
-
-export const receiptCode = style({
-  fontFamily: t.font.face,
-  fontSize: t.type.md,
-  fontWeight: 600,
-  color: t.ink.gold,
-  letterSpacing: "0.04em",
 });
 
 export const page = style({
@@ -284,19 +262,21 @@ export const actionRow = style({
   gap: "8px",
 });
 
-export const noticeBar = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  flexWrap: "wrap",
-  gap: "12px",
-  padding: "8px 18px",
-  borderBottom: `1px solid ${t.status.warningBorder}`,
-  backgroundColor: t.status.warningFill,
-  color: t.status.warningInk,
-  fontFamily: t.font.face,
-  fontSize: t.type.xs,
-});
+export const noticeBar = style([
+  dividerBottom,
+  {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    flexWrap: "wrap",
+    gap: "12px",
+    padding: "8px 18px",
+    backgroundColor: t.status.warningFill,
+    color: t.status.warningInk,
+    fontFamily: t.font.face,
+    fontSize: t.type.xs,
+  },
+]);
 
 export const noticeText = style({
   fontWeight: 500,

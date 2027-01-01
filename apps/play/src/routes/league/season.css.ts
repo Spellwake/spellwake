@@ -1,32 +1,76 @@
-import { keyframes, style } from "@vanilla-extract/css";
-import { controlTokens as t } from "@spellwake/ui/tokens";
-import { standardMotion } from "@spellwake/ui/motion";
-import { shellTokens } from "../../components/shell/shell.css";
 import {
-  HAIRLINE_CUT_X,
-  HAIRLINE_CUT_Y,
-} from "../../components/stage/split-stage.css";
+  createVar,
+  fallbackVar,
+  globalStyle,
+  keyframes,
+  style,
+} from "@vanilla-extract/css";
+import {
+  controlTokens as t,
+  dividerTokens,
+  dividerTop,
+  splitStageTokens as stage,
+} from "@spellwake/ui/tokens";
+import {
+  feedbackTransition,
+  settleTransition,
+  standardMotion,
+} from "@spellwake/ui/motion";
+import { narrow, short } from "../../components/stage-dialog.css";
 
+/** One card per row: the seal moves beside the standing instead of above it. */
 const ONE_COL = "cards (inline-size < 42rem)";
 
-const glass = t.glass.panel;
-const glassHover = "rgba(19, 21, 27, 0.88)";
-const edge = t.glass.border;
-const edgeHover = "rgba(255, 255, 255, 0.24)";
-const ivory = "#efe9d8";
-const ivoryEdge = "rgba(239, 233, 216, 0.62)";
-const champagne = "#e7cf9f";
-const muted = "#a8a296";
-const rule = t.glass.divider;
+const tint = (color: string, amount: number) =>
+  `color-mix(in srgb, ${color} ${amount}%, transparent)`;
 
 const focus = {
   outline: `2px solid ${t.color.focus}`,
   outlineOffset: "2px",
 } as const;
 
-/* --------------------------------------------------------------------------
- * Header + Live NumberFlow Season Countdown
- * -------------------------------------------------------------------------- */
+/* ── Rank metals ── */
+
+const tierInk = createVar();
+const tierMetal = createVar();
+const metal = fallbackVar(tierMetal, t.ink.gold);
+
+/** Names the metal for everything inside. Only the ladder's own colours live here. */
+export const tierScope = style({
+  selectors: {
+    /* token-allow: rank metals match the painted ladder seals */
+    '&[data-tier="bronze"]': {
+      vars: { [tierInk]: "#ebb485", [tierMetal]: "#cd854a" },
+    },
+    '&[data-tier="silver"]': {
+      vars: { [tierInk]: "#dce6f2", [tierMetal]: "#bacae0" },
+    },
+    '&[data-tier="gold"]': {
+      vars: { [tierInk]: "#f5d78c", [tierMetal]: "#e8bc62" },
+    },
+    '&[data-tier="platinum"]': {
+      vars: { [tierInk]: "#9ef2df", [tierMetal]: "#72ccba" },
+    },
+    '&[data-tier="diamond"]': {
+      vars: { [tierInk]: "#a8d8ff", [tierMetal]: "#6eb2f5" },
+    },
+    '&[data-tier="mythic"]': {
+      vars: { [tierInk]: "#f0beff", [tierMetal]: "#d686f2" },
+    },
+    '&[data-tier="unranked"]': {
+      vars: { [tierInk]: t.ink.muted, [tierMetal]: "transparent" },
+    },
+  },
+});
+
+export const tierName = style({
+  flexShrink: 0,
+  color: fallbackVar(tierInk, t.ink.secondary),
+  fontWeight: 600,
+});
+
+/* ── Header and live countdown ── */
+
 export const seasonHeader = style({
   position: "relative",
   zIndex: 2,
@@ -40,11 +84,8 @@ export const seasonHeader = style({
 
 export const seasonTitle = style({
   margin: 0,
-  fontFamily: shellTokens.serif,
-  fontSize: t.type.display,
-  fontWeight: 500,
-  lineHeight: 1.15,
-  color: "#f6f2e9",
+  color: t.ink.primary,
+  font: `500 ${t.type.display}/1.15 ${t.font.display}`,
   letterSpacing: "-0.01em",
 });
 
@@ -55,58 +96,31 @@ export const headerRight = style({
   gap: "10px",
 });
 
-export const seasonPeakPill = style({
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "10px",
-  height: "48px",
-  padding: "0 18px",
-  borderRadius: "999px",
-  border: `1px solid ${edge}`,
-  backgroundColor: t.glass.control,
-  backdropFilter: t.glass.blurControl,
-  WebkitBackdropFilter: t.glass.blurControl,
-  fontFamily: t.font.face,
-  fontSize: t.type.sm,
-  color: ivory,
-  fontVariantNumeric: "tabular-nums",
-});
-
-export const seasonPeakLabel = style({
-  color: muted,
-  fontWeight: 500,
-});
-
-export const countdownPill = style({
+const headerPill = style({
   display: "inline-flex",
   alignItems: "center",
   gap: "12px",
   height: "48px",
   padding: "0 20px",
-  borderRadius: "999px",
-  border: `1px solid ${edge}`,
-  backgroundColor: t.glass.control,
-  backdropFilter: t.glass.blurControl,
-  WebkitBackdropFilter: t.glass.blurControl,
-  fontFamily: t.font.face,
+  borderRadius: t.radius.pill,
+  border: `1px solid ${stage.shellBorder}`,
+  backgroundColor: stage.showcaseBg,
+  font: `500 ${t.type.sm}/1 ${t.font.face}`,
+  color: t.ink.muted,
   fontVariantNumeric: "tabular-nums",
+  whiteSpace: "nowrap",
 });
 
-export const countdownLabel = style({
-  fontSize: t.type.xs,
-  fontWeight: 600,
-  letterSpacing: "0.06em",
-  textTransform: "uppercase",
-  color: muted,
-});
+export const seasonPeakPill = style([headerPill, {}]);
+export const countdownPill = style([headerPill, {}]);
 
 export const countdownUnits = style({
   display: "inline-flex",
   alignItems: "baseline",
   gap: "7px",
-  fontSize: t.type.lg,
+  fontSize: t.type.md,
   fontWeight: 600,
-  color: "#f6f2e9",
+  color: t.ink.primary,
 });
 
 export const countdownUnit = style({
@@ -118,17 +132,16 @@ export const countdownUnit = style({
 export const countdownSuffix = style({
   fontSize: t.type.xs,
   fontWeight: 500,
-  color: muted,
+  color: t.ink.muted,
 });
 
 export const countdownSep = style({
-  color: "rgba(255, 255, 255, 0.24)",
+  color: t.ink.quiet,
   fontWeight: 400,
 });
 
-/* --------------------------------------------------------------------------
- * 3-Wide Format Showcase Grid (Crisp 3D reactive seals, zero CSS blur)
- * -------------------------------------------------------------------------- */
+/* ── Format cards: a dark chamber for the seal over its standing ── */
+
 export const formatGrid = style({
   display: "grid",
   gridTemplateColumns: "repeat(auto-fill, minmax(336px, 1fr))",
@@ -136,320 +149,150 @@ export const formatGrid = style({
   alignContent: "start",
   padding: "2px 2px 16px",
   "@container": {
-    [ONE_COL]: { gridTemplateColumns: "minmax(0, 1fr)" },
+    [ONE_COL]: { gridTemplateColumns: "minmax(0, 1fr)", gap: "12px" },
   },
 });
 
-export const formatCard = style({
-  appearance: "none",
+const sideBySide = {
+  display: "grid",
+  gridTemplateColumns: "min(36%, 172px) minmax(0, 1fr)",
+} as const;
+
+const tierGlow = (width: number, height: number) =>
+  `radial-gradient(ellipse ${width}% ${height}% at 50% 34%, ${tint(metal, 22)}, ${tint(metal, 6)} 54%, transparent 78%)`;
+
+const cardFrame = {
   position: "relative",
   display: "flex",
   flexDirection: "column",
-  padding: "12px",
-  borderRadius: "18px",
-  border: `1px solid ${edge}`,
-  backgroundColor: glass,
-  backdropFilter: t.glass.blurPanel,
-  WebkitBackdropFilter: t.glass.blurPanel,
-  color: "#f4efe4",
+  minWidth: 0,
+  padding: 0,
+  borderRadius: stage.shellRadius,
+  border: `1px solid ${stage.shellBorder}`,
+  backgroundColor: stage.showcaseBg,
+  background: `${tierGlow(76, 62)}, ${stage.showcaseFallbackBg}`,
+  boxShadow: t.shadow.card,
+  overflow: "hidden",
+  "@container": { [ONE_COL]: sideBySide },
+} as const;
+
+export const formatCard = style({
+  ...cardFrame,
+  appearance: "none",
+  color: t.ink.primary,
   textAlign: "left",
   cursor: "pointer",
-  overflow: "hidden",
   selectors: {
     "&:focus-visible": focus,
-    '&[aria-pressed="true"]': {
-      borderColor: ivoryEdge,
-      backgroundColor: "rgba(22, 24, 32, 0.90)",
-      boxShadow:
-        "0 18px 42px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(239, 233, 216, 0.16)",
-    },
-    '&[data-unranked="true"]': {
-      backgroundColor: "rgba(12, 13, 18, 0.62)",
-    },
+    '&[aria-pressed="true"]': { borderColor: t.color.focus },
   },
   "@media": {
+    [short]: sideBySide,
     "(hover: hover)": {
       selectors: {
-        "&:hover": {
-          borderColor: edgeHover,
-          backgroundColor: glassHover,
-        },
-        '&[aria-pressed="true"]:hover': {
-          borderColor: ivoryEdge,
+        '&:hover:not([aria-pressed="true"])': {
+          borderColor: t.chrome.selectedBorder,
         },
       },
     },
-    "(prefers-reduced-motion: no-preference)": {
-      transition:
-        "border-color 160ms ease, background-color 160ms ease, box-shadow 160ms ease",
-    },
+    [standardMotion]: { transition: `border-color ${feedbackTransition}` },
   },
 });
+
+/** The slit that parts a chamber from the pane beside it on narrow/landscape cards. */
+const slitBeside = {
+  content: '""',
+  position: "absolute",
+  zIndex: 4,
+  insetInline: "auto 0",
+  insetBlock: "4px",
+  width: "1px",
+  height: "auto",
+  background: dividerTokens.cutY,
+  pointerEvents: "none",
+} as const;
 
 export const formatCardStage = style({
   position: "relative",
   display: "flex",
   alignItems: "center",
   justifyContent: "center",
-  minHeight: "238px",
-  padding: "24px 8px 10px",
-  borderRadius: "12px",
-  border: `1px solid rgba(255, 255, 255, 0.06)`,
-  background:
-    "radial-gradient(ellipse 80% 70% at 50% 48%, rgba(255, 255, 255, 0.045), rgba(8, 9, 13, 0.84) 76%)",
-  overflow: "hidden",
-  selectors: {
-    '&[data-tier="bronze"]': {
-      background:
-        "radial-gradient(ellipse 74% 68% at 50% 52%, rgba(205, 133, 74, 0.22), rgba(8, 9, 13, 0.86) 74%)",
-    },
-    '&[data-tier="silver"]': {
-      background:
-        "radial-gradient(ellipse 74% 68% at 50% 52%, rgba(186, 202, 224, 0.20), rgba(8, 9, 13, 0.86) 74%)",
-    },
-    '&[data-tier="gold"]': {
-      background:
-        "radial-gradient(ellipse 74% 68% at 50% 52%, rgba(232, 188, 98, 0.24), rgba(8, 9, 13, 0.86) 74%)",
-    },
-    '&[data-tier="platinum"]': {
-      background:
-        "radial-gradient(ellipse 74% 68% at 50% 52%, rgba(114, 204, 186, 0.24), rgba(8, 9, 13, 0.86) 74%)",
-    },
-    '&[data-tier="diamond"]': {
-      background:
-        "radial-gradient(ellipse 74% 68% at 50% 52%, rgba(110, 178, 245, 0.26), rgba(8, 9, 13, 0.86) 74%)",
-    },
-    '&[data-tier="mythic"]': {
-      background:
-        "radial-gradient(ellipse 76% 70% at 50% 52%, rgba(214, 134, 242, 0.26), rgba(8, 9, 13, 0.86) 74%)",
-    },
+  minWidth: 0,
+  minHeight: "236px",
+  padding: "18px 8px 14px",
+  "@container": {
+    [ONE_COL]: { minHeight: "150px", padding: "8px", "::after": slitBeside },
+  },
+  "@media": {
+    [short]: { minHeight: "150px", padding: "8px", "::after": slitBeside },
   },
 });
 
-/** Crisp non-scaled wrapper for the 3D seal (3D tilt + zoom happens natively inside WebGL). */
+/** Tilt and zoom happen inside WebGL, so the wrapper itself never scales. */
 export const formatSealWrap = style({
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",
-  filter: "drop-shadow(0 16px 26px rgba(0, 0, 0, 0.55))",
 });
-
-export const ratingBadge = style({
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  height: "30px",
-  padding: "0 12px",
-  borderRadius: "999px",
-  backgroundColor: "rgba(10, 11, 16, 0.76)",
-  border: `1px solid rgba(255, 255, 255, 0.13)`,
-  fontFamily: t.font.face,
-  fontSize: t.type.xs,
-  fontWeight: 600,
-  lineHeight: 1,
-  color: ivory,
-  fontVariantNumeric: "tabular-nums",
-});
-
-export const formatBadge = style({
-  flexShrink: 0,
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  height: "30px",
-  padding: "0 12px",
-  borderRadius: "999px",
-  fontFamily: t.font.face,
-  fontSize: t.type.xs,
-  fontWeight: 600,
-  lineHeight: 1,
-  letterSpacing: "0.04em",
-  textTransform: "uppercase",
-  border: `1px solid ${edge}`,
-  color: muted,
-  backgroundColor: "rgba(10, 11, 16, 0.72)",
-  selectors: {
-    '&[data-tone="peak"]': {
-      borderColor: "rgba(231, 207, 159, 0.52)",
-      backgroundColor: "rgba(231, 207, 159, 0.16)",
-      color: champagne,
-    },
-    '&[data-tone="limited"]': {
-      borderColor: "rgba(144, 200, 255, 0.36)",
-      backgroundColor: "rgba(110, 178, 245, 0.12)",
-      color: "#a8d4ff",
-    },
-    '&[data-tone="qualified"]': {
-      borderColor: "rgba(114, 204, 186, 0.45)",
-      backgroundColor: "rgba(114, 204, 186, 0.14)",
-      color: "#9ef2df",
-    },
-  },
-});
-
-export const tierPill = style({
-  flexShrink: 0,
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  height: "30px",
-  padding: "0 12px",
-  borderRadius: "999px",
-  fontFamily: t.font.face,
-  fontSize: t.type.xs,
-  fontWeight: 600,
-  lineHeight: 1,
-  border: `1px solid rgba(255, 255, 255, 0.12)`,
-  backgroundColor: "rgba(255, 255, 255, 0.05)",
-  color: ivory,
-  selectors: {
-    '&[data-tier="bronze"]': {
-      borderColor: "rgba(227, 166, 115, 0.38)",
-      backgroundColor: "rgba(205, 133, 74, 0.14)",
-      color: "#ebb485",
-    },
-    '&[data-tier="silver"]': {
-      borderColor: "rgba(206, 218, 232, 0.36)",
-      backgroundColor: "rgba(186, 202, 224, 0.12)",
-      color: "#dce6f2",
-    },
-    '&[data-tier="gold"]': {
-      borderColor: "rgba(240, 204, 124, 0.44)",
-      backgroundColor: "rgba(232, 188, 98, 0.15)",
-      color: "#f5d78c",
-    },
-    '&[data-tier="platinum"]': {
-      borderColor: "rgba(142, 224, 207, 0.42)",
-      backgroundColor: "rgba(114, 204, 186, 0.14)",
-      color: "#9ef2df",
-    },
-    '&[data-tier="diamond"]': {
-      borderColor: "rgba(144, 200, 255, 0.44)",
-      backgroundColor: "rgba(110, 178, 245, 0.15)",
-      color: "#a8d8ff",
-    },
-    '&[data-tier="mythic"]': {
-      borderColor: "rgba(228, 166, 255, 0.46)",
-      backgroundColor: "rgba(214, 134, 242, 0.16)",
-      color: "#f0beff",
-    },
-    '&[data-tier="unranked"]': {
-      borderColor: "rgba(255, 255, 255, 0.10)",
-      backgroundColor: "rgba(255, 255, 255, 0.04)",
-      color: muted,
-      fontWeight: 500,
-    },
-  },
+const smallSeal = { width: "126px", height: "126px" };
+globalStyle(`${formatSealWrap} > [data-seal]`, {
+  "@container": { [ONE_COL]: smallSeal },
+  "@media": { [short]: smallSeal },
 });
 
 export const formatCardBody = style({
+  flex: 1,
   display: "flex",
   flexDirection: "column",
-  gap: "11px",
-  padding: "14px 6px 4px",
+  gap: "12px",
+  minWidth: 0,
+  padding: "16px 18px 14px",
+  fontFamily: t.font.face,
+  fontVariantNumeric: "tabular-nums",
 });
 
 export const formatTitleRow = style({
   display: "flex",
-  alignItems: "center",
+  flexWrap: "wrap",
+  alignItems: "baseline",
   justifyContent: "space-between",
-  gap: "10px",
+  gap: "4px 12px",
+  fontSize: t.type.sm,
+  lineHeight: 1.3,
 });
 
 export const formatCardName = style({
-  fontFamily: shellTokens.serif,
-  fontSize: t.type.lg,
-  fontWeight: 500,
-  lineHeight: 1.15,
-  color: "#f6f2e9",
-  overflow: "hidden",
-  textOverflow: "ellipsis",
-  whiteSpace: "nowrap",
+  minWidth: 0,
+  color: t.ink.primary,
+  font: `500 ${t.type.lg}/1.2 ${t.font.display}`,
+  letterSpacing: "-0.005em",
+  overflowWrap: "anywhere",
 });
 
-/* --------------------------------------------------------------------------
- * Animated Directional Push Progress Bars
- * -------------------------------------------------------------------------- */
-const barPush = keyframes({
-  "0%": { transform: "translateX(-120%)" },
-  "100%": { transform: "translateX(220%)" },
-});
+/* ── Ladder progress ── */
 
 export const ladderMeter = style({
   display: "flex",
   flexDirection: "column",
-  gap: "6px",
+  gap: "8px",
 });
 
 export const ladderTrack = style({
   display: "block",
-  position: "relative",
-  height: "7px",
-  borderRadius: "999px",
-  backgroundColor: "rgba(255, 255, 255, 0.08)",
+  height: "6px",
+  borderRadius: t.radius.pill,
+  backgroundColor: t.chrome.selected,
   overflow: "hidden",
 });
 
 export const ladderFill = style({
   display: "block",
-  position: "relative",
   height: "100%",
-  borderRadius: "999px",
-  overflow: "hidden",
-  background: "linear-gradient(90deg, #b89860, #f2d99b)",
-  boxShadow: "0 0 12px rgba(231, 207, 159, 0.45)",
-  selectors: {
-    "&::after": {
-      content: '""',
-      position: "absolute",
-      insetBlock: 0,
-      left: 0,
-      width: "48%",
-      background:
-        "linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.58) 55%, transparent 100%)",
-      transform: "translateX(-120%)",
-    },
-    '&[data-tier="bronze"]': {
-      background: "linear-gradient(90deg, #8f4f24, #e8ad7a)",
-      boxShadow: "0 0 12px rgba(205, 133, 74, 0.45)",
-    },
-    '&[data-tier="silver"]': {
-      background: "linear-gradient(90deg, #7d90a6, #e4edf7)",
-      boxShadow: "0 0 12px rgba(186, 202, 224, 0.45)",
-    },
-    '&[data-tier="gold"]': {
-      background: "linear-gradient(90deg, #bc8528, #fae096)",
-      boxShadow: "0 0 12px rgba(232, 188, 98, 0.50)",
-    },
-    '&[data-tier="platinum"]': {
-      background: "linear-gradient(90deg, #358c7e, #a5f7e4)",
-      boxShadow: "0 0 12px rgba(114, 204, 186, 0.52)",
-    },
-    '&[data-tier="diamond"]': {
-      background: "linear-gradient(90deg, #3778cc, #b0dcff)",
-      boxShadow: "0 0 12px rgba(110, 178, 245, 0.55)",
-    },
-    '&[data-tier="mythic"]': {
-      background: "linear-gradient(90deg, #9b48cc, #f5c7ff)",
-      boxShadow: "0 0 14px rgba(214, 134, 242, 0.60)",
-    },
-    '&[data-tier="unranked"]': {
-      background: "rgba(255, 255, 255, 0.24)",
-      boxShadow: "none",
-    },
-    '&[data-tier="unranked"]::after': {
-      display: "none",
-    },
-  },
+  borderRadius: t.radius.pill,
+  background: `linear-gradient(90deg, color-mix(in srgb, ${metal} 62%, ${stage.showcaseBg}), ${fallbackVar(tierInk, t.ink.goldBright)})`,
   "@media": {
-    [standardMotion]: {
-      transition: "width 380ms cubic-bezier(0.22, 1, 0.36, 1)",
-      selectors: {
-        "&::after": {
-          animation: `${barPush} 2.4s cubic-bezier(0.4, 0, 0.2, 1) infinite`,
-        },
-      },
-    },
+    [standardMotion]: { transition: `width ${settleTransition}` },
+    "(forced-colors: active)": { background: "Highlight" },
   },
 });
 
@@ -458,141 +301,193 @@ export const ladderMetaRow = style({
   alignItems: "center",
   justifyContent: "space-between",
   gap: "8px",
-  fontFamily: t.font.face,
   fontSize: t.type.xs,
   fontWeight: 500,
-  color: muted,
-  fontVariantNumeric: "tabular-nums",
+  lineHeight: 1.3,
+  color: t.ink.muted,
 });
 
-export const formatCardFoot = style({
-  position: "relative",
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "10px",
-  paddingTop: "10px",
-  marginTop: "2px",
-  fontFamily: t.font.face,
-  fontSize: t.type.sm,
-  color: muted,
-  fontVariantNumeric: "tabular-nums",
-  selectors: {
-    "&::before": {
-      content: '""',
-      position: "absolute",
-      top: 0,
-      left: 0,
-      right: 0,
-      height: "1px",
-      background: HAIRLINE_CUT_X,
-      pointerEvents: "none",
-    },
+export const formatCardFoot = style([
+  dividerTop,
+  {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: "10px",
+    minHeight: "40px",
+    paddingTop: "12px",
+    marginTop: "auto",
+    fontSize: t.type.sm,
+    color: t.ink.muted,
   },
-});
+]);
 
 export const formatCardReward = style({
   display: "inline-flex",
   alignItems: "center",
-  color: ivory,
-  fontWeight: 600,
+  selectors: { '&[data-muted="true"]': { opacity: 0.66 } },
+});
+globalStyle(`${formatCardReward} > span`, { fontSize: t.type.md });
+
+/* ── Inspector ── */
+
+/** The shared inspector frame, made opaque and split into two tones. */
+export const inspector = style({
   selectors: {
-    '&[data-muted="true"]': {
-      opacity: 0.58,
-      fontWeight: 500,
+    "&&": {
+      borderColor: stage.shellBorder,
+      borderRadius: stage.shellRadius,
+      background: stage.controlsBg,
+      backdropFilter: "none",
+      WebkitBackdropFilter: "none",
+      boxShadow: t.shadow.panel,
     },
   },
 });
+globalStyle(`${inspector} > div:last-child`, {
+  padding: 0,
+  scrollbarWidth: "thin",
+  scrollbarColor: `${t.chrome.scrollbar} transparent`,
+});
 
-/* --------------------------------------------------------------------------
- * Inspector (Zero clipping, Elevated Ladder & Simplified Reward Card)
- * -------------------------------------------------------------------------- */
-export const inspectorSealStage = style({
+export const pane = style({
   position: "relative",
-  zIndex: 1,
+  isolation: "isolate",
   display: "flex",
-  alignItems: "center",
-  justifyContent: "center",
-  minHeight: "312px",
-  padding: "12px 0",
-  overflow: "visible",
-  selectors: {
-    '&[data-tier="bronze"]': {
-      background:
-        "radial-gradient(ellipse 56% 50% at 50% 50%, rgba(205, 133, 74, 0.24), transparent 64%)",
-    },
-    '&[data-tier="silver"]': {
-      background:
-        "radial-gradient(ellipse 56% 50% at 50% 50%, rgba(186, 202, 224, 0.22), transparent 64%)",
-    },
-    '&[data-tier="gold"]': {
-      background:
-        "radial-gradient(ellipse 56% 50% at 50% 50%, rgba(232, 188, 98, 0.26), transparent 64%)",
-    },
-    '&[data-tier="platinum"]': {
-      background:
-        "radial-gradient(ellipse 56% 50% at 50% 50%, rgba(114, 204, 186, 0.26), transparent 64%)",
-    },
-    '&[data-tier="diamond"]': {
-      background:
-        "radial-gradient(ellipse 56% 50% at 50% 50%, rgba(110, 178, 245, 0.28), transparent 64%)",
-    },
-    '&[data-tier="mythic"]': {
-      background:
-        "radial-gradient(ellipse 56% 50% at 50% 50%, rgba(214, 134, 242, 0.30), transparent 64%)",
-    },
-  },
+  flexDirection: "column",
+  overflow: "hidden",
+  background: stage.showcaseFallbackBg,
 });
 
-export const inspectorBadgeRow = style({
-  display: "flex",
-  flexWrap: "wrap",
-  alignItems: "center",
-  gap: "8px",
-  marginTop: "6px",
-});
-
-export const unplayedCard = style({
+export const paneShowcase = style({
+  position: "relative",
+  zIndex: 2,
+  flexShrink: 0,
   display: "flex",
   flexDirection: "column",
   alignItems: "center",
-  justifyContent: "center",
+});
+
+export const paneControls = style([
+  dividerTop,
+  {
+    position: "relative",
+    zIndex: 2,
+    display: "flex",
+    flexDirection: "column",
+    gap: "24px",
+    minWidth: 0,
+    padding: "22px 24px 24px",
+  },
+]);
+
+export const showcaseGlow = style({
+  position: "absolute",
+  zIndex: 1,
+  inset: "0 0 14%",
+  background: tierGlow(60, 56),
+  pointerEvents: "none",
+});
+
+export const showcaseSeal = style({
+  position: "relative",
+  zIndex: 2,
+  flexShrink: 0,
+  paddingTop: "18px",
+  "@media": { [`${narrow}, ${short}`]: { paddingTop: "8px" } },
+});
+globalStyle(`${showcaseSeal} > [data-seal]`, {
+  "@media": {
+    [narrow]: { width: "220px", height: "220px" },
+    [short]: { width: "min(56dvh, 230px)", height: "min(56dvh, 230px)" },
+  },
+});
+
+export const identity = style({
+  position: "relative",
+  zIndex: 3,
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
+  gap: "6px",
+  maxWidth: "100%",
+  padding: "0 22px 22px",
   textAlign: "center",
-  gap: "14px",
-  padding: "22px 20px",
-  borderRadius: t.radius.lg,
-  border: `1px solid ${t.glass.border}`,
-  backgroundColor: t.glass.recessed,
+  "@media": { [short]: { gap: "3px", paddingBottom: "12px" } },
+});
+
+export const identityName = style({
+  margin: 0,
+  color: t.ink.primary,
+  font: `500 ${t.type.display}/1.18 ${t.font.display}`,
+  letterSpacing: "-0.01em",
+  textShadow: `0 2px 18px ${stage.showcaseBg}`,
+  textWrap: "balance",
+  overflowWrap: "anywhere",
+  "@media": { [`${narrow}, ${short}`]: { fontSize: t.type.xl } },
+});
+
+export const identityDetail = style({
+  display: "flex",
+  flexWrap: "wrap",
+  justifyContent: "center",
+  gap: "2px 10px",
+  color: t.ink.secondary,
+  font: `500 ${t.type.sm}/1.4 ${t.font.face}`,
+  fontVariantNumeric: "tabular-nums",
+});
+
+export const unplayed = style({
+  display: "flex",
+  flexDirection: "column",
+  gap: "18px",
+  paddingBlock: "4px",
+  textAlign: "center",
 });
 
 export const unplayedCopy = style({
   margin: 0,
-  maxWidth: "28ch",
-  fontFamily: t.font.face,
-  fontSize: t.type.sm,
-  lineHeight: 1.45,
   color: t.ink.muted,
+  font: `400 ${t.type.sm}/1.45 ${t.font.face}`,
   textWrap: "balance",
 });
 
-export const inspectorActionRow = style({
-  display: "flex",
-  justifyContent: "center",
-});
+export const wideAction = style({ width: "100%" });
 
-export const journeyEndpoints = style({
+export const section = style({
   display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "8px",
-});
-
-export const journeyDelta = style({
+  flexDirection: "column",
+  gap: "12px",
+  minWidth: 0,
   fontFamily: t.font.face,
-  fontSize: t.type.xs,
-  fontWeight: 600,
-  color: ivory,
   fontVariantNumeric: "tabular-nums",
+});
+
+export const sectionHead = style({
+  display: "flex",
+  flexWrap: "wrap",
+  alignItems: "baseline",
+  justifyContent: "space-between",
+  gap: "4px 12px",
+});
+
+// The split dialog floats its close button over this corner.
+globalStyle(`${section}:first-child > ${sectionHead}`, {
+  "@media": { [short]: { paddingInlineEnd: "48PX" } },
+});
+
+export const sectionTitle = style({
+  margin: 0,
+  color: t.ink.primary,
+  font: `500 ${t.type.lg}/1.25 ${t.font.display}`,
+  letterSpacing: "-0.005em",
+});
+
+export const sectionNote = style({
+  color: t.ink.muted,
+  fontSize: t.type.sm,
+  fontWeight: 500,
+  lineHeight: 1.3,
 });
 
 export const divisionSteps = style({
@@ -605,272 +500,98 @@ export const divisionStep = style({
   display: "flex",
   alignItems: "center",
   justifyContent: "center",
-  height: "32px",
-  borderRadius: "7px",
-  border: `1px solid rgba(255, 255, 255, 0.08)`,
-  backgroundColor: "rgba(255, 255, 255, 0.025)",
-  fontFamily: t.font.face,
+  height: "34px",
+  borderRadius: t.radius.sm,
+  border: `1px solid ${stage.paneDivider}`,
+  backgroundColor: t.glass.recessed,
   fontSize: t.type.xs,
   fontWeight: 600,
-  color: "rgba(168, 162, 150, 0.45)",
+  color: t.ink.quiet,
   selectors: {
     '&[data-state="passed"]': {
-      borderColor: "rgba(239, 233, 216, 0.20)",
-      backgroundColor: "rgba(239, 233, 216, 0.07)",
-      color: ivory,
+      backgroundColor: t.chrome.hover,
+      color: t.ink.secondary,
     },
     '&[data-state="current"]': {
-      borderColor: "rgba(231, 207, 159, 0.65)",
-      backgroundColor: "rgba(231, 207, 159, 0.16)",
-      color: "#fbf7ec",
-      boxShadow: "0 0 12px rgba(231, 207, 159, 0.18)",
+      borderColor: tint(metal, 58),
+      backgroundColor: tint(metal, 14),
+      color: t.ink.primary,
     },
   },
 });
 
-const cutHorizontal = HAIRLINE_CUT_X;
-const cutVertical = HAIRLINE_CUT_Y;
-
-export const ladderMetaStrip = style({
-  position: "relative",
-  display: "grid",
-  gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-  paddingTop: "12px",
-  fontFamily: t.font.face,
-  fontVariantNumeric: "tabular-nums",
-  selectors: {
-    "&::before": {
-      content: '""',
-      position: "absolute",
-      top: 0,
-      left: 0,
-      right: 0,
-      height: "1px",
-      background: cutHorizontal,
-      pointerEvents: "none",
-    },
-  },
+/** Recessed card of labelled facts. */
+export const ledger = style({
+  margin: 0,
+  padding: "2px 16px",
+  borderRadius: t.radius.lg,
+  border: `1px solid ${stage.paneDivider}`,
+  backgroundColor: t.glass.recessed,
 });
 
-export const ladderMetaCell = style({
+export const ledgerRow = style({
   position: "relative",
   display: "flex",
-  flexDirection: "column",
-  gap: "4px",
-  minWidth: 0,
-  selectors: {
-    "&:nth-child(2)": {
-      paddingLeft: "14px",
-    },
-    "&:nth-child(2)::before": {
-      content: '""',
-      position: "absolute",
-      top: "2px",
-      bottom: "2px",
-      left: 0,
-      width: "1px",
-      background: cutVertical,
-      pointerEvents: "none",
-    },
-  },
-});
-
-export const ladderMetaLabel = style({
-  fontSize: t.type.xs,
-  fontWeight: 500,
-  letterSpacing: "0.06em",
-  textTransform: "uppercase",
-  color: muted,
-});
-
-export const ladderMetaStrong = style({
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: "16px",
+  minHeight: "46px",
+  padding: "9px 0",
+  color: t.ink.muted,
   fontSize: t.type.sm,
-  fontWeight: 600,
-  color: ivory,
+  fontWeight: 500,
+  lineHeight: 1.3,
   selectors: {
-    '&[data-accent="true"]': {
-      color: champagne,
-    },
-    '&[data-muted="true"]': {
-      color: muted,
-      fontWeight: 500,
-    },
-  },
-});
-
-export const rewardCard = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "12px",
-  padding: "16px",
-  borderRadius: "14px",
-  border: `1px solid rgba(255, 255, 255, 0.10)`,
-  background:
-    "linear-gradient(180deg, rgba(231, 207, 159, 0.06) 0%, rgba(12, 13, 18, 0.62) 100%)",
-  selectors: {
-    '&[data-qualified="true"]': {
-      borderColor: "rgba(231, 207, 159, 0.28)",
-      background:
-        "linear-gradient(180deg, rgba(231, 207, 159, 0.10) 0%, rgba(12, 13, 18, 0.68) 100%)",
-    },
-  },
-});
-
-export const rewardHeroRow = style({
-  display: "flex",
-  alignItems: "baseline",
-  justifyContent: "space-between",
-  gap: "12px",
-  fontSize: t.type.display,
-  fontWeight: 600,
-  letterSpacing: "-0.01em",
-  color: "#fbf7ec",
-  fontVariantNumeric: "tabular-nums",
-});
-
-export const rewardQualRatio = style({
-  fontFamily: t.font.face,
-  fontSize: t.type.xs,
-  fontWeight: 600,
-  color: muted,
-  fontVariantNumeric: "tabular-nums",
-});
-
-export const qualTrack = style({
-  position: "relative",
-  height: "4px",
-  borderRadius: "999px",
-  backgroundColor: "rgba(255, 255, 255, 0.08)",
-  overflow: "hidden",
-});
-
-export const qualFill = style({
-  height: "100%",
-  borderRadius: "999px",
-  background: `linear-gradient(90deg, rgba(231, 207, 159, 0.65) 0%, ${champagne} 100%)`,
-  transition: "width 280ms cubic-bezier(0.22, 1, 0.36, 1)",
-});
-
-export const rewardCosmeticPill = style({
-  display: "inline-flex",
-  alignItems: "center",
-  height: "30px",
-  padding: "0 12px",
-  borderRadius: "999px",
-  border: `1px solid rgba(231, 207, 159, 0.34)`,
-  backgroundColor: "rgba(231, 207, 159, 0.10)",
-  fontFamily: t.font.face,
-  fontSize: t.type.xs,
-  fontWeight: 600,
-  lineHeight: 1,
-  color: champagne,
-});
-
-export const rewardSplitRow = style({
-  display: "grid",
-  gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-  gap: "8px",
-});
-
-export const rewardSplitChip = style({
-  display: "flex",
-  flexDirection: "column",
-  alignItems: "flex-start",
-  gap: "4px",
-  minWidth: 0,
-  padding: "8px 12px",
-  borderRadius: "10px",
-  border: `1px solid ${rule}`,
-  backgroundColor: "rgba(255, 255, 255, 0.03)",
-  fontFamily: t.font.face,
-  fontSize: t.type.xs,
-  whiteSpace: "nowrap",
-  color: muted,
-});
-
-export const rewardSplitVal = style({
-  display: "inline-flex",
-  alignItems: "center",
-  fontSize: t.type.sm,
-  fontWeight: 600,
-  color: ivory,
-});
-
-export const qualBlock = style({
-  position: "relative",
-  display: "flex",
-  flexDirection: "column",
-  gap: "8px",
-  paddingTop: "12px",
-  selectors: {
-    "&::before": {
+    "& + &::before": {
       content: '""',
       position: "absolute",
+      insetInline: 0,
       top: 0,
-      left: 0,
-      right: 0,
       height: "1px",
-      background: cutHorizontal,
+      background: dividerTokens.cutX,
       pointerEvents: "none",
     },
   },
 });
-
-export const qualHead = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "8px",
-  fontFamily: t.font.face,
-  fontSize: t.type.xs,
-  fontWeight: 500,
-  color: muted,
-  fontVariantNumeric: "tabular-nums",
+globalStyle(`${ledgerRow} > dd`, {
+  margin: 0,
+  color: t.ink.primary,
+  textAlign: "right",
 });
+globalStyle(`${ledgerRow} > dd > span`, { fontSize: t.type.md });
+/** The coins at stake lead their card. */
+export const ledgerLead = style({ minHeight: "60px" });
+globalStyle(`${ledgerLead} > dd > span`, { fontSize: t.type.xl });
 
-export const qualValue = style({
-  color: ivory,
-  fontWeight: 600,
-});
-
-export const nextMilestoneRow = style({
-  position: "relative",
+export const qualification = style({
   display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
+  flexDirection: "column",
   gap: "10px",
-  paddingTop: "12px",
-  fontFamily: t.font.face,
-  fontSize: t.type.sm,
-  color: muted,
-  selectors: {
-    "&::before": {
-      content: '""',
-      position: "absolute",
-      top: 0,
-      left: 0,
-      right: 0,
-      height: "1px",
-      background: cutHorizontal,
-      pointerEvents: "none",
-    },
+  paddingBlock: "13px 15px",
+});
+export const qualificationHead = style({
+  display: "flex",
+  justifyContent: "space-between",
+  gap: "12px",
+  width: "100%",
+});
+export const qualificationLeft = style({ color: t.ink.primary });
+export const qualificationTrack = style([ladderTrack, { width: "100%" }]);
+export const qualificationFill = style({
+  display: "block",
+  height: "100%",
+  borderRadius: t.radius.pill,
+  background: t.ink.gold,
+  "@media": {
+    [standardMotion]: { transition: `width ${settleTransition}` },
   },
 });
 
-export const nextMilestoneRight = style({
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "8px",
-  color: ivory,
-  fontWeight: 600,
-});
+/* ── Loading ── */
 
-/* --------------------------------------------------------------------------
- * Skeletons
- * -------------------------------------------------------------------------- */
 const shimmer = keyframes({
-  "0%": { transform: "translateX(-100%)" },
-  "100%": { transform: "translateX(100%)" },
+  from: { transform: "translateX(-100%)" },
+  to: { transform: "translateX(100%)" },
 });
 
 export const skeleton = style({
@@ -878,16 +599,19 @@ export const skeleton = style({
   overflow: "hidden",
   isolation: "isolate",
   display: "block",
+  width: "100%",
   height: "14px",
-  borderRadius: "7px",
-  background: "#ffffff0d",
+  borderRadius: t.radius.sm,
+  background: t.chrome.hover,
   selectors: {
+    '&[data-length="title"]': { width: "56%", height: "20px" },
+    '&[data-length="meter"]': { height: "6px" },
+    '&[data-length="short"]': { width: "42%" },
     "&::after": {
       content: '""',
       position: "absolute",
       inset: 0,
-      background:
-        "linear-gradient(90deg, transparent 20%, #ffffff1f 50%, transparent 80%)",
+      background: `linear-gradient(90deg, transparent 20%, ${t.chrome.selected} 50%, transparent 80%)`,
       transform: "translateX(-100%)",
       pointerEvents: "none",
     },
@@ -903,16 +627,12 @@ export const skeleton = style({
 
 export const skeletonOrb = style([
   skeleton,
-  { width: "144px", height: "144px", borderRadius: "50%" },
+  { width: "min(144px, 76%)", height: "auto", aspectRatio: "1", borderRadius: "50%" },
 ]);
 
 export const formatCardSkeleton = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "14px",
-  padding: "16px",
-  borderRadius: "18px",
-  border: `1px solid ${edge}`,
-  backgroundColor: glass,
-  minHeight: "320px",
+  ...cardFrame,
+  "@media": { [short]: sideBySide },
 });
+
+export const emptyGrid = style({ minHeight: "220px" });

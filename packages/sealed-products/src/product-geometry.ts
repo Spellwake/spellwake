@@ -42,21 +42,29 @@ function template(kind: SealedProductModelKind) {
   return promise;
 }
 
+function proxyDimensions(
+  kind: SealedProductModelKind,
+  skin: SealedProductSkin,
+): [number, number, number] {
+  switch (kind) {
+    case "secret_lair_bundle_box":
+      return [2.438, 0.727, 1.594];
+    case "modern_tournament_pack":
+      return [1, 1.423, 0.431];
+    case "booster_box":
+      return [1.48 + Math.min(60, skin.packCount ?? 36) * 0.012, 1.46, 0.65];
+    case "booster_pack":
+      return [1, 1.794, { slim: 0.08, standard: 0.11, thick: 0.16 }[skin.packThickness ?? "standard"]];
+    default:
+      return [1, 1.46, 0.65];
+  }
+}
+
 // No WebGL in headless catalogue jobs. Keep a synchronous bounds proxy there only.
 function boundsProxy(kind: SealedProductModelKind, skin: SealedProductSkin) {
   const group = new T.Group(),
     mat = new T.MeshBasicMaterial();
-  const w =
-    kind === "booster_box"
-      ? 1.48 + Math.min(60, skin.packCount ?? 36) * 0.012
-      : 1;
-  const h = kind === "booster_pack" ? 1.794 : 1.46;
-  const depth =
-    kind === "booster_pack"
-      ? { slim: 0.08, standard: 0.11, thick: 0.16 }[
-          skin.packThickness ?? "standard"
-        ]
-      : 0.65;
+  const [w, h, depth] = proxyDimensions(kind, skin);
   const body = new T.Mesh(new T.BoxGeometry(w, h, depth), mat);
   const lid = new T.Mesh(new T.BoxGeometry(w, 0.025, depth), mat);
   const insert = new T.Mesh(
@@ -120,6 +128,7 @@ export function buildSealedProductModel(
     try {
       if (disposed) return;
       const root = source.scene.clone(true);
+      if (kind === "multi_deck_display") layoutDisplayDecks(root, media.qty);
       if (!skin.thumbnailMode && !skin.hideInnerBoosterPacks)
         layoutPouches(root, kind, media.qty);
       const textures = new Set<T.Texture>(),
@@ -146,7 +155,9 @@ export function buildSealedProductModel(
           throw Error("Missing contact bake for " + kind);
         if (
           n.userData.pouch &&
-          (!n.visible || skin.hideInnerBoosterPacks || skin.thumbnailMode)
+          (!n.visible ||
+            skin.hideInnerBoosterPacks ||
+            (skin.thumbnailMode && kind !== "draft_multipack"))
         ) {
           n.visible = false;
           return;
@@ -165,7 +176,7 @@ export function buildSealedProductModel(
         const base = await loadBakedPackTemplates();
         if (disposed) return;
         const atlas = await buildBakedPackMaps(pouchPrint(skin, media), {
-          resolution: 1024,
+          resolution: skin.thumbnailMode ? 512 : 1024,
           anisotropy: 8,
         });
         if (disposed) {
@@ -265,6 +276,21 @@ export function buildSealedProductModel(
   };
 }
 
+// Two stepped rows of three. Position the static bay so animation tracks on
+// its child can still raise the carton without undoing the SKU layout.
+export function layoutDisplayDecks(root: T.Object3D, count: number) {
+  if (!Number.isInteger(count) || count < 2 || count >= 6) return;
+  root.traverse((bay) => {
+    const slot = bay.userData.deckSlot;
+    if (!Number.isInteger(slot)) return;
+    const rowCount = slot < 3 ? Math.ceil(count / 2) : Math.floor(count / 2);
+    const column = slot % 3;
+    bay.visible = column < rowCount;
+    if (rowCount === 1) bay.position.x = 0;
+    if (rowCount === 2) bay.position.x = (column - 0.5) * 0.8;
+  });
+}
+
 // The shipped GLBs contain the standard fills. Redistribute complete pouches
 // inside the same bays for other catalogue counts, sharing their baked buffers.
 export function layoutPouches(
@@ -284,6 +310,9 @@ export function layoutPouches(
     count > 120
   )
     return;
+  // The blister has a dedicated animated well per wrapper. The tin and
+  // storage tray use fixed, stacked samples alongside their card inserts.
+  if (kind === "draft_multipack" || kind === "collector_tin" || kind === "toolkit_box") return;
   const flat = kind === "booster_box";
   const columns = flat ? 3 : kind === "collector_display_box" ? 2 : 1;
   const axis = flat ? "y" : columns === 2 ? "z" : "x";

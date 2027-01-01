@@ -466,6 +466,15 @@ impl JevTriageGate {
         JevSystemOneConfig::from_env().and_then(Self::new_typesafe)
     }
 
+    pub(super) fn quota_exhausted(&self) -> bool {
+        match &self.backend {
+            JevTriageBackend::ConfiguredModel { provider, config } => {
+                provider.quota_exhausted(AiTier::Normal, Some(&config.model))
+            }
+            JevTriageBackend::TypeSafeSystemOne { .. } => false,
+        }
+    }
+
     /// Configured Jev triage model name.
     pub fn model(&self) -> &str {
         match &self.backend {

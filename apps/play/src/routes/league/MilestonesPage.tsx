@@ -8,7 +8,7 @@ import {
   type ReactElement,
 } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { AnimatePresence, motion } from "motion/react";
+import { motion } from "motion/react";
 import {
   ConfirmationDialog,
   Dialog,
@@ -39,6 +39,7 @@ import {
   Dragon,
   Droplet,
   Explosion,
+  Eye,
   Fire,
   FireFlameCurved,
   FlagCheckered,
@@ -46,6 +47,7 @@ import {
   Gears,
   Gem,
   Ghost,
+  Globe,
   Hammer,
   HammerWar,
   HandSparkles,
@@ -59,6 +61,7 @@ import {
   Medal,
   Meteor,
   Moon,
+  Mountain,
   MountainSun,
   Paw,
   Ring,
@@ -70,6 +73,7 @@ import {
   SkullCrossbones,
   Sparkles,
   Staff,
+  Star,
   Sun,
   Sword,
   Swords,
@@ -131,18 +135,26 @@ interface ActiveTrackView {
 const MAX_ACTIVE_MILESTONES = 2;
 
 const ICON_MAP: Record<string, IconComponent> = {
+  anchor: Shield,
   ankh: Ankh,
   ban: Ban,
+  biohazard: SkullCrossbones,
   bolt: Bolt,
   "bolt-lightning": BoltLightning,
   bomb: Bomb,
+  book: BookSparkles,
   "book-skull": BookSkull,
   "book-sparkles": BookSparkles,
   "box-open": BoxOpen,
+  brain: CrystalBall,
   burst: Burst,
   cards: Cards,
   "cards-blank": CardsBlank,
+  castle: ShieldHalved,
   "claw-marks": ClawMarks,
+  clock: HourglassHalf,
+  cog: Gear,
+  compass: Globe,
   crown: Crown,
   "crystal-ball": CrystalBall,
   cubes: Cubes,
@@ -151,9 +163,12 @@ const ICON_MAP: Record<string, IconComponent> = {
   dragon: Dragon,
   droplet: Droplet,
   explosion: Explosion,
+  eye: Eye,
+  feather: Dove,
   fire: Fire,
   "fire-flame-curved": FireFlameCurved,
   "flag-checkered": FlagCheckered,
+  flame: FireFlameCurved,
   gear: Gear,
   gears: Gears,
   gem: Gem,
@@ -170,10 +185,11 @@ const ICON_MAP: Record<string, IconComponent> = {
   layers: Layers,
   "layer-group": Layers,
   mask: Ghost,
+  "masks-theater": Ghost,
   medal: Medal,
   meteor: Meteor,
   moon: Moon,
-  mountain: MountainSun,
+  mountain: Mountain,
   "mountain-sun": MountainSun,
   paw: Paw,
   ring: Ring,
@@ -185,11 +201,13 @@ const ICON_MAP: Record<string, IconComponent> = {
   "skull-crossbones": SkullCrossbones,
   sparkles: Sparkles,
   staff: Staff,
+  star: Star,
   sun: Sun,
   sword: Sword,
   swords: Swords,
   tombstone: Tombstone,
   tornado: Tornado,
+  "tower-observation": Eye,
   tree: Tree,
   trees: Trees,
   trophy: Trophy,
@@ -197,6 +215,7 @@ const ICON_MAP: Record<string, IconComponent> = {
   wand: WandSparkles,
   "wand-sparkles": WandSparkles,
   "wand-magic-sparkles": WandMagicSparkles,
+  water: Droplet,
   wind: Wind,
 };
 
@@ -1168,41 +1187,18 @@ export function MilestonesPage(): ReactElement {
           </motion.div>
         ))}
 
-        <AnimatePresence>
-          {hasOpenSlot && burningTrackId === null ? (
-            <motion.button
-              key={`add-milestone-slot-${activeTracks.length}`}
-              type="button"
-              className={s.openSlotDashed}
-              disabled={availableCount === 0}
-              onClick={() => setPickerOpen(true)}
-              aria-label={`Add milestone (${availableLabel})`}
-              initial={
-                animate
-                  ? { opacity: 0, y: 20, scale: 0.92, filter: "blur(6px)" }
-                  : false
-              }
-              animate={{ opacity: 1, y: 0, scale: 1, filter: "blur(0px)" }}
-              exit={
-                animate
-                  ? {
-                      opacity: 0,
-                      scale: 0.96,
-                      transition: { duration: 0.18, ease: "easeOut" },
-                    }
-                  : { opacity: 0, transition: { duration: 0 } }
-              }
-              transition={{
-                duration: 0.5,
-                delay: 0.06,
-                ease: [0.16, 1, 0.3, 1],
-              }}
-            >
-              <span className={s.openSlotTitle}>Add milestone</span>
-              <span className={s.openSlotSubtitle}>{availableLabel}</span>
-            </motion.button>
-          ) : null}
-        </AnimatePresence>
+        {hasOpenSlot && burningTrackId === null ? (
+          <button
+            type="button"
+            className={s.openSlotDashed}
+            disabled={availableCount === 0}
+            onClick={() => setPickerOpen(true)}
+            aria-label={`Add milestone (${availableLabel})`}
+          >
+            <span className={s.openSlotTitle}>Add milestone</span>
+            <span className={s.openSlotSubtitle}>{availableLabel}</span>
+          </button>
+        ) : null}
       </div>
 
       {/* 3-Option Daily Milestone Picker Modal */}

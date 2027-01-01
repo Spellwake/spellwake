@@ -825,12 +825,14 @@ export type TablePrint = {
   patternKind?: PatternFoilKind;
   borderColor?: CardBorderColor;
   originalFrame?: OriginalFoilFrame;
+  squareCorners?: boolean | undefined;
+  serialNumber?: string | null | undefined;
 };
 
 // Cards with the same front share the CPU mask calculation and GPU textures
 // while visible. A foil field belongs to the finish, not the face image.
 type TableMaps = { users: number; baked: BakedCardMaps };
-const tablePrints = new WeakMap<THREE.Texture, Map<CardBorderColor, TableMaps>>();
+const tablePrints = new WeakMap<THREE.Texture, Map<string, TableMaps>>();
 
 export async function acquireTablePrint(
   texture: THREE.Texture,
@@ -856,8 +858,10 @@ export async function acquireTablePrint(
       uniforms.uLight2.value.set(-2.1, 2.2, -1.4);
     }
     const border = print.borderColor ?? "black";
-    const variants = tablePrints.get(texture) ?? new Map<CardBorderColor, TableMaps>();
-    let entry = variants.get(border);
+    const serial = print.serialNumber ?? null;
+    const variantKey = `${border}|${serial ?? ""}`;
+    const variants = tablePrints.get(texture) ?? new Map<string, TableMaps>();
+    let entry = variants.get(variantKey);
     if (!entry) {
       const image: unknown = texture.image;
       if (!(image instanceof HTMLImageElement || image instanceof HTMLCanvasElement)) {
@@ -865,19 +869,19 @@ export async function acquireTablePrint(
       }
       entry = {
         users: 0,
-        baked: buildCardTextures(image, texture.anisotropy, border, null),
+        baked: buildCardTextures(image, texture.anisotropy, border, serial),
       };
-      variants.set(border, entry);
+      variants.set(variantKey, entry);
       tablePrints.set(texture, variants);
     }
     entry.users++;
-    bindCard(uniforms, entry.baked, border);
+    bindCard(uniforms, entry.baked, border, serial);
     return {
       uniforms,
       release() {
         maps.release();
         if (--entry.users > 0) return;
-        variants.delete(border);
+        variants.delete(variantKey);
         entry.baked.cardTex.dispose();
         entry.baked.maskTex.dispose();
         entry.baked.normalTex.dispose();

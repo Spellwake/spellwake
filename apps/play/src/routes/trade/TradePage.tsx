@@ -13,9 +13,7 @@ import {
   Check,
   ChevronLeft,
   Handshake,
-  Minus,
   Plus,
-  Trash2,
 } from "@spellwake/ui/icons";
 import {
   ActionButton,
@@ -38,6 +36,7 @@ import { useAccountSummary } from "../../data/account";
 import { CONNECTED_IDENTITY } from "../../account/connected-account";
 import { SetBadge } from "../../components/SetBadge";
 import { SealedPreviewStage } from "../../components/stage";
+import { useShellLayout } from "../../lib/display-scale";
 import { useToastFeedback } from "../../lib/use-toast-feedback";
 import { COIN_ICON_SRC as COIN } from "../../lib/coin-asset";
 import type { ListingItem } from "../../market/listing-sources";
@@ -49,10 +48,7 @@ import {
   type CardZoomOrigin,
 } from "../cards/CardZoomOverlay";
 import { formatDisplayTreatment, ListingArt } from "../market/ListingDialogs";
-import {
-  clearElementTilt,
-  unifiedTileTilt,
-} from "../cards/card-tilt";
+import { clearElementTilt, unifiedTileTilt } from "../cards/card-tilt";
 import * as marketCss from "../market/market.css";
 import { SealedProductStill } from "../packs/SealedProductStill";
 import {
@@ -67,6 +63,11 @@ import {
   type ConversationMessage,
 } from "../messages/MessageThread";
 import * as msgCss from "../messages/messages.css";
+import {
+  shouldBlurContentWarningCard,
+  useContentWarningBlurred,
+  useContentWarningRevision,
+} from "../cards/card-preview-policy";
 import {
   canMarkReady,
   COINS_ID,
@@ -107,9 +108,16 @@ function toListingItem(asset: TradeAsset): ListingItem | null {
       name: asset.name,
       setCode: asset.setCode ?? null,
       setName: asset.setName ?? asset.setCode ?? "",
-      number: null,
+      number: asset.collectorNumber ?? null,
       finish: asset.finish ?? "nonfoil",
       layout: asset.layout ?? null,
+      promoTypes: asset.promoTypes ?? null,
+      backUrl: asset.backUrl ?? null,
+      borderColor: asset.borderColor ?? null,
+      squareCorners: asset.squareCorners === true,
+      serialNumber: asset.serialNumber ?? null,
+      ...(asset.neonColor ? { neonColor: asset.neonColor } : {}),
+      ...(asset.patternKind ? { patternKind: asset.patternKind } : {}),
       rarity: null,
       faceUrl: asset.faceUrl ?? asset.artUrl,
       artUrl: asset.artUrl,
@@ -134,6 +142,9 @@ function toListingItem(asset: TradeAsset): ListingItem | null {
 }
 
 function ReceiptArtwork({ asset }: { asset: TradeAsset }): ReactElement {
+  const blurred = useContentWarningBlurred(
+    asset.kind === "card" ? asset.name : "",
+  );
   if (asset.kind === "coin") {
     return <img className={s.tileCoin} src={COIN} alt="" draggable={false} />;
   }
@@ -160,6 +171,9 @@ function ReceiptArtwork({ asset }: { asset: TradeAsset }): ReactElement {
   return asset.artUrl ? (
     <img
       className={s.tileArt}
+      style={
+        blurred ? { filter: "blur(12px)", transform: "scale(1.08)" } : undefined
+      }
       src={asset.artUrl}
       alt=""
       loading="lazy"
@@ -281,8 +295,11 @@ function OfferCard({
           artBox
         )}
 
-        <span className={`${marketCss.productBody} ${s.offerBody}`}>
-          <span className={marketCss.productTitle} title={line.name}>
+        <span className={marketCss.productBody}>
+          <span
+            className={`${marketCss.productTitle} ${s.offerName}`}
+            title={line.name}
+          >
             {line.kind === "coin"
               ? `${line.quantity.toLocaleString("en-US")} Coins`
               : line.name}
@@ -305,7 +322,7 @@ function OfferCard({
                 />
                 {treatment && (
                   <span className={s.offerTreatmentText}>
-                    {` · ${treatment}`}
+                    {`· ${treatment}`}
                   </span>
                 )}
               </>
@@ -318,7 +335,7 @@ function OfferCard({
             <div className={s.offerQuantityWrap}>
               <QuantityControl
                 label={line.name}
-                treatment="joined"
+                size="sm"
                 value={line.quantity.toLocaleString("en-US")}
                 canDecrease
                 canIncrease={line.quantity < maxOwned}
@@ -343,8 +360,7 @@ function OfferCard({
                 }
                 edit={{
                   draft: draft ?? String(line.quantity),
-                  onChange: (text) =>
-                    setDraft(text.replace(/[^0-9]/g, "")),
+                  onChange: (text) => setDraft(text.replace(/[^0-9]/g, "")),
                   onCommit: commitDraft,
                   onCancel: () => setDraft(null),
                 }}
@@ -358,9 +374,9 @@ function OfferCard({
 }
 
 /**
- * Full-screen Concept C Trade Room:
- * - Stacked You Receive (top), fixed-height Exchange & 5s Countdown Bar (middle), You Give (bottom)
- * - Right 416px Panel: Conversation (exact shared Messages components) | Add Items
+ * The full-screen trade room, as one split stage:
+ * - You Receive and You Give, parted by the fixed-height deal bar with Ready and its 5s countdown
+ * - Beside them the Conversation (the shared Messages components) or Add Items
  */
 export function TradePage({
   source,
@@ -431,6 +447,8 @@ function Room({
   const cancelButton = useRef<HTMLButtonElement>(null);
   const chatScroll = useRef<HTMLDivElement>(null);
   const inventoryListRef = useRef<HTMLDivElement>(null);
+  const sidePanelRef = useRef<HTMLElement>(null);
+  const isCompact = useShellLayout() === "compact";
 
   useEffect(() => {
     setVisibleCount(INVENTORY_PAGE_SIZE);
@@ -447,7 +465,9 @@ function Room({
     unevenTrade,
     unevenDirection,
   } = source;
-  usePageTitle(partner.name?.trim() ? `Trade with ${partner.name.trim()}` : null);
+  usePageTitle(
+    partner.name?.trim() ? `Trade with ${partner.name.trim()}` : null,
+  );
 
   const isCountingDown =
     stage.kind === "open" &&
@@ -489,6 +509,7 @@ function Room({
   const ownIdentity = usePublicPlayerIdentity(
     accountSummary.data?.accountId ?? null,
   );
+  useContentWarningRevision();
   const ownPortrait = ownIdentity.portrait ?? CONNECTED_IDENTITY.portrait;
   const ownSealId = ownIdentity.sealId;
 
@@ -584,11 +605,7 @@ function Room({
     }
   };
 
-  const searchTokens = search
-    .trim()
-    .toLowerCase()
-    .split(/\s+/)
-    .filter(Boolean);
+  const searchTokens = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const filteredHoldings = source.holdings.filter((h) => {
     if (h.kind !== itemFilter) return false;
     if (searchTokens.length === 0) return true;
@@ -634,11 +651,13 @@ function Room({
       "Finalizing trade…"
     )
   ) : unevenTrade ? (
-    unevenDirection === "own_short"
-      ? "Your offer is below fair value — add items or coins to balance"
-      : unevenDirection === "partner_short"
-        ? `${partner.name}’s offer is below fair value — ask them to add items or coins`
-        : "Uneven trade: adjust offers to enable Ready"
+    unevenDirection === "own_short" ? (
+      "Your offer is below fair value. Add items or coins to balance it"
+    ) : unevenDirection === "partner_short" ? (
+      `${partner.name}’s offer is below fair value. Ask for more items or coins`
+    ) : (
+      "Uneven trade: adjust offers to enable Ready"
+    )
   ) : missing.length > 0 ? (
     missing.map((m) => m.reason).join(" ")
   ) : (
@@ -669,25 +688,20 @@ function Room({
         messaging?.status === "ready" && thread
           ? thread.events
               .filter((event) => event.kind === "message")
-              .map(
-                (event): ConversationMessage => ({
-                  id: event.id,
-                  body: event.body,
-                  createdAt: event.sentAt,
-                  senderKey: event.isMine ? "mine" : "partner",
-                  isMine: event.isMine,
-                  reactions: event.reactions,
-                }),
-              )
+              .map((event): ConversationMessage => ({
+                id: event.id,
+                body: event.body,
+                createdAt: event.sentAt,
+                senderKey: event.isMine ? "mine" : "partner",
+                isMine: event.isMine,
+                reactions: event.reactions,
+              }))
           : []
       }
       beforeMessages={
         messaging?.status === "ready" && thread?.hasOlder ? (
           <p className={msgCss.quiet}>
-            <ActionButton
-              treatment="compact-form"
-              onClick={thread.loadOlder}
-            >
+            <ActionButton treatment="compact-form" onClick={thread.loadOlder}>
               Earlier messages
             </ActionButton>
           </p>
@@ -830,6 +844,8 @@ function Room({
           filteredHoldings.slice(0, visibleCount).map((item) => {
             const added = offeredOf(item.id);
             const available = Math.max(0, item.owned - added);
+            const rowBlurred =
+              item.kind === "card" && shouldBlurContentWarningCard(item.name);
             const treatment =
               item.kind === "card" && item.finish
                 ? formatDisplayTreatment(item.finish)
@@ -850,6 +866,11 @@ function Room({
                   {item.kind === "card" && item.artUrl ? (
                     <img
                       className={s.rowThumbImg}
+                      style={
+                        rowBlurred
+                          ? { filter: "blur(10px)", transform: "scale(1.08)" }
+                          : undefined
+                      }
                       src={item.artUrl}
                       alt=""
                       loading="lazy"
@@ -880,39 +901,21 @@ function Room({
                       variant="full"
                       size="sm"
                     />
-                    {treatment && <span>{` · ${treatment}`}</span>}
+                    {treatment && <span>{`· ${treatment}`}</span>}
                   </span>
                 </span>
                 <span className={s.rowTrailing}>
                   {added > 0 ? (
-                    <div className={s.tileStepper}>
-                      <button
-                        type="button"
-                        className={s.stepperBtn}
-                        aria-label={
-                          added <= 1
-                            ? `Remove ${item.name}`
-                            : `Decrease ${item.name}`
-                        }
-                        onClick={() => source.setQuantity(item.id, added - 1)}
-                      >
-                        {added <= 1 ? (
-                          <Trash2 aria-hidden="true" />
-                        ) : (
-                          <Minus aria-hidden="true" />
-                        )}
-                      </button>
-                      <span className={s.stepperCount}>{added}</span>
-                      <button
-                        type="button"
-                        className={s.stepperBtn}
-                        aria-label={`Increase ${item.name}`}
-                        disabled={available <= 0}
-                        onClick={() => source.add(item.id)}
-                      >
-                        <Plus aria-hidden="true" />
-                      </button>
-                    </div>
+                    <QuantityControl
+                      label={item.name}
+                      value={added}
+                      size="xs"
+                      removeOnDecrease={added <= 1}
+                      canDecrease={added > 0}
+                      canIncrease={available > 0}
+                      onDecrease={() => source.setQuantity(item.id, added - 1)}
+                      onIncrease={() => source.add(item.id)}
+                    />
                   ) : (
                     <>
                       <span
@@ -949,7 +952,16 @@ function Room({
       >
         <div className={s.coinFooterHead}>
           <span className={s.coinFooterTitle}>Coins</span>
-          <span className={s.coinBalance}>
+          <span
+            className={s.coinBalance}
+            aria-label={`${coinsHolding.toLocaleString("en-US")} coins owned`}
+          >
+            <img
+              className={s.coinFooterIcon}
+              src={COIN}
+              alt=""
+              draggable={false}
+            />
             {coinsHolding.toLocaleString("en-US")}
           </span>
         </div>
@@ -966,12 +978,6 @@ function Room({
               onChange={(e) =>
                 setCoinDraft(e.currentTarget.value.replace(/[^0-9]/g, ""))
               }
-            />
-            <img
-              className={s.coinFooterIcon}
-              src={COIN}
-              alt=""
-              draggable={false}
             />
           </div>
           <button
@@ -1071,7 +1077,11 @@ function Room({
                     line={line}
                     editable={false}
                     maxOwned={line.quantity}
-                    isLifted={isTradeSlotLifted(liftedSlotKey, "receive", line.id)}
+                    isLifted={isTradeSlotLifted(
+                      liftedSlotKey,
+                      "receive",
+                      line.id,
+                    )}
                     onInspect={(item, origin, sourceRect) => {
                       const slotKey = makeTradeOfferSlotKey("receive", line.id);
                       setLiftedSlotKey(slotKey);
@@ -1085,7 +1095,7 @@ function Room({
             )}
           </section>
 
-          {/* Middle Exchange & 5-Second Countdown Bar (Fixed 94px height) */}
+          {/* The deal, with its 5-second countdown, at a fixed height */}
           <div
             className={s.exchangeBar}
             data-counting={!isComplete && isCountingDown ? "true" : undefined}
@@ -1098,9 +1108,7 @@ function Room({
               <span className={s.exchangeIcon} aria-hidden="true">
                 {isComplete ? <Check /> : <ArrowLeftRight />}
               </span>
-              <div className={s.exchangeCopy}>
-                <p className={s.exchangeText}>{exchangeHeadline}</p>
-              </div>
+              <p className={s.exchangeText}>{exchangeHeadline}</p>
             </div>
 
             <div className={s.exchangeActions}>
@@ -1208,7 +1216,13 @@ function Room({
                     type="button"
                     className={s.addTile}
                     data-active={sideTab === "add" ? "true" : undefined}
-                    onClick={() => setSideTab("add")}
+                    onClick={() => {
+                      setSideTab("add");
+                      // Stacked, the collection sits below the fold.
+                      if (isCompact) {
+                        sidePanelRef.current?.scrollIntoView({ block: "end" });
+                      }
+                    }}
                   >
                     <Plus aria-hidden="true" />
                     Add items
@@ -1219,8 +1233,12 @@ function Room({
           </section>
         </div>
 
-        {/* Right 416px Dual-Mode Panel */}
-        <aside className={s.sidePanel} aria-label="Trade tools">
+        {/* Conversation or Add Items */}
+        <aside
+          ref={sidePanelRef}
+          className={s.sidePanel}
+          aria-label="Trade tools"
+        >
           <div className={s.sideTabHeader}>
             <TabBar
               label="Trade panel"
@@ -1256,6 +1274,7 @@ function Room({
           zoomed && zoomed.item.kind === "card"
             ? {
                 url: zoomed.item.faceUrl,
+                backUrl: zoomed.item.backUrl ?? null,
                 name: zoomed.item.name,
                 finish: zoomed.item.finish,
                 setCode: zoomed.item.setCode,
@@ -1263,6 +1282,11 @@ function Room({
                 typeLine: zoomed.item.type,
                 collectorNumber: zoomed.item.number,
                 promoTypes: zoomed.item.promoTypes ?? null,
+                borderColor: zoomed.item.borderColor ?? null,
+                squareCorners: zoomed.item.squareCorners === true,
+                serialNumber: zoomed.item.serialNumber ?? null,
+                neonColor: zoomed.item.neonColor,
+                patternKind: zoomed.item.patternKind,
               }
             : null
         }
@@ -1305,7 +1329,10 @@ function Room({
                     setName={zoomed.item.setName}
                     title={zoomed.item.product}
                     productLine={packLine}
-                    modelKind={resolveSealedModelKind(packLine, zoomed.item.product)}
+                    modelKind={resolveSealedModelKind(
+                      packLine,
+                      zoomed.item.product,
+                    )}
                     artUrl={zoomed.item.keyArtUrl ?? null}
                     size={zoomOrigin?.width ?? 480}
                     interactive

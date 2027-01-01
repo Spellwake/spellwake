@@ -45,6 +45,7 @@ export function SealedOpeningStage({
   contentsRef,
   isResolved,
   finishRef,
+  onOpeningStart,
   onLanded,
 }: {
   modelKind: SealedProductModelKind;
@@ -61,6 +62,7 @@ export function SealedOpeningStage({
   contentsRef: RefObject<HTMLUListElement | null>;
   isResolved: boolean;
   finishRef: RefObject<(() => void) | null>;
+  onOpeningStart: () => void;
   onLanded: () => void;
 }): ReactElement {
   const [openProgress, setOpenProgress] = useState(0);
@@ -86,6 +88,8 @@ export function SealedOpeningStage({
     modelKind === "multiplayer_board_box" ||
     modelKind === "collector_vault_box" ||
     modelKind === "bundle_box" ||
+    modelKind === "collector_tin" ||
+    modelKind === "toolkit_box" ||
     modelKind === "planeswalker_window_box" ||
     modelKind === "scene_box";
   const isFixedCardLine =
@@ -215,6 +219,7 @@ export function SealedOpeningStage({
 
   useEffect(() => {
     if (!isResolved || !modelReady || landedRef.current) return;
+    onOpeningStart();
     setStarted(true);
     let rafId = 0;
     let peakTimer: number | null = null;
@@ -241,7 +246,7 @@ export function SealedOpeningStage({
       window.cancelAnimationFrame(rafId);
       if (peakTimer !== null) window.clearTimeout(peakTimer);
     };
-  }, [isResolved, modelReady, modelKind]);
+  }, [isResolved, modelReady, modelKind, onOpeningStart]);
 
   return (
     <div

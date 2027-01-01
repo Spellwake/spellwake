@@ -211,6 +211,7 @@ export function modesReady(
   domain: Domain<"trigger-modes">,
   draft: ModesDraft,
 ): boolean {
+  if (domain.optional && draft.length === 0) return true;
   const used = new Set<string>();
   return (
     draft.length >= domain.minimum &&

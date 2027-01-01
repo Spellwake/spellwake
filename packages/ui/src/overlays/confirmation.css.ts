@@ -19,16 +19,15 @@ export const actions = style({
 });
 
 globalStyle(`${actions}[data-tone="gold"] button:not([data-cancel])`, {
-  background: t.color.primaryFill,
-  borderColor: t.color.goldEdge,
-  color: "#17130c",
+  background: t.ink.ivory,
+  borderColor: t.ink.ivory,
+  color: t.ink.inverse,
   fontWeight: 600,
-  boxShadow:
-    "inset 0 1px 0 rgba(255, 252, 236, 0.68), 0 8px 22px rgba(0, 0, 0, 0.42)",
+  boxShadow: t.shadow.card,
 });
 
 globalStyle(`${actions}[data-tone="danger"] button:not([data-cancel])`, {
-  background: "rgba(116, 36, 44, 0.56)",
-  borderColor: "rgba(232, 122, 122, 0.44)",
-  color: "#f5bdb7",
+  background: t.status.dangerFill,
+  borderColor: t.status.dangerBorder,
+  color: t.status.dangerInk,
 });

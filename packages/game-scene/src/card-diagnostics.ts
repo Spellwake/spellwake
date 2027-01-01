@@ -67,6 +67,7 @@ export type LiveSceneDiagnosticsSnapshot = {
   activeTransientTravelCount?: number;
   lifecycleEventsEmitted?: number;
   recentTravelEvents?: readonly CardTravelDiagnosticEvent[];
+  activePileOriginPose?: { x: number; y: number; z: number } | null;
   memory: {
     geometries: number;
     textures: number;

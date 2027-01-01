@@ -1131,48 +1131,89 @@ function buildApiBinary(): Promise<number> {
 }
 
 /**
- * Ensures local dev always has an active quarterly ranked season in `app.season`
- * (self-healing after a bare `supabase db reset` where League Ranking/Standings
- * would otherwise show unavailable).
+ * Ensures local dev always has an active quarterly ranked season covering the
+ * current UTC quarter in `app.season`, and rolls over ended quarters even when
+ * local Supabase runs without `pg_cron`.
  */
 export async function ensureLocalActiveSeason(params: {
   supabaseUrl: string;
   secretKey: string;
+  now?: Date;
   fetchImpl?: typeof fetch;
+  runDbSweep?: () => Promise<{ ok: boolean; message?: string }>;
 }): Promise<{ status: "ready" | "seeded" | "error"; message?: string }> {
   const doFetch = params.fetchImpl ?? fetch;
   const base = params.supabaseUrl.replace(/\/$/, "");
+  const nowIso = encodeURIComponent((params.now ?? new Date()).toISOString());
   const readHeaders = {
     apikey: params.secretKey,
     Authorization: `Bearer ${params.secretKey}`,
     "Accept-Profile": "app",
   };
   try {
-    const check = await doFetch(
-      `${base}/rest/v1/season?state=eq.active&select=id&limit=1`,
-      { headers: readHeaders },
-    );
-    if (!check.ok) {
-      return { status: "error", message: `season check HTTP ${check.status}` };
+    const [currentCheck, staleCheck] = await Promise.all([
+      doFetch(
+        `${base}/rest/v1/season?state=eq.active&start_at=lte.${nowIso}&end_at=gt.${nowIso}&select=id&limit=1`,
+        { headers: readHeaders },
+      ),
+      doFetch(
+        `${base}/rest/v1/season?state=eq.active&end_at=lte.${nowIso}&select=id&limit=1`,
+        { headers: readHeaders },
+      ),
+    ]);
+    if (!currentCheck.ok) {
+      return {
+        status: "error",
+        message: `season check HTTP ${currentCheck.status}`,
+      };
     }
-    const rows = (await check.json()) as unknown[];
-    if (Array.isArray(rows) && rows.length > 0) {
+    if (!staleCheck.ok) {
+      return {
+        status: "error",
+        message: `stale season check HTTP ${staleCheck.status}`,
+      };
+    }
+    const currentRows = (await currentCheck.json()) as unknown[];
+    const staleRows = (await staleCheck.json()) as unknown[];
+    if (
+      Array.isArray(currentRows) &&
+      currentRows.length > 0 &&
+      (!Array.isArray(staleRows) || staleRows.length === 0)
+    ) {
       return { status: "ready" };
     }
-    const sweep = await doFetch(
-      `${base}/rest/v1/rpc/sweep_quarterly_seasons_and_supply`,
-      {
-        method: "POST",
-        headers: {
-          ...readHeaders,
-          "Content-Profile": "app",
-          "Content-Type": "application/json",
-        },
-        body: "{}",
-      },
+    if (params.runDbSweep) {
+      const outcome = await params.runDbSweep();
+      return outcome.ok
+        ? { status: "seeded" }
+        : { status: "error", message: outcome.message ?? "season sweep failed" };
+    }
+    const proc = Bun.spawn(
+      [
+        "docker",
+        "exec",
+        "supabase_db_spellwake-application-local",
+        "psql",
+        "-U",
+        "postgres",
+        "-d",
+        "postgres",
+        "-v",
+        "ON_ERROR_STOP=1",
+        "-tAc",
+        "SELECT app.sweep_quarterly_seasons_and_supply()::text;",
+      ],
+      { stdout: "pipe", stderr: "pipe" },
     );
-    if (!sweep.ok) {
-      return { status: "error", message: `season sweep HTTP ${sweep.status}` };
+    const [code, stderr] = await Promise.all([
+      proc.exited,
+      new Response(proc.stderr).text(),
+    ]);
+    if (code !== 0) {
+      return {
+        status: "error",
+        message: `season sweep psql exit ${code}: ${stderr.trim() || "failed"}`,
+      };
     }
     return { status: "seeded" };
   } catch (err) {

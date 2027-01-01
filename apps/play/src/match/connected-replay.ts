@@ -236,6 +236,7 @@ export function useConnectedReplay(
       setStep((at) => previousTurn(line, at));
     },
     everyHand: canReveal ? full : null,
+    disclosureKey: String(canReveal ? full : false),
     setEveryHand: (next) => {
       setFromStep(null);
       setEveryHand(next);

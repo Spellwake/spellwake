@@ -63,7 +63,7 @@ function orientation(normal: T.Vector3, yaw: number) {
 }
 
 // Cosmetic only. No game roll, network call or gameplay RNG is involved.
-function toss(piece: Piece, fast: boolean) {
+function toss(piece: Piece) {
   const { key, mesh } = piece;
   const from = mesh.quaternion.clone();
   const bottom = down.clone().applyQuaternion(from.clone().invert());
@@ -72,7 +72,7 @@ function toss(piece: Piece, fast: boolean) {
   const turn = to.clone().multiply(from.clone().invert());
   const axis = new T.Vector3(turn.x, turn.y, turn.z).normalize();
   const angle = 2 * Math.acos(T.MathUtils.clamp(turn.w, -1, 1)) + Math.PI * (key === "coin" ? 4 : 2);
-  piece.flip = { from, to, axis, angle, start: performance.now(), duration: (key === "coin" ? 490 : 430) * (fast ? 0.54 : 1) };
+  piece.flip = { from, to, axis, angle, start: performance.now(), duration: key === "coin" ? 490 : 430 };
 }
 
 function updateFlip(piece: Piece, flip: Flip, now: number, reduced: boolean) {
@@ -97,7 +97,7 @@ function updateFlip(piece: Piece, flip: Flip, now: number, reduced: boolean) {
 
 export function seatDice(
   parent: T.Group, canvas: HTMLCanvasElement, camera: T.Camera, dirty: () => void,
-  canFlip: () => boolean, fast: () => boolean,
+  canFlip: () => boolean,
   onMount?: (mesh: T.Group) => void,
 ) {
   const sets = new Map<string, SetOnTable>();
@@ -220,7 +220,7 @@ export function seatDice(
   }
   function end(event: PointerEvent) {
     if (press && press.id === event.pointerId && press.piece === hit(event)) {
-      toss(press.piece, fast());
+      toss(press.piece);
       dirty();
     }
     press = undefined;

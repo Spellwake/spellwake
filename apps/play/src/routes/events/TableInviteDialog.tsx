@@ -18,7 +18,14 @@ import {
 import { useAccount } from "../../auth/AccountProvider";
 import { useSocialPeople } from "../../data/social";
 import { tableInviteAddress } from "../../data/table-invite";
-import type { TableSummary, TableParticipantPreview } from "./tables-types";
+import { useFormatName } from "../pools/pool-data";
+import { useTableBackdropArt } from "./table-backdrop";
+import { TableShowcase } from "./TableShowcase";
+import {
+  type TableSummary,
+  type TableParticipantPreview,
+} from "./tables-types";
+import * as d from "./event-dialog.css";
 import * as s from "./table-invite.css";
 
 function FriendPortrait({
@@ -124,8 +131,12 @@ export function TableInviteDialog({
     person.username.toLowerCase().includes(search.trim().toLowerCase()),
   );
   usePrefetchPublicPlayerIdentities(friends.map((person) => person.id));
-  const full =
-    Math.max(table.filledSeats, participants.length) >= table.targetSeats;
+  const filledSeats = Math.max(table.filledSeats, participants.length);
+  const full = filledSeats >= table.targetSeats;
+  const formatName = useFormatName(table, null);
+  const backdropArt = useTableBackdropArt(table, formatName);
+  const dialogTitle =
+    table.origin !== "player" ? "Invite to event" : "Invite to table";
 
   async function invite(id: string) {
     if (!services || sending || full) return;
@@ -145,112 +156,129 @@ export function TableInviteDialog({
     <Dialog
       open
       onClose={onClose}
-      title={table.origin !== "player" ? "Invite to event" : "Invite to table"}
+      chrome="bare"
+      title={dialogTitle}
+      className={d.splitShell}
     >
-      <div className={s.body}>
-        <div>
-          <span className={s.label} aria-hidden="true">
-            Invite link
-          </span>
-          <CopyField
-            id="table-invite-url"
-            label="Invite link"
-            value={link}
-            onRetry={info.isError ? () => void info.refetch() : undefined}
-          />
-        </div>
-        <section aria-label="Invite friends" className={s.friends}>
-          <h3 className={s.label}>Friends</h3>
-          {friends.length > 5 && (
-            <TextField
-              label="Find a friend"
-              type="search"
-              hideLabel
-              placeholder="Find a friend…"
-              value={search}
-              onValueChange={setSearch}
-            />
-          )}
-          <div className={s.list}>
-            {shown.map((person) => {
-              const seated = participants.some(
-                (p) => p.accountId === person.id,
-              );
-              const invited =
-                sent.includes(person.id) ||
-                info.data?.invited.includes(person.id);
-              return (
-                <div key={person.id} className={s.friend}>
-                  <span className={s.friendIdentity}>
-                    <FriendPortrait personId={person.id} diameter={40} />
-                    <span className={s.name}>{person.username}</span>
-                  </span>
-                  {seated || invited || full ? (
-                    <span
-                      className={s.statusTag}
-                      data-invited={invited && !seated ? "true" : undefined}
-                    >
-                      {invited && !seated && (
-                        <Check size={13} aria-hidden="true" />
-                      )}
-                      {seated ? "At table" : invited ? "Invited" : "Table full"}
-                    </span>
-                  ) : (
-                    <ActionButton
-                      treatment="compact-form"
-                      disabled={
-                        Boolean(sending) || (requiresInviteCode && !info.data)
-                      }
-                      pending={sending === person.id}
-                      aria-label={`Invite ${person.username}`}
-                      onClick={() => void invite(person.id)}
-                    >
-                      Invite
-                    </ActionButton>
-                  )}
-                </div>
-              );
-            })}
-            {people.isError && friends.length === 0 ? (
-              <div className={s.emptyWell}>
-                <EmptyState
-                  illustration="players"
-                  size="compact"
-                  title="Couldn’t load friends"
-                  action={
-                    <ActionButton
-                      treatment="compact-form"
-                      onClick={() => void people.refetch()}
-                    >
-                      Retry friends
-                    </ActionButton>
-                  }
-                />
-              </div>
-            ) : (
-              !shown.length &&
-              (people.isPending || hasNextPage ? (
-                <span className={s.muted}>Loading…</span>
-              ) : friends.length ? (
-                <div className={s.emptyWell}>
-                  <EmptyState
-                    illustration="players"
-                    size="compact"
-                    title="No matching friends"
-                  />
-                </div>
-              ) : (
-                <div className={s.emptyWell}>
-                  <EmptyState
-                    illustration="players"
-                    size="compact"
-                    title="No friends yet"
-                  />
-                </div>
-              ))
-            )}
+      <div className={d.split}>
+        <TableShowcase
+          artUrl={table.cubeFaceArtUrl ?? backdropArt}
+          title={table.title}
+          detail={full ? "Table full" : `${filledSeats}/${table.targetSeats} seats`}
+          seats={participants}
+          filledSeats={filledSeats}
+          targetSeats={table.targetSeats}
+        />
+        <div className={d.controls}>
+          <div className={d.paneTitle} aria-hidden="true">
+            {dialogTitle}
           </div>
-        </section>
+          <div className={`${d.scroll} ${s.body}`}>
+            <div>
+              <span className={s.label} aria-hidden="true">
+                Invite link
+              </span>
+              <CopyField
+                id="table-invite-url"
+                label="Invite link"
+                value={link}
+                onRetry={info.isError ? () => void info.refetch() : undefined}
+              />
+            </div>
+            <section aria-label="Invite friends" className={s.friends}>
+              <h3 className={s.friendsTitle}>Friends</h3>
+              {friends.length > 5 && (
+                <TextField
+                  label="Find a friend"
+                  type="search"
+                  hideLabel
+                  placeholder="Find a friend…"
+                  value={search}
+                  onValueChange={setSearch}
+                />
+              )}
+              <div className={s.list}>
+                {shown.map((person) => {
+                  const seated = participants.some(
+                    (p) => p.accountId === person.id,
+                  );
+                  const invited =
+                    sent.includes(person.id) ||
+                    info.data?.invited.includes(person.id);
+                  return (
+                    <div key={person.id} className={s.friend}>
+                      <span className={s.friendIdentity}>
+                        <FriendPortrait personId={person.id} diameter={40} />
+                        <span className={s.name}>{person.username}</span>
+                      </span>
+                      {seated || invited || full ? (
+                        <span
+                          className={s.statusTag}
+                          data-invited={invited && !seated ? "true" : undefined}
+                        >
+                          {invited && !seated && (
+                            <Check size={13} aria-hidden="true" />
+                          )}
+                          {seated ? "At table" : invited ? "Invited" : "Table full"}
+                        </span>
+                      ) : (
+                        <ActionButton
+                          treatment="compact-form"
+                          disabled={
+                            Boolean(sending) || (requiresInviteCode && !info.data)
+                          }
+                          pending={sending === person.id}
+                          aria-label={`Invite ${person.username}`}
+                          onClick={() => void invite(person.id)}
+                        >
+                          Invite
+                        </ActionButton>
+                      )}
+                    </div>
+                  );
+                })}
+                {people.isError && friends.length === 0 ? (
+                  <div className={s.emptyWell}>
+                    <EmptyState
+                      illustration="players"
+                      size="compact"
+                      title="Couldn’t load friends"
+                      action={
+                        <ActionButton
+                          treatment="compact-form"
+                          onClick={() => void people.refetch()}
+                        >
+                          Retry friends
+                        </ActionButton>
+                      }
+                    />
+                  </div>
+                ) : (
+                  !shown.length &&
+                  (people.isPending || hasNextPage ? (
+                    <span className={s.muted}>Loading…</span>
+                  ) : friends.length ? (
+                    <div className={s.emptyWell}>
+                      <EmptyState
+                        illustration="players"
+                        size="compact"
+                        title="No matching friends"
+                      />
+                    </div>
+                  ) : (
+                    <div className={s.emptyWell}>
+                      <EmptyState
+                        illustration="players"
+                        size="compact"
+                        title="No friends yet"
+                      />
+                    </div>
+                  ))
+                )}
+              </div>
+            </section>
+          </div>
+        </div>
       </div>
     </Dialog>
   );

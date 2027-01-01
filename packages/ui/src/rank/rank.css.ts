@@ -1,7 +1,8 @@
 import { style, globalStyle } from "@vanilla-extract/css";
+import { controlTokens as t } from "../controls.css";
 const text = {
-  color: "#f5efe4",
-  fontFamily: '"Plus Jakarta Sans", system-ui, -apple-system, sans-serif',
+  color: t.ink.primary,
+  fontFamily: t.font.face,
   WebkitFontSmoothing: "antialiased",
 } as const;
 export const identity = style({
@@ -33,7 +34,7 @@ export const tier = style({
 });
 export const rating = style({
   fontSize: 13.5,
-  color: "#b8b1a4",
+  color: t.ink.secondary,
   fontVariantNumeric: "tabular-nums",
 });
 globalStyle(`${identity}[data-presentation="standings"] ${emblem}`, {
@@ -53,34 +54,3 @@ globalStyle(`${identity}[data-presentation="profile"] ${tier}`, {
   transform: "translate(3px,-4px)",
   fontSize: 29,
 });
-export const progress = style({ display: "grid", gap: 6, width: "100%" });
-export const track = style({
-  position: "relative",
-  display: "block",
-  height: 18,
-  boxSizing: "border-box",
-  borderRadius: 12,
-  border: "1px solid #b5a085",
-  background: "linear-gradient(#070f15,#17242a)",
-  boxShadow: "inset 0 1px 3px #03070b",
-});
-export const glow = style({
-  position: "absolute",
-  inset: 0,
-  filter: "drop-shadow(0 0 5px #ffbd4c99)",
-});
-export const mask = style({
-  position: "absolute",
-  inset: 0,
-  overflow: "hidden",
-  borderRadius: 9,
-});
-export const fill = style({
-  position: "absolute",
-  inset: 0,
-
-  borderRadius: "inherit",
-  background: "linear-gradient(#ffe4a0,#f4be56 43%,#f8c75d 76%,#ffdc85)",
-  boxShadow: "inset 0 0 0 1px #ffdf9988",
-});
-export const progressLabel = style({ ...text, fontSize: 24, lineHeight: 1.1 });

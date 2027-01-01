@@ -21,6 +21,10 @@ import { toArtCropUrl } from "../data/scryfall-images";
 import { useScrollTopOnChange } from "../lib/use-scroll-top-on-change";
 import type { BuilderSection } from "../data/deck-draft";
 import { cardSearchAction } from "./builder/card-search-keyboard";
+import {
+  shouldBlurContentWarningCard,
+  useContentWarningRevision,
+} from "../routes/cards/card-preview-policy";
 import * as s from "../routes/builder/builder.css";
 
 const CARD_SEARCH_TYPES = [
@@ -155,6 +159,7 @@ export function CardSearchPane<T extends CardSearchItem>({
   );
   const activeIndex =
     currentIndex >= 0 ? currentIndex : query.trim().length > 0 ? 0 : -1;
+  useContentWarningRevision();
 
   const activate = (id: string): void => {
     setHoverId(null);
@@ -410,6 +415,11 @@ export function CardSearchPane<T extends CardSearchItem>({
                 {thumbUrl ? (
                   <img
                     className={s.resultArt}
+                    style={
+                      shouldBlurContentWarningCard(card.name)
+                        ? { filter: "blur(10px)", transform: "scale(1.08)" }
+                        : undefined
+                    }
                     src={thumbUrl}
                     alt=""
                     loading={index < 8 ? "eager" : "lazy"}

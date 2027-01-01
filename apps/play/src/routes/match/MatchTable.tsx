@@ -51,10 +51,12 @@ import { usePhysicalDecisionHost } from "./PhysicalDecisionHost";
 import { visiblePrint, type MatchPrints } from "../../match/match-prints";
 import type { ReconstructedCardDescriptor } from "../../match/reconstructed-card";
 import { faceDownScryfallUrl } from "../../match/face-down-art";
+import type { TabletopHelperCard } from "../../match/helper-cards";
 import {
   CARD_RATIO,
   handHitSlots,
   layoutTable,
+  moveHandOrder,
   publicFace,
   type HandOrder,
   type Placement,
@@ -62,7 +64,7 @@ import {
 } from "../../match/table-model";
 import { castOriginAtRelease, type CastOrigin } from "../../match/stack-layout";
 import type { ReconciledMovementFrame } from "../../match/movement-reconciler";
-import { cardInsertion, moved } from "../../match/card-order";
+import { cardInsertion } from "../../match/card-order";
 import type { AppearanceSelection } from "@spellwake/application-contracts";
 import { resolveDeckSleeve, resolveSleeve3DSpec } from "../../cosmetics/sleeve-catalog";
 import type { KingdomFace } from "./kingdoms-card";
@@ -76,7 +78,7 @@ import { useAccountSummary } from "../../data/account";
 import { wearTierOf } from "../../cosmetics/wear-effects";
 import { playmatEffectIdOf, usePlaymatEffectSeeds } from "../../cosmetics/playmat-effects";
 import { hasAnchorListeners, notifyAnchorsChanged } from "./anchors";
-import { objectColorHex, permanentImpactTier } from "../../match/match-events";
+import { objectColorHex, permanentImpactTier, type MatchOutcomeSound } from "../../match/match-events";
 import { useMatchFeedback } from "./use-match-feedback";
 import { useTableGestures } from "./use-table-gestures";
 import { BoardSeatCrest } from "./BoardSeatCrest";
@@ -241,6 +243,26 @@ function positionHitAnchor(
   if (node.style.width !== widthStr) node.style.width = widthStr;
   if (node.style.height !== heightStr) node.style.height = heightStr;
   if (node.style.clipPath !== clipPath) node.style.clipPath = clipPath;
+  if (
+    !slot &&
+    activeRect &&
+    activeRect.brX !== undefined &&
+    activeRect.brY !== undefined &&
+    activeRect.angleDeg !== undefined
+  ) {
+    const ptX = `${keepSubpixel(activeRect.brX - left)}px`;
+    const ptY = `${keepSubpixel(activeRect.brY - top)}px`;
+    const ptRot = `${Math.round(activeRect.angleDeg * 10) / 10}deg`;
+    if (node.style.getPropertyValue("--pt-x") !== ptX) node.style.setProperty("--pt-x", ptX);
+    if (node.style.getPropertyValue("--pt-y") !== ptY) node.style.setProperty("--pt-y", ptY);
+    if (node.style.getPropertyValue("--pt-rot") !== ptRot) node.style.setProperty("--pt-rot", ptRot);
+    if (node.dataset.ptProjected !== "true") node.dataset.ptProjected = "true";
+  } else if (node.dataset.ptProjected) {
+    delete node.dataset.ptProjected;
+    node.style.removeProperty("--pt-x");
+    node.style.removeProperty("--pt-y");
+    node.style.removeProperty("--pt-rot");
+  }
 }
 
 function isCrestVisible(
@@ -356,7 +378,6 @@ export function MatchTable({
   cameraAngle = "classic",
   cameraCue = "idle",
   cameraTuning = null,
-  fastMode = false,
   feedbackSnapshot,
   feedbackActive = true,
   audible = true,
@@ -375,6 +396,10 @@ export function MatchTable({
   onActivatePermanent,
   onCardPlay,
   kingdomFace,
+  helperFaceUrls,
+  activatableEmblemIndices,
+  onInspectHelper,
+  onActivateEmblem,
   onRollPlanarDie,
   onHoldingChange,
   onCardInspect,
@@ -433,7 +458,11 @@ export function MatchTable({
   movementFrame?: ReconciledMovementFrame | undefined;
   /** Hand card currently lifted into Casting; hidden from the hand fan while its 3D actor lives in Casting. */
   hiddenHandHandle?: string | null | undefined;
-  pendingLand?: { handle: string; release: CastOrigin | null } | null;
+  pendingLand?: {
+    handle: string;
+    visualId?: string | undefined;
+    release: CastOrigin | null;
+  } | null;
   /** Seats currently legal to target directly on their 3D playmats during targeting or combat. */
   targetableSeats?: ReadonlySet<string> | undefined;
   /** Seats currently locked in as targets/defenders. */
@@ -455,8 +484,6 @@ export function MatchTable({
   cameraCue?: CameraEventCue;
   /** Non-prod DEV live camera framing overrides. */
   cameraTuning?: LiveCameraTuning | null;
-  /** Spike Fast Mode: accelerates card travel, camera transitions, and VFX durations. */
-  fastMode?: boolean;
   /** Authoritative snapshot used for diffing animation/audio cues (defaults to `snapshot`). */
   feedbackSnapshot?: PlayerSnapshot | undefined;
   /** Whether live transition animations should fire. */
@@ -466,7 +493,7 @@ export function MatchTable({
   /** Effective sound effects volume in [0, 1]. */
   effectsVolume?: number | undefined;
   /** Terminal outcome for match-end audio feedback. */
-  outcome?: "victory" | "defeat" | null | undefined;
+  outcome?: MatchOutcomeSound | null | undefined;
   /** Optional incremental cosmetics override (hot-swapped via `setCosmetics` with zero WebGL teardown). */
   cosmeticsOverride?: LiveMatchCosmeticsUpdate | null;
   roomRequest: RoomMountRequest;
@@ -492,6 +519,14 @@ export function MatchTable({
   /** Optional direct play/cast callback triggered when dragging a hand card upward onto the table. */
   onHoldingChange?: (cancel: (() => void) | null) => void;
   kingdomFace?: KingdomFace;
+  /** Pre-rendered composited face URLs for tabletop helper cards (Emblems, Monarch, City's Blessing). */
+  helperFaceUrls?: ReadonlyMap<string, string> | undefined;
+  /** Viewer emblem indices that currently have an activatable ability with priority. */
+  activatableEmblemIndices?: ReadonlySet<number> | undefined;
+  /** Inspect a tabletop helper card (Emblem, Monarch, City's Blessing) in 3D foreground. */
+  onInspectHelper?: ((helper: TabletopHelperCard, rect: DOMRect) => void) | undefined;
+  /** Directly activate a viewer's activatable emblem card from the tabletop. */
+  onActivateEmblem?: ((emblemIndex: number) => void) | undefined;
   onRollPlanarDie?: (() => Promise<unknown>) | undefined;
   onCardPlay?: (
     object: PlayerObject,
@@ -536,12 +571,54 @@ export function MatchTable({
   }, [interaction]);
   useEffect(() => releaseHand, [releaseHand]);
   useLayoutEffect(() => {
-    // Cancel a captured drag if the engine retired its handle. A routine
-    // priority or payment update must leave a resting pointer alone.
+    // Rebind an active hand drag seamlessly if the engine rotated its opaque
+    // object and/or zone handle (via VisualCardId + semantic zone check), and
+    // cancel whenever the card left its eligible semantic zone or drag is suppressed.
     const drag = handDragRef.current;
-    if (drag && (freeLook || hiddenHandHandle || !snapshot.visibleObjects.some(o => o.handle === drag.key)))
+    if (!drag) return;
+    if (freeLook || hiddenHandHandle) {
       releaseHand();
-  }, [hiddenHandHandle, snapshot.visibleObjects, releaseHand, freeLook]);
+      return;
+    }
+    const matchesSemanticZone = (obj: PlayerObject): boolean => {
+      const z = snapshot.zones.find((entry) => entry.handle === obj.zone);
+      if (!z) return false;
+      if (drag.zoneType !== undefined) {
+        return z.zoneType === drag.zoneType && z.ownerSeatId === drag.zoneOwnerSeatId;
+      }
+      return obj.zone === drag.object.zone;
+    };
+    // When authoritative VisualCardId continuity is available, match by visualId
+    // FIRST (even on a direct handle match) so a handle swap can never rebind
+    // an active drag onto a different card.
+    if (drag.visualId && movementFrame) {
+      for (const obj of snapshot.visibleObjects) {
+        if (
+          movementFrame.objectVisualIds.get(obj.handle) === drag.visualId &&
+          matchesSemanticZone(obj)
+        ) {
+          const prevKey = drag.key;
+          drag.key = obj.handle;
+          drag.object = obj;
+          if (prevKey !== obj.handle) {
+            interaction.rebindActiveDragVisualId(prevKey, obj.handle);
+            setDraggedCard((curr) =>
+              curr ? { ...curr, key: obj.handle } : curr,
+            );
+          }
+          return;
+        }
+      }
+      releaseHand();
+      return;
+    }
+    const direct = snapshot.visibleObjects.find((o) => o.handle === drag.key);
+    if (direct && matchesSemanticZone(direct)) {
+      drag.object = direct;
+      return;
+    }
+    releaseHand();
+  }, [hiddenHandHandle, snapshot.visibleObjects, snapshot.zones, movementFrame, interaction, releaseHand, freeLook]);
   const holding = !!draggedCard;
   useEffect(() => {
     if (!draggedCard?.velocityX) return;
@@ -573,6 +650,9 @@ export function MatchTable({
   const handDragRef = useRef<{
     pointerId: number;
     key: string;
+    visualId?: string | undefined;
+    zoneType?: string | undefined;
+    zoneOwnerSeatId?: string | null | undefined;
     object: PlayerObject;
     startX: number;
     startY: number;
@@ -697,8 +777,13 @@ export function MatchTable({
   useLayoutEffect(() => {
     const node = root.current;
     if (!node) return;
-    const measure = () =>
-      setStage({ width: node.clientWidth, height: node.clientHeight });
+    const measure = () => {
+      const width = node.clientWidth;
+      const height = node.clientHeight;
+      setStage((prev) =>
+        prev.width === width && prev.height === height ? prev : { width, height },
+      );
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(node);
@@ -878,7 +963,8 @@ export function MatchTable({
         header.getBoundingClientRect().bottom,
         back?.getBoundingClientRect().bottom ?? 0,
       );
-      setClearTop(bottom ? Math.ceil(bottom) + 12 : undefined);
+      const next = bottom ? Math.ceil(bottom) + 12 : undefined;
+      setClearTop((prev) => (prev === next ? prev : next));
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -915,6 +1001,9 @@ export function MatchTable({
                 return card.handle;
               return `${mark ?? ""}:${!!isOffered?.(card)}`;
             },
+            movementFrame
+              ? (handle) => movementFrame.objectVisualIds.get(handle)
+              : undefined,
           )
         : {
             clearBottom,
@@ -927,7 +1016,7 @@ export function MatchTable({
             focusedSeatId: view.kind === "seat" ? view.seatId : null,
             tilted: view.kind === "seat",
           },
-    [snapshot, view, stage, clearBottom, handRightInset, handBottomInset, showRoleCard, isPlayable, handOrder, seatPets, marks, isOffered, individualCards, targetingActive],
+    [snapshot, view, stage, clearBottom, handRightInset, handBottomInset, showRoleCard, isPlayable, handOrder, seatPets, marks, isOffered, individualCards, targetingActive, movementFrame],
   );
   useLayoutEffect(() => {
     if (layout.handOrder !== handOrder) setHandOrder(layout.handOrder);
@@ -1012,8 +1101,11 @@ export function MatchTable({
       : null;
   const moveHand = (from: number, to: number) => {
     const order = layout.handOrder;
-    if (order && from !== to && to >= 0 && to < hand.length)
-      setHandOrder({ ...order, faces: moved(order.faces, from, to) });
+    if (!order) return;
+    const next = moveHandOrder(order, from, to);
+    if (next === order) return;
+    setHandOrder(next);
+    sceneRef.current?.playCardInteraction("reorder");
   };
   const handPreview = draggedCard && !draggedCard.overPlayZone
     ? insertionAt(draggedCard.key, draggedCard.x, draggedCard.y)
@@ -1084,7 +1176,8 @@ export function MatchTable({
     const landArrival = heldLandRect
       ? { x: heldLandRect.centerX, y: heldLandRect.centerY, width: heldLandRect.width }
       : land?.release;
-    const landVisualId = land ? movementFrame?.objectVisualIds.get(land.handle) : undefined;
+    const landVisualId =
+      land?.visualId ?? (land ? movementFrame?.objectVisualIds.get(land.handle) : undefined);
     return visiblePlacements.map((placement) => {
       const { kind, zone } = placement;
       const slot = handPreview?.positions.get(placement.key) ?? placement;
@@ -1108,10 +1201,13 @@ export function MatchTable({
         ? faceDownScryfallUrl(object?.faceDown)
         : undefined;
       const print = object ? visiblePrint(prints, object) : undefined;
-      const faceUrl = placement.roleCard ? role?.url :
-        object && kind !== "back" && kind !== "library" && !isFaceDownPermanent
-          ? faceOf(object)
-          : undefined;
+      const faceUrl = placement.roleCard
+        ? role?.url
+        : placement.helperCard
+          ? helperFaceUrls?.get(placement.key)
+          : object && kind !== "back" && kind !== "library" && !isFaceDownPermanent
+            ? faceOf(object)
+            : undefined;
       const isTransformedOnTable = Boolean(object?.transformFace?.backFaceUp);
       const backFaceUrl =
         object &&
@@ -1131,8 +1227,15 @@ export function MatchTable({
       const baseRim = pending
         ? null
         : resolveRim(placement, marks, isOffered, isPlayable);
+      const isActivatableHelper = Boolean(
+        placement.helperCard &&
+          !spectating &&
+          placement.seatId === snapshot.viewerSeatId &&
+          placement.helperCard.emblemIndex !== undefined &&
+          activatableEmblemIndices?.has(placement.helperCard.emblemIndex),
+      );
       const activatableRim: LiveCardRim | null =
-        !pending && !baseRim && battlefieldAbilities.some((a) => a.kind !== "mana")
+        !pending && !baseRim && (battlefieldAbilities.some((a) => a.kind !== "mana") || isActivatableHelper)
           ? "teal"
           : null;
       const hoverRim: LiveCardRim | null =
@@ -1177,10 +1280,6 @@ export function MatchTable({
       return {
         key: placement.key,
         visualId: resolvedVisualId,
-        visualIdentity:
-          !movementFrame && printed && object && zone !== "pile" && !isFaceDownPermanent
-            ? JSON.stringify([placement.seatId, zone, object.ownerSeatId, printed.name, faceUrl])
-            : undefined,
         arrival: isPendingLandArrival ? landArrival ?? undefined : undefined,
         deck: cosmeticsOverride
           ? undefined
@@ -1208,7 +1307,13 @@ export function MatchTable({
         landscape: print?.layout === "planar" || Boolean(placement.planar),
         fallback: placement.roleCard && role
           ? { name: role.name, typeLine: role.typeLine, rulesText: role.oracleText }
-          : printed
+          : placement.helperCard
+            ? {
+                name: placement.helperCard.name,
+                typeLine: placement.helperCard.typeLine,
+                rulesText: placement.helperCard.oracleText,
+              }
+            : printed
           ? {
               name: printed.name,
               typeLine: printed.typeLine,
@@ -1224,7 +1329,11 @@ export function MatchTable({
         hoverRim,
         hoverPaySources,
         foldedKeys,
-        sourceZone: zone === "command" || zone === "exile" ? zone : undefined,
+        sourceZone: placement.helperCard
+          ? undefined
+          : zone === "command" || zone === "exile"
+            ? zone
+            : undefined,
         print: faceUrl || inspectFaceUrl ? print?.treatment : undefined,
         colorHex: object ? objectColorHex(object) : undefined,
         isLand: object ? isLandCard : undefined,
@@ -1432,7 +1541,6 @@ export function MatchTable({
       combat: combatState,
       movementFrame: liveMovementFrame,
       reducedMotion: reduced,
-      fastMode,
       seatCount,
       graphicsQuality,
       cameraAngle,
@@ -1472,7 +1580,6 @@ export function MatchTable({
     combatState,
     liveMovementFrame,
     reduced,
-    fastMode,
     seatCount,
     graphicsQuality,
     cameraAngle,
@@ -1541,6 +1648,7 @@ export function MatchTable({
     const ownerPossessiveLower = mine ? "your" : owner ? `${owner}’s` : "";
     const cardCount = (n: number | undefined) => `${n} ${n === 1 ? "card" : "cards"}`;
     const label = placement.roleCard ? `${role?.name}, Kingdoms role. ${role?.oracleText}`
+      : placement.helperCard ? `${placement.helperCard.name}${owner ? ` (${owner})` : ""}. ${placement.helperCard.oracleText}`
       : placement.scheme === "departed" ? `Departed schemes, ${cardCount(placement.count)}`
       : placement.scheme === "deck" ? `Scheme deck, ${cardCount(placement.count)}`
       : placement.scheme ? `${name}, ${placement.scheme} scheme`
@@ -1605,9 +1713,13 @@ export function MatchTable({
       disabled: inert,
     });
 
+    const hitReactKey =
+      (object && !pile ? movementFrame?.objectVisualIds.get(object.handle) : undefined) ??
+      placement.key;
+
     return (
       <div
-        key={placement.key}
+        key={hitReactKey}
         ref={(node) => {
           if (!node) {
             hitAnchorNodes.current.delete(placement.key);
@@ -1705,9 +1817,13 @@ export function MatchTable({
             const gripOffsetY = proj
               ? Math.max(-proj.height * 0.42, Math.min(proj.height * 0.42, pointerStageY - proj.centerY))
               : 0;
+            const semanticZone = snapshot.zones.find((z) => z.handle === object.zone);
             handDragRef.current = {
               pointerId: event.pointerId,
               key: placement.key,
+              visualId: movementFrame?.objectVisualIds.get(object.handle),
+              zoneType: semanticZone?.zoneType,
+              zoneOwnerSeatId: semanticZone?.ownerSeatId,
               object,
               startX: event.clientX,
               startY: event.clientY,
@@ -1821,6 +1937,12 @@ export function MatchTable({
               if (role) onInspectRole?.(sourceRect(event.currentTarget));
               return;
             }
+            if (placement.helperCard) {
+              event.preventDefault();
+              setHoveredKey(null);
+              onInspectHelper?.(placement.helperCard, sourceRect(event.currentTarget));
+              return;
+            }
             if (placement.planar === "departed" || placement.scheme === "departed") {
               event.preventDefault();
               setHoveredKey(null);
@@ -1850,6 +1972,23 @@ export function MatchTable({
             if (placement.roleCard) {
               setHoveredKey(null);
               if (role) onInspectRole?.(sourceRect(event.currentTarget));
+              return;
+            }
+            if (placement.helperCard) {
+              setHoveredKey(null);
+              const emblemIdx = placement.helperCard.emblemIndex;
+              if (
+                !spectating &&
+                !targetingActive &&
+                placement.seatId === viewerSeat &&
+                emblemIdx !== undefined &&
+                activatableEmblemIndices?.has(emblemIdx) &&
+                onActivateEmblem
+              ) {
+                onActivateEmblem(emblemIdx);
+                return;
+              }
+              onInspectHelper?.(placement.helperCard, sourceRect(event.currentTarget));
               return;
             }
             if (
@@ -1994,7 +2133,16 @@ export function MatchTable({
                   rolling.current = true;
                   try { await onRollPlanarDie(); } finally { rolling.current = false; }
                 }}
-              />
+              >
+                <span
+                  className={s.planarDieBadge}
+                  data-ready={onRollPlanarDie ? "true" : undefined}
+                  aria-hidden="true"
+                >
+                  {planechase.nextRollCost ? `{${planechase.nextRollCost}}` : "Free"}
+                  {planechase.lastRoll ? ` · ${planechase.lastRoll}` : ""}
+                </span>
+              </button>
             </div>
           )}
           {/* Persistent 3D seat anchors so seat arrows always track each player's actual
@@ -2076,6 +2224,9 @@ export function MatchTable({
                         ? "View your board"
                         : `View ${name}’s board`
                       : undefined
+                }
+                onHoverTilt={(tilt) =>
+                  renderer?.scene.setSeatSealHover(player.seatId, tilt)
                 }
                 onClick={
                   canTarget

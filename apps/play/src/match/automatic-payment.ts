@@ -32,14 +32,19 @@ export type PaidAction = Extract<
   }
 >;
 
-/** Each new view can issue entirely new opaque handles. Only follow a
- * unique, still-visible card in the same zone. Never infer hidden cards
- * or choose between identical copies from their order. */
+/** Each new view can issue entirely new opaque handles. Prefer authoritative
+ * VisualCardId / handleContinuity links first (resolving duplicate identical
+ * copies deterministically), then fall back to a unique visible copy in the
+ * same zone. Never infer hidden cards or choose between ambiguous copies. */
 export function currentObject(
   before: PlayerSnapshot,
   now: PlayerSnapshot,
   handle: string,
   requireUnique = false,
+  visualIds?: {
+    before?: ReadonlyMap<string, string> | undefined;
+    now?: ReadonlyMap<string, string> | undefined;
+  },
 ) {
   const source = before.visibleObjects.find((obj) => obj.handle === handle);
   if (
@@ -48,10 +53,46 @@ export function currentObject(
     now.basis.epoch !== before.basis.epoch
   )
     return;
+  const beforeZone = before.zones.find((z) => z.handle === source.zone);
+  const matchesZone = (obj: PlayerSnapshot["visibleObjects"][number]) =>
+    beforeZone !== undefined
+      ? now.zones.some(
+          (z) =>
+            z.handle === obj.zone &&
+            z.zoneType === beforeZone.zoneType &&
+            z.ownerSeatId === beforeZone.ownerSeatId,
+        )
+      : obj.zone === source.zone;
+  // 1. Authoritative VisualCardId match across snapshots (works across duplicate copies & multi-step rotations).
+  //    When both snapshots carry authoritative visual IDs and `handle` had a visual ID,
+  //    its absence in `now` is authoritative (card departed) — never fall back to
+  //    printing identity and accidentally match an unrelated identical copy.
+  const sourceVisualId = visualIds?.before?.get(handle);
+  if (sourceVisualId && visualIds?.now) {
+    for (const obj of now.visibleObjects) {
+      if (visualIds.now.get(obj.handle) === sourceVisualId && matchesZone(obj)) {
+        return obj;
+      }
+    }
+    return undefined;
+  }
+  // 2. Authoritative single-step handleContinuity link on `now.movements`.
+  const continuityLink = now.movements?.handleContinuity?.find(
+    (link) => link.previousHandle === handle,
+  );
+  if (continuityLink) {
+    const linked = now.visibleObjects.find(
+      (obj) => obj.handle === continuityLink.currentHandle && matchesZone(obj),
+    );
+    if (linked) return linked;
+  }
+  // If `now` is an authoritative forward batch with handleContinuity and a
+  // different object now reuses `handle` or `handle` departed via events, do not
+  // fall through to a different printing copy.
   const direct = now.visibleObjects.find((obj) => obj.handle === handle);
-  if (direct && !requireUnique && direct.zone === source.zone) return direct;
+  if (direct && !requireUnique && matchesZone(direct)) return direct;
   if (source.identity.kind !== "known") return;
-  const zone = before.zones.find((z) => z.handle === source.zone);
+  const zone = beforeZone;
   if (!zone || zone.visibility !== "visible" || zone.zoneType === "library")
     return;
   const identity = JSON.stringify(source.identity);
@@ -264,10 +305,18 @@ function refreshCastReferences(
   return valid ? next : null;
 }
 
+export type PaymentVisualContext = {
+  objectBefore?: ReadonlyMap<string, string> | undefined;
+  objectNow?: ReadonlyMap<string, string> | undefined;
+  stackBefore?: ReadonlyMap<string, string> | undefined;
+  stackNow?: ReadonlyMap<string, string> | undefined;
+};
+
 export function continuePayment(
   before: PlayerSnapshot,
   now: PlayerSnapshot,
   action: PaidAction,
+  visuals?: PaymentVisualContext,
 ): PaidAction | null {
   if (
     now.decisions.length ||
@@ -276,19 +325,30 @@ export function continuePayment(
     before.basis.contextId !== now.basis.contextId
   )
     return null;
-  const obj = currentObject(before, now, action.source);
+  const objVisuals = visuals
+    ? { before: visuals.objectBefore, now: visuals.objectNow }
+    : undefined;
+  const obj = currentObject(before, now, action.source, false, objVisuals);
   if (!obj) return null;
   const source = obj.handle;
   const refresh = (target: PlayerTarget): PlayerTarget | null => {
     if (target.kind === "seat") return target;
     if (target.kind === "object") {
-      const card = currentObject(before, now, target.handle);
+      const card = currentObject(before, now, target.handle, false, objVisuals);
       return card ? { kind: "object", handle: card.handle } : null;
+    }
+    // Authoritative stack VisualCardId continuity when available.
+    const priorStackVid = visuals?.stackBefore?.get(target.handle);
+    if (priorStackVid && visuals?.stackNow) {
+      const byVid = now.stack.find(
+        (entry) => visuals.stackNow!.get(entry.handle) === priorStackVid,
+      );
+      return byVid ? { kind: "stack", handle: byVid.handle } : null;
     }
     const old = before.stack.find((entry) => entry.handle === target.handle);
     if (!old || !old.sourceObject || before.stack.length !== now.stack.length)
       return null;
-    const card = currentObject(before, now, old.sourceObject);
+    const card = currentObject(before, now, old.sourceObject, false, objVisuals);
     const next = now.stack[before.stack.indexOf(old)];
     return next &&
       card &&
@@ -301,7 +361,9 @@ export function continuePayment(
   let next: PaidAction;
   if (action.kind === "cast-with-resources") {
     const refreshed = refreshCastReferences(
-      action, h => currentObject(before, now, h, true)?.handle, refresh,
+      action,
+      (h) => currentObject(before, now, h, true, objVisuals)?.handle,
+      refresh,
     );
     if (!refreshed) return null;
     next = refreshed;

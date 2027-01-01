@@ -74,7 +74,7 @@ export function RangeFields({
         />
       </div>
       {error && (
-        <p id={errorId} className={s.rangeError} role="alert">
+        <p id={errorId} className={s.rangeError} role="status">
           {error}
         </p>
       )}

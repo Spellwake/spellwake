@@ -282,34 +282,49 @@ pub(super) async fn standardize(State(state): State<ApiState>, request: Request)
                 }
             }
 
-            // Pass 2: iterative Terra (`gpt-6.1-terra`) standardization validated against the
-            // live rules compiler (with any detected Layer 1 subtypes active) until Stage 2
-            // playable, Terra declines, or max attempts hit.
-            let Some(terra) = config.codex_vision.as_ref() else {
-                if det_compiled.report.stage2_playable {
-                    return success(json!({
-                        "faces": det.faces,
-                        "changes": det.changes,
-                        "changed": det.changed,
-                        "status": if det.changed { "standardized" } else { "unchanged" },
-                        "playable": true,
-                        "attempts": 0,
-                        "failureReason": null,
-                        "usedAi": false,
-                        "compileReport": det_compiled.report,
-                    }));
-                }
-                return success(json!({
-                    "faces": input.faces,
-                    "changes": [],
-                    "changed": false,
-                    "status": "failed",
-                    "playable": false,
+            // Helper for returning the deterministic (Pass 1 + Pass 1.5) result with 200 OK
+            // whenever the optional LLM phrasing enhancer is unconfigured or unavailable.
+            let deterministic_fallback_response = |failure_reason: Option<&str>| {
+                let playable = effective_report.stage2_playable;
+                let status = if playable {
+                    if det.changed {
+                        "standardized"
+                    } else {
+                        "unchanged"
+                    }
+                } else if det.changed {
+                    "standardized"
+                } else {
+                    "failed"
+                };
+                let mut payload = json!({
+                    "faces": det.faces,
+                    "changes": det.changes,
+                    "changed": det.changed,
+                    "status": status,
+                    "playable": playable,
                     "attempts": 0,
-                    "failureReason": "Card phrasing assistant isn’t available right now.",
+                    "failureReason": if playable { None } else { failure_reason },
                     "usedAi": false,
-                    "compileReport": det_compiled.report,
-                }));
+                    "compileReport": effective_report,
+                });
+                if let (Some(plugin), Some(summary)) =
+                    (effective_plugin.as_ref(), detected_subtype_summary.as_ref())
+                    && let Some(obj) = payload.as_object_mut()
+                {
+                    obj.insert("suggestedSetPlugin".to_owned(), json!(plugin));
+                    obj.insert("pluginSummary".to_owned(), json!(summary));
+                }
+                success(payload)
+            };
+
+            // Pass 2: iterative AI phrasing standardization (Antigravity / Gemini by default,
+            // or legacy Codex) validated against the live rules compiler (with any detected
+            // Layer 1 subtypes active) until Stage 2 playable, assistant declines, or max attempts hit.
+            let Some(terra) = config.codex_vision.as_ref() else {
+                return deterministic_fallback_response(Some(
+                    "Card phrasing assistant isn’t available right now.",
+                ));
             };
 
             let pass2_plugin = effective_plugin.clone();
@@ -467,22 +482,17 @@ pub(super) async fn standardize(State(state): State<ApiState>, request: Request)
                     | VisionImportError::Unavailable(_)
                     | VisionImportError::Transport(_)),
                 ) => {
-                    tracing::warn!(%err, "custom card standardize unavailable");
-                    if det_compiled.report.stage2_playable {
-                        success(json!({
-                            "faces": det.faces,
-                            "changes": det.changes,
-                            "changed": det.changed,
-                            "status": if det.changed { "standardized" } else { "unchanged" },
-                            "playable": true,
-                            "attempts": 0,
-                            "failureReason": null,
-                            "usedAi": false,
-                            "compileReport": det_compiled.report,
-                        }))
-                    } else {
-                        unavailable()
-                    }
+                    tracing::warn!(
+                        %err,
+                        "custom card standardize assistant unavailable; returning deterministic result"
+                    );
+                    let reason = match err {
+                        VisionImportError::Busy => {
+                            "Card phrasing assistant is busy right now. Please try again in a moment."
+                        }
+                        _ => "Card phrasing assistant isn’t available right now.",
+                    };
+                    deterministic_fallback_response(Some(reason))
                 }
             }
         })

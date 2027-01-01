@@ -134,6 +134,30 @@ export function strikeDelay(index: number, count: number): number {
   return index * Math.min(0.16, 0.42 / Math.max(1, count - 1));
 }
 
+/**
+ * Group tightly spaced contacts across the full wave. Give each group one
+ * swish and one hit on its strongest creature's actual contact frame. In a
+ * tie, keep the contacts nearest the start, middle and end of the sweep.
+ */
+export function strikeVoices(powers: readonly number[]): (number | null)[] {
+  const slots = Math.min(powers.length, 3);
+  const voices = powers.map((): number | null => null);
+  for (let slot = 0; slot < slots; slot++) {
+    const first = Math.floor(slot * powers.length / slots);
+    const end = Math.floor((slot + 1) * powers.length / slots);
+    const center = slot * (powers.length - 1) / Math.max(1, slots - 1);
+    let chosen = first;
+    for (let i = first + 1; i < end; i++) {
+      if (powers[i]! > powers[chosen]! ||
+          (powers[i] === powers[chosen] && Math.abs(i - center) < Math.abs(chosen - center))) {
+        chosen = i;
+      }
+    }
+    voices[chosen] = slot;
+  }
+  return voices;
+}
+
 export type StrikeScheduleEntry = {
   index: number;
   profile: StrikeProfile;
@@ -151,18 +175,17 @@ export type StrikeScheduleEntry = {
  */
 export function strikeSchedule(
   powers: readonly number[],
-  speedScale = 1,
 ): StrikeScheduleEntry[] {
   return powers.map((power, index) => {
     const profile = strikeProfile(power);
-    const launch = speedScale * strikeDelay(index, powers.length);
-    const contact = launch + speedScale * strikeContactSeconds(profile);
+    const launch = strikeDelay(index, powers.length);
+    const contact = launch + strikeContactSeconds(profile);
     return {
       index,
       profile,
       launch,
       contact,
-      release: contact + speedScale * profile.hitstop,
+      release: contact + profile.hitstop,
     };
   });
 }

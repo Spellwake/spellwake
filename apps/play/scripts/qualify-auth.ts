@@ -469,10 +469,14 @@ await withPlayE2eRuntime(
             });
             await dialog.getByRole("button", { name: "Danger zone" }).click();
 
-            const confirm = dialog.getByRole("alert").filter({ hasText: "This cannot be undone." });
+            const confirm = page.getByRole("dialog", {
+              name: "Delete account",
+              exact: true,
+            });
             await dialog
               .getByRole("button", { name: "Delete account" })
               .click();
+            await confirm.getByText("This cannot be undone.").waitFor();
             await confirm.getByRole("button", { name: "Cancel" }).click();
             await confirm.waitFor({ state: "hidden" });
             assertCondition(
@@ -486,17 +490,21 @@ await withPlayE2eRuntime(
             await confirm
               .getByRole("button", { name: "Confirm delete" })
               .click();
-            await dialog
-              .getByRole("heading", { name: "Deletion requested" })
+            // The hold screen can mount behind the still-open confirmation pane.
+            const settings = dialog.getByRole("region", { name: "Account settings" });
+            await settings
+              .getByRole("heading", { name: "Deletion requested", exact: true })
               .waitFor();
             assertCondition(
               sent("/v1/account/deletion").length === 1,
               "Expected exactly one deletion request",
             );
 
-            await dialog.getByRole("button", { name: "Close", exact: true }).click();
+            await settings.getByRole("button", { name: "Close", exact: true }).click();
+            await dialog.waitFor({ state: "detached" });
             await page
-              .getByRole("heading", { name: "Deletion requested" })
+              .getByRole("region", { name: "Account entry" })
+              .getByRole("heading", { name: "Deletion requested", level: 1, exact: true })
               .waitFor();
             await expectEventually(() => observations.length > 0);
             assertCondition(

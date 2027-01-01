@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { useAtomValue } from "jotai";
+import { useAtom, useAtomValue } from "jotai";
+import { useSearchParams } from "react-router-dom";
+import { matchmakingMusic } from "./matchmaking-music";
 import { matchPreferences, readPreferences } from "../match/table-panels";
 import {
   getMatchMusicIntensity,
@@ -26,6 +28,17 @@ export function useClientMusic({
   isEntering: boolean;
   isRestricted: boolean;
 }): void {
+  const [queue, setQueue] = useAtom(matchmakingMusic);
+  const [params] = useSearchParams();
+  const roomId = pathname === "/match" ? params.get("room") : null;
+  useEffect(() => {
+    if (!roomId) return;
+    return () => {
+      setQueue((current) =>
+        current && "roomId" in current && current.roomId === roomId ? null : current,
+      );
+    };
+  }, [roomId, setQueue]);
   const rawPrefs = useAtomValue(matchPreferences);
   const { master, music } = readPreferences(rawPrefs);
   const volume = (master * music) / 10000;
@@ -56,7 +69,9 @@ export function useClientMusic({
       isEntering,
       isRestricted,
       matchIntensity,
+      queue,
+      roomId,
     });
     engineRef.current?.setSelection(selection);
-  }, [pathname, isEntering, isRestricted, matchIntensity]);
+  }, [pathname, isEntering, isRestricted, matchIntensity, queue, roomId]);
 }

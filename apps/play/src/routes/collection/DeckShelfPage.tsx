@@ -258,6 +258,8 @@ export function DeckShelfPage({
       onCreateClick={() => void create()}
       scrollRef={scrollRef}
       listLabel="Deck library"
+      loading={source.status === "loading"}
+      loadingLabel="Loading decks"
       hasItems={visible.length > 0}
       items={visible.map((deck, index) => (
         <ShelfTile

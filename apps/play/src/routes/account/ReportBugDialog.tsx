@@ -8,8 +8,8 @@ import {
   type ReactElement,
   type RefObject,
 } from "react";
-import { ImagePlus, LoaderCircle, X } from "@spellwake/ui/icons";
-import { Dialog, toast } from "@spellwake/ui";
+import { ImagePlus, X } from "@spellwake/ui/icons";
+import { ActionButton, Dialog, toast } from "@spellwake/ui";
 import { useAccount } from "../../auth/AccountProvider";
 import { ownerBearer } from "../../data/account";
 import {
@@ -18,6 +18,7 @@ import {
   type BugDiagnosticsSnapshot,
 } from "../../lib/bug-diagnostics";
 import { friendlyErrorMessage, friendlyFailMessage } from "../../lib/friendly-errors";
+import * as u from "../../components/utility-dialog.css";
 import * as s from "./report-bug.css";
 
 export const BUG_CATEGORIES = [
@@ -123,9 +124,10 @@ export function ReportBugDialog({
     if (files.length > 0) void addFiles(files);
   };
 
-  const onDrop = (event: DragEvent<HTMLButtonElement>) => {
+  const onDrop = (event: DragEvent<HTMLDivElement>) => {
     event.preventDefault();
     setDragging(false);
+    if (submitting) return;
     const files = Array.from(event.dataTransfer.files);
     if (files.length > 0) void addFiles(files);
   };
@@ -185,114 +187,60 @@ export function ReportBugDialog({
     }
   };
 
-  const actions = (
-    <div className={s.footer}>
-      <p className={s.note}>
-        Already includes current page and recent logs.
-      </p>
-      <div className={s.footerActions}>
-        <button
-          type="button"
-          className={s.cancelBtn}
-          disabled={submitting}
-          onClick={onClose}
-        >
-          Cancel
-        </button>
-        <button
-          type="button"
-          className={s.submitBtn}
-          disabled={submitting || !description.trim()}
-          onClick={() => void handleSubmit()}
-        >
-          {submitting ? (
-            <LoaderCircle className={s.spinner} aria-label="Sending" />
-          ) : (
-            "Send report"
-          )}
-        </button>
-      </div>
-    </div>
-  );
+  const isFull = attachments.length >= MAX_ATTACHMENTS;
 
   return (
     <Dialog
       open={open}
+      chrome="bare"
+      className={s.dialog}
       title="Report a bug"
       returnFocusRef={returnFocusRef}
       busy={submitting}
       onClose={onClose}
-      actions={actions}
     >
-      <div className={s.body} onPaste={onPaste}>
-        <div className={s.section}>
-          <span className={s.label}>Category</span>
-          <div className={s.chips} role="group" aria-label="Bug category">
-            {BUG_CATEGORIES.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                className={s.chip}
-                aria-pressed={category === item.id}
-                disabled={submitting}
-                onClick={() =>
-                  setCategory((prev) => (prev === item.id ? null : item.id))
-                }
-              >
-                {item.label}
-              </button>
-            ))}
+      <div className={s.split} onPaste={onPaste}>
+        <div
+          className={s.evidence}
+          data-dragging={dragging || undefined}
+          onDragOver={(event) => {
+            event.preventDefault();
+            if (!submitting && !isFull) setDragging(true);
+          }}
+          onDragLeave={(event) => {
+            // Crossing onto a picture is still inside the drop area.
+            const next = event.relatedTarget;
+            if (next instanceof Node && event.currentTarget.contains(next)) return;
+            setDragging(false);
+          }}
+          onDrop={onDrop}
+        >
+          <div className={s.heading}>
+            {/* The dialog's own heading already announces this. */}
+            <div className={s.title} aria-hidden="true">
+              Report a bug
+            </div>
+            <p className={u.note}>
+              Already includes current page and recent logs.
+            </p>
           </div>
-        </div>
 
-        <div className={s.section}>
-          <label className={s.label} htmlFor="report-bug-description">
-            What happened?
-          </label>
-          <textarea
-            id="report-bug-description"
-            className={s.textarea}
-            placeholder="Describe what went wrong and what you expected…"
-            value={description}
-            disabled={submitting}
-            maxLength={5000}
-            onChange={(event) => setDescription(event.target.value)}
-          />
-        </div>
-
-        <div className={s.section}>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/png,image/jpeg,image/webp"
-            multiple
-            hidden
-            onChange={onFileChange}
-          />
-          <button
-            type="button"
-            className={s.attachDrop}
-            data-dragging={dragging || undefined}
-            disabled={submitting || attachments.length >= MAX_ATTACHMENTS}
-            onClick={() => fileInputRef.current?.click()}
-            onDragOver={(event) => {
-              event.preventDefault();
-              setDragging(true);
-            }}
-            onDragLeave={() => setDragging(false)}
-            onDrop={onDrop}
-          >
-            <span className={s.attachLeft}>
-              <ImagePlus className={s.attachIcon} aria-hidden="true" />
-              <span>Attach or paste images</span>
-            </span>
-            <span className={s.attachHint}>
-              {`${attachments.length}/${MAX_ATTACHMENTS}`}
-            </span>
-          </button>
-
-          {attachments.length > 0 && (
-            <div className={s.thumbs}>
+          <div className={s.images}>
+            <div className={s.imagesHead}>
+              <span className={u.label}>Images</span>
+              <span className={s.count}>
+                {`${attachments.length}/${MAX_ATTACHMENTS}`}
+              </span>
+            </div>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              multiple
+              hidden
+              onChange={onFileChange}
+            />
+            <div className={s.gallery} data-empty={attachments.length === 0}>
               {attachments.map((att) => (
                 <div key={att.id} className={s.thumb} title={att.name}>
                   <img
@@ -315,8 +263,80 @@ export function ReportBugDialog({
                   </button>
                 </div>
               ))}
+              <button
+                type="button"
+                className={s.attach}
+                aria-label="Attach or paste images"
+                disabled={submitting || isFull}
+                onClick={() => fileInputRef.current?.click()}
+              >
+                <ImagePlus className={s.attachIcon} aria-hidden="true" />
+                {attachments.length === 0 && (
+                  <span>Attach or paste images</span>
+                )}
+              </button>
             </div>
-          )}
+          </div>
+        </div>
+
+        <div className={s.form}>
+          <div className={u.field}>
+            <span className={u.label}>Category</span>
+            <div className={s.chips} role="group" aria-label="Bug category">
+              {BUG_CATEGORIES.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={s.chip}
+                  aria-pressed={category === item.id}
+                  disabled={submitting}
+                  onClick={() =>
+                    setCategory((prev) => (prev === item.id ? null : item.id))
+                  }
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className={s.description}>
+            <label className={u.label} htmlFor="report-bug-description">
+              What happened?
+            </label>
+            <textarea
+              id="report-bug-description"
+              className={u.textarea}
+              placeholder="Describe what went wrong and what you expected…"
+              value={description}
+              disabled={submitting}
+              maxLength={5000}
+              onChange={(event) => setDescription(event.target.value)}
+            />
+          </div>
+
+          <div className={s.actions}>
+            <ActionButton
+              treatment="form"
+              className={u.secondaryAction}
+              disabled={submitting}
+              onClick={onClose}
+            >
+              Cancel
+            </ActionButton>
+            <ActionButton
+              emphasis="primary"
+              treatment="form"
+              className={u.primaryAction}
+              pending={submitting}
+              // The label is hidden while the spinner stands in for it.
+              aria-label={submitting ? "Sending" : undefined}
+              disabled={!description.trim()}
+              onClick={() => void handleSubmit()}
+            >
+              Send report
+            </ActionButton>
+          </div>
         </div>
       </div>
     </Dialog>

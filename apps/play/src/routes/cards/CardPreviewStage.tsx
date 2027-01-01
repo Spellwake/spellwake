@@ -16,7 +16,9 @@ import {
 } from "../../cosmetics/card-foils";
 import type { ArtState } from "./CardFace";
 import { CardPreviewFace } from "./CardPreviewFace";
+import { CardInteractionController } from "@spellwake/game-scene/physical-card";
 import { grip } from "./card-interaction.css";
+import { resolveMenuCardCursor } from "./card-tilt";
 import { resolveCardFlipPreview } from "./card-preview-policy";
 import {
   CardZoomOverlay,
@@ -160,8 +162,17 @@ export function CardPreviewStage({
 
   const [isZoomed, setIsZoomed] = useState(false);
   const [isLifted, setIsLifted] = useState(false);
+  const [isHeld, setIsHeld] = useState(false);
   const [zoomOrigin, setZoomOrigin] = useState<CardZoomOrigin | null>(null);
   const [zoomSourceRect, setZoomSourceRect] = useState<DOMRect | null>(null);
+  const [zoomPortalTarget, setZoomPortalTarget] = useState<Element | null>(null);
+  const interactionRef = useRef<CardInteractionController | null>(null);
+  if (!interactionRef.current) {
+    interactionRef.current = new CardInteractionController();
+  }
+  const activePointerIdRef = useRef<number | null>(null);
+  const lastMoveMsRef = useRef<number>(0);
+  const pointerCleanupRef = useRef<(() => void) | null>(null);
   const canZoom =
     (zoomable ?? (interactiveFoil && size !== "dialog")) && Boolean(activeUrl);
 
@@ -197,7 +208,17 @@ export function CardPreviewStage({
   useEffect(() => {
     setIsZoomed(false);
     setIsLifted(false);
+    setIsHeld(false);
     setZoomSourceRect(null);
+    setZoomPortalTarget(null);
+    activePointerIdRef.current = null;
+    pointerCleanupRef.current?.();
+    pointerCleanupRef.current = null;
+    interactionRef.current?.reset();
+    return () => {
+      pointerCleanupRef.current?.();
+      pointerCleanupRef.current = null;
+    };
   }, [canZoom, cardKey]);
 
   const zoomRotation = resolveZoomCardRotation({
@@ -213,6 +234,7 @@ export function CardPreviewStage({
     const isSideways = zoomRotation === 90 || zoomRotation === 270;
     const sourceRotated = effectiveRotation === 90 || effectiveRotation === 270;
     const hasZoomControls = hasBackFace || rotationStep !== null;
+    setZoomPortalTarget(frameRef.current.closest("dialog"));
     setZoomSourceRect(rect);
     setZoomOrigin(
       computeCardZoomOrigin(rect, {
@@ -246,6 +268,15 @@ export function CardPreviewStage({
       <div
         ref={frameRef}
         className={canZoom || interactiveFoil ? `${s.frame} ${grip}` : s.frame}
+        data-card-cursor={
+          canZoom || interactiveFoil
+            ? resolveMenuCardCursor({
+                targetKind: "card",
+                held: isHeld,
+                interactive: true,
+              })
+            : undefined
+        }
         data-card-preview-frame={canZoom ? "active" : undefined}
         data-size={size !== "default" ? size : undefined}
         data-rotation={effectiveRotation || undefined}
@@ -254,7 +285,83 @@ export function CardPreviewStage({
         role={canZoom ? "button" : undefined}
         tabIndex={canZoom ? 0 : undefined}
         aria-label={canZoom ? `Inspect ${activeName}` : undefined}
-        onClick={canZoom ? openZoom : undefined}
+        onPointerDown={(event) => {
+          if (!event.isPrimary || event.button !== 0) return;
+          if (!canZoom && !interactiveFoil) return;
+          if (activePointerIdRef.current !== null) return;
+          const pointerId = event.pointerId;
+          activePointerIdRef.current = pointerId;
+          const now = performance.now();
+          lastMoveMsRef.current = now;
+          interactionRef.current?.beginPointerDown({
+            targetKind: "card",
+            visualId: cardKey,
+            pointerId,
+            pointerType: event.pointerType,
+            clientX: event.clientX,
+            clientY: event.clientY,
+            nowMs: now,
+          });
+          setIsHeld(true);
+          // Track movement & release on window instead of capturing on the outer
+          // frame so descendant FoilCardCanvas still receives pointermove tilt.
+          const onWindowMove = (moveEvent: globalThis.PointerEvent) => {
+            if (activePointerIdRef.current !== moveEvent.pointerId) return;
+            const moveNow = performance.now();
+            const rect = frameRef.current?.getBoundingClientRect();
+            interactionRef.current?.handlePointerMove({
+              pointerId: moveEvent.pointerId,
+              clientX: moveEvent.clientX,
+              clientY: moveEvent.clientY,
+              dtSec: Math.max(0.001, (moveNow - lastMoveMsRef.current) * 0.001),
+              cardHalfWidthPx: Math.max(1, (rect?.width ?? 240) * 0.5),
+              nowMs: moveNow,
+            });
+            lastMoveMsRef.current = moveNow;
+          };
+          const finish = (endEvent: globalThis.PointerEvent, cancelled: boolean) => {
+            if (activePointerIdRef.current !== endEvent.pointerId) return;
+            activePointerIdRef.current = null;
+            cleanup();
+            interactionRef.current?.endPointer(endEvent.pointerId, cancelled);
+            setIsHeld(false);
+          };
+          const onWindowUp = (upEvent: globalThis.PointerEvent) => finish(upEvent, false);
+          const onWindowCancel = (cancelEvent: globalThis.PointerEvent) =>
+            finish(cancelEvent, true);
+          const cleanup = () => {
+            window.removeEventListener("pointermove", onWindowMove);
+            window.removeEventListener("pointerup", onWindowUp);
+            window.removeEventListener("pointercancel", onWindowCancel);
+            if (pointerCleanupRef.current === cleanup) {
+              pointerCleanupRef.current = null;
+            }
+          };
+          pointerCleanupRef.current?.();
+          pointerCleanupRef.current = cleanup;
+          window.addEventListener("pointermove", onWindowMove, { passive: true });
+          window.addEventListener("pointerup", onWindowUp);
+          window.addEventListener("pointercancel", onWindowCancel);
+        }}
+        onPointerLeave={() => {
+          if (activePointerIdRef.current === null) setIsHeld(false);
+        }}
+        onClick={
+          canZoom
+            ? (event) => {
+                if (
+                  interactionRef.current &&
+                  !interactionRef.current.shouldAcceptCardClick(
+                    cardKey,
+                    event.detail === 0,
+                  )
+                ) {
+                  return;
+                }
+                openZoom();
+              }
+            : undefined
+        }
         onKeyDown={canZoom ? handleFrameKeyDown : undefined}
       >
         <CardPreviewFace
@@ -346,12 +453,14 @@ export function CardPreviewStage({
         origin={zoomOrigin}
         sourceRect={zoomSourceRect}
         sourceRotation={effectiveRotation}
+        portalTarget={zoomPortalTarget}
         onFlippedChange={hasBackFace ? setFlippedState : undefined}
         onRotationChange={setRotationState}
         onClose={() => setIsZoomed(false)}
         onExitComplete={() => {
           setIsLifted(false);
           setZoomSourceRect(null);
+          setZoomPortalTarget(null);
         }}
       />
     </div>

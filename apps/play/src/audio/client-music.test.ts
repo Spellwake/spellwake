@@ -48,6 +48,7 @@ type Deferred = { resolve: () => void; reject: (err?: unknown) => void };
 function withFakeBrowserAudio(run: (env: {
   audios: Array<{
     src: string;
+    loop: boolean;
     paused: boolean;
     currentTime: number;
     duration: number;
@@ -73,6 +74,7 @@ function withFakeBrowserAudio(run: (env: {
 
   const audios: Array<{
     src: string;
+    loop: boolean;
     paused: boolean;
     currentTime: number;
     duration: number;
@@ -199,35 +201,64 @@ function withFakeBrowserAudio(run: (env: {
 }
 
 describe("resolveClientMusicSelection", () => {
-  test("maps every client tier to its cohesive soundtrack bed", () => {
-    expect(
-      resolveClientMusicSelection({
-        pathname: "/collection/decks",
-        isEntering: false,
-        isRestricted: false,
-        matchIntensity: null,
-      }).track,
-    ).toBe("browsing");
+  test("keeps the same theme playing across the menu, lobby and event screens", async () => {
+    await withFakeBrowserAudio(async ({ audios, triggerGesture, flushMicrotasks }) => {
+      const engine = createClientMusicEngine();
+      const select = (pathname: string) => resolveClientMusicSelection({
+        pathname, isEntering: false, isRestricted: false, matchIntensity: null,
+      });
+      engine.setVolume(0.4);
+      engine.setSelection(select("/"));
+      expect(audios).toHaveLength(0);
+      triggerGesture();
+      const theme = audios[1]!;
+      expect(theme.src).toEndWith("/music/the-sleeping-kingdom.mp3");
+      theme.resolveLastPlay();
+      await flushMicrotasks();
+      theme.currentTime = 32;
+      for (const path of [
+        "/collection/decks", "/open-play/tables", "/collection/tables", "/lobby",
+        "/spectate", "/events/evt-1/draft", "/decks/import", "/open-play/custom-cards", "/collection/cubes", "/league/events",
+      ]) {
+        expect(select(path)).toEqual(select("/"));
+        engine.setSelection(select(path));
+      }
+      expect(theme.currentTime).toBe(32);
+      expect(theme.playCalls).toBe(1);
+      expect(audios[0]!.playCalls).toBe(0);
+      engine.close();
+    });
+  });
 
-    expect(
-      resolveClientMusicSelection({
-        pathname: "/open-play/tables",
-        isEntering: false,
-        isRestricted: false,
-        matchIntensity: null,
-      }).track,
-    ).toBe("lobby");
+  test("respects saved mute even after a gesture and starts on unmute", async () => {
+    await withFakeBrowserAudio(async ({ audios, triggerGesture, flushMicrotasks }) => {
+      const engine = createClientMusicEngine();
+      engine.setVolume(0);
+      engine.setSelection({ track: "browsing", trim: 0.78 });
+      triggerGesture();
+      expect(audios).toHaveLength(0);
+      engine.setVolume(0.4);
+      audios[1]!.resolveLastPlay();
+      await flushMicrotasks();
+      expect(audios[1]!.volume).toBeGreaterThan(0);
+      engine.close();
+    });
+  });
 
-    // Spectate list stays in lobby music; spectating a live match enters match music.
-    expect(
-      resolveClientMusicSelection({
-        pathname: "/spectate",
-        isEntering: false,
-        isRestricted: false,
-        matchIntensity: null,
-      }).track,
-    ).toBe("lobby");
+  test("uses Ink and Ivory inside each builder", () => {
+    for (const pathname of [
+      "/decks/abc", "/cubes/xyz", "/events/evt-1/deckbuild",
+      "/open-play/custom-cards/new", "/open-play/custom-cards/abc",
+    ]) {
+      const selection = resolveClientMusicSelection({
+        pathname, isEntering: false, isRestricted: false, matchIntensity: null,
+      });
+      expect(selection.track).toBe("builder");
+    }
+    expect(CLIENT_MUSIC_URLS.builder).toEndWith("/music/ink-and-ivory.mp3");
+  });
 
+  test("keeps A Quiet War for every match intensity and live spectating", () => {
     expect(
       resolveClientMusicSelection({
         pathname: "/spectate/match-42",
@@ -235,16 +266,7 @@ describe("resolveClientMusicSelection", () => {
         isRestricted: false,
         matchIntensity: "standard",
       }).track,
-    ).toBe("match-standard");
-
-    expect(
-      resolveClientMusicSelection({
-        pathname: "/events/evt-1/draft",
-        isEntering: false,
-        isRestricted: false,
-        matchIntensity: null,
-      }).track,
-    ).toBe("lobby");
+    ).toBe("match");
 
     expect(
       resolveClientMusicSelection({
@@ -253,7 +275,7 @@ describe("resolveClientMusicSelection", () => {
         isRestricted: false,
         matchIntensity: "standard",
       }).track,
-    ).toBe("match-standard");
+    ).toBe("match");
 
     expect(
       resolveClientMusicSelection({
@@ -262,7 +284,7 @@ describe("resolveClientMusicSelection", () => {
         isRestricted: false,
         matchIntensity: "calm",
       }).track,
-    ).toBe("lobby");
+    ).toBe("match");
 
     expect(
       resolveClientMusicSelection({
@@ -271,7 +293,7 @@ describe("resolveClientMusicSelection", () => {
         isRestricted: false,
         matchIntensity: "escalation",
       }).track,
-    ).toBe("match-escalation");
+    ).toBe("match");
   });
 
   test("stays silent on standalone, entry, restricted, and legal routes without music controls", () => {
@@ -329,7 +351,7 @@ describe("deriveMatchMusicIntensity", () => {
     ).toBe("escalation");
   });
 
-  test("uses calm Velvet Table bed for opening Commander/multiplayer turns and escalates at <= 16 life", () => {
+  test("uses calm trim for opening Commander/multiplayer turns and escalates at <= 16 life", () => {
     expect(
       deriveMatchMusicIntensity(fakeSnapshot({ lives: [40, 40, 38, 39], turnNumber: 3 })),
     ).toBe("calm");
@@ -349,13 +371,12 @@ describe("deriveMatchMusicIntensity", () => {
 });
 
 describe("client music engine and ducking bus", () => {
-  test("bundles all five curated tracks and keeps output gain below SFX headroom", () => {
+  test("maps the menu and match tracks and keeps output gain below SFX headroom", () => {
     expect(Object.keys(CLIENT_MUSIC_URLS)).toEqual([
-      "signature",
       "browsing",
-      "lobby",
-      "match-standard",
-      "match-escalation",
+      "builder",
+      "searching",
+      "match",
     ]);
     expect(musicOutputGain(0)).toBe(0);
     expect(musicOutputGain(0.4, 1)).toBeGreaterThan(0.05);
@@ -419,7 +440,7 @@ describe("client music engine and ducking bus", () => {
       expect(audios[1]!.paused).toBe(false);
 
       // Navigate A -> B, then immediately back to A before B finishes loading.
-      engine.setSelection({ track: "lobby", trim: 0.86 });
+      engine.setSelection({ track: "builder", trim: 0.86 });
       expect(audios[0]!.pending.length).toBe(1);
       engine.setSelection({ track: "browsing", trim: 0.78 });
       // Stale B play() resolves late: must pause B and keep A playing.
@@ -430,8 +451,8 @@ describe("client music engine and ducking bus", () => {
       expect(audios[1]!.volume).toBeGreaterThan(0);
 
       // Navigate A -> B -> C while B is loading; src swap aborts B before C resolves.
-      engine.setSelection({ track: "lobby", trim: 0.86 });
-      engine.setSelection({ track: "match-standard", trim: 0.96 });
+      engine.setSelection({ track: "builder", trim: 0.86 });
+      engine.setSelection({ track: "match", trim: 0.96 });
       await flushMicrotasks(); // stale B AbortError lands without clearing C's loading flag
       engine.setVolume(0.45); // slider nudge during C load
       audios[0]!.resolveLastPlay(); // C resolves cleanly
@@ -441,7 +462,7 @@ describe("client music engine and ducking bus", () => {
 
       // Rapid A -> B -> A -> B while B is still loading (same src, 2 pending promises resolving together).
       engine.setSelection({ track: "browsing", trim: 0.78 });
-      engine.setSelection({ track: "match-standard", trim: 0.96 });
+      engine.setSelection({ track: "match", trim: 0.96 });
       engine.setSelection({ track: "browsing", trim: 0.78 });
       audios[1]!.resolveLastPlay();
       await flushMicrotasks();
@@ -449,7 +470,7 @@ describe("client music engine and ducking bus", () => {
       expect(audios[1]!.volume).toBeGreaterThan(0);
 
       // Mute to 0 and back while incoming track is loading must not leave both decks paused.
-      engine.setSelection({ track: "lobby", trim: 0.86 });
+      engine.setSelection({ track: "builder", trim: 0.86 });
       engine.setVolume(0);
       engine.setVolume(0.5);
       audios[0]!.resolveLastPlay();
@@ -458,7 +479,7 @@ describe("client music engine and ducking bus", () => {
       expect(audios[0]!.volume).toBeGreaterThan(0);
 
       // Silent route arriving while a new load is pending pauses the stale load on resolve.
-      engine.setSelection({ track: "match-escalation", trim: 1.0 });
+      engine.setSelection({ track: "match", trim: 1.0 });
       engine.setSelection({ track: null, trim: 0 });
       audios[1]!.resolveLastPlay();
       await flushMicrotasks();
@@ -467,11 +488,121 @@ describe("client music engine and ducking bus", () => {
     });
   });
 
+  test("the queue survives route handoff only for the claimed room", () => {
+    const context = {
+      pathname: "/match", isEntering: false, isRestricted: false, matchIntensity: null,
+      queue: { phase: "loading", roomId: "1" } as const, roomId: "1",
+    };
+    expect(resolveClientMusicSelection(context)).toEqual({
+      track: "searching", trim: 0.96, cue: "found",
+    });
+    expect(resolveClientMusicSelection({ ...context, roomId: "2" })).toEqual({
+      track: "match", trim: 0.96,
+    });
+    expect(resolveClientMusicSelection({ ...context, isRestricted: true }).track).toBeNull();
+    expect(resolveClientMusicSelection({
+      ...context, queue: { phase: "failed", roomId: "1" },
+    }).track).toBe("browsing");
+  });
+
+  test("plays Soulbind once, holds the search, then plays out into A Quiet War", async () => {
+    await withFakeBrowserAudio(async ({ audios, triggerGesture, flushMicrotasks }) => {
+      const timers = new Map<number, { run: () => void; ms: number }>();
+      let id = 0;
+      window.setTimeout = ((run: () => void, ms: number) => {
+        timers.set(++id, { run, ms });
+        return id;
+      }) as typeof window.setTimeout;
+      window.clearTimeout = (key) => { if (typeof key === "number") timers.delete(key); };
+      const advance = () => {
+        const next = timers.get(id)!;
+        timers.delete(id);
+        next.run();
+        return next.ms;
+      };
+      const engine = createClientMusicEngine();
+      const select = (phase: "searching" | "found" | "loading" | "ready") => {
+        const atTable = phase === "loading" || phase === "ready";
+        engine.setSelection(resolveClientMusicSelection({
+          pathname: atTable ? "/match" : "/collection/decks",
+          isEntering: false, isRestricted: false, matchIntensity: null,
+          queue: phase === "searching" ? { phase } : { phase, roomId: "room" },
+          roomId: atTable ? "room" : null,
+        }));
+      };
+      engine.setVolume(0.6);
+      select("searching");
+      expect(audios).toHaveLength(0);
+      triggerGesture();
+      const search = audios[1]!;
+      expect(search.src).toEndWith("/music/searching.mp3");
+      expect(search.loop).toBe(true);
+      search.resolveLastPlay();
+      await flushMicrotasks();
+      const volume = search.volume;
+      const found = audios.find((a) => a.src.endsWith("/soulbind.mp3"))!;
+      const ready = audios.find((a) => a.src.endsWith("/play-out.mp3"))!;
+      expect(found.playCalls).toBe(0);
+      select("found");
+      select("loading");
+      expect(found.playCalls).toBe(1);
+      expect(found.loop).toBe(false);
+      expect(search.volume).toBeCloseTo(volume * 0.29);
+      expect(advance()).toBe(650);
+      expect(search.volume).toBeCloseTo(volume * 0.42);
+      expect(search.playCalls).toBe(1);
+      expect(ready.playCalls).toBe(0);
+      select("ready");
+      select("ready");
+      expect(ready.playCalls).toBe(0);
+      expect(advance()).toBeGreaterThan(0);
+      expect(ready.playCalls).toBe(1);
+      expect(ready.loop).toBe(false);
+      expect(search.volume).toBe(0);
+      expect(advance()).toBe(3000);
+      expect(audios[0]!.src).toEndWith("/music/a-quiet-war.mp3");
+      audios[0]!.resolveLastPlay();
+      await flushMicrotasks();
+      expect(audios[0]!.volume).toBeGreaterThan(0);
+      expect(audios[0]!.loop).toBe(true);
+      engine.close();
+      expect(timers.size).toBe(0);
+    });
+  });
+
+  test("cancel, mute and visibility changes retire pending cues", async () => {
+    await withFakeBrowserAudio(async ({ audios, triggerGesture, setHidden }) => {
+      const engine = createClientMusicEngine();
+      engine.setVolume(0.5);
+      triggerGesture();
+      engine.setSelection({ track: "searching", trim: 0.96, cue: "found" });
+      const found = audios.find((a) => a.src.endsWith("/soulbind.mp3"))!;
+      expect(found.playCalls).toBe(1);
+      engine.setSelection({ track: "browsing", trim: 0.78 });
+      expect(found.paused).toBe(true);
+      engine.setSelection({ track: "searching", trim: 0.96, cue: "found" });
+      expect(found.playCalls).toBe(2);
+      engine.setVolume(0);
+      engine.setVolume(0.5);
+      expect(found.paused).toBe(true);
+      engine.setSelection({ track: "searching", trim: 0.96 });
+      engine.setSelection({ track: "searching", trim: 0.96, cue: "found" });
+      engine.setSelection({ track: "match", trim: 0.96, cue: "ready" });
+      setHidden(true);
+      setHidden(false);
+      expect(found.paused).toBe(true);
+      expect(found.playCalls).toBe(3);
+      expect(audios.find((a) => a.src.endsWith("/play-out.mp3"))!.playCalls).toBe(0);
+      expect(audios.some((a) => a.src.endsWith("/a-quiet-war.mp3") && !a.paused)).toBe(true);
+      engine.close();
+    });
+  });
+
   test("shorter duck cues never cut short a longer game-end duck hold", async () => {
     await withFakeBrowserAudio(async ({ audios, triggerGesture, flushMicrotasks }) => {
       const engine = createClientMusicEngine();
       engine.setVolume(0.5);
-      engine.setSelection({ track: "match-standard", trim: 0.96 });
+      engine.setSelection({ track: "match", trim: 0.96 });
       triggerGesture();
       audios[1]!.resolveLastPlay();
       await flushMicrotasks();

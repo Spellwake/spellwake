@@ -49,6 +49,7 @@ import { EventMediaZoomOverlay, useOriginZoom } from "./EventMediaZoom";
 import type { EventCard, LimitedColor } from "./event-types";
 import { parseParticipant, parseTableSummary } from "./tables-types";
 import * as s from "../builder/builder.css";
+import * as surfaces from "./event-surfaces.css";
 
 type DraftPickMode = "one_pick" | "two_pick" | "pick_and_burn";
 type PoolSection = "main" | "sideboard";
@@ -167,7 +168,7 @@ function groupPoolToEntries(
 /**
  * Event Booster / Cube Draft surface built directly on the shared builder
  * components (`BuilderShell`, `BuilderInspectorPane`, `BuilderListPane`, and
- * `builder.css.ts`) so Drafting and Limited Deckbuilding share one continuous
+ * `builder.css.ts`) inside the event surface, so Drafting and Limited Deckbuilding share one continuous
  * visual language on desktop and mobile.
  */
 export function EventDraftPage(): ReactElement {
@@ -234,7 +235,14 @@ export function EventDraftPage(): ReactElement {
 
   const [packNumber, setPackNumber] = useState<number | null>(null);
   const [pickNumber, setPickNumber] = useState<number | null>(null);
-  const [pickMode] = useState<DraftPickMode>("one_pick");
+  const totalPacks = phantom?.packCount ?? 3;
+  const pickMode: DraftPickMode = phantom
+    ? phantom.burnRequired
+      ? "pick_and_burn"
+      : phantom.picksRequired >= 2
+        ? "two_pick"
+        : "one_pick"
+    : "one_pick";
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
   const [packVersion, setPackVersion] = useState(0);
 
@@ -510,7 +518,7 @@ export function EventDraftPage(): ReactElement {
       }
 
       if (remaining.length === 0) {
-        if (packNumber !== null && packNumber < 3) {
+        if (packNumber !== null && packNumber < totalPacks) {
           setPackNumber((p) => (p !== null ? p + 1 : null));
           setPickNumber(1);
           setPackCards([]);
@@ -777,345 +785,348 @@ export function EventDraftPage(): ReactElement {
   }
 
   return (
-    <BuilderShell
-      kind="deck"
-      isNew={false}
-      shelfPath={tablesPath}
-      name={
-        phantom &&
-        phantom.label.trim().toLowerCase() !== liveEventTitle.trim().toLowerCase()
-          ? [liveEventTitle, phantom.label].join(" · ")
-          : liveEventTitle
-      }
-      isDirty={false}
-      isEmpty={poolMain.length === 0 && poolSide.length === 0}
-      isSaving={isConfirming}
-      saveLabel="Confirm pick"
-      canSave={canConfirm}
-      hideAppearance
-      paneLabels={{
-        deck: `Pack (${packCards.length})`,
-        search: `Pool (${poolMain.length + poolSide.length})`,
-        inspector: "Card",
-      }}
-      onSave={() => commitSelection()}
-      headerPills={
-        <>
-          {totalSeats !== null && (
-            <Tooltip
-              text={`${totalSeats} seats in this draft pod`}
-              placement="bottom"
-              className={s.pointsPill}
-              data-over="false"
-              aria-label={`${totalSeats} seats in this draft pod`}
-            >
-              <span>{totalSeats}-seat pod</span>
-            </Tooltip>
-          )}
-          {secondsLeft !== null && (
-            <Tooltip
-              text="Remaining pick time"
-              placement="bottom"
-              className={s.pointsPill}
-              data-over={secondsLeft <= 30 ? "true" : "false"}
-              aria-label={`Time remaining ${formatClock(secondsLeft)}`}
-            >
-              <span>{formatClock(secondsLeft)}</span>
-            </Tooltip>
-          )}
-          {isSeated && (
-            <ActionButton
-              treatment="compact-form"
-              disabled={isDropping}
-              onClick={() => setConfirmDrop(true)}
-            >
-              {isDropping ? "Dropping…" : "Drop"}
-            </ActionButton>
-          )}
-        </>
-      }
-      appearance={null}
-      appearanceOptions={null}
-      pane={pane}
-      onPaneChange={setPane}
-      extraDialogs={
-        <ConfirmationDialog
-          open={confirmDrop}
-          title="Drop from draft?"
-          description="You will forfeit your seat and any remaining picks in this draft."
-          cancelLabel="Stay"
-          confirmLabel="Drop"
-          tone="danger"
-          onCancel={() => setConfirmDrop(false)}
-          onConfirm={() => {
-            setConfirmDrop(false);
-            void handleDropFromDraft();
-          }}
-        />
-      }
-    >
-      {/* Left: Shared BuilderInspectorPane */}
-      <BuilderInspectorPane
-        ariaLabel="Selected card"
-        backdropUrl={inspectorBackdropUrl}
-        hasSelection={Boolean(inspectedPackCard || inspectedPoolEntry)}
-        preview={inspectorPreview}
-        fallbackName={inspectedPackCard?.name ?? inspectedPoolEntry?.name ?? null}
-      >
-        {inspectedPackCard ? (
-          <div className={s.moves}>
-            <ActionButton
-              treatment="compact-form"
-              emphasis="primary"
-              disabled={!canConfirm || isConfirming}
-              onClick={() => void commitSelection()}
-            >
-              Confirm pick
-            </ActionButton>
-            {pickMode === "pick_and_burn" && packCards.length > 1 && (
+    <div className={surfaces.surface}>
+      <BuilderShell
+        kind="deck"
+        isNew={false}
+        shelfPath={tablesPath}
+        name={
+          phantom &&
+          phantom.label.trim().toLowerCase() !== liveEventTitle.trim().toLowerCase()
+            ? [liveEventTitle, phantom.label].join(" · ")
+            : liveEventTitle
+        }
+        isDirty={false}
+        isEmpty={poolMain.length === 0 && poolSide.length === 0}
+        isSaving={isConfirming}
+        saveLabel="Confirm pick"
+        canSave={canConfirm}
+        hideAppearance
+        paneLabels={{
+          deck: `Pack (${packCards.length})`,
+          search: `Pool (${poolMain.length + poolSide.length})`,
+          inspector: "Card",
+        }}
+        onSave={() => commitSelection()}
+        headerPills={
+          <>
+            {totalSeats !== null && (
+              <Tooltip
+                text={`${totalSeats} seats in this draft pod`}
+                placement="bottom"
+                className={surfaces.statusPill}
+                data-over="false"
+                aria-label={`${totalSeats} seats in this draft pod`}
+              >
+                <span>{totalSeats}-seat pod</span>
+              </Tooltip>
+            )}
+            {secondsLeft !== null && (
+              <Tooltip
+                text="Remaining pick time"
+                placement="bottom"
+                className={surfaces.statusPill}
+                data-over={secondsLeft <= 30 ? "true" : "false"}
+                aria-label={`Time remaining ${formatClock(secondsLeft)}`}
+              >
+                <span>{formatClock(secondsLeft)}</span>
+              </Tooltip>
+            )}
+            {isSeated && (
               <ActionButton
                 treatment="compact-form"
-                onClick={() => {
-                  if (selectedBurnId === inspectedPackCard.id) {
-                    setSelectedBurnId(null);
-                  } else {
-                    setSelectedBurnId(inspectedPackCard.id);
-                    setSelectedPickIds((prev) =>
-                      prev.filter((id) => id !== inspectedPackCard.id),
-                    );
-                  }
-                }}
+                disabled={isDropping}
+                onClick={() => setConfirmDrop(true)}
               >
-                {selectedBurnId === inspectedPackCard.id
-                  ? "Clear burn"
-                  : "Mark burn"}
+                {isDropping ? "Dropping…" : "Drop"}
               </ActionButton>
             )}
-          </div>
-        ) : inspectedPoolEntry ? (
-          (() => {
-            const oppositeSection: PoolSection =
-              inspectedPoolEntry.section === "main" ? "sideboard" : "main";
-            const oppositeCount = (
-              oppositeSection === "main" ? poolMain : poolSide
-            ).filter((c) => eventCardPoolKey(c) === inspectedPoolEntry.poolKey).length;
-            return (
-              <>
-                <QuantityControl
-                  label={`${inspectedPoolEntry.name} in ${inspectedPoolEntry.section === "main" ? "Main" : "Sideboard"}`}
-                  treatment="joined"
-                  value={String(inspectedPoolEntry.quantity)}
-                  canDecrease
-                  canIncrease={oppositeCount > 0}
-                  removeOnDecrease={inspectedPoolEntry.quantity <= 1}
-                  onDecrease={() =>
-                    movePoolCopies(
-                      inspectedPoolEntry.poolKey,
-                      inspectedPoolEntry.section,
-                      1,
-                    )
-                  }
-                  onIncrease={() =>
-                    movePoolCopies(inspectedPoolEntry.poolKey, oppositeSection, 1)
-                  }
-                />
-                <div className={s.moves}>
-                  <ActionButton
-                    treatment="compact-form"
-                    aria-label={`Move every copy to ${inspectedPoolEntry.section === "main" ? "Sideboard" : "Main"}`}
-                    onClick={() =>
+          </>
+        }
+        appearance={null}
+        appearanceOptions={null}
+        pane={pane}
+        onPaneChange={setPane}
+        extraDialogs={
+          <ConfirmationDialog
+            open={confirmDrop}
+            appearance="lobby"
+            title="Drop from draft?"
+            description="You will forfeit your seat and any remaining picks in this draft."
+            cancelLabel="Stay"
+            confirmLabel="Drop"
+            tone="danger"
+            onCancel={() => setConfirmDrop(false)}
+            onConfirm={() => {
+              setConfirmDrop(false);
+              void handleDropFromDraft();
+            }}
+          />
+        }
+      >
+        {/* Left: Shared BuilderInspectorPane */}
+        <BuilderInspectorPane
+          ariaLabel="Selected card"
+          backdropUrl={inspectorBackdropUrl}
+          hasSelection={Boolean(inspectedPackCard || inspectedPoolEntry)}
+          preview={inspectorPreview}
+          fallbackName={inspectedPackCard?.name ?? inspectedPoolEntry?.name ?? null}
+        >
+          {inspectedPackCard ? (
+            <div className={s.moves}>
+              <ActionButton
+                treatment="compact-form"
+                emphasis="primary"
+                disabled={!canConfirm || isConfirming}
+                onClick={() => void commitSelection()}
+              >
+                Confirm pick
+              </ActionButton>
+              {pickMode === "pick_and_burn" && packCards.length > 1 && (
+                <ActionButton
+                  treatment="compact-form"
+                  onClick={() => {
+                    if (selectedBurnId === inspectedPackCard.id) {
+                      setSelectedBurnId(null);
+                    } else {
+                      setSelectedBurnId(inspectedPackCard.id);
+                      setSelectedPickIds((prev) =>
+                        prev.filter((id) => id !== inspectedPackCard.id),
+                      );
+                    }
+                  }}
+                >
+                  {selectedBurnId === inspectedPackCard.id
+                    ? "Clear burn"
+                    : "Mark burn"}
+                </ActionButton>
+              )}
+            </div>
+          ) : inspectedPoolEntry ? (
+            (() => {
+              const oppositeSection: PoolSection =
+                inspectedPoolEntry.section === "main" ? "sideboard" : "main";
+              const oppositeCount = (
+                oppositeSection === "main" ? poolMain : poolSide
+              ).filter((c) => eventCardPoolKey(c) === inspectedPoolEntry.poolKey).length;
+              return (
+                <>
+                  <QuantityControl
+                    label={`${inspectedPoolEntry.name} in ${inspectedPoolEntry.section === "main" ? "Main" : "Sideboard"}`}
+                    size="md"
+                    value={String(inspectedPoolEntry.quantity)}
+                    canDecrease
+                    canIncrease={oppositeCount > 0}
+                    removeOnDecrease={inspectedPoolEntry.quantity <= 1}
+                    onDecrease={() =>
                       movePoolCopies(
                         inspectedPoolEntry.poolKey,
                         inspectedPoolEntry.section,
-                        "all",
+                        1,
                       )
                     }
-                  >
-                    {inspectedPoolEntry.section === "main"
-                      ? "Sideboard"
-                      : "Main"}
-                  </ActionButton>
-                </div>
-              </>
-            );
-          })()
-        ) : null}
-      </BuilderInspectorPane>
-
-      {/* Center: Active Pack Stage (same obsidian glass pane as Deck/Limited) */}
-      <section className={`${s.pane} ${s.deckPane}`} aria-label="Active pack">
-        <div className={s.draftPackHead}>
-          {eventDetailQuery.isError &&
-            Boolean(eventId && services && session) &&
-            !packCards.length && (
-              <span role="status">Reconnecting to the draft table…</span>
-            )}
-          {!eventDetailQuery.isError && phantom && !packCards.length && (
-            <span>Waiting for the next pack…</span>
-          )}
-          {packNumber !== null && pickNumber !== null && packCards.length > 0 && (
-            <div className={s.draftPackMeta}>
-              <span>
-                Pack {packNumber} of 3 · Pick {pickNumber}
-              </span>
-              <span className={s.draftPassTag}>
-                {passingLeft ? (
-                  <ArrowLeft size={13} aria-hidden="true" />
-                ) : (
-                  <ArrowRight size={13} aria-hidden="true" />
-                )}
-                {passingLeft ? "Passing Left" : "Passing Right"}
-              </span>
-            </div>
-          )}
-        </div>
-
-        <div className={s.draftPackScroll} role="region" aria-label="Pack cards">
-          <AnimatePresence mode="wait" initial={false}>
-            <motion.div
-              ref={packGridRef}
-              key={`${packNumber}-${pickNumber}-${packVersion}`}
-              className={s.draftPackGrid}
-              initial={{ opacity: 0, x: passingLeft ? 24 : -24 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: passingLeft ? -24 : 24 }}
-              transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-            >
-              {packCards.map((card) => {
-                const pickIndex = selectedPickIds.indexOf(card.id);
-                const isPicked = pickIndex >= 0;
-                const isBurned = selectedBurnId === card.id;
-                const badgeText = isBurned
-                  ? "Burn"
-                  : isPicked
-                    ? pickMode === "two_pick"
-                      ? `Pick ${pickIndex + 1}`
-                      : "Pick"
-                    : null;
-                return (
-                  <button
-                    key={card.id}
-                    type="button"
-                    className={s.draftCardBtn}
-                    data-pack-card-id={card.id}
-                    data-selected={isPicked || undefined}
-                    data-burn={isBurned || undefined}
-                    aria-label={`${card.name}${badgeText ? `, marked ${badgeText}` : ""}`}
-                    aria-pressed={isPicked || isBurned}
-                    onClick={() => handlePackCardClick(card)}
-                    onContextMenu={(event) => {
-                      event.preventDefault();
-                      setInspected({ origin: "pack", cardId: card.id });
-                      zoom.openCard(toEventCardZoomCard(card), event.currentTarget, {
-                        sourceKey: `pack:${card.id}`,
-                      });
-                    }}
-                    onDoubleClick={() => {
-                      if (pickMode === "one_pick") {
-                        void commitSelection([card.id], null);
-                      } else if (
-                        pickMode === "two_pick" &&
-                        selectedPickIds.length === 1 &&
-                        selectedPickIds[0] !== card.id
-                      ) {
-                        void commitSelection([selectedPickIds[0]!, card.id], null);
+                    onIncrease={() =>
+                      movePoolCopies(inspectedPoolEntry.poolKey, oppositeSection, 1)
+                    }
+                  />
+                  <div className={s.moves}>
+                    <ActionButton
+                      treatment="compact-form"
+                      aria-label={`Move every copy to ${inspectedPoolEntry.section === "main" ? "Sideboard" : "Main"}`}
+                      onClick={() =>
+                        movePoolCopies(
+                          inspectedPoolEntry.poolKey,
+                          inspectedPoolEntry.section,
+                          "all",
+                        )
                       }
-                    }}
-                  >
-                    <CardFace
-                      url={card.faceUrl ?? null}
-                      name={card.name}
-                      finish={card.finish}
-                      setCode={card.setCode}
-                      layout={card.layout}
-                      collectorNumber={card.collectorNumber}
-                      promoTypes={card.promoTypes}
-                      neonColor={card.neonColor}
-                      patternKind={card.patternKind}
-                      serialNumber={card.serialNumber}
-                      borderColor={card.borderColor}
-                      squareCorners={card.squareCorners}
-                      hideFinishTag
-                      loading="eager"
-                    />
-                    {badgeText && (
-                      <span
-                        className={s.draftCardBadge}
-                        data-tone={isBurned ? "burn" : "pick"}
-                      >
-                        {badgeText}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </motion.div>
-          </AnimatePresence>
-        </div>
-      </section>
+                    >
+                      {inspectedPoolEntry.section === "main"
+                        ? "Sideboard"
+                        : "Main"}
+                    </ActionButton>
+                  </div>
+                </>
+              );
+            })()
+          ) : null}
+        </BuilderInspectorPane>
 
-      {/* Right: Shared BuilderListPane for Drafted Pool (Main / Sideboard) */}
-      <BuilderListPane<PoolListRow>
-        paneAriaLabel="Drafted pool"
-        paneClassName={s.searchPane}
-        tabsAriaLabel="Drafted pool sections"
-        scrollAriaLabel="Drafted cards"
-        layoutIdPrefix="draft-pool"
-        scrollRef={poolScrollRef}
-        sections={[
-          { id: "main", label: "Main", count: poolMain.length },
-          { id: "sideboard", label: "Sideboard", count: poolSide.length },
-        ]}
-        activeSection={poolSection}
-        onSectionChange={(next) => setPoolSection(next as PoolSection)}
-        view={poolView}
-        onViewChange={setPoolView}
-        groupBy={groupBy}
-        groupOptions={GROUP_OPTIONS}
-        onGroupByChange={(value) => setGroupBy(value as GroupBy)}
-        sortBy={sortBy}
-        sortOptions={SORT_OPTIONS}
-        onSortByChange={(value) => setSortBy(value as SortBy)}
-        groups={groupedPoolEntries}
-        collapsed={collapsed}
-        onToggleGroup={(label) =>
-          setCollapsed((prev) =>
-            prev.includes(label)
-              ? prev.filter((item) => item !== label)
-              : [...prev, label],
-          )
-        }
-        onExpandGroup={(label) =>
-          setCollapsed((prev) => prev.filter((item) => item !== label))
-        }
-        selectedEntryId={
-          inspected?.origin === "pool" ? inspected.entryId : null
-        }
-        onSelectEntry={(entry) => {
-          setInspected({ origin: "pool", entryId: entry.id });
-          setPane("inspector");
-        }}
-        onDecreaseEntry={(entry, modifiers) =>
-          handlePoolStep(
-            entry.raw,
-            "left",
-            modifiers ?? { shift: false, ctrlOrMeta: false },
-          )
-        }
-        onIncreaseEntry={(entry, modifiers) =>
-          handlePoolStep(
-            entry.raw,
-            "right",
-            modifiers ?? { shift: false, ctrlOrMeta: false },
-          )
-        }
-        emptyTitle={
-          poolSection === "main"
-            ? "No cards drafted yet"
-            : "No cards in Sideboard"
-        }
-      />
-      <EventMediaZoomOverlay zoom={zoom} />
-    </BuilderShell>
+        {/* Center: Active Pack Stage (same obsidian glass pane as Deck/Limited) */}
+        <section className={`${s.pane} ${s.deckPane}`} aria-label="Active pack">
+          <div className={surfaces.packHead}>
+            {eventDetailQuery.isError &&
+              Boolean(eventId && services && session) &&
+              !packCards.length && (
+                <span role="status">Reconnecting to the draft table…</span>
+              )}
+            {!eventDetailQuery.isError && phantom && !packCards.length && (
+              <span>Waiting for the next pack…</span>
+            )}
+            {packNumber !== null && pickNumber !== null && packCards.length > 0 && (
+              <>
+                <h2 className={surfaces.packTitle}>
+                  Pack {packNumber} of {totalPacks} · Pick {pickNumber}
+                </h2>
+                <span className={surfaces.passing}>
+                  {passingLeft ? (
+                    <ArrowLeft size={15} aria-hidden="true" />
+                  ) : (
+                    <ArrowRight size={15} aria-hidden="true" />
+                  )}
+                  {passingLeft ? "Passing left" : "Passing right"}
+                </span>
+              </>
+            )}
+          </div>
+
+          <div className={surfaces.packScroll} role="region" aria-label="Pack cards">
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.div
+                ref={packGridRef}
+                key={`${packNumber}-${pickNumber}-${packVersion}`}
+                className={surfaces.packGrid}
+                initial={{ opacity: 0, x: passingLeft ? 24 : -24 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: passingLeft ? -24 : 24 }}
+                transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+              >
+                {packCards.map((card) => {
+                  const pickIndex = selectedPickIds.indexOf(card.id);
+                  const isPicked = pickIndex >= 0;
+                  const isBurned = selectedBurnId === card.id;
+                  const badgeText = isBurned
+                    ? "Burn"
+                    : isPicked
+                      ? pickMode === "two_pick"
+                        ? `Pick ${pickIndex + 1}`
+                        : "Pick"
+                      : null;
+                  return (
+                    <button
+                      key={card.id}
+                      type="button"
+                      className={surfaces.packCard}
+                      data-pack-card-id={card.id}
+                      data-selected={isPicked || undefined}
+                      data-burn={isBurned || undefined}
+                      aria-label={`${card.name}${badgeText ? `, marked ${badgeText}` : ""}`}
+                      aria-pressed={isPicked || isBurned}
+                      onClick={() => handlePackCardClick(card)}
+                      onContextMenu={(event) => {
+                        event.preventDefault();
+                        setInspected({ origin: "pack", cardId: card.id });
+                        zoom.openCard(toEventCardZoomCard(card), event.currentTarget, {
+                          sourceKey: `pack:${card.id}`,
+                        });
+                      }}
+                      onDoubleClick={() => {
+                        if (pickMode === "one_pick") {
+                          void commitSelection([card.id], null);
+                        } else if (
+                          pickMode === "two_pick" &&
+                          selectedPickIds.length === 1 &&
+                          selectedPickIds[0] !== card.id
+                        ) {
+                          void commitSelection([selectedPickIds[0]!, card.id], null);
+                        }
+                      }}
+                    >
+                      <CardFace
+                        url={card.faceUrl ?? null}
+                        name={card.name}
+                        finish={card.finish}
+                        setCode={card.setCode}
+                        layout={card.layout}
+                        collectorNumber={card.collectorNumber}
+                        promoTypes={card.promoTypes}
+                        neonColor={card.neonColor}
+                        patternKind={card.patternKind}
+                        serialNumber={card.serialNumber}
+                        borderColor={card.borderColor}
+                        squareCorners={card.squareCorners}
+                        hideFinishTag
+                        loading="eager"
+                      />
+                      {badgeText && (
+                        <span
+                          className={surfaces.packBadge}
+                          data-tone={isBurned ? "burn" : "pick"}
+                        >
+                          {badgeText}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </motion.div>
+            </AnimatePresence>
+          </div>
+        </section>
+
+        {/* Right: Shared BuilderListPane for Drafted Pool (Main / Sideboard) */}
+        <BuilderListPane<PoolListRow>
+          paneAriaLabel="Drafted pool"
+          paneClassName={s.searchPane}
+          tabsAriaLabel="Drafted pool sections"
+          scrollAriaLabel="Drafted cards"
+          layoutIdPrefix="draft-pool"
+          scrollRef={poolScrollRef}
+          sections={[
+            { id: "main", label: "Main", count: poolMain.length },
+            { id: "sideboard", label: "Sideboard", count: poolSide.length },
+          ]}
+          activeSection={poolSection}
+          onSectionChange={(next) => setPoolSection(next as PoolSection)}
+          view={poolView}
+          onViewChange={setPoolView}
+          groupBy={groupBy}
+          groupOptions={GROUP_OPTIONS}
+          onGroupByChange={(value) => setGroupBy(value as GroupBy)}
+          sortBy={sortBy}
+          sortOptions={SORT_OPTIONS}
+          onSortByChange={(value) => setSortBy(value as SortBy)}
+          groups={groupedPoolEntries}
+          collapsed={collapsed}
+          onToggleGroup={(label) =>
+            setCollapsed((prev) =>
+              prev.includes(label)
+                ? prev.filter((item) => item !== label)
+                : [...prev, label],
+            )
+          }
+          onExpandGroup={(label) =>
+            setCollapsed((prev) => prev.filter((item) => item !== label))
+          }
+          selectedEntryId={
+            inspected?.origin === "pool" ? inspected.entryId : null
+          }
+          onSelectEntry={(entry) => {
+            setInspected({ origin: "pool", entryId: entry.id });
+            setPane("inspector");
+          }}
+          onDecreaseEntry={(entry, modifiers) =>
+            handlePoolStep(
+              entry.raw,
+              "left",
+              modifiers ?? { shift: false, ctrlOrMeta: false },
+            )
+          }
+          onIncreaseEntry={(entry, modifiers) =>
+            handlePoolStep(
+              entry.raw,
+              "right",
+              modifiers ?? { shift: false, ctrlOrMeta: false },
+            )
+          }
+          emptyTitle={
+            poolSection === "main"
+              ? "No cards drafted yet"
+              : "No cards in Sideboard"
+          }
+        />
+        <EventMediaZoomOverlay zoom={zoom} />
+      </BuilderShell>
+    </div>
   );
 }

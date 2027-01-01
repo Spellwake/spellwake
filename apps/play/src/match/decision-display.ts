@@ -22,6 +22,11 @@ export function disclosedPrints(
 export type ViewerFace = {
   name: string;
   src?: string | undefined;
+  backFaceUrl?: string | undefined;
+  visualId?: string | undefined;
+  sourceHandle?: string | undefined;
+  faceDown?: boolean | undefined;
+  print?: import("@spellwake/booster-pack/table-foil").TablePrint | undefined;
   rulesText?: string | undefined;
   inHand?: boolean | undefined;
   inspectedLibraryCard?: boolean | undefined;
@@ -86,7 +91,9 @@ export function nameChoices(
 /** The actor may know private faces through their hand or an explicit
  * library look. Never use a print lookup to fill in a blind choice. */
 export function secretCandidate(known: ViewerFace | null, index: number): ViewerFace {
-  return known?.inHand || known?.inspectedLibraryCard ? known : { name: `Hidden card ${index + 1}` };
+  return known?.inHand || known?.inspectedLibraryCard
+    ? known
+    : { name: `Hidden card ${index + 1}`, faceDown: true };
 }
 
 /** Convert between visual order and engine order. Trigger pushes are

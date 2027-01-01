@@ -1,5 +1,12 @@
 import { globalStyle, style } from "@vanilla-extract/css";
-import { controlTokens as t } from "@spellwake/ui/tokens";
+import { standardMotion } from "@spellwake/ui/motion";
+import {
+  controlTokens as t,
+  dividerBottom,
+  dividerTokens,
+  dividerTop,
+  splitStageTokens as stage,
+} from "@spellwake/ui/tokens";
 
 const { ink, font, glass, shadow, radius, chrome } = t;
 // Match the 1440-wide lineup with the app's desktop density. These sizes
@@ -25,11 +32,11 @@ const truncate = {
   textOverflow: "ellipsis",
   minWidth: 0,
 } as const;
+/** Everything that floats over the table: opaque obsidian, lit like the dialogs. */
 const surface = {
-  background: glass.panel,
-  backdropFilter: glass.blurPanel,
-  border: "1px solid " + glass.border,
-  borderRadius: radius.xl,
+  background: stage.controlsBg,
+  border: "1px solid " + stage.shellBorder,
+  borderRadius: stage.shellRadius,
   boxShadow: shadow.panel,
 } as const;
 const touch = {
@@ -48,6 +55,11 @@ const sub = "500 " + type.sm + "/1.35 " + font.face;
 const narrow = "screen and (max-width: 1120px)";
 const small = "screen and (max-width: 760px)";
 const short = "screen and (max-height: 680px)";
+/** An upright tablet. The title would vanish beside every control in one row. */
+const upright =
+  "screen and (min-width: 761px) and (max-width: 900px) and (min-height: 471px)";
+/** A phone on its side: one header row, the seats, then the deck beside the tools. */
+const sideways = "screen and (max-width: 960px) and (max-height: 470px)";
 const glow = "0 3px 8px " + ink.inverse + ",0 5px 23px " + glass.elevated;
 
 export const page = style({
@@ -68,6 +80,14 @@ export const page = style({
       paddingBottom: "21px",
       gap: "18px",
     },
+    [sideways]: {
+      display: "grid",
+      gridTemplateColumns: "minmax(0, 1fr) auto",
+      gridTemplateRows: "auto minmax(0, 1fr) auto auto",
+      overflow: "hidden",
+      padding: "0 0 12px",
+      gap: 0,
+    },
   },
 });
 globalStyle(page + " button:focus-visible", {
@@ -85,11 +105,24 @@ export const header = style({
   textShadow: glow,
   "@media": {
     [narrow]: { padding: "0 26px", gap: "18px", height: "101px" },
-    [small]: {
-      padding: "18px 21px 0",
-      gap: "10px",
+    [upright]: {
+      padding: "18px 26px 0",
+      gap: "8px 18px",
       height: "auto",
       flexWrap: "wrap",
+    },
+    [small]: {
+      padding: "18px 16px 0",
+      gap: "10px 16px",
+      height: "auto",
+      flexWrap: "wrap",
+    },
+    [sideways]: {
+      gridColumn: "1 / -1",
+      padding: "0 18px",
+      gap: "10px",
+      height: "66px",
+      flexWrap: "nowrap",
     },
   },
 });
@@ -99,28 +132,38 @@ export const back = style({
   fontWeight: 600,
   minHeight: "57px",
   textShadow: glow,
+  flexShrink: 0,
   ":hover": { color: ink.goldBright },
+  "@media": { [sideways]: { fontSize: t.type.lg } },
 });
 export const divider = style({
   height: "34px",
   width: "1px",
-  background: glass.border,
+  background: dividerTokens.cutY,
   flexShrink: 0,
   "@media": { [small]: { display: "none" } },
 });
 export const titleGroup = style({
   ...column,
   gap: "4px",
-  "@media": { [small]: { flex: 1 } },
+  "@media": { [small]: { flex: 1 }, [upright]: { flex: 1 } },
 });
 export const titleRow = style({ ...row });
 globalStyle(titleRow + " h1", {
   ...truncate,
   font: "500 " + type.display + "/1.14 " + font.display,
   margin: 0,
-  "@media": { [small]: { fontSize: type.lg } },
+  "@media": {
+    [small]: { fontSize: type.lg },
+    [sideways]: { fontSize: type.lg },
+  },
 });
-export const subtitle = style({ ...truncate, font: sub, color: ink.secondary });
+export const subtitle = style({
+  ...truncate,
+  font: sub,
+  color: ink.secondary,
+  "@media": { [sideways]: { fontSize: t.type.sm } },
+});
 export const count = style({
   ...row,
   whiteSpace: "nowrap",
@@ -135,12 +178,18 @@ export const controls = style({
   flexShrink: 0,
   "@media": {
     [narrow]: { gap: "16px" },
+    [upright]: { width: "100%", justifyContent: "flex-end" },
     [small]: {
       width: "100%",
-      gap: "10px",
+      gap: "8px",
       flexWrap: "wrap",
       justifyContent: "space-between",
       fontSize: type.sm,
+    },
+    [sideways]: {
+      width: "auto",
+      gap: "9px",
+      flexWrap: "nowrap",
     },
   },
 });
@@ -149,10 +198,8 @@ export const accessSplit = style({
   alignItems: "center",
   height: "44px",
   borderRadius: radius.pill,
-  border: "1px solid " + glass.border,
-  background: glass.control,
-  backdropFilter: glass.blurControl,
-  WebkitBackdropFilter: glass.blurControl,
+  border: "1px solid " + stage.shellBorder,
+  background: stage.controlsBg,
   overflow: "hidden",
   flexShrink: 0,
 });
@@ -170,9 +217,13 @@ export const accessSplitPart = style({
   cursor: "pointer",
   whiteSpace: "nowrap",
   transition: "background-color 140ms ease, color 140ms ease",
+  "@media": {
+    [small]: { paddingInline: "8px" },
+    [sideways]: { paddingInline: "11px" },
+  },
   selectors: {
     "&:hover:not(:disabled)": {
-      background: "rgba(255, 255, 255, 0.08)",
+      background: chrome.selected,
       color: ink.goldBright,
     },
     "&:disabled": {
@@ -195,7 +246,7 @@ export const accessSplitLabel = style({
 export const accessSplitSeam = style({
   width: "1px",
   height: "20px",
-  background: glass.border,
+  background: dividerTokens.cutY,
   flexShrink: 0,
 });
 export const visibilityLabel = style({
@@ -233,8 +284,10 @@ export const utilities = style({
     [narrow]: { paddingLeft: "18px" },
     [small]: {
       paddingLeft: 0,
+      marginLeft: "auto",
       selectors: { "&::before": { display: "none" } },
     },
+    [sideways]: { paddingLeft: "12px" },
   },
 });
 globalStyle(utilities + " > div", {
@@ -250,6 +303,10 @@ export const timer = style({
       backdropFilter: "none",
       font: sub,
     },
+  },
+  "@media": {
+    [small]: { selectors: { "&&": { fontSize: t.type.sm } } },
+    [sideways]: { selectors: { "&&": { fontSize: t.type.sm } } },
   },
 });
 export const privacy = style({
@@ -288,6 +345,23 @@ export const lineup = style({
       flexDirection: "column",
       flex: "1 0 auto",
       gap: "21px",
+      // The seats' soft shadows reach past the page and must not widen it.
+      overflowX: "clip",
+    },
+    [sideways]: {
+      gridColumn: "1 / -1",
+      position: "relative",
+      flexDirection: "column",
+      justifyContent: "safe center",
+      padding: "4px 20px 10px",
+      gap: "10px",
+      minHeight: 0,
+      overflowY: "auto",
+      overscrollBehavior: "contain",
+      selectors: {
+        "&[data-dense=true]": { paddingInline: "12px" },
+        "&[data-large=true]": { paddingBlock: "4px 10px" },
+      },
     },
   },
 });
@@ -316,6 +390,15 @@ export const players = style({
         [`${lineup}[data-large=true] &`]: {
           gridTemplateColumns: "repeat(auto-fit,minmax(181px,1fr))",
           rowGap: "21px",
+        },
+      },
+    },
+    [sideways]: {
+      display: "flex",
+      selectors: {
+        [`${lineup}[data-large=true] &`]: {
+          gridTemplateColumns: "repeat(8,minmax(0,1fr))",
+          rowGap: "16px",
         },
       },
     },
@@ -370,6 +453,13 @@ export const seal = style({
       selectors: { [`${lineup}[data-large=true] &`]: { maxWidth: "10vh" } },
     },
     [small]: { maxWidth: "130px" },
+    [sideways]: {
+      maxWidth: "104px",
+      selectors: {
+        [`${lineup}[data-dense=true] &`]: { maxWidth: "88px" },
+        [`${lineup}[data-large=true] &`]: { maxWidth: "76px" },
+      },
+    },
   },
 });
 globalStyle(seal + " > span:has([data-seal])", {
@@ -417,7 +507,17 @@ export const name = style({
     },
     [`${seatButton}:hover &`]: { color: ink.goldBright },
   },
-  "@media": { [narrow]: { fontSize: type.lg }, [small]: { fontSize: type.md } },
+  "@media": {
+    [narrow]: { fontSize: type.lg },
+    [small]: {
+      fontSize: type.md,
+      selectors: { [`${lineup}[data-dense=true] &`]: { fontSize: t.type.lg } },
+    },
+    [sideways]: {
+      fontSize: t.type.lg,
+      selectors: { [`${lineup}[data-dense=true] &`]: { fontSize: t.type.sm } },
+    },
+  },
 });
 globalStyle(name + " > span:last-child", truncate);
 export const teamChoice = style({
@@ -453,7 +553,14 @@ export const status = style({
     [`${role} + &`]: { marginTop: 0, fontSize: type.sm },
     "&[data-warning=true]": { color: t.status.warningInk },
   },
-  "@media": { [narrow]: { fontSize: type.xs } },
+  "@media": {
+    [narrow]: { fontSize: type.xs },
+    [sideways]: {
+      selectors: {
+        [`${lineup}[data-dense=true] &`]: { fontSize: t.type.xs, gap: "3px" },
+      },
+    },
+  },
 });
 globalStyle(status + " svg", { color: t.status.successInk });
 export const loan = style({
@@ -471,6 +578,11 @@ export const ellipsis = style({
   height: "41px",
   top: "min(calc(var(--diameter) * .5 - 21px),calc(44cqw - 21px))",
   right: "max(0px,calc(50% - var(--diameter) * .6))",
+  // The portrait stops growing here, so its menu follows the portrait's edge.
+  "@media": {
+    [small]: { top: "44px", right: "max(0px,calc(50% - 106px))" },
+    [sideways]: { top: "31px", right: "max(0px,calc(50% - 93px))" },
+  },
   borderRadius: radius.pill,
   color: ink.secondary,
   ":hover": { background: chrome.hover, color: ink.primary },
@@ -525,6 +637,16 @@ export const navigator = style({
       left: 0,
       flexWrap: "wrap",
       gap: "6px",
+      // Here it stands in the flow above the seats instead of over them.
+      top: 0,
+      selectors: { [`${lineup}[data-large=true] &`]: { top: 0 } },
+    },
+    [sideways]: {
+      position: "relative",
+      top: 0,
+      left: 0,
+      transform: "none",
+      selectors: { [`${lineup}[data-large=true] &`]: { top: 0 } },
     },
   },
 });
@@ -541,6 +663,7 @@ globalStyle(stepper + " > button", {
   minWidth: "56px",
   height: "56px",
   borderRadius: radius.pill,
+  "@media": { [sideways]: { minWidth: "49px", height: "49px" } },
 });
 globalStyle(stepper + " > button[aria-expanded]", {
   width: "222px",
@@ -559,10 +682,7 @@ export const ranges = style({
   width: "min(630px,90vw)",
   padding: "13px",
   gap: "6px",
-  background: t.glass.opaque,
-  backgroundColor: t.glass.opaque,
-  backdropFilter: "none",
-  WebkitBackdropFilter: "none",
+  boxShadow: stage.shellShadow,
   maxHeight: "50vh",
   overflowY: "auto",
   "@media": {
@@ -583,47 +703,146 @@ globalStyle(ranges + " button[aria-current=true]", {
 globalStyle(ranges + " button:hover", { background: chrome.hover });
 globalStyle(ranges + " small", { fontSize: type.xs, color: ink.secondary });
 
+/** The player's own deck or packs in a dark chamber, with Ready beside it. */
 export const dock = style({
-  ...row,
   ...surface,
+  display: "flex",
+  alignItems: "stretch",
   position: "absolute",
   bottom: "60px",
   left: "50%",
   transform: "translateX(-50%)",
   height: "108px",
-  gap: "34px",
-  padding: "0 34px 0 28px",
   maxWidth: "calc(100% - 41px)",
   "@media": {
-    [narrow]: { bottom: "28px", gap: "16px", paddingInline: "18px" },
+    [narrow]: { bottom: "28px" },
     [small]: {
+      // Ready, Chat and Rules stay in reach while the seats scroll behind them.
+      position: "sticky",
+      zIndex: 3,
+      flexDirection: "column",
+      transform: "none",
+      left: 0,
+      bottom: "82px",
+      height: "auto",
+      margin: "0 21px",
+      maxWidth: "none",
+    },
+    [sideways]: {
+      gridRow: 4,
       position: "relative",
-      flexWrap: "wrap",
+      flexDirection: "row",
       transform: "none",
       left: 0,
       bottom: 0,
-      height: "auto",
-      margin: "0 auto",
-      paddingBlock: "16px",
-      justifyContent: "center",
+      height: "78px",
+      margin: "0 0 0 20px",
+      maxWidth: "none",
     },
   },
 });
-globalStyle(dock + " > i", { height: "44px" });
-export const admissionIssue = style({
-  ...surface,
-  position: "absolute",
-  right: 0,
-  bottom: "calc(100% + 12px)",
-  width: "min(420px, 100%)",
-  boxSizing: "border-box",
-  padding: "12px 16px",
-  color: ink.primary,
-  font: "500 " + t.type.md + "/1.4 " + font.face,
-  overflowWrap: "anywhere",
-  "@media": {
-    [small]: { position: "static", width: "100%" },
+export const chamber = style({
+  position: "relative",
+  flex: "1 1 auto",
+  minWidth: 0,
+  display: "flex",
+  alignItems: "center",
+  gap: "14px",
+  padding: "0 32px 0 28px",
+  borderRadius: "inherit",
+  background: stage.showcaseFallbackBg,
+  selectors: {
+    "&:not(:only-child)": { borderStartEndRadius: 0, borderEndEndRadius: 0 },
+    "&:not(:only-child)::after": {
+      content: '""',
+      position: "absolute",
+      top: "4px",
+      bottom: "4px",
+      right: 0,
+      width: "1px",
+      background: dividerTokens.cutY,
+      pointerEvents: "none",
+    },
   },
+  "@media": {
+    [narrow]: { paddingInline: "20px 22px" },
+    [small]: {
+      flex: "none",
+      justifyContent: "center",
+      minHeight: "88px",
+      padding: "12px 18px",
+      selectors: {
+        "&:not(:only-child)": {
+          borderRadius: "inherit",
+          borderEndStartRadius: 0,
+          borderEndEndRadius: 0,
+        },
+        "&:not(:only-child)::after": {
+          top: "auto",
+          bottom: 0,
+          left: "4px",
+          right: "4px",
+          width: "auto",
+          height: "1px",
+          background: dividerTokens.cutX,
+        },
+      },
+    },
+    [sideways]: {
+      flex: "1 1 auto",
+      justifyContent: "flex-start",
+      minHeight: 0,
+      padding: "0 16px",
+      selectors: {
+        "&:not(:only-child)": {
+          borderRadius: "inherit",
+          borderStartEndRadius: 0,
+          borderEndEndRadius: 0,
+        },
+        "&:not(:only-child)::after": {
+          top: "4px",
+          bottom: "4px",
+          left: "auto",
+          right: 0,
+          width: "1px",
+          height: "auto",
+          background: dividerTokens.cutY,
+        },
+      },
+    },
+  },
+});
+export const spectating = style({
+  color: ink.secondary,
+  font: heading,
+  whiteSpace: "nowrap",
+});
+export const cubeStill = style({
+  width: "112px",
+  height: "112px",
+  objectFit: "contain",
+  flexShrink: 0,
+  marginInline: "-6px 4px",
+  "@media": {
+    [small]: { width: "76px", height: "76px" },
+    [sideways]: { width: "68px", height: "68px" },
+  },
+});
+export const countdownTrack = style({
+  position: "absolute",
+  // Clear of the rounded corners it runs between.
+  insetInline: stage.shellRadius,
+  bottom: 0,
+  height: "2px",
+  borderRadius: radius.pill,
+  background: glass.divider,
+  overflow: "hidden",
+  pointerEvents: "none",
+});
+export const countdownFill = style({
+  height: "100%",
+  background: ink.gold,
+  "@media": { [standardMotion]: { transition: "width 120ms linear" } },
 });
 export const deck = style({
   ...row,
@@ -649,7 +868,17 @@ export const deck = style({
         },
       },
     },
-    [small]: { minWidth: 0, width: "min(77vw, 400px)" },
+    [small]: {
+      minWidth: 0,
+      width: "100%",
+      selectors: { '&[data-empty="true"]': { minWidth: 0, width: "100%" } },
+    },
+    [sideways]: {
+      minWidth: 0,
+      width: "100%",
+      paddingLeft: "82px",
+      selectors: { '&[data-empty="true"]': { minWidth: 0, width: "100%" } },
+    },
   },
 });
 export const deckStill = style({
@@ -665,8 +894,14 @@ export const deckStill = style({
     [small]: {
       width: "114px",
       height: "114px",
-      bottom: "-21px",
-      left: "-10px",
+      bottom: "-24px",
+      left: "-14px",
+    },
+    [sideways]: {
+      width: "104px",
+      height: "104px",
+      bottom: "-19px",
+      left: "-16px",
     },
   },
 });
@@ -674,21 +909,21 @@ export const deckChoice = style({ minWidth: 0, width: "100%" });
 globalStyle(deckChoice + " button[role=combobox]", {
   font: heading,
   paddingInline: "16px 14px",
-  background: "rgba(255, 255, 255, 0.035)",
-  boxShadow: "inset 0 1px 0 rgba(255, 255, 255, 0.05)",
-  border: "1px solid rgba(255, 255, 255, 0.11)",
+  background: chrome.hover,
+  boxShadow: "none",
+  border: "1px solid " + glass.border,
   minWidth: "180px",
   maxWidth: "100%",
   width: "100%",
   transition: "background-color 140ms ease, border-color 140ms ease",
 });
 globalStyle(deckChoice + " button[role=combobox]:hover:not(:disabled)", {
-  background: "rgba(255, 255, 255, 0.065)",
-  borderColor: "rgba(239, 233, 216, 0.28)",
+  background: chrome.selected,
+  borderColor: chrome.selectedBorder,
 });
 globalStyle(deckChoice + ' button[role=combobox][data-state="open"]', {
-  background: "rgba(255, 255, 255, 0.075)",
-  borderColor: "rgba(215, 183, 124, 0.45)",
+  background: chrome.selected,
+  borderColor: chrome.selectedBorder,
 });
 globalStyle(deckChoice + " button[role=combobox] [aria-hidden=true]:has(img)", {
   display: "none",
@@ -714,9 +949,15 @@ export const actions = style({
   alignItems: "center",
   justifyContent: "center",
   gap: "10px",
-  flex: "0 0 224px",
+  flex: "0 0 288px",
+  boxSizing: "border-box",
+  paddingInline: "32px",
   maxWidth: "100%",
-  minHeight: "57px",
+  "@media": {
+    [narrow]: { flexBasis: "256px", paddingInline: "20px" },
+    [small]: { flex: "none", padding: "14px 18px 16px" },
+    [sideways]: { flex: "0 0 220px", padding: "0 16px" },
+  },
 });
 export const ready = style({
   selectors: {
@@ -748,7 +989,10 @@ export const pack = style({
   height: "104px",
   textAlign: "left",
   ":hover": { color: ink.goldBright },
-  "@media": { [small]: { paddingLeft: "88px", height: "83px" } },
+  "@media": {
+    [small]: { paddingLeft: "98px", height: "64px" },
+    [sideways]: { paddingLeft: "82px", height: "64px" },
+  },
 });
 export const packStill = style({
   position: "absolute",
@@ -757,51 +1001,97 @@ export const packStill = style({
   width: "181px",
   height: "181px",
   objectFit: "contain",
-  "@media": { [small]: { width: "119px", height: "119px", left: "-18px" } },
+  "@media": {
+    [small]: { width: "119px", height: "119px", left: "-12px", bottom: "-12px" },
+    [sideways]: { width: "104px", height: "104px", left: "-14px", bottom: "-7px" },
+  },
 });
 export const summary = style({
   ...column,
   gap: "5px",
   font: heading,
-  maxWidth: "min(337px,48vw)",
+  maxWidth: "min(430px,48vw)",
 });
 globalStyle(summary + " > span", truncate);
-export const waiting = style({ ...column, gap: "5px", minWidth: "229px" });
+export const waiting = style({
+  ...column,
+  gap: "5px",
+  flex: 1,
+  textAlign: "center",
+});
+globalStyle(waiting + " > strong", {
+  font: "500 " + t.type.lg + "/1.25 " + font.display,
+  whiteSpace: "nowrap",
+});
+// This never trades places with Ready, so the slot can grow to hold it.
+globalStyle(`${actions}:has(> ${waiting})`, { flexBasis: "auto", minWidth: "256px" });
 globalStyle(summary + " small, " + waiting + " small", {
   ...truncate,
   font: sub,
   color: ink.secondary,
 });
+/** Chat and Rules share one control, split like the one beside Invite. */
 export const tools = style({
-  ...row,
+  ...surface,
+  display: "flex",
+  alignItems: "center",
   position: "absolute",
-  bottom: "82px",
+  bottom: "84px",
   right: "49px",
-  gap: "5px",
+  height: "60px",
+  padding: "4px",
+  borderRadius: radius.pill,
   "@media": {
     [narrow]: { bottom: "152px", right: "23px" },
     [small]: {
+      position: "sticky",
+      zIndex: 3,
+      flexShrink: 0,
+      bottom: "12px",
+      right: 0,
+      alignSelf: "center",
+    },
+    [sideways]: {
+      gridRow: 4,
       position: "relative",
       bottom: 0,
       right: 0,
-      justifyContent: "center",
+      alignSelf: "center",
+      height: "54px",
+      margin: "0 20px 0 14px",
     },
   },
 });
 export const tool = style({
   ...touch,
-  height: "62px",
-  fontSize: t.type.xl,
-  fontWeight: 600,
-  paddingInline: "21px",
+  position: "relative",
+  height: "100%",
+  gap: "10px",
+  font: "500 " + t.type.lg + "/1 " + font.face,
+  paddingInline: "20px",
   borderRadius: radius.pill,
-  textShadow: glow,
-  ":hover": { background: glass.recessed },
+  whiteSpace: "nowrap",
+  ":hover": { background: chrome.hover },
   selectors: {
     "&[aria-expanded=true]": {
-      background: glass.control,
+      background: chrome.selected,
       color: ink.goldBright,
     },
+    "& + &": { marginLeft: "9px" },
+    "& + &::before": {
+      content: '""',
+      position: "absolute",
+      left: "-5px",
+      top: "50%",
+      width: "1px",
+      height: "24px",
+      transform: "translateY(-50%)",
+      background: dividerTokens.cutY,
+      pointerEvents: "none",
+    },
+  },
+  "@media": {
+    [sideways]: { fontSize: t.type.md, paddingInline: "14px", gap: "8px" },
   },
 });
 export const bell = style({ display: "inline-flex", position: "relative" });
@@ -812,21 +1102,31 @@ export const panel = style({
   right: "49px",
   bottom: "181px",
   width: "456px",
-  background: t.glass.opaque,
-  backgroundColor: t.glass.opaque,
-  backdropFilter: "none",
-  WebkitBackdropFilter: "none",
+  boxShadow: stage.shellShadow,
   overflow: "hidden",
   zIndex: 5,
   height: "min(661px,calc(100% - 311px))",
   selectors: {
-    "&[data-short=true]": { height: "auto", maxHeight: "calc(100% - 311px)" },
+    // Rules take the height they need, and no more than the page can spare.
+    "&[data-short=true]": {
+      height: "auto",
+      maxHeight: "min(720px,calc(100% - 311px))",
+    },
   },
   "@media": {
     [narrow]: {
       right: "23px",
       bottom: "225px",
       height: "min(661px,calc(100% - 337px))",
+      selectors: {
+        "&[data-short=true]": { maxHeight: "min(720px,calc(100% - 337px))" },
+      },
+    },
+    [upright]: {
+      height: "min(661px,calc(100% - 392px))",
+      selectors: {
+        "&[data-short=true]": { maxHeight: "min(720px,calc(100% - 392px))" },
+      },
     },
     [small]: {
       position: "fixed",
@@ -835,17 +1135,44 @@ export const panel = style({
       bottom: "93px",
       height: "min(64dvh,674px)",
       width: "auto",
+      selectors: {
+        "&[data-short=true]": { maxHeight: "min(64dvh,674px)" },
+      },
+    },
+    [sideways]: {
+      position: "absolute",
+      top: "62px",
+      right: "20px",
+      bottom: "98px",
+      left: "auto",
+      width: "440px",
+      height: "auto",
+      selectors: {
+        "&[data-short=true]": { top: "auto", maxHeight: "calc(100% - 160px)" },
+      },
     },
   },
 });
 
-export const panelHeader = style({
-  ...row,
-  padding: "13px 16px 13px 26px",
-  justifyContent: "space-between",
-  borderBottom: "1px solid " + glass.divider,
+export const panelHeader = style([
+  dividerBottom,
+  {
+    ...row,
+    flexShrink: 0,
+    gap: "4px",
+    padding: "13px 14px 13px 24px",
+    background: stage.showcaseBg,
+    "@media": { [sideways]: { paddingBlock: "6px" } },
+  },
+]);
+globalStyle(panelHeader + " h2", {
+  font: heading,
+  letterSpacing: "-0.01em",
+  margin: 0,
+  marginInlineEnd: "auto",
+  minWidth: 0,
+  overflowWrap: "anywhere",
 });
-globalStyle(panelHeader + " h2", { font: heading, margin: 0 });
 globalStyle(panelHeader + " button", {
   ...touch,
   width: "44px",
@@ -853,42 +1180,27 @@ globalStyle(panelHeader + " button", {
   color: ink.secondary,
   flexShrink: 0,
 });
-globalStyle(panelHeader + " button:hover", { background: chrome.hover });
+globalStyle(panelHeader + " button:hover", {
+  background: chrome.hover,
+  color: ink.primary,
+});
 export const inspect = style({
   ...column,
   justifyContent: "center",
   alignItems: "center",
   flex: 1,
+  gap: "10px",
+  minHeight: 0,
+  paddingBottom: "22px",
+  background: stage.showcaseFallbackBg,
+  color: ink.secondary,
 });
 export const product = style({
   width: "min(389px,60vw)",
   height: "min(389px,36vh)",
-  ...touch,
-});
-export const searchField = style({ margin: "18px 21px 10px" });
-export const results = style({
-  flex: 1,
   minHeight: 0,
-  padding: "0 13px 13px",
-  overflowY: "auto",
-  scrollbarWidth: "thin",
-  scrollbarColor: chrome.scrollbar + " transparent",
-});
-globalStyle(results + " button", {
   ...touch,
-  justifyContent: "start",
-  padding: "5px 13px 5px 5px",
-  width: "100%",
-  font: sub,
 });
-globalStyle(results + " button:hover", { background: chrome.hover });
-globalStyle(results + " small", {
-  marginLeft: "auto",
-  fontSize: type.xs,
-  color: ink.secondary,
-  whiteSpace: "nowrap",
-});
-
 export const allowance = style({
   position: "absolute",
   bottom: "74px",
@@ -905,6 +1217,19 @@ export const allowance = style({
       maxWidth: "100%",
       boxSizing: "border-box",
       padding: "0 16px",
+      // It scrolls behind the pinned dock until its details are open.
+      zIndex: 1,
+      selectors: { "&:has([aria-expanded=true])": { zIndex: 4 } },
+    },
+    [sideways]: {
+      zIndex: 4,
+      gridColumn: "1 / -1",
+      gridRow: 3,
+      position: "relative",
+      left: 0,
+      bottom: 0,
+      justifySelf: "start",
+      padding: "0 16px 6px",
     },
   },
 });
@@ -917,12 +1242,23 @@ export const usage = style({
   textShadow: glow,
   ":hover": { background: glass.recessed },
   selectors: { "&[aria-expanded=true]": { background: glass.recessed } },
+  "@media": { [sideways]: { padding: "4px 8px" } },
+});
+// One line here: the seats need the height more than the bot's portrait does.
+globalStyle(usage + " > :first-child", {
+  "@media": { [sideways]: { display: "none" } },
+});
+globalStyle(usage + " > :last-child", {
+  "@media": {
+    [sideways]: { display: "flex", alignItems: "center", gap: "12px" },
+  },
 });
 export const usageSummary = style({
   ...row,
   color: ink.secondary,
   marginTop: "5px",
   gap: "10px",
+  "@media": { [sideways]: { marginTop: 0 } },
 });
 export const usageToggle = style({
   display: "inline-flex",
@@ -983,9 +1319,12 @@ export const allowancePanel = style({
   bottom: "calc(100% + 16px)",
   left: "10px",
   width: "min(453px,92vw)",
-  boxShadow: shadow.panel,
-  background: glass.elevated,
-  "@media": { [small]: { left: "50%", transform: "translateX(-50%)" } },
+  boxShadow: stage.shellShadow,
+  overflow: "hidden",
+  "@media": {
+    [small]: { left: "50%", transform: "translateX(-50%)" },
+    [sideways]: { left: "16px", transform: "none" },
+  },
 });
 export const balance = style({
   ...column,
@@ -1001,14 +1340,14 @@ globalStyle(balance + " > strong", { color: ink.primary });
 export const basicCooldownNotice = style({
   ...row,
   ...surface,
-  background: glass.elevated,
   borderColor: t.status.warningBorder,
   borderRadius: radius.lg,
   padding: "9px 15px 9px 10px",
   marginBottom: "10px",
   gap: "11px",
   boxSizing: "border-box",
-  maxWidth: "min(360px, 100%)",
+  maxWidth: "430px",
+  "@media": { [small]: { maxWidth: "100%" } },
 });
 export const basicCooldownSeal = style({
   position: "relative",
@@ -1027,7 +1366,7 @@ export const basicCooldownBadge = style({
   borderRadius: radius.pill,
   display: "grid",
   placeItems: "center",
-  background: glass.elevated,
+  background: stage.showcaseBg,
   border: "1px solid " + t.status.warningBorder,
   color: t.status.warningInk,
 });
@@ -1048,12 +1387,14 @@ globalStyle(basicCooldownText + " > span", {
   whiteSpace: "nowrap",
   "@media": { [small]: { whiteSpace: "normal" } },
 });
-export const basicCooldownNote = style({
-  borderTop: "1px solid " + glass.divider,
-  paddingTop: "11px",
-  color: t.status.warningInk,
-  fontSize: type.xs,
-});
+export const basicCooldownNote = style([
+  dividerTop,
+  {
+    paddingTop: "11px",
+    color: t.status.warningInk,
+    fontSize: type.xs,
+  },
+]);
 
 export const mask = style({ color: ink.muted });
 export const seatMenu = style({ minWidth: "258px" });
@@ -1082,14 +1423,22 @@ globalStyle(panel + " textarea, " + panel + " [data-pos]", {
 });
 globalStyle(panel + "[data-pack=true]", {
   height: "min(550px,calc(100% - 330px))",
+  "@media": { [sideways]: { height: "auto" } },
 });
 globalStyle(panel + "[data-search=true]", {
   height: "min(706px,calc(100% - 330px))",
 });
 globalStyle(balance + " " + membership, {
-  borderTop: "1px solid " + glass.divider,
+  position: "relative",
   paddingTop: "13px",
 });
-globalStyle(dock + " > div:first-child", {
-  "@media": { [small]: { flex: "1 0 100%", justifyContent: "center" } },
+globalStyle(balance + " " + membership + "::before", {
+  content: '""',
+  position: "absolute",
+  top: 0,
+  left: 0,
+  right: 0,
+  height: "1px",
+  background: dividerTokens.cutX,
+  pointerEvents: "none",
 });

@@ -1,67 +1,84 @@
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
+import { useAtomValue } from "jotai";
+import { matchPreferences, readPreferences } from "../../match/table-panels";
+import { playMatchOneShot } from "../../match/match-audio";
 import { Model3D } from "@spellwake/stage-3d";
 import {
   createDicePreview,
   type CosmeticDice3DSpec,
   type DicePreviewInput,
+  type DicePreviewPiece,
 } from "@spellwake/game-scene";
 import * as s from "./dice-preview.css";
 
-const choices = [20, 12, 10, 8, 6, 4, 2] as const;
+const PIECE_ACTION_LABEL: Readonly<Record<DicePreviewPiece, string>> = {
+  d20: "Roll D20",
+  d12: "Roll D12",
+  d10: "Roll D10",
+  d8: "Roll D8",
+  d6: "Roll D6",
+  d4: "Roll D4",
+  coin: "Flip coin",
+};
+
+function pointerToNdc(
+  el: HTMLElement,
+  clientX: number,
+  clientY: number,
+): { x: number; y: number } | null {
+  const rect = el.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return null;
+  return {
+    x: ((clientX - rect.left) / rect.width) * 2 - 1,
+    y: 1 - ((clientY - rect.top) / rect.height) * 2,
+  };
+}
 
 export function CosmeticDice3D({ spec }: { spec: CosmeticDice3DSpec }) {
-  const [sides, select] = useState<DicePreviewInput["sides"]>(20);
-  const [result, setResult] = useState("");
+  const [hoveredPiece, setHoveredPiece] = useState<DicePreviewPiece | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const rollSeq = useRef(0);
+
+  const handleHoverChange = useCallback((piece: DicePreviewPiece | null) => {
+    setHoveredPiece(piece);
+  }, []);
+
   const input = useRef<DicePreviewInput>({
-    sides: 20,
     dragX: 0,
     dragY: 0,
-    action: 0,
-    onResult: setResult,
+    rollRequest: null,
+    hoverNdc: null,
+    onHoverChange: handleHoverChange,
   });
+  input.current.onHoverChange = handleHoverChange;
+  const { master, effects } = readPreferences(useAtomValue(matchPreferences));
+  input.current.onToss = (piece, contact, settle) => {
+    playMatchOneShot({ kind: piece === "coin" ? "coin-flip" : "dice-roll", contact, settle }, master * effects / 10000);
+  };
+
   const createSubject = useMemo(
     () => () => createDicePreview(spec, input.current),
     [spec],
   );
   const press = useRef<{ x: number; y: number; moved: boolean } | null>(null);
-  const action = sides === 2 ? "Flip" : "Roll";
-  const label = sides === 2 ? "Flip coin" : `Roll D${sides}`;
-  function roll() {
-    setResult("…");
-    input.current.action++;
-  }
+
+  const ariaLabel = hoveredPiece
+    ? PIECE_ACTION_LABEL[hoveredPiece]
+    : "Dice set — click any die to roll or drag to rotate";
+
   return (
     <div className={s.preview}>
-      <div className={s.tools}>
-        <select
-          className={s.choice}
-          aria-label="Preview piece"
-          value={sides}
-          onChange={(event) => {
-            const next = choices.find((n) => String(n) === event.target.value)!;
-            input.current.sides = next;
-            select(next);
-            setResult("");
-          }}
-        >
-          {choices.map((n) => (
-            <option key={n} value={n}>
-              {n === 2 ? "Coin" : `D${n}`}
-            </option>
-          ))}
-        </select>
-        <button type="button" className={s.roll} onClick={roll}>
-          {action}
-        </button>
-        <output className={s.result} aria-label="Roll result">
-          {result || "—"}
-        </output>
-      </div>
       <button
         type="button"
         className={s.stage}
-        aria-label={label}
-        title={`Drag to rotate or click to ${action.toLowerCase()}`}
+        data-hover-piece={hoveredPiece ?? undefined}
+        data-dragging={dragging ? "true" : undefined}
+        aria-label={ariaLabel}
+        title={
+          hoveredPiece
+            ? `${PIECE_ACTION_LABEL[hoveredPiece]} · Drag to rotate`
+            : "Click any die to roll · Drag to rotate"
+        }
         onPointerDown={(event) => {
           if (!event.isPrimary || event.button !== 0) return;
           event.currentTarget.setPointerCapture(event.pointerId);
@@ -69,24 +86,63 @@ export function CosmeticDice3D({ spec }: { spec: CosmeticDice3DSpec }) {
         }}
         onPointerMove={(event) => {
           const p = press.current;
-          if (!p || !event.currentTarget.hasPointerCapture(event.pointerId))
+          if (p && event.currentTarget.hasPointerCapture(event.pointerId)) {
+            const dx = event.clientX - p.x;
+            const dy = event.clientY - p.y;
+            if (!p.moved && Math.hypot(dx, dy) < 6) return;
+            if (!p.moved) {
+              p.moved = true;
+              setDragging(true);
+            }
+            p.x = event.clientX;
+            p.y = event.clientY;
+            input.current.dragX += dx;
+            input.current.dragY += dy;
             return;
-          const dx = event.clientX - p.x,
-            dy = event.clientY - p.y;
-          if (!p.moved && Math.hypot(dx, dy) < 6) return;
-          p.moved = true;
-          p.x = event.clientX;
-          p.y = event.clientY;
-          input.current.dragX += dx;
-          input.current.dragY += dy;
+          }
+          if (event.pointerType !== "touch") {
+            input.current.hoverNdc = pointerToNdc(
+              event.currentTarget,
+              event.clientX,
+              event.clientY,
+            );
+          }
+        }}
+        onPointerLeave={() => {
+          input.current.hoverNdc = null;
+        }}
+        onPointerUp={() => {
+          setDragging(false);
         }}
         onPointerCancel={() => {
           press.current = null;
+          setDragging(false);
         }}
         onClick={(event) => {
-          if (event.detail === 0 || (press.current && !press.current.moved))
-            roll();
+          if (event.detail === 0) {
+            rollSeq.current += 1;
+            input.current.rollRequest = {
+              seq: rollSeq.current,
+              ndcX: null,
+              ndcY: null,
+            };
+          } else if (press.current && !press.current.moved) {
+            const ndc = pointerToNdc(
+              event.currentTarget,
+              event.clientX,
+              event.clientY,
+            );
+            if (ndc) {
+              rollSeq.current += 1;
+              input.current.rollRequest = {
+                seq: rollSeq.current,
+                ndcX: ndc.x,
+                ndcY: ndc.y,
+              };
+            }
+          }
           press.current = null;
+          setDragging(false);
         }}
       >
         <Model3D

@@ -2,15 +2,15 @@ import { globalStyle, style } from "@vanilla-extract/css";
 import { controlTokens as t } from "@spellwake/ui/tokens";
 import * as s from "./cosmetics.css";
 
-// Keep the five tabletop choices and the Effects menu together when space permits.
+// Five tabletop choices and the Effects menu share a single row. The labels
+// draw closer together before the Effects label gives way to an ellipsis.
 export const categoryRow = style([
   s.categoryRow,
-  { containerType: "inline-size", gap: "7px" },
+  { containerType: "inline-size" },
 ]);
-globalStyle(`${categoryRow} ${s.categoryPill}`, {
-  paddingInline: "10px",
+globalStyle(`${categoryRow} ${s.categoryPill}, ${categoryRow} ${s.effectsTrigger}`, {
   "@container": {
-    "(inline-size < 33rem)": { paddingInline: "8px" },
+    "(inline-size < 33rem)": { paddingInline: "9px" },
   },
 });
 globalStyle(`${categoryRow} ${s.categoryDivider}`, {
@@ -26,7 +26,7 @@ export const insetPaw = style({
 
 export const preview = style({
   position: "absolute",
-  inset: "0 0 136px",
+  inset: 0,
   display: "grid",
   placeItems: "center",
   overflow: "hidden",
@@ -34,8 +34,12 @@ export const preview = style({
   border: 0,
   padding: 0,
   cursor: "grab",
-  selectors: { "&:active": { cursor: "grabbing" } },
-  "@media": {
-    "(max-width: 820px)": { insetBlockEnd: "96px" },
+  selectors: {
+    "&:active": { cursor: "grabbing" },
+    "&:focus-visible": {
+      outline: `2px solid ${t.color.focus}`,
+      outlineOffset: "-4px",
+      borderRadius: t.radius.lg,
+    },
   },
 });

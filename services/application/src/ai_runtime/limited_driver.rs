@@ -173,12 +173,18 @@ pub struct ValidatedSideboardPlan {
 
 const BASIC_LAND_NAMES: [&str; 5] = ["Plains", "Island", "Swamp", "Mountain", "Forest"];
 
+fn draft_pick_requirements(work: &AiDraftWorkItem) -> (usize, bool) {
+    let picks_needed = (work.picks_required.clamp(1, 2) as usize).min(work.pack.len());
+    let needs_burn =
+        (work.burn_required || work.pick_mode == "pick_and_burn") && work.pack.len() > picks_needed;
+    (picks_needed, needs_burn)
+}
+
 /// Build the `AiModelRequest` for a Booster/Cube Draft pick boundary.
 #[must_use]
 pub fn build_draft_pick_request(work: &AiDraftWorkItem) -> AiModelRequest {
-    let picks_needed = work.picks_required.clamp(1, 2) as usize;
-    let needs_burn =
-        work.burn_required || (work.pick_mode == "pick_and_burn" && work.pack.len() >= 2);
+    let (picks_needed, needs_burn) = draft_pick_requirements(work);
+    let schema_picks = picks_needed.max(1);
     let pack_json: Vec<Value> = work
         .pack
         .iter()
@@ -212,7 +218,7 @@ pub fn build_draft_pick_request(work: &AiDraftWorkItem) -> AiModelRequest {
         "packNumber": work.pack_number,
         "pickNumber": work.pick_number,
         "pickMode": work.pick_mode,
-        "picksRequired": picks_needed,
+        "picksRequired": schema_picks,
         "burnRequired": needs_burn,
         "passDirection": work.pass_direction,
         "cardSource": work.card_source,
@@ -221,9 +227,13 @@ pub fn build_draft_pick_request(work: &AiDraftWorkItem) -> AiModelRequest {
     });
 
     let burn_guidance = if needs_burn {
-        " This is a PICK-AND-BURN draft: in addition to `pickItemIds`, you MUST choose one distinct `burnItemId` from the remaining pack cards to burn (deny the strongest threat/bomb to your opponent)."
+        format!(
+            " This is a PICK-AND-BURN draft: reply ONLY with JSON {{\"pickItemIds\":[...],\"burnItemId\":\"<uuid>\"}} containing exactly {schema_picks} pack card `id` UUID(s) in `pickItemIds` and one distinct remaining pack card `id` UUID in `burnItemId` to burn (deny the strongest threat/bomb to your opponent)."
+        )
     } else {
-        " Set `burnItemId` to null."
+        format!(
+            " Reply ONLY with JSON {{\"pickItemIds\":[...],\"burnItemId\":null}} containing exactly {schema_picks} pack card `id` UUID(s) copied verbatim from `STATE.pack[].id` and `burnItemId` set to null."
+        )
     };
 
     let prompt = format!(
@@ -238,8 +248,8 @@ pub fn build_draft_pick_request(work: &AiDraftWorkItem) -> AiModelRequest {
         "properties": {
             "pickItemIds": {
                 "type": "array",
-                "minItems": picks_needed,
-                "maxItems": picks_needed,
+                "minItems": schema_picks,
+                "maxItems": schema_picks,
                 "items": { "type": "string" }
             },
             "burnItemId": {
@@ -272,13 +282,188 @@ pub fn build_draft_pick_request(work: &AiDraftWorkItem) -> AiModelRequest {
     }
 }
 
+fn extract_json_object_str(raw: &str) -> &str {
+    let trimmed = raw.trim();
+    let unfenced = if let Some(rest) = trimmed.strip_prefix("```") {
+        let after_lang = rest.split_once('\n').map_or(rest, |(_, body)| body);
+        after_lang
+            .trim()
+            .strip_suffix("```")
+            .unwrap_or(after_lang)
+            .trim()
+    } else {
+        trimmed
+    };
+    if unfenced.starts_with('{') && unfenced.ends_with('}') {
+        return unfenced;
+    }
+    if let (Some(start), Some(end)) = (unfenced.find('{'), unfenced.rfind('}'))
+        && start < end
+    {
+        return &unfenced[start..=end];
+    }
+    unfenced
+}
+
 fn model_reply(
     provider: &dyn AiDecisionProvider,
     request: &AiModelRequest,
 ) -> Result<Value, AiProviderError> {
     let reply = provider.decide(request)?;
-    serde_json::from_str(&reply.raw_json)
+    let slice = extract_json_object_str(&reply.raw_json);
+    serde_json::from_str(slice)
         .map_err(|_| AiProviderError::MalformedResponse("invalid decision JSON"))
+}
+
+fn resolve_pack_item_from_value(
+    value: &Value,
+    pack: &[AiDraftPackCard],
+    available: &HashSet<Uuid>,
+) -> Option<Uuid> {
+    if let Some(raw) = value.as_str() {
+        return resolve_pack_item_from_str(raw, pack, available);
+    }
+    if let Some(obj) = value.as_object() {
+        for key in ["id", "itemId", "item_id", "cardDefinitionId", "printingId"] {
+            if let Some(raw) = obj.get(key).and_then(Value::as_str)
+                && let Some(found) = resolve_pack_item_from_str(raw, pack, available)
+            {
+                return Some(found);
+            }
+        }
+        if let Some(name) = obj.get("name").and_then(Value::as_str)
+            && let Some(found) = resolve_pack_item_from_str(name, pack, available)
+        {
+            return Some(found);
+        }
+        if let Some(slot) = obj
+            .get("slotIndex")
+            .or_else(|| obj.get("slot_index"))
+            .and_then(Value::as_i64)
+            && let Ok(slot_i16) = i16::try_from(slot)
+            && let Some(card) = pack
+                .iter()
+                .find(|c| c.slot_index == slot_i16 && available.contains(&c.item_id))
+        {
+            return Some(card.item_id);
+        }
+    }
+    None
+}
+
+fn resolve_pack_item_from_str(
+    raw: &str,
+    pack: &[AiDraftPackCard],
+    available: &HashSet<Uuid>,
+) -> Option<Uuid> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Ok(uuid) = Uuid::parse_str(trimmed) {
+        if available.contains(&uuid) {
+            return Some(uuid);
+        }
+        if let Some(card) = pack
+            .iter()
+            .find(|c| available.contains(&c.item_id) && c.card_definition_id == Some(uuid))
+        {
+            return Some(card.item_id);
+        }
+        if let Some(card) = pack
+            .iter()
+            .find(|c| available.contains(&c.item_id) && c.printing_id == Some(uuid))
+        {
+            return Some(card.item_id);
+        }
+        return None;
+    }
+    let normalized = trimmed.to_ascii_lowercase();
+    pack.iter()
+        .find(|c| {
+            available.contains(&c.item_id) && c.name.trim().to_ascii_lowercase() == normalized
+        })
+        .map(|c| c.item_id)
+}
+
+fn is_empty_burn_sentinel(val: &Value) -> bool {
+    match val {
+        Value::Null => true,
+        Value::String(s) => {
+            let t = s.trim();
+            t.is_empty() || t.eq_ignore_ascii_case("null") || t.eq_ignore_ascii_case("none")
+        }
+        Value::Array(arr) => arr.is_empty(),
+        _ => false,
+    }
+}
+
+fn parse_and_validate_draft_pick(
+    parsed: &Value,
+    work: &AiDraftWorkItem,
+    picks_needed: usize,
+    needs_burn: bool,
+) -> Result<ValidatedDraftPick, AiProviderError> {
+    let invalid = || AiProviderError::MalformedResponse("invalid draft choice");
+    let obj = parsed.as_object().ok_or_else(invalid)?;
+
+    let raw_picks_val = [
+        "pickItemIds",
+        "pick_item_ids",
+        "pickItemId",
+        "pick_item_id",
+        "picks",
+        "pick",
+        "selectedItemIds",
+        "selectedIds",
+    ]
+    .iter()
+    .find_map(|key| obj.get(*key))
+    .ok_or_else(invalid)?;
+
+    let pick_entries: Vec<&Value> = match raw_picks_val {
+        Value::Array(arr) => arr.iter().collect(),
+        single @ (Value::String(_) | Value::Object(_)) => vec![single],
+        _ => return Err(invalid()),
+    };
+    if pick_entries.len() != picks_needed {
+        return Err(invalid());
+    }
+
+    let mut available: HashSet<Uuid> = work.pack.iter().map(|card| card.item_id).collect();
+    let mut picks = Vec::with_capacity(picks_needed);
+    for entry in pick_entries {
+        let resolved =
+            resolve_pack_item_from_value(entry, &work.pack, &available).ok_or_else(invalid)?;
+        if !available.remove(&resolved) {
+            return Err(invalid());
+        }
+        picks.push(resolved);
+    }
+
+    let raw_burn_val = ["burnItemId", "burn_item_id", "burnId", "burn"]
+        .iter()
+        .find_map(|key| obj.get(*key));
+
+    let burn = match raw_burn_val {
+        None => None,
+        Some(v) if is_empty_burn_sentinel(v) => None,
+        Some(Value::Array(arr)) if arr.len() == 1 => Some(
+            resolve_pack_item_from_value(&arr[0], &work.pack, &available).ok_or_else(invalid)?,
+        ),
+        Some(v) => {
+            Some(resolve_pack_item_from_value(v, &work.pack, &available).ok_or_else(invalid)?)
+        }
+    };
+
+    if burn.is_some() != needs_burn || burn.is_some_and(|id| !available.contains(&id)) {
+        return Err(invalid());
+    }
+
+    Ok(ValidatedDraftPick {
+        pick_item_ids: picks,
+        burn_item_id: burn,
+    })
 }
 
 /// Validate both the pick and the burn before submitting either.
@@ -289,9 +474,7 @@ pub fn decide_draft_pick(
     work: &AiDraftWorkItem,
 ) -> Result<ValidatedDraftPick, AiProviderError> {
     let invalid = || AiProviderError::MalformedResponse("invalid draft choice");
-    let picks_needed = (work.picks_required.clamp(1, 2) as usize).min(work.pack.len());
-    let needs_burn =
-        (work.burn_required || work.pick_mode == "pick_and_burn") && work.pack.len() > picks_needed;
+    let (picks_needed, needs_burn) = draft_pick_requirements(work);
     if picks_needed == 0 {
         return Err(invalid());
     }
@@ -302,24 +485,41 @@ pub fn decide_draft_pick(
             burn_item_id: None,
         });
     }
-    let parsed = model_reply(provider, &build_draft_pick_request(work))?;
-    let picks: Vec<Uuid> =
-        serde_json::from_value(parsed["pickItemIds"].clone()).map_err(|_| invalid())?;
-    let burn: Option<Uuid> =
-        serde_json::from_value(parsed.get("burnItemId").ok_or_else(invalid)?.clone())
-            .map_err(|_| invalid())?;
-    let mut available: HashSet<Uuid> = work.pack.iter().map(|card| card.item_id).collect();
-    if picks.len() != picks_needed
-        || picks.iter().any(|id| !available.remove(id))
-        || burn.is_some() != needs_burn
-        || burn.is_some_and(|id| !available.contains(&id))
-    {
-        return Err(invalid());
+    if provider.quota_exhausted(work.ai_tier, None) {
+        return Err(AiProviderError::QuotaCooldown);
     }
-    Ok(ValidatedDraftPick {
-        pick_item_ids: picks,
-        burn_item_id: burn,
-    })
+    let request = build_draft_pick_request(work);
+    let first_err = match model_reply(provider, &request)
+        .and_then(|parsed| parse_and_validate_draft_pick(&parsed, work, picks_needed, needs_burn))
+    {
+        Ok(valid) => return Ok(valid),
+        Err(err @ AiProviderError::MalformedResponse(_)) => err,
+        Err(other) => return Err(other),
+    };
+
+    tracing::warn!(
+        event_id = %work.event_id,
+        tier = work.ai_tier.as_str(),
+        pack_len = work.pack.len(),
+        picks_needed,
+        needs_burn,
+        error = %first_err,
+        "AI draft pick response rejected on attempt 1; retrying once with explicit schema reminder"
+    );
+
+    let mut retry_req = request;
+    let valid_ids: Vec<String> = work.pack.iter().map(|c| c.item_id.to_string()).collect();
+    let burn_hint = if needs_burn {
+        "and `burnItemId` set to one DIFFERENT UUID from the list above"
+    } else {
+        "and `burnItemId` set to null"
+    };
+    retry_req.prompt.push_str(&format!(
+        "\n\nRETRY CORRECTION: Your previous reply was rejected. Output ONLY a single minified JSON object {{\"pickItemIds\":[...],\"burnItemId\":...}} with exactly {picks_needed} distinct UUID(s) from [{}] {burn_hint}.",
+        valid_ids.join(", ")
+    ));
+    let parsed = model_reply(provider, &retry_req)?;
+    parse_and_validate_draft_pick(&parsed, work, picks_needed, needs_burn)
 }
 
 /// Build the `AiModelRequest` for a Sealed/Limited Deckbuilding boundary.
@@ -435,6 +635,9 @@ pub fn decide_limited_deckbuild(
     provider: &dyn AiDecisionProvider,
     work: &AiDeckbuildWorkItem,
 ) -> Result<ValidatedLimitedDeck, AiProviderError> {
+    if provider.quota_exhausted(work.ai_tier, None) {
+        return Err(AiProviderError::QuotaCooldown);
+    }
     let parsed = model_reply(provider, &build_limited_deckbuild_request(work))?;
     parse_and_validate_limited_deck(&parsed, &work.pool, work.min_deck_size.max(40))
         .ok_or(AiProviderError::MalformedResponse("invalid Limited deck"))
@@ -632,6 +835,9 @@ pub fn decide_sideboarding(
     provider: &dyn AiDecisionProvider,
     work: &AiBetweenGameWorkItem,
 ) -> Result<ValidatedSideboardPlan, AiProviderError> {
+    if provider.quota_exhausted(work.ai_tier, None) {
+        return Err(AiProviderError::QuotaCooldown);
+    }
     let parsed = model_reply(provider, &build_sideboard_request(work))?;
     let invalid = || AiProviderError::MalformedResponse("invalid sideboard choice");
     if parsed
@@ -787,6 +993,100 @@ mod tests {
         );
         assert!(decide_draft_pick(&same_burn_provider, &burn_work).is_err());
         assert!(decide_draft_pick(&good_provider, &burn_work).is_err());
+    }
+
+    #[test]
+    fn draft_pick_tolerates_valid_model_variants_and_retries_once_on_malformed() {
+        let bolt_id = Uuid::from_u128(0xAAAA);
+        let bear_id = Uuid::from_u128(0xBBBB);
+        let bolt_def = Uuid::from_u128(0x1111);
+        let work = AiDraftWorkItem {
+            event_id: Uuid::from_u128(1),
+            participant_id: Uuid::from_u128(2),
+            seat_index: 0,
+            pod_index: 0,
+            ai_tier: AiTier::Advanced,
+            card_source: "booster_draft".to_owned(),
+            pack_id: Uuid::from_u128(3),
+            pack_number: 1,
+            pick_number: 1,
+            pick_mode: "one_pick".to_owned(),
+            picks_required: 1,
+            burn_required: false,
+            pass_direction: "left".to_owned(),
+            pack: vec![
+                AiDraftPackCard {
+                    item_id: bear_id,
+                    slot_index: 0,
+                    card_definition_id: Some(Uuid::from_u128(0x1010)),
+                    printing_id: None,
+                    name: "Grizzly Bears".to_owned(),
+                    mana_cost: "{1}{G}".to_owned(),
+                    type_line: "Creature - Bear".to_owned(),
+                    oracle_text: String::new(),
+                    rarity: "common".to_owned(),
+                },
+                AiDraftPackCard {
+                    item_id: bolt_id,
+                    slot_index: 1,
+                    card_definition_id: Some(bolt_def),
+                    printing_id: None,
+                    name: "Lightning Bolt".to_owned(),
+                    mana_cost: "{R}".to_owned(),
+                    type_line: "Instant".to_owned(),
+                    oracle_text: "Lightning Bolt deals 3 damage to any target.".to_owned(),
+                    rarity: "rare".to_owned(),
+                },
+            ],
+            pool: vec![],
+        };
+
+        // Prompt explicitly mentions pickItemIds even when burn is not required.
+        let req = build_draft_pick_request(&work);
+        assert!(req.prompt.contains("pickItemIds"));
+        assert!(req.prompt.contains("burnItemId"));
+
+        // Omitted burnItemId, empty string burnItemId, singular pickItemId, snake_case,
+        // markdown-fenced JSON, cardDefinitionId, and exact card name all resolve cleanly.
+        for reply in [
+            json!({ "pickItemIds": [bolt_id] }).to_string(),
+            json!({ "pickItemIds": [bolt_id], "burnItemId": "" }).to_string(),
+            json!({ "pickItemIds": [bolt_id], "burnItemId": "null" }).to_string(),
+            json!({ "pickItemId": bolt_id, "burnItemId": null }).to_string(),
+            json!({ "pick_item_ids": [bolt_id], "burn_item_id": null }).to_string(),
+            format!(
+                "```json\n{}\n```",
+                json!({ "pickItemIds": [bolt_id], "burnItemId": null })
+            ),
+            json!({ "pickItemIds": [bolt_def], "burnItemId": null }).to_string(),
+            json!({ "pickItemIds": ["Lightning Bolt"], "burnItemId": null }).to_string(),
+            json!({ "picks": [{ "id": bolt_id }] }).to_string(),
+        ] {
+            let provider = StaticScriptedProvider::new(vec![reply], "{}".to_owned());
+            assert_eq!(
+                decide_draft_pick(&provider, &work).expect("valid variant"),
+                ValidatedDraftPick {
+                    pick_item_ids: vec![bolt_id],
+                    burn_item_id: None,
+                }
+            );
+        }
+
+        // First malformed reply triggers one corrective retry and succeeds on attempt 2.
+        let retry_provider = StaticScriptedProvider::new(
+            vec![
+                "not json at all".to_owned(),
+                json!({ "pickItemIds": [bear_id], "burnItemId": null }).to_string(),
+            ],
+            "{}".to_owned(),
+        );
+        assert_eq!(
+            decide_draft_pick(&retry_provider, &work).expect("retry recovers"),
+            ValidatedDraftPick {
+                pick_item_ids: vec![bear_id],
+                burn_item_id: None,
+            }
+        );
     }
 
     struct Offline;

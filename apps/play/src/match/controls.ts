@@ -50,18 +50,6 @@ export type MatchControlActionId =
   | CameraControlActionId
   | GameplayControlActionId;
 
-/** How seat and overview camera hotkeys respond to press vs. hold. */
-export type SeatCameraBehavior = "smart" | "hold" | "toggle";
-
-export const SEAT_CAMERA_BEHAVIOR_OPTIONS: readonly {
-  readonly value: SeatCameraBehavior;
-  readonly label: string;
-}[] = [
-  { value: "smart", label: "Tap or hold" },
-  { value: "hold", label: "Hold to peek" },
-  { value: "toggle", label: "Tap to switch" },
-];
-
 /** Canonical W3C standard gamepad button identifiers for future controller support. */
 export type GamepadButtonCode =
   | "south"
@@ -122,7 +110,6 @@ export interface ControlBindingEntry {
 }
 
 export interface MatchControlsConfig {
-  readonly seatCameraBehavior: SeatCameraBehavior;
   readonly gamepadGlyphOverride: GamepadGlyphOverride;
   readonly gamepadVibration: boolean;
   readonly bindings: Readonly<Record<MatchControlActionId, ControlBindingEntry>>;
@@ -135,7 +122,7 @@ export interface MatchControlDefinition {
   readonly defaultBinding: ControlBindingEntry;
 }
 
-/** Hold duration (ms) in `"smart"` mode before releasing restores the prior camera view. */
+/** Hold duration in milliseconds before releasing restores the prior camera view. */
 export const CAMERA_PEEK_HOLD_MS = 185;
 
 export const SEAT_VIEW_ACTION_IDS: readonly CameraControlActionId[] = [
@@ -371,7 +358,6 @@ const DEFINITION_BY_ID: Readonly<
 ) as Record<MatchControlActionId, MatchControlDefinition>;
 
 export const DEFAULT_MATCH_CONTROLS: MatchControlsConfig = {
-  seatCameraBehavior: "smart",
   gamepadGlyphOverride: "auto",
   gamepadVibration: true,
   bindings: Object.fromEntries(
@@ -510,17 +496,6 @@ function parseGamepadBinding(raw: unknown): GamepadBinding | null | undefined {
   };
 }
 
-/** Parses `SeatCameraBehavior`, falling back to `"smart"` on unknown input. */
-export function parseSeatCameraBehavior(
-  value: unknown,
-  fallback: SeatCameraBehavior = DEFAULT_MATCH_CONTROLS.seatCameraBehavior,
-): SeatCameraBehavior {
-  if (value === "smart" || value === "hold" || value === "toggle") {
-    return value;
-  }
-  return fallback;
-}
-
 /** Parses `GamepadGlyphOverride`, falling back to `"auto"` on unknown input. */
 export function parseGamepadGlyphOverride(
   value: unknown,
@@ -618,7 +593,6 @@ export function readMatchControls(stored: unknown): MatchControlsConfig {
   }
 
   return {
-    seatCameraBehavior: parseSeatCameraBehavior(record.seatCameraBehavior),
     gamepadGlyphOverride: parseGamepadGlyphOverride(record.gamepadGlyphOverride),
     gamepadVibration:
       typeof record.gamepadVibration === "boolean"
@@ -908,10 +882,9 @@ export function isMatchGamepadControlCustomized(
   );
 }
 
-/** True when any control binding or camera/controller preference differs from defaults. */
+/** True when any control binding or controller preference differs from defaults. */
 export function hasCustomMatchControls(config: MatchControlsConfig): boolean {
   if (
-    config.seatCameraBehavior !== DEFAULT_MATCH_CONTROLS.seatCameraBehavior ||
     config.gamepadGlyphOverride !== DEFAULT_MATCH_CONTROLS.gamepadGlyphOverride ||
     config.gamepadVibration !== DEFAULT_MATCH_CONTROLS.gamepadVibration
   ) {

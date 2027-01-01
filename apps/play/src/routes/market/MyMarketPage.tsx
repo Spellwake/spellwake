@@ -1,10 +1,4 @@
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactElement,
-} from "react";
+import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { Link } from "react-router-dom";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
@@ -38,6 +32,10 @@ import {
   formatDisplayTreatment,
   ListingArt,
 } from "./ListingDialogs";
+import {
+  shouldBlurContentWarningCard,
+  useContentWarningRevision,
+} from "../cards/card-preview-policy";
 import * as m from "./market.css";
 import * as s from "./my-market.css";
 
@@ -87,9 +85,8 @@ const PREDICTION_EMPTY_TITLES: Record<PredictionStatus, string> = {
 };
 
 /**
- * Standings-style full-height frosted-glass table for your market positions:
- * Listings, Buy orders (with per-order escrowed coins), and Predictions,
- * paired with a per-tab status filter on the right side of the header.
+ * My activity: your listings, your buy orders with the coins each one holds in
+ * escrow, and your predictions, as one board with a status filter per tab.
  */
 export function MyMarketPage({
   listingsSource,
@@ -100,6 +97,7 @@ export function MyMarketPage({
 }): ReactElement {
   const ready = listingsSource.status === "ready" ? listingsSource : null;
   const reducedMotion = useReducedMotion();
+  useContentWarningRevision();
   const [activeTab, setActiveTab] = useState<TabId>(() => {
     if (
       listingsSource.status === "ready" &&
@@ -438,7 +436,7 @@ export function MyMarketPage({
                                     variant="full"
                                     size="sm"
                                   />
-                                  {treatment && <span>{` · ${treatment}`}</span>}
+                                  {treatment && <span>{`· ${treatment}`}</span>}
                                 </span>
                               </div>
                             </div>
@@ -549,7 +547,7 @@ export function MyMarketPage({
                                     variant="full"
                                     size="sm"
                                   />
-                                  {treatment && <span>{` · ${treatment}`}</span>}
+                                  {treatment && <span>{`· ${treatment}`}</span>}
                                 </span>
                               </div>
                             </div>
@@ -658,6 +656,16 @@ export function MyMarketPage({
                                   <img
                                     src={prediction.card.faceUrl}
                                     alt={prediction.card.name}
+                                    style={
+                                      shouldBlurContentWarningCard(
+                                        prediction.card.name,
+                                      )
+                                        ? {
+                                            filter: "blur(10px)",
+                                            transform: "scale(1.08)",
+                                          }
+                                        : undefined
+                                    }
                                     loading="lazy"
                                     decoding="async"
                                   />
@@ -679,14 +687,22 @@ export function MyMarketPage({
                                     variant="full"
                                     size="sm"
                                   />
-                                  {treatment && <span>{` · ${treatment}`}</span>}
+                                  {treatment && <span>{`· ${treatment}`}</span>}
                                   {status === "Awaiting result" && (
                                     <span>· Awaiting result</span>
                                   )}
                                 </span>
                               </div>
                             </div>
-                            <span className={s.sideCol} role="cell">
+                            <span
+                              className={s.sideCol}
+                              data-side={
+                                prediction.mine.kind === "bet"
+                                  ? prediction.mine.side
+                                  : undefined
+                              }
+                              role="cell"
+                            >
                               {prediction.mine.kind === "bet"
                                 ? prediction.mine.side === "yes"
                                   ? "Yes"
@@ -725,17 +741,23 @@ export function MyMarketPage({
                           order.prediction.card.finish,
                         );
                         return (
-                          <div
-                            key={order.id}
-                            className={s.rowPred}
-                            role="row"
-                          >
+                          <div key={order.id} className={s.rowPred} role="row">
                             <div className={s.itemCell} role="cell">
                               <div className={s.thumb}>
                                 {order.prediction.card.faceUrl && (
                                   <img
                                     src={order.prediction.card.faceUrl}
                                     alt={order.prediction.card.name}
+                                    style={
+                                      shouldBlurContentWarningCard(
+                                        order.prediction.card.name,
+                                      )
+                                        ? {
+                                            filter: "blur(10px)",
+                                            transform: "scale(1.08)",
+                                          }
+                                        : undefined
+                                    }
                                     loading="lazy"
                                     decoding="async"
                                   />
@@ -757,12 +779,16 @@ export function MyMarketPage({
                                     variant="full"
                                     size="sm"
                                   />
-                                  {treatment && <span>{` · ${treatment}`}</span>}
+                                  {treatment && <span>{`· ${treatment}`}</span>}
                                   <span>· Open order</span>
                                 </span>
                               </div>
                             </div>
-                            <span className={s.sideCol} role="cell">
+                            <span
+                              className={s.sideCol}
+                              data-side={order.side}
+                              role="cell"
+                            >
                               {order.side === "yes" ? "Yes" : "No"}
                             </span>
                             <span className={s.coinCol} role="cell">

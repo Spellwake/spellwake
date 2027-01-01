@@ -16,14 +16,17 @@ function table() {
   return { width: 1440, height: 900, rects };
 }
 
-test("damage controls face the field and clear the recipient's life and art", () => {
+test("damage controls sit consistently underneath portraits, life totals, and cards", () => {
   const { placed, unplaced } = placeDamageControls(
     ["seat:foe", "card:bear", "seat:self"], table(), 24,
   );
   expect(unplaced).toEqual([]);
-  expect(placed.get("seat:foe")).toEqual({ x: 720, y: 242 });
-  expect(placed.get("card:bear")).toEqual({ x: 720, y: 488 });
-  expect(placed.get("seat:self")).toEqual({ x: 720, y: 673 });
+  // Opponent crest (bottom 198 + 10 life clearance + 15 halfHeight + 6 gap = 229)
+  expect(placed.get("seat:foe")).toEqual({ x: 720, y: 229 });
+  // Card (bottom 604 + 15 halfHeight + 6 gap = 625)
+  expect(placed.get("card:bear")).toEqual({ x: 720, y: 625 });
+  // Self crest (bottom 789 + 10 life clearance + 15 halfHeight + 6 gap = 820)
+  expect(placed.get("seat:self")).toEqual({ x: 720, y: 820 });
 });
 
 test("only the missing recipient moves to the action rail", () => {
@@ -32,15 +35,19 @@ test("only the missing recipient moves to the action rail", () => {
   );
   expect(unplaced).toEqual(["card:hidden"]);
   expect(placed.size).toBe(2);
-  expect(list.left + list.width).toBe(1202);
+  expect(list.left + list.width).toBe(1204);
 });
 
-test("a compact card and a neighboring recipient use opposite edges", () => {
+test("adjacent blockers both stay underneath their cards on the same baseline", () => {
   const scene = table();
   scene.rects.set("card:token", rect(768, 520, 48, 84));
   const { placed, unplaced } = placeDamageControls(["card:bear", "card:token"], scene, 24);
   expect(unplaced).toEqual([]);
-  expect(placed.get("card:token")).toEqual({ x: 792, y: 636 });
+  const bear = placed.get("card:bear")!;
+  const token = placed.get("card:token")!;
+  expect(bear.y).toBe(625);
+  expect(token.y).toBe(625);
+  expect(token.x - bear.x).toBeGreaterThanOrEqual(90);
 });
 
 test("offscreen player follows their player bar and keeps the bottom dock free", () => {
@@ -51,7 +58,7 @@ test("offscreen player follows their player bar and keeps the bottom dock free",
   const { placed, list } = placeDamageControls(
     ["seat:foe", "card:hidden"], { rects, width: 390, height: 844 }, 24,
   );
-  expect(placed.get("seat:foe")).toEqual({ x: 146, y: 134 });
+  expect(placed.get("seat:foe")).toEqual({ x: 146, y: 121 });
   expect(list.top + list.maxHeight).toBeLessThan(650);
 });
 
@@ -63,8 +70,8 @@ test("a rail list clears controls and their recipients near the dock", () => {
     ["card:lower", "card:upper", "card:hidden"], scene, 0,
   );
   expect(placed.size).toBe(2);
-  expect(list.top + list.maxHeight).toBeLessThan(placed.get("card:lower")!.y - 24);
-  expect(list.top).toBeGreaterThan(placed.get("card:upper")!.y + 24);
+  expect(list.top + list.maxHeight).toBeLessThan(placed.get("card:lower")!.y - 15);
+  expect(list.top).toBeGreaterThan(placed.get("card:upper")!.y + 15);
 });
 
 test("a crowded portrait fallback absorbs covered controls as it grows", () => {
@@ -80,6 +87,6 @@ test("a crowded portrait fallback absorbs covered controls as it grows", () => {
   );
   expect(unplaced).toEqual(["card:hidden", "seat:self"]);
   expect([...placed.keys()]).toEqual(["seat:foe", "card:bear"]);
-  for (const { y } of placed.values()) expect(y + 24).toBeLessThan(list.top);
+  for (const { y } of placed.values()) expect(y + 15).toBeLessThan(list.top);
   expect(list.top + list.maxHeight).toBeLessThan(650);
 });

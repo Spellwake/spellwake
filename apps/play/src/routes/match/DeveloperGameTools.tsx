@@ -50,8 +50,7 @@ export default function DeveloperGameTools({ source }: { source: ReadyMatch }) {
 
   const priority =
     snapshot.turn?.prioritySeatIds.includes(snapshot.viewerSeatId) &&
-    !snapshot.decisions.length &&
-    !source.chooseOpening;
+    !snapshot.decisions.length;
   const disabled = !priority || drawing || source.commandPending;
   const amount = Number(quantity);
   const selected =
