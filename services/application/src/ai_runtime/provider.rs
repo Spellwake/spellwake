@@ -395,6 +395,7 @@ pub struct AiModelResponse {
 #[derive(Debug)]
 pub enum AiProviderError {
     Configuration(&'static str),
+    QuotaCooldown,
     Timeout,
     RetryableHttp(u16),
     HttpStatus(u16),
@@ -412,6 +413,7 @@ impl fmt::Display for AiProviderError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Configuration(msg) => write!(f, "AI provider configuration error: {msg}"),
+            Self::QuotaCooldown => f.write_str("AI provider quota temporarily exhausted"),
             Self::Timeout => f.write_str("AI provider request timed out"),
             Self::RetryableHttp(code) => write!(f, "AI provider transient HTTP {code}"),
             Self::HttpStatus(code) => write!(f, "AI provider rejected HTTP {code}"),
@@ -425,6 +427,11 @@ impl Error for AiProviderError {}
 
 /// Pluggable backend for invoking an LLM on a compact game prompt.
 pub trait AiDecisionProvider: Send + Sync {
+    /// Cheap, side-effect-free check before preparing a prompt or claiming a new seat.
+    fn quota_exhausted(&self, _tier: AiTier, _model_override: Option<&str>) -> bool {
+        false
+    }
+
     /// Providers with session-based authentication must establish it before
     /// advertising new seats. This check never sends a gameplay request.
     fn ready_for_new_seats(&self) -> bool {
@@ -979,6 +986,42 @@ pub const HOSTED_AGY_EXECUTABLE: &str = "/opt/spellwake-agy/agy";
 /// while preserving high prompt-cache locality across a match.
 const MAX_AGY_TURNS_PER_CONVERSATION: u32 = 16;
 
+// agy reports compact durations such as "Resets in 129h25m2s." Recheck even
+// long-lived limits so a subscription change can recover without a restart.
+fn agy_reset_seconds(message: &str) -> Option<u64> {
+    let (_, mut rest) = message.split_once("resets in ")?;
+    let mut seconds = 0u64;
+    let mut found = false;
+    for (unit, scale) in [('h', 3600), ('m', 60), ('s', 1)] {
+        rest = rest.trim_start();
+        let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+        if digits > 0
+            && let Some(tail) = rest[digits..].strip_prefix(unit)
+        {
+            let value = rest[..digits].parse::<u64>().ok()?;
+            seconds = seconds.saturating_add(value.saturating_mul(scale));
+            rest = tail;
+            found = true;
+        }
+    }
+    found.then_some(seconds)
+}
+
+fn agy_quota_cooldown(message: &str) -> Option<Duration> {
+    let lower = message.to_ascii_lowercase();
+    let exhausted = lower.contains("resource_exhausted")
+        || lower.contains("individual quota reached")
+        || lower.contains("http 429")
+        || lower.contains("code 429")
+        || message.lines().any(|line| {
+            let payload = line.split_once("AGY_ERROR:").map_or(line, |(_, body)| body);
+            serde_json::from_str::<Value>(payload)
+                .is_ok_and(|error| error["error_code"] == 429 || error["error_code"] == "429")
+        });
+    exhausted
+        .then(|| Duration::from_secs(agy_reset_seconds(&lower).unwrap_or(600).clamp(300, 1800)))
+}
+
 #[derive(Debug, Clone)]
 struct AgyConversationState {
     id: String,
@@ -995,6 +1038,7 @@ pub struct AntigravityCliProvider {
     agy_home: Option<PathBuf>,
     catalog: AiTierCatalog,
     conversations: Mutex<HashMap<String, AgyConversationState>>,
+    quota_retry_at: Mutex<Option<Instant>>,
 }
 
 impl AntigravityCliProvider {
@@ -1026,7 +1070,24 @@ impl AntigravityCliProvider {
             agy_home,
             catalog,
             conversations: Mutex::new(HashMap::new()),
+            quota_retry_at: Mutex::new(None),
         })
+    }
+
+    fn record_quota_failure(&self, cooldown: Duration) {
+        let mut retry_at = self
+            .quota_retry_at
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let now = Instant::now();
+        // Concurrent calls already in flight must not extend or re-log the same outage.
+        if retry_at.is_none_or(|until| until <= now) {
+            *retry_at = Some(now + cooldown);
+            tracing::warn!(
+                retry_seconds = cooldown.as_secs(),
+                "Antigravity quota exhausted, pausing requests"
+            );
+        }
     }
 }
 
@@ -1257,7 +1318,21 @@ fn compute_agy_turn_usage_delta(cumulative: &AiUsage, prev: Option<&AiUsage>) ->
 }
 
 impl AiDecisionProvider for AntigravityCliProvider {
+    fn ready_for_new_seats(&self) -> bool {
+        self.quota_retry_at
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .is_none_or(|until| until <= Instant::now())
+    }
+
+    fn quota_exhausted(&self, _tier: AiTier, _model_override: Option<&str>) -> bool {
+        !self.ready_for_new_seats()
+    }
+
     fn decide(&self, request: &AiModelRequest) -> Result<AiModelResponse, AiProviderError> {
+        if !self.ready_for_new_seats() {
+            return Err(AiProviderError::QuotaCooldown);
+        }
         let tier_cfg = self.catalog.for_tier(request.tier);
         let model = request
             .model_override
@@ -1335,12 +1410,22 @@ impl AiDecisionProvider for AntigravityCliProvider {
                 .env("AGY_CLI_FORCE_FILE_TOKEN_STORAGE", "1");
         }
 
-        let mut child = cmd
-            .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped())
-            .spawn()
-            .map_err(|e| AiProviderError::Transport(format!("agy spawn failed: {e}")))?;
+        // Another turn may have exhausted quota while images were being written.
+        // Serialize only the final check and spawn, never the model turn.
+        let mut child = {
+            let retry_at = self
+                .quota_retry_at
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if retry_at.is_some_and(|until| until > Instant::now()) {
+                return Err(AiProviderError::QuotaCooldown);
+            }
+            cmd.stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped())
+                .spawn()
+                .map_err(|e| AiProviderError::Transport(format!("agy spawn failed: {e}")))?
+        };
 
         // Turn 1 sends the full guide + state; subsequent turns on the same conversation
         // strip the static guide so context and latency stay tightly bounded.
@@ -1376,6 +1461,12 @@ impl AiDecisionProvider for AntigravityCliProvider {
                 map.remove(&conv_key);
             }
             let stderr_tail = String::from_utf8_lossy(&output.stderr);
+            if let Some(cooldown) = agy_quota_cooldown(&stderr_tail)
+                .or_else(|| agy_quota_cooldown(&String::from_utf8_lossy(&output.stdout)))
+            {
+                self.record_quota_failure(cooldown);
+                return Err(AiProviderError::QuotaCooldown);
+            }
             let snippet: String = stderr_tail
                 .chars()
                 .rev()
@@ -1597,12 +1688,14 @@ impl HybridTierProvider {
         }
     }
 
-    fn select_provider(&self, request: &AiModelRequest) -> &dyn AiDecisionProvider {
-        let effective_model = request
-            .model_override
-            .as_deref()
+    fn select_provider(
+        &self,
+        tier: AiTier,
+        model_override: Option<&str>,
+    ) -> &dyn AiDecisionProvider {
+        let effective_model = model_override
             .filter(|m| !m.trim().is_empty())
-            .unwrap_or(&self.catalog.for_tier(request.tier).model);
+            .unwrap_or(&self.catalog.for_tier(tier).model);
 
         if is_gemini_or_claude_model(effective_model) {
             if self.advanced_kind.is_gemini_family() {
@@ -1620,7 +1713,7 @@ impl HybridTierProvider {
             }
         }
 
-        match request.tier {
+        match tier {
             AiTier::Normal => self.normal.as_ref(),
             AiTier::Advanced => self.advanced.as_ref(),
         }
@@ -1628,13 +1721,19 @@ impl HybridTierProvider {
 }
 
 impl AiDecisionProvider for HybridTierProvider {
+    fn quota_exhausted(&self, tier: AiTier, model_override: Option<&str>) -> bool {
+        self.select_provider(tier, model_override)
+            .quota_exhausted(tier, model_override)
+    }
+
     fn ready_for_new_seats(&self) -> bool {
         // The event service exposes one availability flag across both tiers.
         self.normal.ready_for_new_seats() && self.advanced.ready_for_new_seats()
     }
 
     fn decide(&self, request: &AiModelRequest) -> Result<AiModelResponse, AiProviderError> {
-        self.select_provider(request).decide(request)
+        self.select_provider(request.tier, request.model_override.as_deref())
+            .decide(request)
     }
 }
 
@@ -1863,6 +1962,101 @@ pub fn provider_from_env() -> Result<Option<std::sync::Arc<dyn AiDecisionProvide
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn agy_quota_detection_bounds_reset_hints_and_ignores_other_failures() {
+        for (message, seconds) in [
+            (
+                r#"AGY_ERROR: {"status":"RESOURCE_EXHAUSTED","error_code":429,"short_error":"Individual quota reached. Resets in 129h25m2s."}"#,
+                1800,
+            ),
+            (r#"AGY_ERROR: {"status":"RESOURCE_EXHAUSTED"}"#, 600),
+            (r#"AGY_ERROR: {"error_code": 429}"#, 600),
+            ("RESOURCE_EXHAUSTED: Resets in 4s.", 300),
+            ("Individual quota reached. Resets in 12m34s.", 754),
+            ("HTTP 429: Resets in unknown", 600),
+        ] {
+            assert_eq!(
+                agy_quota_cooldown(message),
+                Some(Duration::from_secs(seconds))
+            );
+        }
+        assert_eq!(
+            agy_quota_cooldown(r#"AGY_ERROR: {"error_code":503,"retryable":true}"#),
+            None
+        );
+        assert_eq!(agy_quota_cooldown("timeout after 429 seconds"), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn agy_quota_stops_spawns_until_expiry_and_keeps_hybrid_sibling_available() {
+        use std::{os::unix::fs::PermissionsExt, sync::Arc};
+
+        let dir = std::env::temp_dir().join(format!("agy-quota-test-{}", Uuid::new_v4()));
+        fs::create_dir(&dir).unwrap();
+        let cli = dir.join("agy");
+        let calls = dir.join("agy.calls");
+        fs::write(
+            &cli,
+            r#"#!/bin/sh
+cat >/dev/null
+if [ ! -f "$0.calls" ]; then
+    echo first > "$0.calls"
+    echo 'AGY_ERROR: {"error_code":429,"short_error":"Resets in 129h25m2s."}' >&2
+    exit 3
+fi
+echo recovered >> "$0.calls"
+echo '{"response":{"wake":true}}'
+"#,
+        )
+        .unwrap();
+        fs::set_permissions(&cli, fs::Permissions::from_mode(0o700)).unwrap();
+        let agy = Arc::new(AntigravityCliProvider::new(cli, AiTierCatalog::default()).unwrap());
+        let router = HybridTierProvider::new(
+            AiProviderKind::ChatGpt,
+            Arc::new(StaticScriptedProvider::new(vec![], "{}".to_owned())),
+            AiProviderKind::Antigravity,
+            agy.clone(),
+            AiTierCatalog::default(),
+        );
+        let mut request = AiModelRequest {
+            tier: AiTier::Advanced,
+            game_id: Uuid::nil(),
+            seat_id: Uuid::nil(),
+            basis: None,
+            prompt: String::new(),
+            schema: json!({}),
+            cache_key: "quota".to_owned(),
+            effort_override: None,
+            model_override: None,
+            images: vec![],
+        };
+        assert!(router.ready_for_new_seats());
+        let started = Instant::now();
+        for _ in 0..3 {
+            let error = router.decide(&request).unwrap_err();
+            assert!(matches!(error, AiProviderError::QuotaCooldown));
+            assert!(!error.is_retryable());
+        }
+        assert_eq!(fs::read_to_string(&calls).unwrap(), "first\n");
+        let deadline = agy.quota_retry_at.lock().unwrap().unwrap();
+        assert!(deadline >= started + Duration::from_secs(1800));
+        assert!(deadline <= Instant::now() + Duration::from_secs(1800));
+        assert!(!router.ready_for_new_seats());
+        assert!(router.quota_exhausted(AiTier::Advanced, None));
+        assert!(router.quota_exhausted(AiTier::Normal, Some("gemini-helium")));
+        assert!(!router.quota_exhausted(AiTier::Normal, None));
+        request.tier = AiTier::Normal;
+        assert!(router.decide(&request).is_ok());
+
+        *agy.quota_retry_at.lock().unwrap() = Some(Instant::now());
+        assert!(router.ready_for_new_seats());
+        request.tier = AiTier::Advanced;
+        assert!(router.decide(&request).is_ok());
+        assert_eq!(fs::read_to_string(calls).unwrap(), "first\nrecovered\n");
+        fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn extracts_responses_api_text_and_usage() {

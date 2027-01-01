@@ -143,7 +143,7 @@ export function BuilderManaCurveDock({
             </span>
           )}
 
-          <span className={s.title}>Mana Curve</span>
+          <span className={s.title}>Mana curve</span>
 
           {isExpanded ? (
             <span className={s.legend}>
@@ -401,7 +401,7 @@ export function BuilderManaCurveDock({
 
                 <div className={s.pipsSection}>
                   <div className={s.pipsHeader}>
-                    <span>Color Pips</span>
+                    <span>Color pips</span>
                     <span>{formatPipCount(summary.totalPips)} total</span>
                   </div>
                   {summary.pips.length === 0 ? (

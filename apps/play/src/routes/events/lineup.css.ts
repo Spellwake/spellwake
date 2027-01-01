@@ -1201,30 +1201,6 @@ export const product = style({
   minHeight: 0,
   ...touch,
 });
-export const searchField = style({ margin: "18px 21px 10px" });
-export const results = style({
-  flex: 1,
-  minHeight: 0,
-  padding: "0 13px 13px",
-  overflowY: "auto",
-  scrollbarWidth: "thin",
-  scrollbarColor: chrome.scrollbar + " transparent",
-});
-globalStyle(results + " button", {
-  ...touch,
-  justifyContent: "start",
-  padding: "5px 13px 5px 5px",
-  width: "100%",
-  font: sub,
-});
-globalStyle(results + " button:hover", { background: chrome.hover });
-globalStyle(results + " small", {
-  marginLeft: "auto",
-  fontSize: type.xs,
-  color: ink.secondary,
-  whiteSpace: "nowrap",
-});
-
 export const allowance = style({
   position: "absolute",
   bottom: "74px",

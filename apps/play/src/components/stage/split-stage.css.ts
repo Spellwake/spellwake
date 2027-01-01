@@ -3,6 +3,7 @@ import {
   buttonSpotlight,
   controlTokens as t,
   dividerTokens,
+  splitStageTokens as stage,
 } from "@spellwake/ui/tokens";
 import { shellTokens } from "../shell/shell.css";
 import { stageEmpty } from "../stage-empty.css";
@@ -12,22 +13,14 @@ const compactPortrait =
   ':root[data-shell="compact"][data-orientation="portrait"] &';
 const phone = ':root[data-device="phone"] &';
 
-const glassSurface = t.glass.panel;
-const glassEdge = t.glass.border;
-const glassEdgeHover = "rgba(255, 255, 255, 0.24)";
-const ivory = "#efe9d8";
-const ivoryHover = "#f7f2e6";
-const ivoryInk = "#111113";
-const ivoryEdge = "rgba(239, 233, 216, 0.72)";
-const eyebrowInk = "#9a958a";
-const danger = "#e98a7a";
+const tint = (color: string, amount: number) =>
+  `color-mix(in srgb, ${color} ${amount}%, transparent)`;
 
-/** Canonical tapered hairline cuts re-exported from @spellwake/ui/tokens. */
+/** Canonical tapered hairline cut re-exported from @spellwake/ui/tokens. */
 export const HAIRLINE_CUT_X = dividerTokens.cutX;
-export const HAIRLINE_CUT_Y = dividerTokens.cutY;
 
 /**
- * Canonical Frosted Glass Split-Stage page frame shared across Collection
+ * Canonical Obsidian Split-Stage page frame shared across Collection
  * Cards, Collection Packs, Market Listings, Predictions, Supply, and Ranking.
  */
 export const page = style({
@@ -65,6 +58,7 @@ export const splitGridSolo = style({
   gap: "24px",
   alignItems: "stretch",
 });
+
 /** Cancel `page`'s flex gap + bottom padding on empty stages without overflowing scroll containers so empty states match ObjectShelfLayout (Decks / Cubes / Formats) with zero stray scrollbars. */
 globalStyle(`${page}:has(${stageEmpty})`, {
   paddingBottom: 0,
@@ -104,7 +98,7 @@ globalStyle(`${scroll}::-webkit-scrollbar`, {
 });
 globalStyle(`${scroll}::-webkit-scrollbar-thumb`, {
   background: "var(--scrollbar-thumb)",
-  borderRadius: "999px",
+  borderRadius: t.radius.pill,
 });
 globalStyle(`${scroll}::-webkit-scrollbar-track`, {
   background: "var(--scrollbar-track)",
@@ -130,25 +124,9 @@ export const grid = style({
   },
 });
 
-export const gridDense = style({
-  display: "grid",
-  gridTemplateColumns: "repeat(auto-fill, minmax(244px, 1fr))",
-  gap: "16px",
-  alignItems: "stretch",
-  listStyle: "none",
-  margin: 0,
-  padding: 0,
-  selectors: {
-    [phone]: {
-      gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-      gap: "12px",
-    },
-  },
-});
-
 /**
- * Canonical browse tile: smoked obsidian glass, subtle lift and warm outline
- * on hover, crisp ivory-brass outline and elevation when selected.
+ * Canonical browse tile: obsidian surface, subtle lift and warm outline
+ * on hover, crisp ivory outline and elevation when selected.
  */
 export const tile = style({
   appearance: "none",
@@ -157,22 +135,19 @@ export const tile = style({
   width: "100%",
   padding: "14px",
   gap: "12px",
-  borderRadius: "16px",
-  border: `1px solid ${glassEdge}`,
-  backgroundColor: glassSurface,
-  backdropFilter: t.glass.blurPanel,
-  WebkitBackdropFilter: t.glass.blurPanel,
-  boxShadow: "0 14px 36px rgba(0, 0, 0, 0.42)",
-  color: "#f2ede2",
+  borderRadius: t.radius.xl,
+  border: `1px solid ${stage.shellBorder}`,
+  backgroundColor: stage.controlsBg,
+  boxShadow: t.shadow.card,
+  color: t.ink.primary,
   textAlign: "left",
   cursor: "pointer",
   fontFamily: t.font.face,
   selectors: {
     '&[aria-pressed="true"]': {
-      borderColor: ivoryEdge,
-      backgroundColor: "rgba(24, 24, 30, 0.86)",
-      boxShadow:
-        "0 18px 42px rgba(0, 0, 0, 0.54), inset 0 0 0 1px rgba(239, 233, 216, 0.16)",
+      borderColor: tint(t.ink.ivory, 72),
+      backgroundColor: stage.shellBg,
+      boxShadow: t.shadow.panel,
     },
     "&:focus-visible": {
       outline: `2px solid ${t.color.focus}`,
@@ -183,8 +158,8 @@ export const tile = style({
     "(hover: hover)": {
       selectors: {
         '&:hover:not([aria-pressed="true"])': {
-          borderColor: glassEdgeHover,
-          backgroundColor: "rgba(18, 19, 26, 0.84)",
+          borderColor: tint(t.ink.primary, 24),
+          backgroundColor: stage.shellBg,
         },
       },
     },
@@ -203,9 +178,9 @@ export const tileArtBox = style({
   width: "100%",
   aspectRatio: "4 / 4.35",
   padding: "10px",
-  borderRadius: "12px",
-  backgroundColor: "rgba(7, 8, 12, 0.62)",
-  border: "1px solid rgba(255, 255, 255, 0.06)",
+  borderRadius: t.radius.md,
+  backgroundColor: stage.showcaseFallbackBg,
+  border: `1px solid ${t.glass.divider}`,
   overflow: "hidden",
 });
 
@@ -258,10 +233,10 @@ export const tileBody = style({
 });
 
 export const tileTitle = style({
-  fontSize: "18px",
+  fontSize: t.type.md,
   fontWeight: 500,
   lineHeight: 1.25,
-  color: "#f2ede2",
+  color: t.ink.primary,
   whiteSpace: "nowrap",
   overflow: "hidden",
   textOverflow: "ellipsis",
@@ -272,13 +247,13 @@ export const tileMeta = style({
   alignItems: "center",
   gap: "6px",
   fontSize: t.type.sm,
-  color: eyebrowInk,
+  color: t.ink.muted,
   whiteSpace: "nowrap",
   overflow: "hidden",
   textOverflow: "ellipsis",
 });
 
-/** Right-side frosted hero inspection pane with atmospheric SplitStageBackdrop. */
+/** Right-side obsidian hero inspection pane with atmospheric SplitStageBackdrop. */
 export const inspectorCard = style({
   position: "relative",
   isolation: "isolate",
@@ -288,14 +263,10 @@ export const inspectorCard = style({
   minHeight: 0,
   display: "flex",
   flexDirection: "column",
-  borderRadius: "18px",
-  border: `1px solid ${glassEdge}`,
-  backgroundColor: t.glass.panel,
-  backgroundImage:
-    "radial-gradient(120% 85% at 50% 34%, rgba(255, 255, 255, 0.045) 0%, transparent 68%)",
-  backdropFilter: t.glass.blurPanel,
-  WebkitBackdropFilter: t.glass.blurPanel,
-  boxShadow: "0 22px 58px rgba(0, 0, 0, 0.54)",
+  borderRadius: stage.shellRadius,
+  border: `1px solid ${stage.shellBorder}`,
+  backgroundColor: stage.shellBg,
+  boxShadow: stage.shellShadow,
   overflow: "hidden",
   selectors: {
     [compact]: { display: "none" },
@@ -372,19 +343,17 @@ export const inspectorEyebrow = style({
   gap: "6px",
   fontFamily: t.font.face,
   fontSize: t.type.xs,
-  fontWeight: 600,
-  letterSpacing: "0.12em",
-  textTransform: "uppercase",
-  color: eyebrowInk,
+  fontWeight: 500,
+  color: t.ink.muted,
 });
 
 export const inspectorTitle = style({
   margin: 0,
   fontFamily: shellTokens.serif,
-  fontSize: "28px",
+  fontSize: t.type.xl,
   fontWeight: 500,
   lineHeight: 1.18,
-  color: "#f6f2e8",
+  color: t.ink.primary,
 });
 
 export const primaryPillAction = style([
@@ -399,16 +368,16 @@ export const primaryPillAction = style([
     width: "100%",
     minBlockSize: "52px",
     padding: "0 20px",
-    borderRadius: "999px",
-    border: `1px solid ${ivory}`,
-    backgroundColor: ivory,
-    color: ivoryInk,
+    borderRadius: t.radius.pill,
+    border: `1px solid ${t.ink.ivory}`,
+    backgroundColor: t.ink.ivory,
+    color: t.ink.inverse,
     fontFamily: t.font.face,
-    fontSize: "18px",
+    fontSize: t.type.md,
     fontWeight: 600,
     lineHeight: 1,
     cursor: "pointer",
-    boxShadow: "0 10px 26px rgba(0, 0, 0, 0.38)",
+    boxShadow: t.shadow.card,
     selectors: {
       "&:focus-visible": {
         outline: `2px solid ${t.color.focus}`,
@@ -416,22 +385,22 @@ export const primaryPillAction = style([
       },
       "&:disabled": { opacity: 0.45, cursor: "default" },
       '&[data-tone="danger"]': {
-        backgroundColor: "rgba(183, 88, 74, 0.18)",
-        borderColor: "rgba(233, 138, 122, 0.55)",
-        color: danger,
+        backgroundColor: t.status.dangerFill,
+        borderColor: t.status.dangerBorder,
+        color: t.status.dangerInk,
       },
     },
     "@media": {
       "(hover: hover)": {
         selectors: {
           '&:hover:not(:disabled):not([data-tone="danger"])': {
-            backgroundColor: ivoryHover,
-            borderColor: ivoryHover,
+            backgroundColor: t.ink.ivoryHover,
+            borderColor: t.ink.ivoryHover,
             boxShadow: t.shadow.panel,
           },
           '&:hover:not(:disabled)[data-tone="danger"]': {
-            backgroundColor: "rgba(183, 88, 74, 0.28)",
-            borderColor: danger,
+            backgroundColor: tint(t.status.dangerInk, 24),
+            borderColor: t.status.dangerInk,
           },
         },
       },

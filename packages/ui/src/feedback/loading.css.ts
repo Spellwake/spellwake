@@ -50,7 +50,7 @@ export const shape = style({
       border: "1.5px solid rgba(215, 183, 124, 0.55)",
       background:
         "linear-gradient(135deg, rgba(22, 28, 40, 0.65), rgba(12, 16, 24, 0.72))",
-      boxShadow: "0 4px 12px rgba(0, 0, 0, 0.4)",
+      boxShadow: t.shadow.card,
     },
     '&[data-shape="emblem"]': {
       borderRadius: 0,

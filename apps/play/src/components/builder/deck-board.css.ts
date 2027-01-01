@@ -5,7 +5,6 @@ import {
 } from "@spellwake/ui/tokens";
 import { touch, TOUCH_TARGET } from "../shell/glass.css";
 import * as s from "../../routes/builder/builder.css";
-import * as curve from "./mana-curve.css";
 
 const focus = { outline: `2px solid ${t.color.focus}`, outlineOffset: "-2px" };
 export const dragLabel = style({
@@ -332,18 +331,6 @@ export const hoverInfo = style({
   letterSpacing: "-0.01em",
   color: t.ink.primary,
   overflowWrap: "anywhere",
-});
-/* The mana curve sits at the foot of the list, in the same plain voice. */
-globalStyle(
-  `${curve.dock} ${curve.kpiLabel}, ${curve.dock} ${curve.pipsHeader}`,
-  { color: t.ink.muted, letterSpacing: "normal", textTransform: "none" },
-);
-// Room for descenders inside its clipped line.
-globalStyle(`${curve.dock} ${curve.summaryStats}`, { paddingBlock: "4px" });
-globalStyle(`${curve.dock} ${curve.title}`, {
-  color: t.ink.primary,
-  fontSize: t.type.md,
-  letterSpacing: "-0.005em",
 });
 export const searchTools = style({
   display: "flex",

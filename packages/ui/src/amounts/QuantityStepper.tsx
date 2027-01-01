@@ -84,8 +84,8 @@ export function QuantityStepper({
       showMax={showMax && max !== undefined}
       canMax={canMax}
       {...(max !== undefined ? { onMax: () => onChange(max) } : {})}
-      {...(decreaseLabel ? { decreaseLabel } : {})}
-      {...(increaseLabel ? { increaseLabel } : {})}
+      decreaseLabel={decreaseLabel ?? `Decrease ${noun}`}
+      increaseLabel={increaseLabel ?? `Increase ${noun}`}
       onDecrease={() => stepBy(-step)}
       onIncrease={() => stepBy(step)}
     />

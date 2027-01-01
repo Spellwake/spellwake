@@ -344,14 +344,6 @@ export const rollFocus = style({
   gap: "14px",
 });
 
-export const rollWait = style({
-  display: "inline-flex",
-  alignItems: "center",
-  gap: t.space.sm,
-  color: t.ink.secondary,
-  font: `500 ${t.type.sm}/1.3 ${t.font.face}`,
-});
-
 export const rollActions = style({
   display: "grid",
   gridTemplateColumns: "repeat(2, minmax(0, 1fr))",

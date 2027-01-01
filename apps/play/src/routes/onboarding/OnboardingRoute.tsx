@@ -227,7 +227,6 @@ export function OnboardingRoute(): ReactElement | null {
     },
     referral: {
       title: "How did you hear about Spellwake?",
-      subtitle: "Optional, and it helps us find more players.",
     },
   };
 

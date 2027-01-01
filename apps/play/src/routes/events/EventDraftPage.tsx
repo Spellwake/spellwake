@@ -235,7 +235,14 @@ export function EventDraftPage(): ReactElement {
 
   const [packNumber, setPackNumber] = useState<number | null>(null);
   const [pickNumber, setPickNumber] = useState<number | null>(null);
-  const [pickMode] = useState<DraftPickMode>("one_pick");
+  const totalPacks = phantom?.packCount ?? 3;
+  const pickMode: DraftPickMode = phantom
+    ? phantom.burnRequired
+      ? "pick_and_burn"
+      : phantom.picksRequired >= 2
+        ? "two_pick"
+        : "one_pick"
+    : "one_pick";
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
   const [packVersion, setPackVersion] = useState(0);
 
@@ -511,7 +518,7 @@ export function EventDraftPage(): ReactElement {
       }
 
       if (remaining.length === 0) {
-        if (packNumber !== null && packNumber < 3) {
+        if (packNumber !== null && packNumber < totalPacks) {
           setPackNumber((p) => (p !== null ? p + 1 : null));
           setPickNumber(1);
           setPackCards([]);
@@ -959,7 +966,7 @@ export function EventDraftPage(): ReactElement {
             {packNumber !== null && pickNumber !== null && packCards.length > 0 && (
               <>
                 <h2 className={surfaces.packTitle}>
-                  Pack {packNumber} of 3 · Pick {pickNumber}
+                  Pack {packNumber} of {totalPacks} · Pick {pickNumber}
                 </h2>
                 <span className={surfaces.passing}>
                   {passingLeft ? (

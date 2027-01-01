@@ -33,6 +33,7 @@ import { dirname } from "node:path";
 import { deflateSync } from "node:zlib";
 import type { PlayerObject, PlayerSnapshot } from "@spellwake/application-contracts";
 import type { CardDiagnosticsSnapshot } from "@spellwake/game-scene";
+import { sampleMidLift, type LiftTarget } from "../src/match/card-continuity-sampler.ts";
 import { previewSnapshot } from "../src/match/preview-table.ts";
 import {
   evaluateContinuityReport,
@@ -1231,6 +1232,11 @@ await withPlayE2eRuntime(
           );
         }
         const softwareRenderer = isSoftwareRenderer(glInfo.renderer);
+        // Scene physics advances at most 50 ms per frame. Software WebGL can
+        // take much longer to draw each frame, especially during pile travel.
+        // Keep the measured frame budgets independent of these wait deadlines.
+        const settleTimeout = (hardwareMs: number) =>
+          softwareRenderer ? 45_000 : hardwareMs;
 
         // ── Scenario 1: Hand hover sweep (7 cards) ──────────────────────────
         const handHoverSweep = await (async () => {
@@ -1480,6 +1486,32 @@ await withPlayE2eRuntime(
           ): number =>
             vel ? Number(Math.hypot(vel.x, vel.y, vel.z).toFixed(4)) : 0;
 
+          // Arm the frame observer before sending input. Waiting for Playwright
+          // to finish the input and then reading diagnostics can skip the first
+          // return frame, especially with 50 ms simulation steps on SwiftShader.
+          const interruptLift = async (
+            target: LiftTarget,
+            interrupt: () => Promise<void>,
+          ) => {
+            const sample = await page.waitForFunction(sampleMidLift, target, {
+              timeout: 10_000,
+              polling: "raf",
+            });
+            await interrupt();
+            await page.waitForFunction((s) => s?.firstReverse !== undefined, sample, {
+              timeout: 10_000,
+            });
+            const result = await sample.jsonValue();
+            await sample.dispose();
+            assertCondition(result?.firstReverse, `Missing reversing actor for ${target.handle}`);
+            assertCondition(
+              result.mid.actorInstanceId === result.firstReverse.actorInstanceId &&
+                result.mid.materialInstanceId === result.firstReverse.materialInstanceId,
+              `Actor or material changed during reversal for ${target.handle}`,
+            );
+            return { mid: result.mid, firstReverse: result.firstReverse };
+          };
+
           // 2A. Hand hover mid-lift reversal
           await page.mouse.move(40, 120);
           await waitFrames(6);
@@ -1504,47 +1536,13 @@ await withPlayE2eRuntime(
             handBox.x + handBox.width / 2,
             Math.min(CI_VIEWPORT.height - 10, handBox.y + handBox.height - 10),
           );
-          // Capture live mid-air pose & non-zero spring velocity before settle.
-          const handMidHandle = await page.waitForFunction(
-            ({ handle, restY }: { handle: string; restY: number }) => {
-              const diag = (
-                window as unknown as {
-                  __SPELLWAKE_CARD_DIAGNOSTICS__?: {
-                    getSnapshot: () => CardDiagnosticsSnapshot;
-                  };
-                }
-              ).__SPELLWAKE_CARD_DIAGNOSTICS__?.getSnapshot();
-              const a = diag?.scene?.actorsByKey[handle];
-              if (!a || !a.raised) return null;
-              const spd = a.velocity
-                ? Math.hypot(a.velocity.x, a.velocity.y, a.velocity.z)
-                : 0;
-              if (a.position.y > restY + 0.004 && spd > 0.005) {
-                return {
-                  actorInstanceId: a.actorInstanceId,
-                  y: a.position.y,
-                  speed: Number(spd.toFixed(4)),
-                };
-              }
-              return null;
-            },
-            { handle: MID_LIFT_HAND_HANDLE, restY: restingY },
-            { timeout: 10_000, polling: "raf" },
+          const { mid: handMid, firstReverse: handFirstRev } = await interruptLift(
+            { kind: "hand", handle: MID_LIFT_HAND_HANDLE, restY: restingY },
+            () => page.mouse.move(40, 120),
           );
-          const handMid = (await handMidHandle.jsonValue()) as {
-            actorInstanceId: number;
-            y: number;
-            speed: number;
-          };
-
-          // Interrupt immediately mid-lift!
-          await page.mouse.move(40, 120);
-          await waitFrames(1);
-          const firstReverseDiag = await readDiagnostics(page);
-          const handFirstRev =
-            firstReverseDiag.scene!.actorsByKey[MID_LIFT_HAND_HANDLE] ?? null;
-          const firstReverseY = handFirstRev?.position.y ?? restingY;
-          const handFirstReverseSpeed = speedOf(handFirstRev?.velocity);
+          const handMidSpeed = speedOf(handMid.velocity);
+          const firstReverseY = handFirstRev.position.y;
+          const handFirstReverseSpeed = speedOf(handFirstRev.velocity);
 
           // Wait for smooth return to resting Y.
           await page.waitForFunction(
@@ -1562,15 +1560,15 @@ await withPlayE2eRuntime(
               );
             },
             { handle: MID_LIFT_HAND_HANDLE, restY: restingY },
-            { timeout: 10_000 },
+            { timeout: settleTimeout(10_000) },
           );
           const handAfterDiag = await readDiagnostics(page);
           const handAfter =
             handAfterDiag.scene!.actorsByKey[MID_LIFT_HAND_HANDLE] ?? null;
           const settledY = handAfter?.position.y ?? restingY;
           const handReversedSmoothly =
-            handMid.y > restingY + 0.004 &&
-            handMid.speed > 0 &&
+            handMid.position.y > restingY + 0.004 &&
+            handMidSpeed > 0 &&
             firstReverseY > restingY + 0.002 &&
             handFirstReverseSpeed > 0 &&
             Math.abs(settledY - restingY) < 0.02;
@@ -1586,53 +1584,14 @@ await withPlayE2eRuntime(
             `Expected hand actor for ${CAST_SOURCE_HANDLE}`,
           );
           await inspectHandCard();
-          const inspectMidHandle = await page.waitForFunction(
-            (handle: string) => {
-              const diag = (
-                window as unknown as {
-                  __SPELLWAKE_CARD_DIAGNOSTICS__?: {
-                    getSnapshot: () => CardDiagnosticsSnapshot;
-                  };
-                }
-              ).__SPELLWAKE_CARD_DIAGNOSTICS__?.getSnapshot();
-              const a = diag?.scene?.actorsByKey[handle];
-              if (!a || !a.inspected || a.currentSpace !== "foreground") {
-                return null;
-              }
-              const spd = a.velocity
-                ? Math.hypot(a.velocity.x, a.velocity.y, a.velocity.z)
-                : 0;
-              if (spd > 0.01) {
-                return {
-                  actorInstanceId: a.actorInstanceId,
-                  scale: a.scale,
-                  visible: a.visible,
-                  speed: Number(spd.toFixed(4)),
-                };
-              }
-              return null;
-            },
-            CAST_SOURCE_HANDLE,
-            { timeout: 10_000, polling: "raf" },
+          const { mid: inspectMid, firstReverse: inspectRev } = await interruptLift(
+            { kind: "inspect", handle: CAST_SOURCE_HANDLE },
+            () => page.keyboard.press("Escape"),
           );
-          const inspectMid = (await inspectMidHandle.jsonValue()) as {
-            actorInstanceId: number;
-            scale: number;
-            visible: boolean;
-            speed: number;
-          };
-
-          // Interrupt inspection mid-lift via Escape!
-          await page.keyboard.press("Escape");
-          await waitFrames(1);
-          const inspectRevDiag = await readDiagnostics(page);
-          const inspectRev =
-            inspectRevDiag.scene!.actorsByKey[CAST_SOURCE_HANDLE] ?? null;
-          const firstReverseScale = inspectRev?.scale ?? 0;
-          const inspectFirstReverseSpeed = speedOf(inspectRev?.velocity);
-          const inspectReturningOnFirstReverse = Boolean(
-            inspectRev?.inspectReturning,
-          );
+          const inspectMidSpeed = speedOf(inspectMid.velocity);
+          const firstReverseScale = inspectRev.scale;
+          const inspectFirstReverseSpeed = speedOf(inspectRev.velocity);
+          const inspectReturningOnFirstReverse = Boolean(inspectRev.inspectReturning);
 
           await page.waitForFunction(
             (handle: string) => {
@@ -1653,18 +1612,18 @@ await withPlayE2eRuntime(
               );
             },
             CAST_SOURCE_HANDLE,
-            { timeout: 10_000 },
+            { timeout: settleTimeout(10_000) },
           );
           const inspectAfterDiag = await readDiagnostics(page);
           const inspectAfter =
             inspectAfterDiag.scene!.actorsByKey[CAST_SOURCE_HANDLE] ?? null;
           const inspectVisibleThroughout = Boolean(
             inspectMid.visible &&
-              (inspectRev?.visible ?? false) &&
+              inspectRev.visible &&
               (inspectAfter?.visible ?? false),
           );
           const inspectReversedSmoothly =
-            inspectMid.speed > 0 &&
+            inspectMidSpeed > 0 &&
             inspectReturningOnFirstReverse &&
             inspectFirstReverseSpeed > 0 &&
             firstReverseScale > (inspectAfter?.scale ?? 0) + 0.01;
@@ -1678,11 +1637,11 @@ await withPlayE2eRuntime(
               materialInstanceIdBefore: handBefore.materialInstanceId,
               materialInstanceIdAfter: handAfter?.materialInstanceId ?? null,
               restingY,
-              midAirY: handMid.y,
+              midAirY: handMid.position.y,
               firstReverseY,
               firstReverseSpeed: handFirstReverseSpeed,
               settledY,
-              midAirSpeed: handMid.speed,
+              midAirSpeed: handMidSpeed,
               reversedFromLivePoseWithoutSnap: handReversedSmoothly,
               fullSceneRebuildsDelta:
                 handAfterDiag.scene!.fullSceneRebuilds -
@@ -1706,7 +1665,7 @@ await withPlayE2eRuntime(
               firstReverseSpeed: inspectFirstReverseSpeed,
               inspectReturningOnFirstReverse,
               settledScale: inspectAfter?.scale ?? 0,
-              midAirSpeed: inspectMid.speed,
+              midAirSpeed: inspectMidSpeed,
               visibleThroughout: inspectVisibleThroughout,
               reversedFromLivePoseWithoutSnap: inspectReversedSmoothly,
               actorsCreatedDelta:
@@ -2259,11 +2218,6 @@ await withPlayE2eRuntime(
         })();
 
         // ── Scenario 4: Graveyard open -> inspect -> dismiss ────────────────
-        // Scene physics advances at most 50 ms per frame. Software WebGL can
-        // take much longer to draw each frame, especially during pile travel.
-        // Keep the measured frame budgets independent of these wait deadlines.
-        const settleTimeout = (hardwareMs: number) =>
-          softwareRenderer ? 45_000 : hardwareMs;
         const graveyardButton = `button[data-board-card="${VIEWER_SEAT}"][data-pile="graveyard"]`;
         const graveyardBrowseInspect = await (async () => {
           await page.locator(graveyardButton).first().waitFor({ state: "visible", timeout: 15_000 });
