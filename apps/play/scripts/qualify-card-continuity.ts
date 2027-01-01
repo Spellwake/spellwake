@@ -25,6 +25,7 @@
  * Usage:
  *   bun run play:qualify-card-continuity -- --baseline
  *   bun run play:qualify-card-continuity -- --strict --phase=3
+ *   bun run play:qualify-card-continuity -- --strict --swiftshader --soak-cycles=2
  */
 import type { BrowserContext, Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -35,6 +36,7 @@ import type { CardDiagnosticsSnapshot } from "@spellwake/game-scene";
 import { previewSnapshot } from "../src/match/preview-table.ts";
 import {
   evaluateContinuityReport,
+  isSoftwareRenderer,
   parseContinuityCliArgs,
   summarizeDistributionMs,
   type CardContinuityReport,
@@ -1079,7 +1081,7 @@ const matchUrl = (origin: string) =>
 
 await withPlayE2eRuntime(
   "card-continuity",
-  { authPort: 59961, apiPort: 59962 },
+  { authPort: 59961, apiPort: 59962, swiftShader: cliOptions.swiftShader },
   async (runtime) => {
     const wireMatchRoutes = async (context: BrowserContext): Promise<void> => {
       await context.addInitScript(WEBGL_INSTRUMENTATION_SCRIPT);
@@ -1220,12 +1222,15 @@ await withPlayE2eRuntime(
           return {
             renderer,
             webgl2ContextsBaseline: gl?.webgl2Contexts ?? 0,
-            isSoftwareRenderer:
-              /swiftshader|llvmpipe|softpipe|software|basic render/i.test(
-                renderer ?? "",
-              ),
           };
         });
+        if (cliOptions.swiftShader) {
+          assertCondition(
+            /swiftshader/i.test(glInfo.renderer ?? ""),
+            `Requested SwiftShader, got ${glInfo.renderer ?? "unknown renderer"}`,
+          );
+        }
+        const softwareRenderer = isSoftwareRenderer(glInfo.renderer);
 
         // ── Scenario 1: Hand hover sweep (7 cards) ──────────────────────────
         const handHoverSweep = await (async () => {
@@ -2258,7 +2263,7 @@ await withPlayE2eRuntime(
         // take much longer to draw each frame, especially during pile travel.
         // Keep the measured frame budgets independent of these wait deadlines.
         const settleTimeout = (hardwareMs: number) =>
-          glInfo.isSoftwareRenderer ? 45_000 : hardwareMs;
+          softwareRenderer ? 45_000 : hardwareMs;
         const graveyardButton = `button[data-board-card="${VIEWER_SEAT}"][data-pile="graveyard"]`;
         const graveyardBrowseInspect = await (async () => {
           await page.locator(graveyardButton).first().waitFor({ state: "visible", timeout: 15_000 });
@@ -4524,7 +4529,7 @@ await withPlayE2eRuntime(
         report = {
           viewport: { ...CI_VIEWPORT },
           renderer: glInfo.renderer,
-          isSoftwareRenderer: glInfo.isSoftwareRenderer,
+          isSoftwareRenderer: softwareRenderer,
           webgl2ContextsDelta: matchContextsDelta + replayContextsDelta,
           webgl2ContextLost:
             glAfterMatch.contextLost || glAfterReplay.contextLost,
