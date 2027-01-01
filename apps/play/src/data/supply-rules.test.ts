@@ -8,6 +8,7 @@ import {
   findCrucibleAutoDropForDate,
   isCollectibleSupplySet,
   isUpcomingBallotSeason,
+  isVotingWindow,
   matchTiles,
   quantityProblem,
   shortDate,
@@ -128,6 +129,27 @@ describe("buying packs", () => {
 });
 
 describe("the vote's dates", () => {
+  test("the January rollover skips unopened seasons and keeps results until the drop", () => {
+    const january = "2027-01-01T00:00:00Z";
+    const april = "2027-04-01T00:00:00Z";
+    const july = "2027-07-01T00:00:00Z";
+    const opens = Date.parse("2027-01-08T00:00:00Z");
+    const closes = Date.parse("2027-03-25T00:00:00Z");
+    const seasons = [january, april, july];
+    for (const now of [Date.parse(january), opens - 1]) {
+      expect(seasons.filter((s) => isUpcomingBallotSeason(s, now))).toEqual([]);
+      expect(seasons.filter((s) => isVotingWindow(s, now))).toEqual([]);
+    }
+    for (const now of [opens, closes - 1]) {
+      expect(seasons.filter((s) => isUpcomingBallotSeason(s, now))).toEqual([april]);
+      expect(seasons.filter((s) => isVotingWindow(s, now))).toEqual([april]);
+    }
+    expect(isVotingWindow(april, closes)).toBe(false);
+    expect(isUpcomingBallotSeason(april, closes)).toBe(true);
+    expect(isUpcomingBallotSeason(april, Date.parse(april))).toBe(false);
+    expect(isVotingWindow(january, Date.parse("2026-10-08T00:00:00Z"))).toBe(true);
+  });
+
   test("a vote closes 168 hours before the next UTC quarter", () => {
     const { closes, nextDrop } = ballotDates(new Date("2026-11-22T12:00:00Z"));
     expect(shortDate(nextDrop)).toBe("Jan 1");
