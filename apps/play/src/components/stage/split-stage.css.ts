@@ -65,14 +65,15 @@ export const splitGridSolo = style({
   gap: "24px",
   alignItems: "stretch",
 });
-/** Cancel `page`'s flex gap + bottom padding so empty states align at the exact same height as ObjectShelfLayout (Decks / Cubes / Formats). */
-globalStyle(`${splitGridSolo} > ${stageEmpty}`, {
-  marginTop: "-20px",
-  marginBottom: "-28px",
+/** Cancel `page`'s flex gap + bottom padding on empty stages without overflowing scroll containers so empty states match ObjectShelfLayout (Decks / Cubes / Formats) with zero stray scrollbars. */
+globalStyle(`${page}:has(${stageEmpty})`, {
+  paddingBottom: 0,
 });
-globalStyle(`:root[data-device="phone"] ${splitGridSolo} > ${stageEmpty}`, {
+globalStyle(`${splitGridSolo}:has(${stageEmpty})`, {
+  marginTop: "-20px",
+});
+globalStyle(`:root[data-device="phone"] ${splitGridSolo}:has(${stageEmpty})`, {
   marginTop: "-14px",
-  marginBottom: "-24px",
 });
 
 export const scroll = style({
@@ -107,6 +108,10 @@ globalStyle(`${scroll}::-webkit-scrollbar-thumb`, {
 });
 globalStyle(`${scroll}::-webkit-scrollbar-track`, {
   background: "var(--scrollbar-track)",
+});
+globalStyle(`${scroll}:has(> ${stageEmpty})`, {
+  padding: 0,
+  overflowY: "hidden",
 });
 
 export const grid = style({

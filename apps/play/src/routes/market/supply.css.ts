@@ -53,16 +53,8 @@ export const galleryScroll = style({
   },
 });
 globalStyle(`${galleryScroll}:has(> ${stageEmpty})`, {
-  paddingTop: 0,
-  paddingBottom: 0,
-});
-globalStyle(`${galleryScroll} > ${stageEmpty}`, {
-  marginTop: "-20px",
-  marginBottom: 0,
-});
-globalStyle(`:root[data-device="phone"] ${galleryScroll} > ${stageEmpty}`, {
-  marginTop: "-14px",
-  marginBottom: 0,
+  padding: 0,
+  overflowY: "hidden",
 });
 
 export const banner = style({

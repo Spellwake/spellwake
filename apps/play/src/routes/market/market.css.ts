@@ -277,14 +277,15 @@ export const splitGridSolo = style({
   gap: "24px",
   alignItems: "stretch",
 });
-/** Cancel `ledgerPage`'s flex gap + bottom padding and `productScroll`'s padding so Market & Season empty states match Decks/Cubes/Packs/Custom Cards to the pixel. */
-globalStyle(`${splitGridSolo} ${stageEmpty}`, {
-  marginTop: "-20px",
-  marginBottom: "-28px",
+/** Cancel `ledgerPage`'s flex gap + bottom padding and `productScroll`'s padding on empty stages with zero negative child margins so no stray scrollbar ever appears. */
+globalStyle(`${ledgerPage}:has(${stageEmpty})`, {
+  paddingBottom: 0,
 });
-globalStyle(`:root[data-device="phone"] ${splitGridSolo} ${stageEmpty}`, {
+globalStyle(`${splitGridSolo}:has(${stageEmpty})`, {
+  marginTop: "-20px",
+});
+globalStyle(`:root[data-device="phone"] ${splitGridSolo}:has(${stageEmpty})`, {
   marginTop: "-14px",
-  marginBottom: "-24px",
 });
 
 export const productScroll = style({
@@ -309,8 +310,8 @@ export const productScroll = style({
   },
 });
 globalStyle(`${productScroll}:has(> ${stageEmpty})`, {
-  paddingTop: 0,
-  paddingBottom: 0,
+  padding: 0,
+  overflowY: "hidden",
 });
 globalStyle(`${productScroll}::-webkit-scrollbar`, {
   width: "8px",
