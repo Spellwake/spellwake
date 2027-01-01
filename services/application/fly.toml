@@ -20,7 +20,7 @@ kill_timeout = "60s"
     path = "/health"
     interval = "30s"
     timeout = "5s"
-    grace_period = "60s"
+    grace_period = "180s"
 
 [[files]]
   guest_path = "/opt/spellwake/runtime/pilot-manifest.json"
