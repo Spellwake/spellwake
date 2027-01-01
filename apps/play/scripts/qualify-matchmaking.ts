@@ -4,13 +4,8 @@
  * Uses the shared loopback Playwright harness (`playwright-harness.ts`) with
  * in-memory stand-in Auth and Application API room/invitation endpoints.
  *
- * Covers 6 scenarios across desktop (1440x900) and mobile (390x844):
- * 1. Create a table from Decks, verify auto-selection, start the countdown and cancel.
- * 2. Copy invite link issues one invitation with token strictly in the URL fragment (#invite=).
- * 3. Invalid invitation token shows "Lobby unavailable" without seating the viewer.
- * 4. Valid invitation token seats the viewer (2/2), loads host Mira, and clears #invite from URL.
- * 5. Unknown/missing room renders "Lobby unavailable" cleanly.
- * 6. Mobile (390x844) lobby layout renders without horizontal overflow.
+ * Covers leaving a running draft before admission on desktop and mobile,
+ * plus creating a table from Decks, retrying a rejected start and canceling.
  *
  * Usage: node apps/play/scripts/qualify-matchmaking.ts
  */
@@ -102,6 +97,7 @@ await withPlayE2eRuntime(
       options: {
         viewport?: { width: number; height: number };
         grantClipboard?: boolean;
+        runningDraft?: "host" | "guest" | "swiss";
       },
       fn: (harness: {
         page: Awaited<ReturnType<typeof runtime.browser.newPage>>;
@@ -148,7 +144,8 @@ await withPlayE2eRuntime(
       // links below still exercise the room API.
       const eventId = makeUuid(760);
       const eventPath = `/v1/events/${eventId}`;
-      let deckRevisionId: string | null = null;
+      const draft = options.runningDraft;
+      let deckRevisionId: string | null = draft ? GOBLINS_REV : null;
       let countdownEndsAt: string | null = null;
       const answer = (
         method: string,
@@ -229,12 +226,12 @@ await withPlayE2eRuntime(
             event: {
               id: eventId,
               title: "Goblins table",
-              state: "lobby",
-              host_account_id: ACCOUNT,
+              state: draft ? "running" : "lobby",
+              host_account_id: draft === "guest" ? MIRA : ACCOUNT,
               origin: "player",
-              play_mode: "collection",
-              card_source: "constructed",
-              tournament_structure: "single_match",
+              play_mode: draft ? "open" : "collection",
+              card_source: draft ? "cube_draft" : "constructed",
+              tournament_structure: draft === "swiss" ? "swiss" : "single_match",
               format_id: STANDARD.id,
               table_profile_revision_id: PROFILE,
               target_seats: 2,
@@ -245,7 +242,8 @@ await withPlayE2eRuntime(
               {
                 id: makeUuid(761),
                 seat_index: 0,
-                account_id: ACCOUNT,
+                pod_index: draft ? 0 : null,
+                account_id: draft === "guest" ? null : ACCOUNT,
                 username: "Host",
                 is_self: true,
                 deck_revision_id: deckRevisionId,
@@ -279,6 +277,9 @@ await withPlayE2eRuntime(
         }
         if (method === "GET" && path === "/v1/me/active-session") {
           return apiSuccess({ activeMatch: null, activeSyncEvent: null });
+        }
+        if (method === "POST" && path === `${eventPath}/drop`) {
+          return apiSuccess({ eventId, dropped: true });
         }
         if (method === "POST" && path === `${eventPath}/cancel`) {
           return apiSuccess({ eventId });
@@ -486,6 +487,41 @@ await withPlayE2eRuntime(
       );
     };
 
+    await runtime.runCheck("A running Swiss draft opens the tournament hub", async () => {
+      await withLobbyScenario({ runningDraft: "swiss" }, async ({ page }) => {
+        const path = `/events/${makeUuid(760)}`;
+        await page.goto(`${runtime.origin}${path}`);
+        await page.waitForURL(`**${path}/hub`);
+      });
+    });
+
+    for (const role of ["host", "guest"] as const) {
+      await runtime.runCheck(`Running cube draft lets the ${role} drop before admission`, async () => {
+        await withLobbyScenario({
+          runningDraft: role,
+          viewport: role === "guest" ? { width: 390, height: 844 } : { width: 1440, height: 900 },
+        }, async ({ page, sent }) => {
+          const eventId = makeUuid(760);
+          const path = `/v1/events/${eventId}`;
+          await page.goto(`${runtime.origin}/events/${eventId}`);
+          const drop = page.getByRole("button", { name: /^Drop( from event)?$/ });
+          await drop.waitFor();
+          assertCondition(await page.getByText(/Draft starting|Preparing pack 1/).count() === 0,
+            "Completed drafts must not return to pack preparation");
+          await page.getByText("Preparing table", { exact: true }).first().waitFor();
+          if (role === "host") {
+            await page.getByRole("button", { name: "Resume start" }).click();
+            await page.getByRole("button", { name: "Drop from event" }).waitFor();
+          }
+          await drop.click();
+          await page.getByRole("dialog").getByRole("button", { name: "Drop from event" }).click();
+          await page.waitForURL(/\/open-play\/tables$/);
+          assertCondition(sent(`${path}/drop`).length === 1 && !sent(`${path}/cancel`).length &&
+            !sent(`${path}/leave`).length, "A running seat must use Drop exactly once");
+        });
+      });
+    }
+
     await runtime.runCheck(
       "Create table selects the deck, Ready starts the countdown, and Cancel closes the event",
       async () => {
@@ -504,8 +540,10 @@ await withPlayE2eRuntime(
           await page.waitForURL(`**/events/${makeUuid(760)}`);
           await page.getByText("Mira", { exact: true }).first().waitFor();
           await page.getByRole("button", { name: "Ready", exact: true }).click();
-          const issue = page.getByRole("alert").filter({ hasText: /selected deck/i });
+          const issue = page.getByText(/selected deck couldn.t be admitted/i);
           await issue.waitFor({ timeout: 8000 });
+          // A toast remains visible after the failed vote has been released.
+          await issue.waitFor({ state: "hidden", timeout: 10000 });
           await page
             .getByRole("button", { name: "Ready", exact: true })
             .click();
@@ -513,7 +551,6 @@ await withPlayE2eRuntime(
             .getByText(/^Starting in \d+/)
             .first()
             .waitFor();
-          await issue.waitFor({ state: "hidden", timeout: 5000 });
           await issue.waitFor({ timeout: 8000 });
           assertCondition(sent(`${path}/start`).length === 2,
             "Each fresh countdown should start once after a rejected launch");

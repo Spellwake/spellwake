@@ -5,6 +5,7 @@ import {
   hasIncomingMessage,
   seatPages,
   seatReady,
+  startingDraft,
   teamIssue,
 } from "./table-lineup";
 import {
@@ -40,6 +41,16 @@ const eventId = "22222222-2222-4222-8222-222222222222";
 const participantId = "33333333-3333-4333-8333-333333333333";
 
 describe("table lineup", () => {
+  test("assigned pods only show draft preparation during drafting", () => {
+    const seated = [parseParticipant({ is_self: true, seat_index: 0, pod_index: 0 })];
+    for (const card_source of ["cube_draft", "booster_draft"]) {
+      const table = parseTableSummary({ state: "drafting", card_source, tournament_structure: "single_match" });
+      expect(startingDraft(table, seated)).toBe(true);
+      expect(startingDraft({ ...table, state: "deckbuilding" }, seated)).toBe(false);
+      expect(startingDraft({ ...table, state: "running" }, seated)).toBe(false);
+    }
+  });
+
   test("the host names an Emperor by participant without moving the player", async () => {
     const player = parseParticipant({
       id: participantId, team_ref: "team_b", seat_index: 4, is_emperor: true,
