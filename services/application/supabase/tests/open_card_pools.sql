@@ -35,7 +35,7 @@ BEGIN
  VALUES('test-pool-legality',now(),now()) RETURNING id INTO legality_id;
  INSERT INTO app.card_legality(definition_id,format_id,legality_revision_id,status)
  VALUES(other,(cfg->>'baseFormatId')::uuid,legality_id,'banned'),
-       (card,(cfg->>'baseFormatId')::uuid,legality_id,'legal');
+       (card,(cfg->>'baseFormatId')::uuid,legality_id,'restricted');
  res:=app.card_pools(jsonb_build_object('action','preview','rules',cfg||'{"allow":["Pool Test Two"]}'));
  IF res#>>'{data,count}' IS DISTINCT FROM '1' THEN RAISE EXCEPTION 'base ban ignored %',res; END IF;
  RAISE SQLSTATE 'ZX004';
@@ -58,6 +58,42 @@ BEGIN
  IF res#>>'{data,count}' IS DISTINCT FROM '1' THEN RAISE EXCEPTION 'crossover exclusion %',res; END IF;
  res:=app.card_pools(jsonb_build_object('action','search','id',pool,'query','Pool Test'));
  IF res->>'status'<>'success' OR jsonb_array_length(res#>'{data,items}')<>1 THEN RAISE EXCEPTION 'wrong search %',res; END IF;
+ -- Exercise a cached plan with more printings than definitions. Count helper
+ -- calls instead of relying on machine-specific timing thresholds.
+ BEGIN
+   SET LOCAL plan_cache_mode = force_generic_plan;
+   SET LOCAL track_functions = 'all';
+   INSERT INTO app.printing(definition_id,set_id,external_printing_ref,rarity,finish,flavor_name)
+   SELECT card,oldset,'pool-repeat-'||i,'common','nonfoil','Pool Alias %_ '||i
+   FROM generate_series(1,128) i;
+   WITH excluded AS (
+     INSERT INTO app.card_set(external_set_ref,name,code,set_type,released_at)
+     VALUES('pool-test-tokens','Pool Test Tokens','SWPZ','expansion','2013-01-01') RETURNING id
+   ), extra AS (
+     INSERT INTO app.card_definition(oracle_ref,name)
+     VALUES('pool-test-excluded','Pool Test Excluded') RETURNING id
+   )
+   INSERT INTO app.printing(definition_id,set_id,external_printing_ref,rarity,finish)
+   SELECT extra.id,excluded.id,'pool-excluded','common','nonfoil' FROM extra,excluded;
+   res:=app.card_pools(jsonb_build_object('action','save','name','Overrides','rules',
+     cfg||'{"allow":[" pool test one ","POOL TEST TWO","Pool Test Excluded"],"sets":["SWPX","swpx","SWPY"]}'));
+   IF res#>>'{data,count}' IS DISTINCT FROM '2' OR
+      (SELECT count(*) FROM app.card_pool_member WHERE revision_id=(res#>>'{data,id}')::uuid)<>2
+   THEN RAISE EXCEPTION 'duplicate printing or override %',res; END IF;
+   res:=app.card_pools(jsonb_build_object('action','search','id',pool,'query','alias %_ 128'));
+   IF jsonb_array_length(res#>'{data,items}') IS DISTINCT FROM 1 OR
+      res#>>'{data,items,0,flavorName}' IS DISTINCT FROM 'Pool Alias %_ 128'
+   THEN RAISE EXCEPTION 'literal alias search %',res; END IF;
+   res:=app.card_pools(jsonb_build_object('action','search','id',pool,'query','pool test'));
+   IF jsonb_array_length(res#>'{data,items}') IS DISTINCT FROM 1 OR
+      res#>>'{data,items,0,definitionId}' IS DISTINCT FROM card::text
+   THEN RAISE EXCEPTION 'search membership or deduplication %',res; END IF;
+   IF EXISTS (SELECT FROM pg_stat_xact_user_functions
+              WHERE funcid='app.is_unlimited_basic_land_printing(uuid)'::regprocedure AND calls>=128)
+   THEN RAISE EXCEPTION 'pool search repeated printing lookups'; END IF;
+   RAISE SQLSTATE 'ZX005';
+ EXCEPTION WHEN SQLSTATE 'ZX005' THEN NULL;
+ END;
  -- Fixture authentication and entitlements are scoped to this transaction.
  INSERT INTO app.profile(account_id,default_back_id,default_dice_id)
  VALUES(actor,(SELECT id FROM app.cosmetic WHERE kind='back' LIMIT 1),(SELECT id FROM app.cosmetic WHERE kind='dice' LIMIT 1));
@@ -237,6 +273,10 @@ BEGIN
     OR app.lookup_format(shared_code)#>>'{history,1,name}' IS DISTINCT FROM 'Historic commons'
     OR app.lookup_format('missing') IS NOT NULL
     OR has_function_privilege('anon','app.card_pools(jsonb)','execute')
+    OR NOT has_function_privilege('authenticated','app.card_pools(jsonb)','execute')
+    OR has_function_privilege('anon','app.card_pool_snapshot(jsonb)','execute')
+    OR has_function_privilege('anon','app.search_pool_cards(uuid,text,uuid,text,uuid,uuid,integer,boolean)','execute')
+    OR has_function_privilege('authenticated','app.search_pool_cards(uuid,text,uuid,text,uuid,uuid,integer,boolean)','execute')
     OR has_function_privilege('authenticated','app.card_pool_snapshot(jsonb)','execute')
     OR has_function_privilege('anon','app.lookup_format(text,integer,integer)','execute')
     OR has_function_privilege('authenticated','app.lookup_format(text,integer,integer)','execute')
@@ -261,6 +301,12 @@ BEGIN
  OR NOT EXISTS(SELECT FROM app.event WHERE id=evt AND card_pool_revision_id=pool)
  OR NOT app.pool_accepts(pool,legalrev)
  THEN RAISE EXCEPTION 'retired format lifecycle'; END IF;
+ -- Keep the fixture independent of any basics in a populated catalogue.
+ INSERT INTO app.legality_revision(source_ref,effective_at,imported_at)
+ VALUES('test-pool-basics',now(),now()) RETURNING id INTO legality_id;
+ INSERT INTO app.card_legality(definition_id,format_id,legality_revision_id,status)
+ SELECT id,(cfg->>'baseFormatId')::uuid,legality_id,'banned' FROM app.card_definition
+ WHERE name IN ('Plains','Island','Swamp','Mountain','Forest','Wastes');
  INSERT INTO app.card_definition(oracle_ref,name) VALUES('pool-test-basic','Plains') RETURNING id INTO card;
  INSERT INTO app.printing(definition_id,set_id,external_printing_ref,rarity,finish,is_universes_beyond)
  VALUES(card,newset,'pool-print-basic','rare','nonfoil',false);

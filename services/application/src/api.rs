@@ -2079,6 +2079,9 @@ fn fail(status: StatusCode, field: &str, reason: &str) -> Response {
 }
 fn unavailable() -> Response {
     tracing::warn!(code = "unavailable", "application_api service unavailable");
+    unavailable_response()
+}
+fn unavailable_response() -> Response {
     (
         StatusCode::SERVICE_UNAVAILABLE,
         Json(ApiResponse::<Value>::Error {

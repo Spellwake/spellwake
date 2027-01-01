@@ -284,6 +284,48 @@ pub(super) async fn public_format(
         .await
 }
 
+fn card_pool_action(params: &Value) -> &str {
+    match params.get("action").and_then(Value::as_str) {
+        Some(
+            action @ ("list" | "remember" | "browse" | "archive" | "read" | "search" | "check"
+            | "outside" | "preview" | "save"),
+        ) => action,
+        _ => "unknown",
+    }
+}
+
+fn card_pool_failure(
+    result: &Result<ApiResponse<Value>, ActorError>,
+) -> Option<(&'static str, Option<u16>)> {
+    match result {
+        Err(ActorError::Configuration) => Some(("configuration", None)),
+        Err(ActorError::UnavailableCause { source }) => {
+            if let Some(http) = source.downcast_ref::<crate::actor::RpcHttpFailure>() {
+                let stage = if http.query_canceled {
+                    "query_canceled"
+                } else {
+                    "http"
+                };
+                Some((stage, Some(http.status)))
+            } else if let Some(err) = source.downcast_ref::<reqwest::Error>() {
+                Some((
+                    if err.is_timeout() {
+                        "timeout"
+                    } else {
+                        "transport"
+                    },
+                    None,
+                ))
+            } else {
+                Some(("decode", None))
+            }
+        }
+        Err(ActorError::Unavailable) => Some(("rpc", None)),
+        Ok(ApiResponse::Error { .. }) => Some(("envelope", None)),
+        Err(ActorError::Unauthorized) | Ok(_) => None,
+    }
+}
+
 pub(super) async fn card_pools(State(state): State<ApiState>, request: Request) -> Response {
     let (token, params): (String, Value) = match parse_event_body(request, 32 * 1024).await {
         Ok(value) => value,
@@ -291,13 +333,22 @@ pub(super) async fn card_pools(State(state): State<ApiState>, request: Request) 
     };
     state
         .blocking(move |config| {
-            relay_event_rpc(
-                config.actor().and_then(|c| {
-                    c.authenticated_rpc(&token, "card_pools", &json!({ "p_params": params }))
-                }),
-                &[],
-                StatusCode::OK,
-            )
+            let started = Instant::now();
+            let result = config.actor().and_then(|c| {
+                c.authenticated_rpc(&token, "card_pools", &json!({ "p_params": params }))
+            });
+            if let Some((stage, status)) = card_pool_failure(&result) {
+                tracing::warn!(
+                    code = "unavailable",
+                    action = card_pool_action(&params),
+                    stage,
+                    upstream_status = status,
+                    latency_ms = started.elapsed().as_millis() as u64,
+                    "card_pools RPC failed"
+                );
+                return unavailable_response();
+            }
+            relay_event_rpc(result, &[], StatusCode::OK)
         })
         .await
 }
@@ -2750,6 +2801,27 @@ pub(super) async fn send_message(
             relay_event_rpc(res, &["event"], StatusCode::CREATED)
         })
         .await
+}
+
+#[cfg(test)]
+#[test]
+fn card_pool_diagnostics_only_admit_known_actions_and_failure_classes() {
+    assert_eq!(card_pool_action(&json!({"action":"preview"})), "preview");
+    assert_eq!(
+        card_pool_action(&json!({"action":"private input"})),
+        "unknown"
+    );
+    assert_eq!(card_pool_failure(&Err(ActorError::Unauthorized)), None);
+    let failure = ActorError::UnavailableCause {
+        source: Arc::new(crate::actor::RpcHttpFailure {
+            status: 500,
+            query_canceled: true,
+        }),
+    };
+    assert_eq!(
+        card_pool_failure(&Err(failure)),
+        Some(("query_canceled", Some(500)))
+    );
 }
 
 #[cfg(test)]
