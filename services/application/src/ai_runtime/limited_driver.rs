@@ -485,6 +485,9 @@ pub fn decide_draft_pick(
             burn_item_id: None,
         });
     }
+    if provider.quota_exhausted(work.ai_tier, None) {
+        return Err(AiProviderError::QuotaCooldown);
+    }
     let request = build_draft_pick_request(work);
     let first_err = match model_reply(provider, &request)
         .and_then(|parsed| parse_and_validate_draft_pick(&parsed, work, picks_needed, needs_burn))
@@ -632,6 +635,9 @@ pub fn decide_limited_deckbuild(
     provider: &dyn AiDecisionProvider,
     work: &AiDeckbuildWorkItem,
 ) -> Result<ValidatedLimitedDeck, AiProviderError> {
+    if provider.quota_exhausted(work.ai_tier, None) {
+        return Err(AiProviderError::QuotaCooldown);
+    }
     let parsed = model_reply(provider, &build_limited_deckbuild_request(work))?;
     parse_and_validate_limited_deck(&parsed, &work.pool, work.min_deck_size.max(40))
         .ok_or(AiProviderError::MalformedResponse("invalid Limited deck"))
@@ -829,6 +835,9 @@ pub fn decide_sideboarding(
     provider: &dyn AiDecisionProvider,
     work: &AiBetweenGameWorkItem,
 ) -> Result<ValidatedSideboardPlan, AiProviderError> {
+    if provider.quota_exhausted(work.ai_tier, None) {
+        return Err(AiProviderError::QuotaCooldown);
+    }
     let parsed = model_reply(provider, &build_sideboard_request(work))?;
     let invalid = || AiProviderError::MalformedResponse("invalid sideboard choice");
     if parsed
