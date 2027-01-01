@@ -46,7 +46,14 @@ impl CommanderRelease {
         }
         let latest_legality: Option<Uuid> = backend
             .rpc("latest_commander_legality_revision", &json!({}))
-            .map_err(|_| "commander_legality_unavailable")?;
+            .map_err(|err| {
+                tracing::error!(
+                    error = %err.safe_tag(),
+                    parent = %parent,
+                    "latest_commander_legality_revision RPC failed"
+                );
+                "commander_legality_unavailable"
+            })?;
         let target_legality = latest_legality
             .filter(|id| !id.is_nil())
             .unwrap_or(self.legality_revision_id);
@@ -60,7 +67,14 @@ impl CommanderRelease {
         for chunk in additions.chunks(500) {
             let matches: BTreeMap<Uuid, Addition> = backend
                 .rpc("dynamic_commander_additions", &json!({"p_oracles":chunk}))
-                .map_err(|_| "commander_additions_unavailable")?;
+                .map_err(|err| {
+                    tracing::error!(
+                        error = %err.safe_tag(),
+                        parent = %parent,
+                        "dynamic_commander_additions RPC failed for Commander"
+                    );
+                    "commander_additions_unavailable"
+                })?;
             for id in chunk {
                 if let Some(binding) = matches.get(id) {
                     resolved_additions.insert(

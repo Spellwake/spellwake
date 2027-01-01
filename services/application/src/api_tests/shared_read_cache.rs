@@ -1365,3 +1365,196 @@ async fn event_detail_caches_per_account_skips_lending_for_collection_and_invali
 
     server.abort();
 }
+
+async fn poll(app: &Router, token: &str, uri: &str) -> Response {
+    app.clone()
+        .oneshot(
+            Request::builder()
+                .uri(uri)
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap()
+}
+
+async fn mutate(app: &Router, token: &str, uri: &str, data: Value) {
+    let response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(uri)
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(data.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn summary_coalesces_public_reads_rebinds_viewer_and_invalidates_on_badge_change() {
+    let (a, session_a) = active_identity();
+    let (b, session_b) = active_identity();
+    let (owner, session_owner) = active_identity();
+    let (invalid, _) = identity();
+    let player = session_owner["data"]["accountId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let uri = format!("/v1/players/{player}/summary");
+    let summary = |viewer: &Value, badge: &str| {
+        json!({"status":"success","data":{
+            "viewerAccountId": viewer["data"]["accountId"], "person":{"id":player,"username":"Sam"},
+            "selectedBadge":badge, "record":{"wins":2}
+        }})
+    };
+    let rpc = "/rest/v1/rpc/read_player_public_summary";
+    let session = "/rest/v1/rpc/read_current_session";
+    let backend = Mock::new(vec![
+        caller_step(session, &a, session_a.clone()),
+        caller_step(session, &b, session_b.clone()),
+        caller_step(rpc, &a, summary(&session_a, "old")),
+        caller_step(
+            session,
+            &invalid,
+            json!({"status":"fail","data":{"session":"unauthorized"}}),
+        ),
+        caller_step(session, &owner, session_owner.clone()),
+        caller_step(rpc, &owner, summary(&session_owner, "self")),
+        caller_step(
+            "/rest/v1/rpc/set_my_profile_badge",
+            &owner,
+            json!({"status":"success","data":{"accountId":player,"selectedBadge":"rank"}}),
+        ),
+        caller_step(rpc, &b, summary(&session_b, "rank")),
+        caller_step(rpc, &owner, summary(&session_owner, "rank")),
+        caller_step(
+            rpc,
+            &a,
+            json!({"status":"fail","data":{"player":"unavailable"}}),
+        ),
+    ]);
+    let app = router(config(&backend.base).with_read_cache(true));
+    for token in [&a, &b] {
+        assert_eq!(
+            poll(&app, token, "/v1/session").await.status(),
+            StatusCode::OK
+        );
+    }
+    let polls = (0..12).map(|i| poll(&app, if i % 2 == 0 { &a } else { &b }, &uri));
+    for (i, response) in futures::future::join_all(polls)
+        .await
+        .into_iter()
+        .enumerate()
+    {
+        assert_eq!(
+            body(response).await,
+            summary(if i % 2 == 0 { &session_a } else { &session_b }, "old")
+        );
+    }
+    assert_eq!(
+        body(poll(&app, &b, &uri).await).await,
+        summary(&session_b, "old")
+    );
+    assert_eq!(
+        poll(&app, &invalid, &uri).await.status(),
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        poll(&app, &a, "/v1/players/bad/summary").await.status(),
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        body(poll(&app, &owner, &uri).await).await,
+        summary(&session_owner, "self")
+    );
+    mutate(
+        &app,
+        &owner,
+        "/v1/account/profile/badge",
+        json!({"badge":"rank"}),
+    )
+    .await;
+    assert_eq!(
+        body(poll(&app, &b, &uri).await).await,
+        summary(&session_b, "rank")
+    );
+    assert_eq!(
+        body(poll(&app, &owner, &uri).await).await,
+        summary(&session_owner, "rank")
+    );
+    let missing = format!("/v1/players/{}/summary", Uuid::new_v4());
+    assert_eq!(
+        poll(&app, &a, &missing).await.status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(backend.finish().len(), 10);
+}
+
+#[tokio::test]
+async fn directory_coalesces_canonical_polls_isolates_viewers_and_refreshes_after_ready_and_expiry()
+{
+    let (a, session_a) = active_identity();
+    let (b, session_b) = active_identity();
+    let event = Uuid::new_v4();
+    let private = json!({"status":"success","data":{"events":[{"id":event,"is_member":true,"visibility":"invite_only"}]}});
+    let empty = json!({"status":"success","data":{"events":[]}});
+    let rpc = "/rest/v1/rpc/read_tables_directory";
+    let backend = Mock::new(vec![
+        caller_step("/rest/v1/rpc/read_current_session", &a, session_a),
+        caller_step(rpc, &a, private.clone()),
+        caller_step("/rest/v1/rpc/read_current_session", &b, session_b),
+        caller_step(rpc, &b, empty.clone()),
+        caller_step(rpc, &a, empty.clone()),
+        caller_step(
+            "/rest/v1/rpc/set_event_ready",
+            &b,
+            json!({"status":"success","data":{"ready":true}}),
+        ),
+        caller_step(rpc, &a, empty.clone()),
+        caller_step(rpc, &b, private.clone()),
+        caller_step(rpc, &a, private.clone()),
+    ]);
+    let mut state = ApiState::new(config(&backend.base).with_read_cache(true));
+    state.read_cache.isolate_event_changes();
+    let app = router_with_state(state);
+    assert_eq!(poll(&app, &a, "/v1/session").await.status(), StatusCode::OK);
+    let uri = "/v1/events?playMode=open";
+    let canonical = "/v1/events?state=lobby&limit=50&playMode=open";
+    let polls = (0..12).map(|i| poll(&app, &a, if i % 2 == 0 { uri } else { canonical }));
+    for response in futures::future::join_all(polls).await {
+        assert_eq!(body(response).await, private);
+    }
+    assert_eq!(body(poll(&app, &b, uri).await).await, empty);
+    assert_eq!(
+        body(poll(&app, &a, "/v1/events?playMode=collection").await).await,
+        empty
+    );
+    assert_eq!(body(poll(&app, &a, canonical).await).await, private);
+    assert_eq!(
+        poll(&app, &a, "/v1/events?playMode=bad").await.status(),
+        StatusCode::BAD_REQUEST
+    );
+    mutate(
+        &app,
+        &b,
+        &format!("/v1/events/{event}/ready"),
+        json!({"ready":true}),
+    )
+    .await;
+    assert_eq!(body(poll(&app, &a, uri).await).await, empty);
+    assert_eq!(body(poll(&app, &b, uri).await).await, private);
+    tokio::time::sleep(Duration::from_millis(3050)).await;
+    assert_eq!(body(poll(&app, &a, uri).await).await, private);
+    let calls = backend.finish();
+    assert_eq!(calls.len(), 9);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&calls[1].2).unwrap(),
+        json!({"p_play_mode":"open","p_state":null,"p_limit":50})
+    );
+}
