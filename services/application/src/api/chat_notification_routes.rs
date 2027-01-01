@@ -138,7 +138,12 @@ pub(super) async fn toggle_reaction(State(state): State<ApiState>, request: Requ
                 client.toggle_message_reaction(&token, body.scope, body.message_id, &body.emoji)
             });
             private(match result {
-                Ok(ApiResponse::Success { data }) => success(data),
+                Ok(ApiResponse::Success { data }) => {
+                    if body.scope == MessageReactionScope::Event {
+                        EventChange::Message(body.message_id).publish();
+                    }
+                    success(data)
+                }
                 Ok(ApiResponse::Fail { data }) if data.contains_key("message") => {
                     fail(StatusCode::NOT_FOUND, "message", "unavailable")
                 }

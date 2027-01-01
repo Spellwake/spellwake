@@ -193,11 +193,20 @@ impl NativeLifecycleSupervisor {
         summary.anti_rope_timeouts_applied = self.sweep_anti_rope_timeouts(&backend);
         summary.between_game_deadlines_swept = self.sweep_between_game_deadlines(&backend);
         summary.handoffs_delivered = self.sweep_pending_handoffs(&backend);
+        // Match lifecycle RPCs report counts, not event IDs. These transitions
+        // can change active_match_id or the pairing's current/reserved game.
+        if summary.games_opened > 0
+            || summary.between_game_deadlines_swept > 0
+            || summary.handoffs_delivered > 0
+        {
+            crate::api::EventChange::Running.publish();
+        }
         if run_scheduled_sweep {
             summary.scheduled_swept = self.sweep_scheduled_events(&backend);
             summary.stale_matches_retired = self.sweep_stale_active_matches(&backend);
         } else if summary.handoffs_delivered > 0 {
             let _ = backend.rpc::<Value>("sweep_tournament_lifecycle", &json!({}));
+            crate::api::EventChange::Running.publish();
         }
         summary.tournament_matches_launched = self.sweep_tournament_matches(&backend);
         summary
@@ -340,6 +349,7 @@ impl NativeLifecycleSupervisor {
         ) {
             Ok(ApiResponse::Success { data }) => {
                 if data.retired > 0 {
+                    crate::api::EventChange::Running.publish();
                     tracing::info!(
                         retired = data.retired,
                         "retired stale or superseded active matches"
@@ -510,7 +520,16 @@ impl NativeLifecycleSupervisor {
                 "p_commander_legality": legality_id,
             }),
         ) {
-            Ok(ApiResponse::Success { .. }) => true,
+            Ok(ApiResponse::Success { data }) => {
+                crate::api::EventChange::Sweep {
+                    scheduled: data["collection"].as_object().is_none_or(|counts| {
+                        counts.values().any(|count| count.as_u64() != Some(0))
+                    }),
+                    expired: data["unified"].as_u64() != Some(0),
+                }
+                .publish();
+                true
+            }
             Ok(other) => {
                 tracing::debug!(?other, "sweep_scheduled_events_service non-success");
                 false
@@ -541,6 +560,8 @@ impl NativeLifecycleSupervisor {
             if self.launch_tournament_pairing(backend, runtime, &item) {
                 launched += 1;
             }
+            // Provisioning may commit before a subsequent launch step fails.
+            crate::api::EventChange::event(item.event_id).publish();
         }
         launched
     }

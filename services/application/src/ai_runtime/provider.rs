@@ -62,6 +62,8 @@ pub struct AiTierModelConfig {
     pub timeout: Duration,
 }
 
+pub(super) const AGY_DEFAULT_MODEL: &str = "gemini-helium";
+
 /// Paired model configuration for Normal AI and Advanced AI.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AiTierCatalog {
@@ -78,7 +80,7 @@ impl Default for AiTierCatalog {
                 timeout: Duration::from_secs(45),
             },
             advanced: AiTierModelConfig {
-                model: "gemini-helium".to_owned(),
+                model: AGY_DEFAULT_MODEL.to_owned(),
                 effort: ReasoningEffort::Medium,
                 timeout: Duration::from_secs(105),
             },
@@ -94,12 +96,12 @@ impl AiTierCatalog {
             AiProviderKind::Hybrid => Self::default(),
             AiProviderKind::Gemini | AiProviderKind::Antigravity => Self {
                 normal: AiTierModelConfig {
-                    model: "gemini-helium".to_owned(),
+                    model: AGY_DEFAULT_MODEL.to_owned(),
                     effort: ReasoningEffort::Low,
                     timeout: Duration::from_secs(45),
                 },
                 advanced: AiTierModelConfig {
-                    model: "gemini-helium".to_owned(),
+                    model: AGY_DEFAULT_MODEL.to_owned(),
                     effort: ReasoningEffort::Medium,
                     timeout: Duration::from_secs(105),
                 },
