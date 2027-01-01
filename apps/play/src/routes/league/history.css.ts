@@ -330,6 +330,23 @@ export const opponentButton = style({
   },
 });
 
+export const opponentStack = style({
+  display: "inline-flex",
+  alignItems: "center",
+  flexShrink: 0,
+});
+
+export const opponentStackItem = style({
+  display: "inline-flex",
+  borderRadius: "50%",
+  boxShadow: "0 0 0 2px rgba(13, 15, 22, 0.92)",
+  selectors: {
+    "& + &": {
+      marginLeft: "-12px",
+    },
+  },
+});
+
 export const opponentName = style({
   paddingBottom: "2px",
   minWidth: 0,
@@ -455,6 +472,37 @@ export const fact = style({
 });
 globalStyle(`${fact} > :last-child`, { textAlign: "right" });
 globalStyle(`${fact} > :first-child`, { minWidth: 0 });
+export const detailOpponents = style({
+  display: "flex",
+  flexWrap: "wrap",
+  gap: "8px",
+});
+
+export const detailOpponentBtn = style({
+  appearance: "none",
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "8px",
+  padding: "4px 10px 4px 4px",
+  borderRadius: t.radius.pill,
+  border: `1px solid ${glassEdge}`,
+  backgroundColor: "rgba(255, 255, 255, 0.04)",
+  color: brightInk,
+  font: `500 ${t.type.sm}/1.2 ${t.font.face}`,
+  cursor: "pointer",
+  transition: "border-color 140ms ease, color 140ms ease",
+  selectors: {
+    "&:hover:not(:disabled)": {
+      borderColor: "rgba(226, 196, 137, 0.45)",
+      color: champagne,
+    },
+    "&:disabled": {
+      cursor: "default",
+    },
+    "&:focus-visible": focus,
+  },
+});
+
 export const checks = style({ display: "grid", gap: 14 });
 export const verified = style({
   display: "inline-flex",

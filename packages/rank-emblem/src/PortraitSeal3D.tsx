@@ -45,8 +45,11 @@ export interface PortraitSeal3DProps {
 const MAX_ROT_Y = 0.52;
 const MAX_ROT_X = 0.36;
 const REST_ROT_X = 0.03;
-const CAMERA_Z = 4.24;
-const HOVER_CAMERA_Z = 4.02;
+// Calibrated to match the baked 2D WebP orthographic span (ORTHO_SCALE = 2.08
+// at FOV 32deg -> 2.08 / (2 * tan(16deg)) = 3.627 + ~0.05 front Z relief)
+// so 2D->3D hover transitions never jump in size.
+const CAMERA_Z = 3.68;
+const HOVER_CAMERA_Z = 3.68;
 
 const MAX_TEMPLATE_CACHE = 32;
 const MAX_PORTRAIT_SOURCE_CACHE = 64;
