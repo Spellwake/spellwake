@@ -1,4 +1,5 @@
 import { globalStyle, keyframes, style } from "@vanilla-extract/css";
+import { controlTokens as t } from "../controls.css";
 import { feedbackTransition, standardMotion } from "../control-motion";
 
 const glistenH = keyframes({
@@ -42,7 +43,7 @@ export const dot = style({
       top: "50%",
       pointerEvents: "none",
       opacity: 0,
-      borderRadius: "999px",
+      borderRadius: t.radius.pill,
     },
     "&::before": {
       width: "165%",

@@ -920,28 +920,11 @@ export const summaryVal = style({
   fontVariantNumeric: "tabular-nums",
 });
 
-export const summaryTotalRow = style({
-  marginTop: "2px",
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "12px",
-  fontSize: t.type.md,
-  fontWeight: 600,
-  color: ink,
-});
-
 export const modalSection = style({
   display: "flex",
   flexDirection: "column",
   gap: "8px",
   marginTop: "8px",
-});
-
-export const modalSectionLabel = style({
-  fontSize: t.type.xs,
-  fontWeight: 500,
-  color: muted,
 });
 
 export const modalFooter = style({

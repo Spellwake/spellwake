@@ -25,7 +25,11 @@ use super::{
     lifecycle::{ActiveAiGameRow, ActiveAiSeatRow, AiControllerRegistry, AiLifecycleClient},
     limited_driver::{decide_draft_pick, decide_limited_deckbuild, decide_sideboarding},
     opening::forced_opening_command,
-    provider::{AiDecisionProvider, AiModelImage, AiModelRequest, AiScreenshotMode, AiTierCatalog},
+    provider::{
+        AiDecisionProvider, AiModelImage, AiModelRequest, AiProviderError, AiScreenshotMode,
+        AiTierCatalog,
+    },
+    quota::AiTier,
     scheduler::{AiScheduler, ScheduleDecision, StateSummary, WakeCondition},
     screenshot::render_board_screenshot,
     triage::{
@@ -55,6 +59,57 @@ use uuid::Uuid;
 
 const MAX_RETRIES_PER_BOUNDARY: usize = 3;
 const MAX_OWN_RECENT: usize = 6;
+const UNAVAILABLE_POLL: Duration = Duration::from_secs(15);
+
+#[derive(Debug, Default, PartialEq, Eq)]
+enum LimitedPoll {
+    #[default]
+    Idle,
+    Unavailable,
+    Progressed,
+}
+
+impl LimitedPoll {
+    fn next_delay(&self, idle_streak: u32, base: Duration, idle: Duration) -> Duration {
+        if *self == Self::Unavailable {
+            base.max(UNAVAILABLE_POLL)
+        } else if idle_streak >= 5 {
+            idle
+        } else {
+            base.max(Duration::from_secs(1))
+        }
+    }
+
+    fn decision<T>(
+        &mut self,
+        result: Result<T, AiProviderError>,
+        id: Uuid,
+        tier: AiTier,
+        operation: &'static str,
+    ) -> Option<T> {
+        match result {
+            Ok(value) => Some(value),
+            Err(error) => {
+                if *self == Self::Idle {
+                    *self = Self::Unavailable;
+                }
+                // The provider logs once when entering cooldown.
+                if !matches!(error, AiProviderError::QuotaCooldown) {
+                    tracing::error!(%id, tier = tier.as_str(), operation, %error, "AI decision unavailable; no submission");
+                }
+                None
+            }
+        }
+    }
+
+    fn submitted(&mut self, response: &serde_json::Value) -> bool {
+        if response["status"] != "success" {
+            return false;
+        }
+        *self = Self::Progressed;
+        true
+    }
+}
 
 // A successful claim has at least 20 seconds remaining in Postgres. Count
 // conservatively from before the network call, never from response delivery.
@@ -330,7 +385,12 @@ impl AiRuntimeService {
         let lifecycle = AiLifecycleClient::new(backend, self.config.runner_label.clone());
         let mut had_work = false;
 
-        let bindings = lifecycle.read_binding_work(None, 50);
+        let mut bindings = lifecycle.read_binding_work(None, 50);
+        if let Ok(items) = &mut bindings {
+            items.retain(|item| {
+                item.has_pending_stops || item.can_provision(self.provider.as_ref())
+            });
+        }
         let discovered = bindings.is_ok();
         match bindings {
             Ok(items) if items.len() > 1 => {
@@ -349,9 +409,11 @@ impl AiRuntimeService {
                                 if *shutdown.borrow() {
                                     return;
                                 }
-                                if let Err(err) =
-                                    lifecycle_ref.reconcile_binding(item, registry_ref)
-                                {
+                                if let Err(err) = lifecycle_ref.reconcile_binding(
+                                    item,
+                                    registry_ref,
+                                    self.provider.as_ref(),
+                                ) {
                                     tracing::warn!(
                                         binding = %item.id,
                                         error = %err,
@@ -371,7 +433,9 @@ impl AiRuntimeService {
                     if *shutdown.borrow() {
                         return had_work;
                     }
-                    if let Err(err) = lifecycle.reconcile_binding(item, &self.registry) {
+                    if let Err(err) =
+                        lifecycle.reconcile_binding(item, &self.registry, self.provider.as_ref())
+                    {
                         tracing::warn!(binding = %item.id, error = %err, "AI binding reconcile failed");
                     }
                 }
@@ -387,7 +451,8 @@ impl AiRuntimeService {
         // runs on its own background task so slow LLM calls never block seat
         // binding or wakeups.
         if include_limited_and_sideboard
-            && self.reconcile_limited_and_sideboard(&lifecycle, shutdown)
+            && Self::reconcile_limited_and_sideboard(self.provider.as_ref(), &lifecycle, shutdown)
+                == LimitedPoll::Progressed
         {
             had_work = true;
         }
@@ -466,103 +531,104 @@ impl AiRuntimeService {
     }
 
     fn reconcile_limited_and_sideboard(
-        &self,
+        provider: &dyn AiDecisionProvider,
         lifecycle: &AiLifecycleClient,
         shutdown: &watch::Receiver<bool>,
-    ) -> bool {
-        let mut had_work = false;
+    ) -> LimitedPoll {
+        let mut poll = LimitedPoll::Idle;
         if let Ok(draft_items) = lifecycle.read_draft_work(32) {
-            if !draft_items.is_empty() {
-                had_work = true;
-            }
             for item in &draft_items {
                 if *shutdown.borrow() {
-                    return had_work;
+                    return poll;
                 }
-                let selection = match decide_draft_pick(self.provider.as_ref(), item) {
-                    Ok(value) => value,
-                    Err(error) => {
-                        tracing::error!(event_id = %item.event_id, tier = item.ai_tier.as_str(), %error, "AI draft pick unavailable; no submission");
-                        continue;
-                    }
+                let Some(selection) = poll.decision(
+                    decide_draft_pick(provider, item),
+                    item.event_id,
+                    item.ai_tier,
+                    "draft",
+                ) else {
+                    continue;
                 };
                 if selection.pick_item_ids.is_empty() {
                     continue;
                 }
-                if let Err(err) = lifecycle.submit_draft_pick(
+                match lifecycle.submit_draft_pick(
                     item.event_id,
                     item.participant_id,
                     &selection.pick_item_ids,
                     selection.burn_item_id,
                 ) {
-                    tracing::warn!(
+                    Err(err) => tracing::warn!(
                         event = %item.event_id,
                         participant = %item.participant_id,
                         error = %err,
                         "AI draft pick submission failed"
-                    );
-                } else {
-                    crate::api::EventChange::event(item.event_id).publish();
+                    ),
+                    Ok(response) => {
+                        if poll.submitted(&response) {
+                            crate::api::EventChange::event(item.event_id).publish();
+                        }
+                    }
                 }
             }
         }
 
         if let Ok(deck_items) = lifecycle.read_deckbuild_work(32) {
-            if !deck_items.is_empty() {
-                had_work = true;
-            }
             for item in &deck_items {
                 if *shutdown.borrow() {
-                    return had_work;
+                    return poll;
                 }
-                let deck = match decide_limited_deckbuild(self.provider.as_ref(), item) {
-                    Ok(value) => value,
-                    Err(error) => {
-                        tracing::error!(event_id = %item.event_id, tier = item.ai_tier.as_str(), %error, "AI deck construction unavailable; no submission");
-                        continue;
-                    }
+                let Some(deck) = poll.decision(
+                    decide_limited_deckbuild(provider, item),
+                    item.event_id,
+                    item.ai_tier,
+                    "deckbuild",
+                ) else {
+                    continue;
                 };
-                if let Err(err) =
-                    lifecycle.submit_limited_deck(item.event_id, item.participant_id, &deck)
-                {
-                    tracing::warn!(
+                match lifecycle.submit_limited_deck(item.event_id, item.participant_id, &deck) {
+                    Err(err) => tracing::warn!(
                         event = %item.event_id,
                         participant = %item.participant_id,
                         error = %err,
                         "AI limited deckbuild submission failed"
-                    );
-                } else {
-                    crate::api::EventChange::event(item.event_id).publish();
+                    ),
+                    Ok(response) => {
+                        if poll.submitted(&response) {
+                            crate::api::EventChange::event(item.event_id).publish();
+                        }
+                    }
                 }
             }
         }
 
         if let Ok(sb_items) = lifecycle.read_between_game_work(32) {
-            if !sb_items.is_empty() {
-                had_work = true;
-            }
             for item in &sb_items {
                 if *shutdown.borrow() {
-                    return had_work;
+                    return poll;
                 }
-                let plan = match decide_sideboarding(self.provider.as_ref(), item) {
-                    Ok(value) => value,
-                    Err(error) => {
-                        tracing::error!(match_id = %item.match_id, tier = item.ai_tier.as_str(), %error, "AI sideboard decision unavailable; no submission");
-                        continue;
-                    }
+                let Some(plan) = poll.decision(
+                    decide_sideboarding(provider, item),
+                    item.match_id,
+                    item.ai_tier,
+                    "sideboard",
+                ) else {
+                    continue;
                 };
-                if let Err(err) = lifecycle.submit_between_game_reply(item, &plan) {
-                    tracing::warn!(
+                match lifecycle.submit_between_game_reply(item, &plan) {
+                    Ok(response) => {
+                        poll.submitted(&response);
+                    }
+                    Err(err) => tracing::warn!(
                         decision = %item.decision_id,
                         match_id = %item.match_id,
                         error = %err,
                         "AI sideboard submission failed"
-                    );
+                    ),
                 }
             }
         }
-        had_work
+        poll
     }
 
     /// Run the background supervisor loop until `shutdown` signals `true`.
@@ -585,12 +651,8 @@ impl AiRuntimeService {
         let mut limited_shutdown = shutdown.clone();
         let limited_handle = tokio::spawn(async move {
             let mut limited_idle: u32 = 0;
+            let mut delay = base_interval.max(Duration::from_secs(1));
             loop {
-                let delay = if limited_idle >= 5 {
-                    idle_interval
-                } else {
-                    base_interval.max(Duration::from_secs(1))
-                };
                 tokio::select! {
                     _ = limited_shutdown.changed() => {
                         if *limited_shutdown.borrow() {
@@ -600,23 +662,24 @@ impl AiRuntimeService {
                     () = tokio::time::sleep(delay) => {
                         let svc = Arc::clone(&limited_svc);
                         let sd = limited_shutdown.clone();
-                        let had_work = tokio::task::spawn_blocking(move || {
+                        let poll = tokio::task::spawn_blocking(move || {
                             let Some(backend) = svc.lifecycle_backend.clone() else {
-                                return false;
+                                return LimitedPoll::Idle;
                             };
                             let lifecycle = AiLifecycleClient::new(
                                 backend,
                                 svc.config.runner_label.clone(),
                             );
-                            svc.reconcile_limited_and_sideboard(&lifecycle, &sd)
+                            Self::reconcile_limited_and_sideboard(svc.provider.as_ref(), &lifecycle, &sd)
                         })
                         .await
-                        .unwrap_or(false);
-                        if had_work {
+                        .unwrap_or_default();
+                        if poll == LimitedPoll::Progressed {
                             limited_idle = 0;
                         } else {
                             limited_idle = limited_idle.saturating_add(1);
                         }
+                        delay = poll.next_delay(limited_idle, base_interval, idle_interval);
                     }
                 }
             }
@@ -749,12 +812,17 @@ impl AiRuntimeService {
                     consecutive_failures = 0;
                     Duration::from_secs(2)
                 }
-                Ok(DriverStep::ModelUnavailable) => {
+                Ok(step @ (DriverStep::ModelUnavailable | DriverStep::QuotaCooldown)) => {
                     // Stream activity must not turn an outage into a tight retry loop.
                     consecutive_failures = 0;
+                    let delay = if step == DriverStep::QuotaCooldown {
+                        UNAVAILABLE_POLL
+                    } else {
+                        Duration::from_secs(5)
+                    };
                     tokio::select! {
                         _ = shutdown.changed() => break,
-                        () = tokio::time::sleep(Duration::from_secs(5)) => continue,
+                        () = tokio::time::sleep(delay) => continue,
                     }
                 }
                 Ok(DriverStep::TransientFailure) => {
@@ -1097,6 +1165,9 @@ impl AiRuntimeService {
                 }
                 match decision {
                     TriageDecision::Unavailable => {
+                        if gate.quota_exhausted() {
+                            return DriverStep::QuotaCooldown;
+                        }
                         tracing::error!(game = %game_id, seat = %seat.seat_id, "AI triage unavailable; no command submitted");
                         return DriverStep::ModelUnavailable;
                     }
@@ -1520,7 +1591,12 @@ impl AiRuntimeService {
         let mut cached_board_image: Option<AiModelImage> = None;
 
         let boundary_started = std::time::Instant::now();
+        let mut cooling_down = false;
         for attempt in 0..MAX_RETRIES_PER_BOUNDARY {
+            if self.provider.quota_exhausted(seat.ai_tier, None) {
+                cooling_down = true;
+                break;
+            }
             let Ok((prompt, codec)) = compact_prompt_with_knowledge_and_chat(
                 snapshot,
                 affordances,
@@ -1579,6 +1655,10 @@ impl AiRuntimeService {
             }
             let response = match decision {
                 Ok(resp) => resp,
+                Err(AiProviderError::QuotaCooldown) => {
+                    cooling_down = true;
+                    break;
+                }
                 Err(err) => {
                     tracing::warn!(
                         game = %snapshot.basis.game_id,
@@ -1613,7 +1693,7 @@ impl AiRuntimeService {
                     // Never retry a long timeout past the multiplayer turn response budget
                     // (e.g. a 105s Advanced timeout x 3 retries would stall for >5 minutes).
                     if !err.is_retryable()
-                        || (matches!(err, crate::ai_runtime::provider::AiProviderError::Timeout)
+                        || (matches!(err, AiProviderError::Timeout)
                             && boundary_started.elapsed() >= std::time::Duration::from_secs(60))
                     {
                         break;
@@ -1871,6 +1951,9 @@ impl AiRuntimeService {
             state.clear_queue();
             state.pending_mana_color = None;
         }
+        if cooling_down {
+            return DriverStep::QuotaCooldown;
+        }
         tracing::error!(
             game = %snapshot.basis.game_id,
             seat = %seat.seat_id,
@@ -2000,6 +2083,7 @@ pub(super) enum DriverStep {
     WaitingForOther,
     TransientFailure,
     ModelUnavailable,
+    QuotaCooldown,
     Finished,
 }
 
@@ -2068,8 +2152,117 @@ fn summarize_plan(plan: &AiActionPlan) -> String {
 }
 
 #[cfg(test)]
-mod lease_tests {
+mod tests {
     use super::*;
+    use crate::test_http::{Mock, Step};
+    use serde_json::json;
+
+    struct Exhausted;
+    impl AiDecisionProvider for Exhausted {
+        fn quota_exhausted(&self, tier: AiTier, _: Option<&str>) -> bool {
+            tier == AiTier::Advanced
+        }
+
+        fn decide(
+            &self,
+            _: &AiModelRequest,
+        ) -> Result<crate::ai_runtime::AiModelResponse, AiProviderError> {
+            Err(AiProviderError::QuotaCooldown)
+        }
+    }
+
+    #[test]
+    fn cooldown_defers_only_new_bindings_on_the_exhausted_tier() {
+        let mut binding: crate::ai_runtime::lifecycle::AiBindingWorkItem =
+            serde_json::from_value(json!({
+                "id": Uuid::new_v4(), "epoch":"1", "aiTier":"advanced",
+                "desiredState":"running", "observedState":"pending", "hasPendingStops":false
+            }))
+            .unwrap();
+        assert!(!binding.can_provision(&Exhausted));
+        binding.ai_tier = AiTier::Normal;
+        assert!(binding.can_provision(&Exhausted));
+        binding.ai_tier = AiTier::Advanced;
+        binding.match_seat_id = Some(Uuid::new_v4());
+        assert!(binding.can_provision(&Exhausted));
+    }
+
+    #[test]
+    fn limited_cooldown_backs_off_without_submitting_any_decisions() {
+        let id = Uuid::new_v4();
+        let draft = json!({
+            "eventId": id, "participantId": id, "seatIndex": 0, "podIndex": 0,
+            "aiTier": "advanced", "cardSource": "booster_draft", "packId": id,
+            "packNumber": 1, "pickNumber": 1, "picksRequired": 1, "passDirection": "left",
+            "pack": [{"itemId": id, "slotIndex": 0, "name":"A"},
+                     {"itemId": Uuid::new_v4(), "slotIndex": 1, "name":"B"}]
+        });
+        let deck = json!({
+            "eventId": id, "participantId": id, "seatIndex": 0, "cardSource": "sealed",
+            "formatKey": "sealed", "minDeckSize": 40
+        });
+        let sideboard = json!({
+            "decisionId": id, "matchId": id, "seatId": id, "afterGameId": id,
+            "expectedRevision": "1", "sourceRevisionId": id, "formatKey": "sealed",
+            "isLimited": true, "minDeckSize": 40
+        });
+        // Exercise each queue in isolation so a skipped or undecodable page fails the test.
+        for (queue, item) in [draft, deck, sideboard].into_iter().enumerate() {
+            let mock = Mock::new(
+                ["draft", "deckbuild", "between_game"]
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, name)| {
+                        let items = if i == queue { json!([item]) } else { json!([]) };
+                        Step::json(
+                            &format!("/rest/v1/rpc/read_native_ai_{name}_work"),
+                            json!({"status":"success","data":{"items":items}}),
+                        )
+                    })
+                    .collect(),
+            );
+            let backend = BackendClient::new(
+                BackendConfig::new(&mock.base, "sb_secret_test_only").unwrap(),
+                "ai-poll-test",
+                Duration::from_secs(2),
+            )
+            .unwrap();
+            let lifecycle = AiLifecycleClient::new(backend, "test".into());
+            let poll = AiRuntimeService::reconcile_limited_and_sideboard(
+                &Exhausted,
+                &lifecycle,
+                &watch::channel(false).1,
+            );
+            assert_eq!(poll, LimitedPoll::Unavailable);
+            assert_eq!(
+                poll.next_delay(1, Duration::from_millis(750), Duration::from_secs(5)),
+                UNAVAILABLE_POLL
+            );
+            assert_eq!(mock.finish().len(), 3);
+        }
+    }
+
+    #[test]
+    fn limited_progress_requires_acceptance_and_survives_a_sibling_cooldown() {
+        let mut poll = LimitedPoll::Idle;
+        assert!(!poll.submitted(&json!({"status":"fail"})));
+        assert_eq!(poll, LimitedPoll::Idle);
+        assert!(poll.submitted(&json!({"status":"success"})));
+        assert!(
+            poll.decision::<()>(
+                Err(AiProviderError::QuotaCooldown),
+                Uuid::nil(),
+                AiTier::Advanced,
+                "draft"
+            )
+            .is_none()
+        );
+        assert_eq!(poll, LimitedPoll::Progressed);
+        assert_eq!(
+            poll.next_delay(0, Duration::from_millis(750), Duration::from_secs(5)),
+            Duration::from_secs(1)
+        );
+    }
 
     #[test]
     fn slow_discovery_and_late_model_results_cannot_revive_a_lost_driver() {

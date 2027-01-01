@@ -60,8 +60,7 @@ export const pillGlass = style({
   backdropFilter: t.glass.blurControl,
   WebkitBackdropFilter: t.glass.blurControl,
   borderColor: t.color.goldEdge,
-  boxShadow:
-    "inset 0 1px 0 rgba(250, 238, 214, 0.16), 0 8px 22px rgba(0, 0, 0, 0.56)",
+  boxShadow: t.shadow.card,
 });
 
 export const pillSize = styleVariants({
@@ -232,7 +231,7 @@ export const coin = style({
   verticalAlign: "middle",
   whiteSpace: "nowrap",
   fontFamily: t.font.face,
-  fontSize: "21px",
+  fontSize: t.type.lg,
   fontWeight: 600,
   lineHeight: 1,
   letterSpacing: "-0.01em",

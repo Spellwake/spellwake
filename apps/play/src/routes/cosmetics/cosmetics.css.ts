@@ -15,7 +15,7 @@ import { cssEase, motionLanguage as m } from "../../lib/motion";
  */
 
 /** Where the chamber sits above the catalogue. A phone on its side fits both across. */
-export const stacked =
+const stacked =
   "(max-width: 600px), (max-width: 820px) and (min-height: 471px)";
 const short = "(max-height: 470px)";
 const arrive = cssEase(m.ease.arrive);

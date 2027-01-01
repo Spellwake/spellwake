@@ -482,20 +482,6 @@ export const rosterItem = style({
   minWidth: 0,
 });
 
-export const seatBotCircle = style({
-  width: "34px",
-  height: "34px",
-  borderRadius: t.radius.pill,
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  flexShrink: 0,
-  backgroundColor: t.glass.recessed,
-  border: `1px solid ${t.glass.border}`,
-  font: `600 ${t.type.xs}/1 ${t.font.face}`,
-  color: t.ink.secondary,
-});
-
 export const seatOpenCircle = style({
   width: "34px",
   height: "34px",

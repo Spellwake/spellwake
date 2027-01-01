@@ -695,20 +695,6 @@ export const stackCardImg = style({
   objectFit: "cover",
   pointerEvents: "none",
 });
-export const stackCardFallback = style({
-  display: "flex",
-  flexDirection: "column",
-  justifyContent: "flex-start",
-  padding: "10px 10px 8px",
-  width: "100%",
-  height: "100%",
-  boxSizing: "border-box",
-  border: `1px solid ${t.glass.border}`,
-  borderRadius: "inherit",
-  font: `500 ${t.type.sm}/1.2 ${t.font.display}`,
-  color: t.ink.primary,
-  pointerEvents: "none",
-});
 export const stackQtyBadge = style({
   position: "absolute",
   top: "6px",
@@ -1075,16 +1061,6 @@ export const inspectorCardMotion = style({
   padding: "clamp(48px, 19vh, 210px) 0 24px",
   "@container": {
     [ONE_PANE]: { justifyContent: "center", padding: "16px 0" },
-  },
-});
-export const faceWrap = style({
-  position: "relative",
-  width: "100%",
-  maxWidth: "360px",
-  "@container": {
-    [ONE_PANE]: {
-      maxWidth: "min(100%, max(320px, calc((100dvh - 330PX) * 488 / 680)))",
-    },
   },
 });
 export const face = style({

@@ -27,7 +27,7 @@ const focus = {
   outlineOffset: "3px",
 };
 /** A phone on its side: height is scarce, so the card tightens. */
-export const shortScreen = "(max-height: 500px)";
+const shortScreen = "(max-height: 500px)";
 
 export const scene = style({
   vars: {
@@ -189,7 +189,7 @@ globalStyle(`${field}:has(input[aria-invalid="true"]) [id$="-description"]`, {
 });
 
 /** Warm-ivory primary action, held to its column's width. */
-export const primary = style({
+const primary = style({
   selectors: {
     "&&": {
       width: "100%",

@@ -454,24 +454,6 @@ export const portrait = style({
     },
   },
 });
-/** The person's chosen picture, clipped to the portrait's circle. */
-export const portraitArt = style({
-  position: "absolute",
-  inset: 0,
-  overflow: "hidden",
-  borderRadius: "50%",
-});
-export const chevron = style({
-  selectors: {
-    [compact]: { display: "none" },
-    [`${account}[aria-expanded=true] &`]: { transform: "rotate(180deg)" },
-  },
-  "@media": {
-    [standardMotion]: {
-      transition: `transform ${m.duration.settle}s ${arrive}`,
-    },
-  },
-});
 /** Corner offset for the Messages & notifications light dot. */
 export const newDot = style({
   top: "6px",

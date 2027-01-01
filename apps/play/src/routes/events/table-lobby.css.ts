@@ -6,7 +6,6 @@ import {
   splitStageTokens as stage,
 } from "@spellwake/ui/tokens";
 import { standardMotion } from "@spellwake/ui/motion";
-import { shellTokens } from "../../components/shell/shell.css";
 
 const phone = ':root[data-device="phone"] &';
 
@@ -48,31 +47,6 @@ export const switchLabel = style({
   color: t.ink.secondary,
 });
 
-export const modalFooter = style([
-  dividerTop,
-  {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: "12px",
-    paddingTop: "14px",
-  },
-]);
-
-export const modalHint = style({
-  font: `400 ${t.type.xs}/1.3 ${t.font.face}`,
-  color: t.ink.muted,
-});
-
-/* Slim Single-Row Loadout Bar (Constructed Deck Picker or Limited Summary) */
-export const loadoutLeft = style({
-  display: "flex",
-  alignItems: "center",
-  gap: "12px",
-  minWidth: 0,
-  flex: 1,
-});
-
 export const deckBoxSlot = style({
   width: "34px",
   height: "42px",
@@ -84,49 +58,6 @@ export const deckBoxSlot = style({
   justifyContent: "center",
   flexShrink: 0,
   overflow: "hidden",
-});
-
-export const loadoutLabel = style({
-  font: `600 ${t.type.xs}/1 ${t.font.face}`,
-  letterSpacing: "0.08em",
-  textTransform: "uppercase",
-  color: t.ink.muted,
-  flexShrink: 0,
-});
-
-export const limitedSummaryText = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "2px",
-  minWidth: 0,
-});
-
-export const limitedTitle = style({
-  font: `500 ${t.type.md}/1.25 ${shellTokens.serif}`,
-  color: t.ink.primary,
-  whiteSpace: "nowrap",
-  overflow: "hidden",
-  textOverflow: "ellipsis",
-});
-
-export const limitedSub = style({
-  font: `400 ${t.type.xs}/1.25 ${t.font.face}`,
-  color: t.ink.muted,
-  whiteSpace: "nowrap",
-  overflow: "hidden",
-  textOverflow: "ellipsis",
-});
-
-export const hostTag = style({
-  display: "inline-flex",
-  alignItems: "center",
-  padding: "3px 8px",
-  borderRadius: t.radius.pill,
-  border: `1px solid ${t.chrome.selectedBorder}`,
-  backgroundColor: t.chrome.selected,
-  font: `600 ${t.type.xs}/1 ${t.font.face}`,
-  color: t.ink.gold,
-  flexShrink: 0,
 });
 
 export const footerSummary = style({
@@ -187,122 +118,6 @@ export const chatAvatarBtn = style({
   },
 });
 
-export const rulesBody = style({
-  flex: 1,
-  minHeight: 0,
-  overflowY: "auto",
-  padding: "18px 22px 20px",
-  display: "flex",
-  flexDirection: "column",
-  gap: "18px",
-  scrollbarWidth: "thin",
-  scrollbarColor: `${t.chrome.scrollbar} transparent`,
-});
-
-export const rulesSection = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "8px",
-});
-
-export const rulesSectionTitle = style({
-  font: `600 ${t.type.xs}/1.2 ${t.font.face}`,
-  letterSpacing: "0.08em",
-  textTransform: "uppercase",
-  color: t.ink.muted,
-});
-
-export const lobbyPrizeList = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "8px",
-});
-
-export const lobbyPrizeRow = style({
-  display: "flex",
-  alignItems: "center",
-  gap: "10px",
-  padding: "8px 10px",
-  borderRadius: t.radius.md,
-  border: `1px solid ${t.glass.border}`,
-  backgroundColor: t.glass.recessed,
-});
-
-export const lobbyPrizeRank = style({
-  minWidth: "34px",
-  padding: "3px 6px",
-  borderRadius: t.radius.sm,
-  border: `1px solid ${t.glass.border}`,
-  backgroundColor: t.glass.control,
-  font: `600 ${t.type.xs}/1 ${t.font.face}`,
-  fontVariantNumeric: "tabular-nums",
-  color: t.ink.secondary,
-  textAlign: "center",
-  flexShrink: 0,
-  selectors: {
-    '&[data-rank="1"]': {
-      borderColor: t.chrome.selectedBorder,
-      backgroundColor: t.chrome.selected,
-      color: t.ink.goldBright,
-    },
-  },
-});
-
-export const lobbyPrizeThumbBtn = style({
-  width: "32px",
-  height: "42px",
-  padding: 0,
-  border: "none",
-  background: "transparent",
-  borderRadius: t.radius.sm,
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  flexShrink: 0,
-  cursor: "zoom-in",
-  overflow: "hidden",
-  selectors: {
-    "&:focus-visible": {
-      outline: `2px solid ${t.chrome.selectedBorder}`,
-      outlineOffset: "2px",
-    },
-  },
-});
-
-export const lobbyPrizeThumbImg = style({
-  width: "100%",
-  height: "100%",
-  objectFit: "cover",
-  display: "block",
-  borderRadius: t.radius.sm,
-});
-
-export const lobbyPrizeInfo = style({
-  minWidth: 0,
-  flex: 1,
-  display: "flex",
-  flexDirection: "column",
-  gap: "3px",
-});
-
-export const lobbyPrizeName = style({
-  font: `500 ${t.type.sm}/1.25 ${t.font.face}`,
-  color: t.ink.primary,
-  whiteSpace: "nowrap",
-  overflow: "hidden",
-  textOverflow: "ellipsis",
-});
-
-export const lobbyPrizeCoinValue = style({
-  marginLeft: "auto",
-  selectors: {
-    "&&": {
-      fontSize: t.type.sm,
-      fontWeight: 600,
-    },
-  },
-});
-
 const qtyBadgeBase = style({
   display: "inline-flex",
   alignItems: "center",
@@ -317,8 +132,6 @@ const qtyBadgeBase = style({
   whiteSpace: "nowrap",
   flexShrink: 0,
 });
-
-export const lobbyPrizeQty = qtyBadgeBase;
 
 /* Direction A: Spatial Seat Medallions (2–64 seats) & Team Containers */
 export const boxOptionStill = style({
@@ -344,14 +157,6 @@ globalStyle(`[role=option]:has(.${boxOptionStill}) > span:first-child > span:las
   whiteSpace: "normal !important",
   overflowWrap: "anywhere",
   lineHeight: 1.25,
-});
-
-export const cubeDockStill = style({
-  width: "46px",
-  height: "46px",
-  objectFit: "contain",
-  flexShrink: 0,
-  display: "block",
 });
 
 export const cubeShowcaseStill = style({
@@ -438,80 +243,6 @@ export const dockPackDivider = style({
   height: "28px",
   background: dividerTokens.cutY,
   flexShrink: 0,
-});
-
-export const lobbyPackGrid = style({
-  display: "grid",
-  gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
-  gap: "8px",
-});
-
-export const lobbyPackCard = style({
-  position: "relative",
-  display: "flex",
-  flexDirection: "column",
-  alignItems: "center",
-  gap: "6px",
-  padding: "12px 8px 10px",
-  borderRadius: t.radius.md,
-  border: `1px solid ${t.glass.border}`,
-  backgroundColor: t.glass.recessed,
-  textAlign: "center",
-  minWidth: 0,
-});
-
-export const lobbyPackQtyCorner = style([
-  qtyBadgeBase,
-  {
-    position: "absolute",
-    top: "6px",
-    right: "6px",
-  },
-]);
-
-export const rulesLedger = style({
-  margin: 0,
-  display: "flex",
-  flexDirection: "column",
-});
-
-export const rulesRow = style({
-  position: "relative",
-  display: "flex",
-  alignItems: "baseline",
-  justifyContent: "space-between",
-  gap: "14px",
-  minHeight: "54px",
-  padding: "10px 0",
-  selectors: {
-    "&::after": {
-      content: '""',
-      position: "absolute",
-      insetInline: 0,
-      insetBlockEnd: 0,
-      height: "1px",
-      background: dividerTokens.cutX,
-      pointerEvents: "none",
-    },
-    "&:last-child::after": { display: "none" },
-  },
-});
-
-export const rulesKey = style({
-  margin: 0,
-  font: `500 ${t.type.lg}/1.3 ${t.font.face}`,
-  color: t.ink.secondary,
-});
-
-export const rulesVal = style({
-  margin: 0,
-  font: `500 ${t.type.lg}/1.3 ${t.font.face}`,
-  fontVariantNumeric: "tabular-nums",
-  color: t.ink.primary,
-  textAlign: "right",
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "6px",
 });
 
 export const coinFieldIcon = style({
@@ -992,7 +723,7 @@ export const packTrayEmptyPrize = style({
   },
 });
 
-export const packTrayGrid = style({
+const packTrayGrid = style({
   display: "grid",
   gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
   gap: "8px",
@@ -1108,7 +839,7 @@ export const packMiniName = style({
   textOverflow: "ellipsis",
 });
 
-export const packSourceOwned = style({
+const packSourceOwned = style({
   display: "inline-flex",
   alignItems: "center",
   padding: "2px 6px",
@@ -1119,7 +850,7 @@ export const packSourceOwned = style({
   color: t.status.successInk,
 });
 
-export const packSourceSupply = style({
+const packSourceSupply = style({
   display: "inline-flex",
   alignItems: "center",
   padding: "2px 6px",

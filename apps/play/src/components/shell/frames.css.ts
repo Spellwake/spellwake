@@ -191,7 +191,7 @@ export const hudTrailing = style([
   },
 ]);
 /** Clear the utility row and its minimum touch height in compact layouts. */
-export const compactContentTop = `calc(env(safe-area-inset-top, 0px) + max(${shellTokens.compactBar}, ${TOUCH_TARGET}) + 8px)`;
+const compactContentTop = `calc(env(safe-area-inset-top, 0px) + max(${shellTokens.compactBar}, ${TOUCH_TARGET}) + 8px)`;
 const rowFade =
   "linear-gradient(90deg,transparent 0,#000 14px,#000 calc(100% - 14px),transparent 100%)";
 /** Strictly centered player seat plaques along top-center (Overview button hangs to the left). */

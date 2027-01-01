@@ -1,4 +1,5 @@
 import { createVar, style } from "@vanilla-extract/css";
+import { controlTokens as t } from "@spellwake/ui/tokens";
 import { standardMotion } from "@spellwake/ui/motion";
 import { cssEase, motionLanguage as m } from "../lib/motion";
 
@@ -38,7 +39,7 @@ export const clip = style({
   borderRadius: "50%",
   clipPath: "circle(50% at 50% 50%)",
   background: "radial-gradient(circle at 50% 35%,#2a2f38,#11161d 70%)",
-  color: "#d9c9a8",
+  color: t.ink.ivory,
   selectors: {
     '&[data-compact="true"]': {
       width: "72%",
