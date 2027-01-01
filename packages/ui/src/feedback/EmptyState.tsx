@@ -3,6 +3,7 @@ import { motion } from "motion/react";
 import { Handshake, Swords, Tag, Trophy, UserRound } from "../icons";
 import { controlMotion } from "../control-motion";
 import { useAllowsControlMotion } from "../useAllowsControlMotion";
+import { DefaultButtonEmphasisContext } from "../button/button-emphasis-context";
 import * as s from "./feedback.css";
 
 export type EmptyStateIllustration =
@@ -645,7 +646,11 @@ export function EmptyState({
       >
         {title}
       </p>
-      {action && <div className={s.emptyAction}>{action}</div>}
+      {action && (
+        <DefaultButtonEmphasisContext.Provider value="tertiary">
+          <div className={s.emptyAction}>{action}</div>
+        </DefaultButtonEmphasisContext.Provider>
+      )}
     </motion.div>
   );
 }

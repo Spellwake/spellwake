@@ -34,24 +34,6 @@ export const searchField = style({
     [phone]: { flex: "1 1 100%", maxWidth: "none" },
   },
 });
-globalStyle(`${searchField} > div > div`, {
-  height: "48px",
-  minHeight: "48px",
-  borderRadius: t.radius.md,
-  backgroundColor: t.glass.control,
-  backdropFilter: t.glass.blurControl,
-  WebkitBackdropFilter: t.glass.blurControl,
-  borderColor: t.glass.border,
-  boxShadow: "none",
-});
-globalStyle(`${searchField} input`, {
-  height: "100%",
-  border: 0,
-  backgroundColor: "transparent",
-  fontFamily: t.font.face,
-  fontSize: t.type.md,
-  boxShadow: "none",
-});
 
 export const filterSelect = style({
   flex: "0 0 auto",

@@ -15,7 +15,9 @@ import {
 import {
   autoFrameCamera,
   createStudioLights,
+  heroWebGLStage,
   sharedWebGLStudio,
+  type HeroWebGLClaim,
 } from "./studio";
 import type {
   Model3DSubject,
@@ -97,6 +99,7 @@ export function Model3D({
   onReady,
 }: Model3DProps): ReactElement {
   const entryId = useId();
+  const hostRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const createSubjectRef = useRef(createSubject);
   createSubjectRef.current = createSubject;
@@ -133,7 +136,11 @@ export function Model3D({
   });
 
   useEffect(() => {
-    const canvas = canvasRef.current;
+    const host = hostRef.current;
+    const fallbackCanvas = canvasRef.current;
+    const heroClaim: HeroWebGLClaim | null =
+      isContinuous && host ? heroWebGLStage.claim(host) : null;
+    const canvas = heroClaim ? heroClaim.canvas : fallbackCanvas;
     if (!canvas) return;
     setFailed(false);
 
@@ -143,6 +150,8 @@ export function Model3D({
     let pivot: THREE.Group | null = null;
     let camera: THREE.PerspectiveCamera | null = null;
     let buildingLive = false;
+    let heroRafId: number | null = null;
+    let heroLastMs = performance.now();
 
     const st = stateRef.current;
     st.rotX = 0;
@@ -215,7 +224,9 @@ export function Model3D({
 
     const ensureLiveScene = async (): Promise<void> => {
       if (cancelled || subject || buildingLive) return;
-      const renderer = sharedWebGLStudio.getRenderer();
+      const renderer = heroClaim
+        ? heroClaim.renderer
+        : sharedWebGLStudio.getRenderer();
       if (!renderer) {
         setFailed(true);
         return;
@@ -230,7 +241,9 @@ export function Model3D({
           return;
         }
         const nextScene = new THREE.Scene();
-        const env = sharedWebGLStudio.getEnvironment(lighting);
+        const env = heroClaim
+          ? heroClaim.getEnvironment(lighting)
+          : sharedWebGLStudio.getEnvironment(lighting);
         if (env) nextScene.environment = env;
         const lights = built.lights ?? createStudioLights(lighting);
         for (const light of lights) nextScene.add(light);
@@ -266,7 +279,7 @@ export function Model3D({
         st.baseCamPos.copy(nextCamera.position);
         st.baseLookAt.set(...(cameraSpec?.lookAt ?? [0, 0, 0]));
         st.liveReady = true;
-        sharedWebGLStudio.wake();
+        wakeLive();
         onReadyRef.current?.();
       } catch {
         built?.dispose();
@@ -336,7 +349,7 @@ export function Model3D({
         const rect = canvas.getBoundingClientRect();
         const vh = typeof window !== "undefined" ? window.innerHeight : 900;
         const nearViewport =
-          rect.width > 0 && rect.bottom >= -160 && rect.top <= vh + 160;
+          rect.width > 0 && rect.bottom >= -480 && rect.top <= vh + 480;
 
         if (nearViewport || typeof IntersectionObserver === "undefined") {
           requestStill(rect.width > 0 && rect.bottom >= 0 && rect.top <= vh);
@@ -349,7 +362,7 @@ export function Model3D({
                 requestStill(true);
               }
             },
-            { rootMargin: "160px 0px" },
+            { rootMargin: "480px 0px" },
           );
           visibilityObserver.observe(canvas);
         }
@@ -358,57 +371,72 @@ export function Model3D({
       void ensureLiveScene();
     }
 
-    // 2. Register with the single shared WebGL studio loop (sleeps at 0% GPU when idle).
+    // 2. Render directly on `heroWebGLStage` when claimed (zero 2D blit),
+    // otherwise register with the single shared WebGL studio loop.
     const liveId = `${entryId}:${subjectKey}`;
-    const unregister = sharedWebGLStudio.registerLive({
-      id: liveId,
-      isActive: () => {
-        if (cancelled) return false;
-        if (st.needsLiveBuild && !subject && !buildingLive) {
-          st.needsLiveBuild = false;
-          void ensureLiveScene();
-        }
-        if (!st.liveReady || !scene || !camera || !pivot) return false;
-        if (isContinuous) return true;
-        return st.hovered || st.dragging || st.settling;
-      },
-      render: (_renderer, nowMs, dtSec) => {
-        if (!scene || !camera || !pivot || !subject) return;
-        const elapsedSec = (nowMs - st.startedAtMs) / 1000;
+    const isFrameActive = (): boolean => {
+      if (cancelled) return false;
+      if (typeof document !== "undefined" && document.hidden) return false;
+      if (st.needsLiveBuild && !subject && !buildingLive) {
+        st.needsLiveBuild = false;
+        void ensureLiveScene();
+      }
+      if (!st.liveReady || !scene || !camera || !pivot) return false;
+      if (isContinuous) return true;
+      return st.hovered || st.dragging || st.settling;
+    };
 
-        if (!orbit) {
-          st.targetRotY = st.hovered && hoverTilt ? st.pointerX * maxTiltY : 0;
-          st.targetRotX = st.hovered && hoverTilt ? -st.pointerY * maxTiltX : 0;
-        } else if (autoRotate && !st.dragging && !reducedMotion) {
-          st.targetRotY += dtSec * 0.32;
-        }
+    const renderFrame = (nowMs: number, dtSec: number): void => {
+      if (!scene || !camera || !pivot || !subject) return;
+      const elapsedSec = (nowMs - st.startedAtMs) / 1000;
 
-        const damp = 1 - Math.exp(-10 * dtSec);
-        st.rotX += (st.targetRotX - st.rotX) * damp;
-        st.rotY += (st.targetRotY - st.rotY) * damp;
-        st.zoomScale += (st.targetZoomScale - st.zoomScale) * damp;
+      if (!orbit) {
+        st.targetRotY = st.hovered && hoverTilt ? st.pointerX * maxTiltY : 0;
+        st.targetRotX = st.hovered && hoverTilt ? -st.pointerY * maxTiltX : 0;
+      } else if (autoRotate && !st.dragging && !reducedMotion) {
+        st.targetRotY += dtSec * 0.32;
+      }
 
-        pivot.rotation.x = st.rotX;
-        pivot.rotation.y = st.rotY;
+      const damp = 1 - Math.exp(-10 * dtSec);
+      st.rotX += (st.targetRotX - st.rotX) * damp;
+      st.rotY += (st.targetRotY - st.rotY) * damp;
+      st.zoomScale += (st.targetZoomScale - st.zoomScale) * damp;
 
-        if (zoom) {
-          const offset = st.baseCamPos.clone().sub(st.baseLookAt);
-          camera.position
-            .copy(st.baseLookAt)
-            .addScaledVector(offset, st.zoomScale);
-          camera.lookAt(st.baseLookAt);
-        }
+      pivot.rotation.x = st.rotX;
+      pivot.rotation.y = st.rotY;
 
-        subject.update?.(
-          elapsedSec,
-          {
-            x: st.pointerX,
-            y: st.pointerY,
-            active: st.hovered || st.dragging,
-          },
-          dtSec,
+      if (zoom) {
+        const offset = st.baseCamPos.clone().sub(st.baseLookAt);
+        camera.position
+          .copy(st.baseLookAt)
+          .addScaledVector(offset, st.zoomScale);
+        camera.lookAt(st.baseLookAt);
+      }
+
+      subject.update?.(
+        elapsedSec,
+        {
+          x: st.pointerX,
+          y: st.pointerY,
+          active: st.hovered || st.dragging,
+        },
+        dtSec,
+      );
+
+      if (heroClaim) {
+        const heroDpr = Math.min(
+          typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1,
+          1.5,
         );
-
+        heroClaim.render(
+          scene,
+          camera,
+          st.cssWidth,
+          st.cssHeight,
+          heroDpr,
+          exposure ?? subject.exposure ?? 1.08,
+        );
+      } else {
         const dpr = sharedWebGLStudio.previewDpr(st.dragging);
         sharedWebGLStudio.renderAndBlit(
           scene,
@@ -419,20 +447,66 @@ export function Model3D({
           dpr,
           exposure ?? subject.exposure ?? 1.08,
         );
+      }
 
-        if (
-          !isContinuous &&
-          !st.hovered &&
-          !st.dragging &&
-          Math.abs(st.rotX) < 0.0015 &&
-          Math.abs(st.rotY) < 0.0015
-        ) {
-          st.rotX = 0;
-          st.rotY = 0;
-          st.settling = false;
+      if (
+        !isContinuous &&
+        !st.hovered &&
+        !st.dragging &&
+        Math.abs(st.rotX) < 0.0015 &&
+        Math.abs(st.rotY) < 0.0015
+      ) {
+        st.rotX = 0;
+        st.rotY = 0;
+        st.settling = false;
+      }
+    };
+
+    const tickHero = (nowMs: number): void => {
+      heroRafId = null;
+      if (cancelled || !heroClaim) return;
+      const dtSec = Math.min(Math.max((nowMs - heroLastMs) / 1000, 0.001), 0.1);
+      heroLastMs = nowMs;
+      if (!isFrameActive()) return;
+      renderFrame(nowMs, dtSec);
+      if (isFrameActive()) {
+        heroRafId = window.requestAnimationFrame(tickHero);
+      }
+    };
+
+    const wakeLive = (): void => {
+      if (heroClaim) {
+        if (!cancelled && heroRafId === null) {
+          heroLastMs = performance.now();
+          heroRafId = window.requestAnimationFrame(tickHero);
         }
-      },
-    });
+      } else {
+        sharedWebGLStudio.wake();
+      }
+    };
+
+    const onVisibility = (): void => {
+      if (!document.hidden && isFrameActive()) wakeLive();
+    };
+    if (heroClaim && typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVisibility);
+    }
+
+    const unregister = heroClaim
+      ? () => {
+          if (heroRafId !== null) {
+            window.cancelAnimationFrame(heroRafId);
+            heroRafId = null;
+          }
+          if (typeof document !== "undefined") {
+            document.removeEventListener("visibilitychange", onVisibility);
+          }
+        }
+      : sharedWebGLStudio.registerLive({
+          id: liveId,
+          isActive: isFrameActive,
+          render: (_renderer, nowMs, dtSec) => renderFrame(nowMs, dtSec),
+        });
 
     // 3. Pointer & resize listeners.
     const onPointerEnter = (): void => {
@@ -443,7 +517,7 @@ export function Model3D({
         st.needsLiveBuild = true;
         void ensureLiveScene();
       }
-      sharedWebGLStudio.wake();
+      wakeLive();
     };
 
     const onPointerMove = (e: PointerEvent): void => {
@@ -463,7 +537,7 @@ export function Model3D({
           Math.min(1.15, st.targetRotX + dy * 0.009),
         );
       }
-      if (st.hovered || st.dragging) sharedWebGLStudio.wake();
+      if (st.hovered || st.dragging) wakeLive();
     };
 
     const onPointerLeave = (): void => {
@@ -472,7 +546,7 @@ export function Model3D({
       st.pointerY = 0;
       if (!isContinuous && st.liveReady) {
         st.settling = true;
-        sharedWebGLStudio.wake();
+        wakeLive();
       }
     };
 
@@ -487,7 +561,7 @@ export function Model3D({
       } catch {
         // Ignore capture failures on synthetic events.
       }
-      sharedWebGLStudio.wake();
+      wakeLive();
     };
 
     const onPointerUp = (e: PointerEvent): void => {
@@ -508,7 +582,7 @@ export function Model3D({
         minZoom,
         Math.min(maxZoom, st.targetZoomScale * (1 + e.deltaY * 0.0012)),
       );
-      sharedWebGLStudio.wake();
+      wakeLive();
     };
 
     canvas.addEventListener("pointerenter", onPointerEnter);
@@ -523,7 +597,7 @@ export function Model3D({
       typeof ResizeObserver !== "undefined"
         ? new ResizeObserver(() => {
             measureCanvas();
-            if (st.liveReady) sharedWebGLStudio.wake();
+            if (st.liveReady) wakeLive();
           })
         : null;
     ro?.observe(canvas);
@@ -544,6 +618,7 @@ export function Model3D({
       canvas.removeEventListener("pointercancel", onPointerUp);
       if (zoom) canvas.removeEventListener("wheel", onWheel);
       subject?.dispose();
+      heroClaim?.release();
     };
   }, [
     entryId,
@@ -567,6 +642,34 @@ export function Model3D({
 
   if (failed && fallback !== null) {
     return <>{fallback}</>;
+  }
+
+  if (isContinuous) {
+    return (
+      <div
+        ref={hostRef}
+        className={className}
+        style={{
+          display: "block",
+          width: "100%",
+          height: "100%",
+          touchAction: orbit ? "none" : undefined,
+          ...style,
+        }}
+        aria-label={ariaLabel}
+        aria-hidden={ariaLabel ? undefined : true}
+      >
+        <canvas
+          ref={canvasRef}
+          style={{
+            display: "block",
+            width: "100%",
+            height: "100%",
+            touchAction: orbit ? "none" : undefined,
+          }}
+        />
+      </div>
+    );
   }
 
   return (

@@ -244,24 +244,6 @@ export const search = style({
     [ONE]: { flex: "1 1 0", minWidth: "160px", maxWidth: "none" },
   },
 });
-globalStyle(`${search} > div > div`, {
-  height: "48px",
-  minHeight: "48px",
-  borderRadius: t.radius.md,
-  backgroundColor: t.glass.control,
-  backdropFilter: t.glass.blurControl,
-  WebkitBackdropFilter: t.glass.blurControl,
-  borderColor: t.glass.border,
-  boxShadow: "none",
-});
-globalStyle(`${search} input`, {
-  height: "100%",
-  border: 0,
-  backgroundColor: "transparent",
-  fontFamily: t.font.face,
-  fontSize: t.type.md,
-  boxShadow: "none",
-});
 export const filterControls = style({
   display: "flex",
   flexWrap: "wrap",

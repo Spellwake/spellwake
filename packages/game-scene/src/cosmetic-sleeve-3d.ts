@@ -20,7 +20,12 @@ import {
   cleanThreeTextureCorners,
 } from "@spellwake/stage-3d";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { renderModel3DStillBitmap, sharedWebGLStudio } from "@spellwake/stage-3d";
+import {
+  heroWebGLStage,
+  renderModel3DStillBitmap,
+  sharedWebGLStudio,
+  type HeroWebGLClaim,
+} from "@spellwake/stage-3d";
 import {
   CARD_HEIGHT,
   CARD_THICKNESS_SCALE,
@@ -599,11 +604,14 @@ export type MountCosmeticSleeve3DOptions = {
   tileFraming?: boolean;
   /** Internal hook called once all TextureLoader assets for this mount finish loading. */
   onTexturesLoaded?: () => void;
+  /** Internal: skip registering in the RAF live loop; caller invokes `captureBitmap()` directly inside `enqueueStill`. */
+  directTileCapture?: boolean;
 };
 
 export type CosmeticSleeve3DHandle = {
   setCameraPreset(preset: Sleeve3DCameraPreset): void;
   setAutoRotate(enabled: boolean): void;
+  captureBitmap?: () => Promise<ImageBitmap | null>;
   dispose(): void;
 };
 
@@ -1094,33 +1102,105 @@ type CachedSleeveTextureEntry = {
 };
 
 const MAX_SLEEVE_TEXTURE_CACHE = 256;
-const SLEEVE_TEXTURE_CACHE = new Map<string, CachedSleeveTextureEntry>();
+const STUDIO_SLEEVE_TEXTURE_CACHE = new Map<string, CachedSleeveTextureEntry>();
+const HERO_SLEEVE_TEXTURE_CACHE = new Map<string, CachedSleeveTextureEntry>();
 let sleeveTextureRestoreBound = false;
 
 function ensureSleeveTextureRestoreHook(): void {
   if (sleeveTextureRestoreBound) return;
   sleeveTextureRestoreBound = true;
   sharedWebGLStudio.onContextRestored(() => {
-    for (const entry of SLEEVE_TEXTURE_CACHE.values()) {
+    for (const entry of STUDIO_SLEEVE_TEXTURE_CACHE.values()) {
       entry.texture.dispose();
     }
-    SLEEVE_TEXTURE_CACHE.clear();
+    STUDIO_SLEEVE_TEXTURE_CACHE.clear();
+  });
+  heroWebGLStage.onContextRestored(() => {
+    for (const entry of HERO_SLEEVE_TEXTURE_CACHE.values()) {
+      entry.texture.dispose();
+    }
+    HERO_SLEEVE_TEXTURE_CACHE.clear();
   });
 }
 
-function evictSleeveTextureCacheIfNeeded(): void {
-  while (SLEEVE_TEXTURE_CACHE.size >= MAX_SLEEVE_TEXTURE_CACHE) {
-    const oldestKey = SLEEVE_TEXTURE_CACHE.keys().next().value;
+function evictSleeveTextureCacheIfNeeded(
+  cache: Map<string, CachedSleeveTextureEntry>,
+): void {
+  while (cache.size >= MAX_SLEEVE_TEXTURE_CACHE) {
+    const oldestKey = cache.keys().next().value;
     if (oldestKey === undefined) break;
-    const oldest = SLEEVE_TEXTURE_CACHE.get(oldestKey);
-    SLEEVE_TEXTURE_CACHE.delete(oldestKey);
+    const oldest = cache.get(oldestKey);
+    cache.delete(oldestKey);
     if (oldest?.loaded) oldest.texture.dispose();
   }
+}
+
+type SharedSleeveGeometries = {
+  filmFaceGeo: THREE.BufferGeometry;
+  filmStockGeo: THREE.BufferGeometry;
+  pinchedSeamGeo: THREE.BufferGeometry;
+  backZ: number;
+  frontZ: number;
+};
+let cachedTileSleeveGeos: SharedSleeveGeometries | null = null;
+function getSharedTileSleeveGeometries(): SharedSleeveGeometries {
+  if (cachedTileSleeveGeos) return cachedTileSleeveGeos;
+  const sleeveShape = createCardSilhouette(
+    SLEEVE_WIDTH,
+    SLEEVE_HEIGHT,
+    SLEEVE_CORNER_RADIUS,
+  );
+  const contour = sleeveShape.getPoints(24);
+  const panelScaleX = 2.52 / SLEEVE_WIDTH;
+  const panelScaleY = (3.55 + SLEEVE_HEIGHT) / 2 / SLEEVE_HEIGHT;
+  const panelOffsetY = (SLEEVE_HEIGHT - 3.55) / 4;
+  const backZ = -0.017;
+  const frontZ = 0.015;
+
+  const filmFaceGeo = createMappedFaceGeometry(
+    sleeveShape,
+    SLEEVE_WIDTH,
+    SLEEVE_HEIGHT,
+    14,
+  );
+  ensureUv2(filmFaceGeo);
+  filmFaceGeo.scale(panelScaleX, panelScaleY, 1);
+  filmFaceGeo.translate(0, panelOffsetY, 0);
+
+  const filmStockGeo = new THREE.ExtrudeGeometry(sleeveShape, {
+    depth: 0.005,
+    bevelEnabled: false,
+    curveSegments: 10,
+    steps: 1,
+  });
+  filmStockGeo.translate(0, 0, -0.0155);
+  filmStockGeo.scale(panelScaleX * 0.996, panelScaleY * 0.996, 1);
+  filmStockGeo.translate(0, panelOffsetY, 0);
+
+  const pinchedSeamGeo = createPressedSleeveSeam(contour, {
+    panelScaleX,
+    panelScaleY,
+    panelOffsetY,
+    backZ,
+    frontZ,
+    sealThickness: 0.0018,
+    openingY: SLEEVE_HEIGHT / 2 - 0.0001,
+  });
+
+  cachedTileSleeveGeos = {
+    filmFaceGeo,
+    filmStockGeo,
+    pinchedSeamGeo,
+    backZ,
+    frontZ,
+  };
+  return cachedTileSleeveGeos;
 }
 
 function createCachedSleeveTextureLoader(
   loadingManager: THREE.LoadingManager,
   onStartLoad: () => void,
+  useHeroCache = false,
 ): {
   loader: THREE.TextureLoader;
   loadCleaned: (
@@ -1129,6 +1209,9 @@ function createCachedSleeveTextureLoader(
   ) => void;
 } {
   ensureSleeveTextureRestoreHook();
+  const cache = useHeroCache
+    ? HERO_SLEEVE_TEXTURE_CACHE
+    : STUDIO_SLEEVE_TEXTURE_CACHE;
   const baseLoader = new THREE.TextureLoader();
   baseLoader.setCrossOrigin("anonymous");
 
@@ -1139,10 +1222,10 @@ function createCachedSleeveTextureLoader(
     onError,
   ) => {
     const cacheKey = `raw:${url}`;
-    const existing = SLEEVE_TEXTURE_CACHE.get(cacheKey);
+    const existing = cache.get(cacheKey);
     if (existing && !existing.failed) {
-      SLEEVE_TEXTURE_CACHE.delete(cacheKey);
-      SLEEVE_TEXTURE_CACHE.set(cacheKey, existing);
+      cache.delete(cacheKey);
+      cache.set(cacheKey, existing);
       const cachedTex = existing.texture as THREE.Texture<HTMLImageElement>;
       if (existing.loaded) {
         onLoad?.(cachedTex);
@@ -1164,7 +1247,7 @@ function createCachedSleeveTextureLoader(
     }
 
     onStartLoad();
-    evictSleeveTextureCacheIfNeeded();
+    evictSleeveTextureCacheIfNeeded(cache);
     const itemKey = `${cacheKey}#${Math.random().toString(36).slice(2)}`;
     loadingManager.itemStart(itemKey);
     const entry: CachedSleeveTextureEntry = {
@@ -1185,7 +1268,7 @@ function createCachedSleeveTextureLoader(
       undefined,
       (err) => {
         entry.failed = true;
-        SLEEVE_TEXTURE_CACHE.delete(cacheKey);
+        cache.delete(cacheKey);
         const waiters = entry.waiters.splice(0);
         loadingManager.itemError(url);
         loadingManager.itemEnd(itemKey);
@@ -1194,7 +1277,7 @@ function createCachedSleeveTextureLoader(
       },
     );
     entry.texture = tex;
-    SLEEVE_TEXTURE_CACHE.set(cacheKey, entry);
+    cache.set(cacheKey, entry);
     return tex;
   };
 
@@ -1209,10 +1292,10 @@ function createCachedSleeveTextureLoader(
     onReady: (tex: THREE.Texture) => void,
   ): void => {
     const cacheKey = `cleaned:${url}`;
-    const existing = SLEEVE_TEXTURE_CACHE.get(cacheKey);
+    const existing = cache.get(cacheKey);
     if (existing && !existing.failed) {
-      SLEEVE_TEXTURE_CACHE.delete(cacheKey);
-      SLEEVE_TEXTURE_CACHE.set(cacheKey, existing);
+      cache.delete(cacheKey);
+      cache.set(cacheKey, existing);
       if (existing.loaded) {
         onReady(existing.texture);
       } else {
@@ -1229,7 +1312,7 @@ function createCachedSleeveTextureLoader(
     }
 
     onStartLoad();
-    evictSleeveTextureCacheIfNeeded();
+    evictSleeveTextureCacheIfNeeded(cache);
     const itemKey = `${cacheKey}#${Math.random().toString(36).slice(2)}`;
     loadingManager.itemStart(itemKey);
     const entry: CachedSleeveTextureEntry = {
@@ -1238,7 +1321,7 @@ function createCachedSleeveTextureLoader(
       failed: false,
       waiters: [],
     };
-    SLEEVE_TEXTURE_CACHE.set(cacheKey, entry);
+    cache.set(cacheKey, entry);
     baseLoader.load(
       url,
       (rawTex) => {
@@ -1255,7 +1338,7 @@ function createCachedSleeveTextureLoader(
       undefined,
       () => {
         entry.failed = true;
-        SLEEVE_TEXTURE_CACHE.delete(cacheKey);
+        cache.delete(cacheKey);
         const waiters = entry.waiters.splice(0);
         loadingManager.itemError(url);
         loadingManager.itemEnd(itemKey);
@@ -1297,28 +1380,41 @@ export function mountCosmeticSleeve3D(
     }
     const pose = cameraPoseForPreset(preset, aspect);
     if (options.showPedestal === false) {
-      pose.pos.multiplyScalar(1.36);
-      pose.target.y -= 0.28;
-      pose.pos.y -= 0.14;
+      // Frame the sleeve cleanly inside the chamber at 100% canvas height
+      // (avoiding oversized 146% CSS overhang and extra GPU->2D blit pixels).
+      pose.pos.multiplyScalar(0.95);
+      pose.target.y -= 0.14;
+      pose.pos.y -= 0.06;
     }
     return pose;
   };
 
   let curWidth = Math.max(120, options.width || container.clientWidth || 320);
   let curHeight = Math.max(120, container.clientHeight || height);
-  if (!sharedWebGLStudio.getRenderer()) {
+  // Hero previews render directly onto the dedicated onscreen WebGL2 stage
+  // (eliminating the per-frame `ctx2d.drawImage(webglCanvas)` stall on Windows).
+  const heroClaim: HeroWebGLClaim | null = options.tileFraming
+    ? null
+    : heroWebGLStage.claim(container);
+  if (!heroClaim && !sharedWebGLStudio.getRenderer()) {
     console.error("WebGL is unavailable for sleeve preview", spec.id);
     return { setCameraPreset() {}, setAutoRotate() {}, dispose() {} };
   }
-  const displayCanvas = document.createElement("canvas");
-  displayCanvas.style.display = "block";
-  displayCanvas.style.width = "100%";
-  displayCanvas.style.height = "100%";
-  displayCanvas.style.touchAction = "none";
-  container.replaceChildren(displayCanvas);
+  const displayCanvas = heroClaim
+    ? heroClaim.canvas
+    : document.createElement("canvas");
+  if (!heroClaim) {
+    displayCanvas.style.display = "block";
+    displayCanvas.style.width = "100%";
+    displayCanvas.style.height = "100%";
+    displayCanvas.style.touchAction = "none";
+    container.replaceChildren(displayCanvas);
+  }
 
   const scene = new THREE.Scene();
-  const sharedEnv = sharedWebGLStudio.getEnvironment("foil");
+  const sharedEnv = heroClaim
+    ? heroClaim.getEnvironment("foil")
+    : sharedWebGLStudio.getEnvironment("foil");
   if (sharedEnv) scene.environment = sharedEnv;
   scene.environmentIntensity = 1.35;
 
@@ -1440,9 +1536,14 @@ export function mountCosmeticSleeve3D(
   let activeUntilMs = performance.now() + 900;
   let orbitDragging = false;
   let interactionCooldownId: number | null = null;
+  let wakeHeroLoop = (): void => {};
   const bumpActive = (ms = 650): void => {
     activeUntilMs = Math.max(activeUntilMs, performance.now() + ms);
-    sharedWebGLStudio.wake();
+    if (heroClaim) {
+      wakeHeroLoop();
+    } else {
+      sharedWebGLStudio.wake();
+    }
   };
 
   const onPointerLeave = (): void => {
@@ -1487,6 +1588,7 @@ export function mountCosmeticSleeve3D(
     () => {
       startedLoads += 1;
     },
+    Boolean(heroClaim),
   );
   const pressed =
     spec.finishKind === "premium-pbr"
@@ -1499,85 +1601,108 @@ export function mountCosmeticSleeve3D(
   };
 
   // 1. REAL 3D CARD INSIDE (flat smooth cardstock on BOTH front and back)
-  const cardShape = createCardSilhouette(CARD_WIDTH, CARD_HEIGHT, 0.12);
-  const cardStock = new THREE.Mesh(
-    trackGeo(createCardStockGeometry(cardShape)),
-    trackMat(
-      new THREE.MeshStandardMaterial({ color: 0x16181f, roughness: 0.6 }),
-    ),
-  );
-  root.add(cardStock);
-
-  const cardFaceGeo = trackGeo(
-    createMappedFaceGeometry(cardShape, CARD_WIDTH, CARD_HEIGHT, 14),
-  );
-  ensureUv2(cardFaceGeo);
-  // Tile thumbnails only photograph the reverse (-Z); skip loading the hidden front
-  // card face unless the sleeve is transparent.
-  if (!options.tileFraming || spec.finishKind === "clear-rigid-toploader") {
-    const cardFrontMat = trackMat(
-      new THREE.MeshStandardMaterial({
-        color: 0xffffff,
-        roughness: 0.34,
-        metalness: 0.04,
-      }),
+  // For opaque sleeve grid tiles (photographed strictly from -Z), skip building
+  // the completely occluded inner card meshes.
+  const isOpaqueTileOnly =
+    Boolean(options.tileFraming) &&
+    spec.finishKind !== "clear-rigid-toploader" &&
+    spec.finishKind !== "bare-card";
+  if (!isOpaqueTileOnly) {
+    const cardShape = createCardSilhouette(CARD_WIDTH, CARD_HEIGHT, 0.12);
+    const cardStock = new THREE.Mesh(
+      trackGeo(createCardStockGeometry(cardShape)),
+      trackMat(
+        new THREE.MeshStandardMaterial({ color: 0x16181f, roughness: 0.6 }),
+      ),
     );
-    const corsCardFaceUrl = cardFaceUrl.includes("?")
-      ? `${cardFaceUrl}&cors=1`
-      : `${cardFaceUrl}?cors=1`;
-    loadCleaned(corsCardFaceUrl, (tex: THREE.Texture) => {
-      if (disposed) return;
-      cardFrontMat.map = tex;
-      cardFrontMat.needsUpdate = true;
-      bumpActive(350);
-    });
-    const cardFrontMesh = new THREE.Mesh(cardFaceGeo, cardFrontMat);
-    cardFrontMesh.position.z = 0.0072 * CARD_THICKNESS_SCALE + 0.002;
-    root.add(cardFrontMesh);
-  }
+    root.add(cardStock);
 
-  // Opaque sleeves have a full backing panel. Only load exposed card prints.
-  if (spec.finishKind === "bare-card" || spec.finishKind === "clear-rigid-toploader") {
-    const cardBackMat = trackMat(
-      new THREE.MeshPhysicalMaterial({
-        color: 0xffffff,
-        roughness: 0.34,
-        metalness: 0.04,
-        clearcoat: 0.16,
-        clearcoatRoughness: 0.28,
-        envMapIntensity: 1.1,
-      }),
+    const cardFaceGeo = trackGeo(
+      createMappedFaceGeometry(cardShape, CARD_WIDTH, CARD_HEIGHT, 14),
     );
-
-    const effectiveBackStyle: CardBack3DStyle =
-      spec.finishKind === "bare-card" && spec.defaultBackStyle
-        ? spec.defaultBackStyle
-        : cardBackStyle;
-
-    if (isCardBackPrint(effectiveBackStyle)) {
-      applyCardBackPrint(cardBackMat, effectiveBackStyle, loader, trackTex);
-    } else if (effectiveBackStyle === "classic-magic") {
-      const corsMagicUrl = magicBackUrl.includes("?")
-        ? `${magicBackUrl}&cors=1`
-        : `${magicBackUrl}?cors=1`;
-      loadCleaned(corsMagicUrl, (tex: THREE.Texture) => {
+    ensureUv2(cardFaceGeo);
+    // Tile thumbnails only photograph the reverse (-Z); skip loading the hidden front
+    // card face unless the sleeve is transparent.
+    if (!options.tileFraming || spec.finishKind === "clear-rigid-toploader") {
+      const cardFrontMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xffffff,
+          roughness: 0.34,
+          metalness: 0.04,
+        }),
+      );
+      const corsCardFaceUrl = cardFaceUrl.includes("?")
+        ? `${cardFaceUrl}&cors=1`
+        : `${cardFaceUrl}?cors=1`;
+      loadCleaned(corsCardFaceUrl, (tex: THREE.Texture) => {
         if (disposed) return;
-        cardBackMat.map = tex;
-        cardBackMat.needsUpdate = true;
+        cardFrontMat.map = tex;
+        cardFrontMat.needsUpdate = true;
         bumpActive(350);
       });
-    } else if (effectiveBackStyle === "spellwake-gilded-store") {
-      applyCollectorPbr(cardBackMat, "spellwake_gilded_flagship", loader, trackTex, dynUniforms);
-    } else if (isPatreonTierSlug(effectiveBackStyle)) {
-      applyPatreonPrint(cardBackMat, effectiveBackStyle, "back", loadPanel, dynUniforms);
-    } else if (effectiveBackStyle === "spellwake-midnight-default") {
-      applyMidnightPrint(cardBackMat, "back", loadPanel);
+      const cardFrontMesh = new THREE.Mesh(cardFaceGeo, cardFrontMat);
+      cardFrontMesh.position.z = 0.0072 * CARD_THICKNESS_SCALE + 0.002;
+      root.add(cardFrontMesh);
     }
 
-    const cardBackMesh = new THREE.Mesh(cardFaceGeo, cardBackMat);
-    cardBackMesh.rotation.y = Math.PI;
-    cardBackMesh.position.z = -(0.0072 * CARD_THICKNESS_SCALE + 0.002);
-    root.add(cardBackMesh);
+    // Opaque sleeves have a full backing panel. Only load exposed card prints.
+    if (
+      spec.finishKind === "bare-card" ||
+      spec.finishKind === "clear-rigid-toploader"
+    ) {
+      const cardBackMat = trackMat(
+        new THREE.MeshPhysicalMaterial({
+          color: 0xffffff,
+          roughness: 0.34,
+          metalness: 0.04,
+          clearcoat: 0.16,
+          clearcoatRoughness: 0.28,
+          envMapIntensity: 1.1,
+        }),
+      );
+
+      const effectiveBackStyle: CardBack3DStyle =
+        spec.finishKind === "bare-card" && spec.defaultBackStyle
+          ? spec.defaultBackStyle
+          : cardBackStyle;
+
+      if (isCardBackPrint(effectiveBackStyle)) {
+        applyCardBackPrint(cardBackMat, effectiveBackStyle, loader, trackTex);
+      } else if (effectiveBackStyle === "classic-magic") {
+        const corsMagicUrl = magicBackUrl.includes("?")
+          ? `${magicBackUrl}&cors=1`
+          : `${magicBackUrl}?cors=1`;
+        loadCleaned(corsMagicUrl, (tex: THREE.Texture) => {
+          if (disposed) return;
+          cardBackMat.map = tex;
+          cardBackMat.needsUpdate = true;
+          bumpActive(350);
+        });
+      } else if (effectiveBackStyle === "spellwake-gilded-store") {
+        applyCollectorPbr(
+          cardBackMat,
+          "spellwake_gilded_flagship",
+          loader,
+          trackTex,
+          dynUniforms,
+        );
+      } else if (isPatreonTierSlug(effectiveBackStyle)) {
+        applyPatreonPrint(
+          cardBackMat,
+          effectiveBackStyle,
+          "back",
+          loadPanel,
+          dynUniforms,
+        );
+      } else if (effectiveBackStyle === "spellwake-midnight-default") {
+        applyMidnightPrint(cardBackMat, "back", loadPanel);
+      }
+
+      const cardBackMesh = new THREE.Mesh(cardFaceGeo, cardBackMat);
+      cardBackMesh.rotation.y = Math.PI;
+      cardBackMesh.position.z = -(0.0072 * CARD_THICKNESS_SCALE + 0.002);
+      root.add(cardBackMesh);
+    }
   }
 
   // 2. REAL 3D SLEEVE SHELL
@@ -1585,48 +1710,63 @@ export function mountCosmeticSleeve3D(
     const toploader = createSeamlessRigidToploaderGroup(trackGeo, trackMat);
     root.add(toploader);
   } else if (spec.finishKind !== "bare-card") {
-    const sleeveShape = createCardSilhouette(
-      SLEEVE_WIDTH,
-      SLEEVE_HEIGHT,
-      SLEEVE_CORNER_RADIUS,
-    );
-    const contour = sleeveShape.getPoints(32);
-    const panelScaleX = 2.52 / SLEEVE_WIDTH;
-    const panelScaleY = (3.55 + SLEEVE_HEIGHT) / 2 / SLEEVE_HEIGHT;
-    const panelOffsetY = (SLEEVE_HEIGHT - 3.55) / 4;
-    const backZ = -0.017;
-    const frontZ = 0.015;
+    let filmFaceGeo: THREE.BufferGeometry;
+    let filmStockGeo: THREE.BufferGeometry;
+    let pinchedSeamGeo: THREE.BufferGeometry;
+    let backZ: number;
+    let frontZ: number;
+    if (options.tileFraming) {
+      // Reuse shared tile geometries across all gallery thumbnails (no per-tile ExtrudeGeometry rebuild).
+      const sharedGeos = getSharedTileSleeveGeometries();
+      filmFaceGeo = sharedGeos.filmFaceGeo;
+      filmStockGeo = sharedGeos.filmStockGeo;
+      pinchedSeamGeo = sharedGeos.pinchedSeamGeo;
+      backZ = sharedGeos.backZ;
+      frontZ = sharedGeos.frontZ;
+    } else {
+      const sleeveShape = createCardSilhouette(
+        SLEEVE_WIDTH,
+        SLEEVE_HEIGHT,
+        SLEEVE_CORNER_RADIUS,
+      );
+      const contour = sleeveShape.getPoints(32);
+      const panelScaleX = 2.52 / SLEEVE_WIDTH;
+      const panelScaleY = (3.55 + SLEEVE_HEIGHT) / 2 / SLEEVE_HEIGHT;
+      const panelOffsetY = (SLEEVE_HEIGHT - 3.55) / 4;
+      backZ = -0.017;
+      frontZ = 0.015;
 
-    const filmFaceGeo = trackGeo(
-      createMappedFaceGeometry(sleeveShape, SLEEVE_WIDTH, SLEEVE_HEIGHT, 20),
-    );
-    ensureUv2(filmFaceGeo);
-    filmFaceGeo.scale(panelScaleX, panelScaleY, 1);
-    filmFaceGeo.translate(0, panelOffsetY, 0);
+      filmFaceGeo = trackGeo(
+        createMappedFaceGeometry(sleeveShape, SLEEVE_WIDTH, SLEEVE_HEIGHT, 20),
+      );
+      ensureUv2(filmFaceGeo);
+      filmFaceGeo.scale(panelScaleX, panelScaleY, 1);
+      filmFaceGeo.translate(0, panelOffsetY, 0);
 
-    const filmStockGeo = trackGeo(
-      new THREE.ExtrudeGeometry(sleeveShape, {
-        depth: 0.005,
-        bevelEnabled: false,
-        curveSegments: 16,
-        steps: 1,
-      }),
-    );
-    filmStockGeo.translate(0, 0, -0.0155);
-    filmStockGeo.scale(panelScaleX * 0.996, panelScaleY * 0.996, 1);
-    filmStockGeo.translate(0, panelOffsetY, 0);
+      filmStockGeo = trackGeo(
+        new THREE.ExtrudeGeometry(sleeveShape, {
+          depth: 0.005,
+          bevelEnabled: false,
+          curveSegments: 16,
+          steps: 1,
+        }),
+      );
+      filmStockGeo.translate(0, 0, -0.0155);
+      filmStockGeo.scale(panelScaleX * 0.996, panelScaleY * 0.996, 1);
+      filmStockGeo.translate(0, panelOffsetY, 0);
 
-    const pinchedSeamGeo = trackGeo(
-      createPressedSleeveSeam(contour, {
-        panelScaleX,
-        panelScaleY,
-        panelOffsetY,
-        backZ,
-        frontZ,
-        sealThickness: 0.0018,
-        openingY: SLEEVE_HEIGHT / 2 - 0.0001,
-      }),
-    );
+      pinchedSeamGeo = trackGeo(
+        createPressedSleeveSeam(contour, {
+          panelScaleX,
+          panelScaleY,
+          panelOffsetY,
+          backZ,
+          frontZ,
+          sealThickness: 0.0018,
+          openingY: SLEEVE_HEIGHT / 2 - 0.0001,
+        }),
+      );
+    }
 
     const premiumCfg =
       spec.finishKind === "premium-pbr" && spec.premiumSlug
@@ -1690,58 +1830,60 @@ export function mountCosmeticSleeve3D(
     seamMesh.castShadow = true;
     root.add(seamMesh);
 
-    const innerLinerGeo = trackGeo(filmFaceGeo.clone());
-    const innerLinerMesh = new THREE.Mesh(
-      innerLinerGeo,
-      trackMat(
-        new THREE.MeshStandardMaterial({
-          color: patreonCfg
-            ? patreonCfg.innerLinerHex
-            : isMatte
-              ? 0x07080b
-              : stockColor,
-          roughness: 0.82,
-        }),
-      ),
-    );
-    innerLinerMesh.position.z = backZ + 0.004;
-    root.add(innerLinerMesh);
-
-    const frontFilmMesh = new THREE.Mesh(
-      filmFaceGeo,
-      trackMat(
-        new THREE.MeshPhysicalMaterial(
-          isMatte
-            ? {
-                color: 0xffffff,
-                transparent: true,
-                opacity: 0.16,
-                roughness: 0.18,
-                metalness: 0.0,
-                clearcoat: 0.55,
-                clearcoatRoughness: 0.12,
-                specularIntensity: 0.9,
-                envMapIntensity: 1.15,
-                depthWrite: false,
-              }
-            : {
-                color: 0xffffff,
-                transparent: true,
-                opacity: 0.13,
-                roughness: 0.07,
-                metalness: 0.0,
-                clearcoat: 1.0,
-                clearcoatRoughness: 0.04,
-                specularIntensity: 0.95,
-                envMapIntensity: 1.2,
-                depthWrite: false,
-              },
+    if (!options.tileFraming) {
+      const innerLinerGeo = trackGeo(filmFaceGeo.clone());
+      const innerLinerMesh = new THREE.Mesh(
+        innerLinerGeo,
+        trackMat(
+          new THREE.MeshStandardMaterial({
+            color: patreonCfg
+              ? patreonCfg.innerLinerHex
+              : isMatte
+                ? 0x07080b
+                : stockColor,
+            roughness: 0.82,
+          }),
         ),
-      ),
-    );
-    frontFilmMesh.position.z = frontZ;
-    frontFilmMesh.renderOrder = 1;
-    root.add(frontFilmMesh);
+      );
+      innerLinerMesh.position.z = backZ + 0.004;
+      root.add(innerLinerMesh);
+
+      const frontFilmMesh = new THREE.Mesh(
+        filmFaceGeo,
+        trackMat(
+          new THREE.MeshPhysicalMaterial(
+            isMatte
+              ? {
+                  color: 0xffffff,
+                  transparent: true,
+                  opacity: 0.16,
+                  roughness: 0.18,
+                  metalness: 0.0,
+                  clearcoat: 0.55,
+                  clearcoatRoughness: 0.12,
+                  specularIntensity: 0.9,
+                  envMapIntensity: 1.15,
+                  depthWrite: false,
+                }
+              : {
+                  color: 0xffffff,
+                  transparent: true,
+                  opacity: 0.13,
+                  roughness: 0.07,
+                  metalness: 0.0,
+                  clearcoat: 1.0,
+                  clearcoatRoughness: 0.04,
+                  specularIntensity: 0.95,
+                  envMapIntensity: 1.2,
+                  depthWrite: false,
+                },
+          ),
+        ),
+      );
+      frontFilmMesh.position.z = frontZ;
+      frontFilmMesh.renderOrder = 1;
+      root.add(frontFilmMesh);
+    }
 
     let backPanel: THREE.Material;
     if (pressed) {
@@ -1793,6 +1935,25 @@ export function mountCosmeticSleeve3D(
   }
 
   const liveId = `sleeve-stage:${spec.id}:${Math.random().toString(36).slice(2)}`;
+  let pointerMovingUntilMs = 0;
+  const markInteracting = (cooldownMs = 320): void => {
+    if (options.tileFraming || disposed) return;
+    sharedWebGLStudio.setInteracting(liveId, true);
+    if (interactionCooldownId !== null) {
+      window.clearTimeout(interactionCooldownId);
+      interactionCooldownId = null;
+    }
+    if (!orbitDragging) {
+      interactionCooldownId = window.setTimeout(() => {
+        interactionCooldownId = null;
+        if (!orbitDragging && !disposed) {
+          sharedWebGLStudio.setInteracting(liveId, false);
+          // Render one crisp settled frame at full preview DPR once motion ends.
+          bumpActive(120);
+        }
+      }, cooldownMs);
+    }
+  };
   const onControlsStart = (): void => {
     orbitDragging = true;
     targetHoverX = 0;
@@ -1806,31 +1967,27 @@ export function mountCosmeticSleeve3D(
   };
   const onControlsEnd = (): void => {
     orbitDragging = false;
-    if (!options.tileFraming) {
-      if (interactionCooldownId !== null) {
-        window.clearTimeout(interactionCooldownId);
-      }
-      interactionCooldownId = window.setTimeout(() => {
-        interactionCooldownId = null;
-        if (!orbitDragging && !disposed) {
-          sharedWebGLStudio.setInteracting(liveId, false);
-        }
-      }, 280);
-    }
+    markInteracting(260);
     bumpActive(600);
   };
   const onControlsChange = (): void => bumpActive(450);
   controls?.addEventListener("start", onControlsStart);
   controls?.addEventListener("end", onControlsEnd);
   controls?.addEventListener("change", onControlsChange);
-  const onCanvasInteract = (): void => bumpActive(650);
+  const onCanvasInteract = (): void => {
+    pointerMovingUntilMs = performance.now() + 260;
+    markInteracting(320);
+    bumpActive(520);
+  };
   if (!options.tileFraming) {
     displayCanvas.addEventListener("pointermove", onCanvasInteract);
     displayCanvas.addEventListener("pointerdown", onCanvasInteract);
     displayCanvas.addEventListener("wheel", onCanvasInteract, { passive: true });
   }
 
-  const initRenderer = sharedWebGLStudio.getRenderer();
+  const initRenderer = heroClaim
+    ? heroClaim.renderer
+    : sharedWebGLStudio.getRenderer();
   if (initRenderer && typeof initRenderer.compileAsync === "function") {
     void initRenderer.compileAsync(scene, camera).then(
       () => {
@@ -1851,103 +2008,153 @@ export function mountCosmeticSleeve3D(
     notifyTexturesIfReady();
   }
 
-  const unregisterLive = sharedWebGLStudio.registerLive({
-    id: liveId,
-    isActive: () => {
-      if (disposed || !compiled) return false;
-      if (options.tileFraming) {
-        return (
-          texturesLoaded &&
-          !sharedWebGLStudio.isInteracting() &&
-          displayCanvas.dataset.blitted !== "1"
-        );
-      }
-      if (typeof document !== "undefined" && document.hidden) {
-        return false;
-      }
-      if (orbitDragging || autoRotate || cameraGoal !== null) return true;
-      if (
-        options.hoverTilt &&
-        (Math.abs(targetHoverX - root.rotation.x) > 0.001 ||
-          Math.abs(targetHoverY - root.rotation.y) > 0.001)
-      ) {
-        return true;
-      }
-      return performance.now() < activeUntilMs;
-    },
-    render: (_renderer, _nowMs, dtSec) => {
-      if (disposed) return;
-      const dt = Math.min(dtSec, 0.05);
-
-      if (cameraGoal && controls) {
-        camera.position.lerp(cameraGoal.pos, Math.min(1, dt * 7));
-        controls.target.lerp(cameraGoal.target, Math.min(1, dt * 7));
-        if (
-          camera.position.distanceTo(cameraGoal.pos) < 0.02 &&
-          controls.target.distanceTo(cameraGoal.target) < 0.02
-        ) {
-          cameraGoal = null;
-        }
-      }
-
-      if (autoRotate) {
-        root.rotation.y += dt * 0.48;
-      } else if (options.hoverTilt && !options.tileFraming) {
-        const follow = Math.min(1, dt * 8);
-        root.rotation.x += (targetHoverX - root.rotation.x) * follow;
-        root.rotation.y += (targetHoverY - root.rotation.y) * follow;
-      }
-
-      controls?.update();
-      camera.updateMatrixWorld();
-      root.updateMatrixWorld();
-
-      dynUniforms.uTime.value = (performance.now() - mountStartMs) * 0.001;
-
-      // Transform fixed world studio lights + card local tangent axes into current camera view space every frame!
-      worldToViewMat.setFromMatrix4(camera.matrixWorldInverse);
-      dynUniforms.uViewL1.value
-        .copy(tmpL1.copy(worldLightPos1).normalize())
-        .applyMatrix3(worldToViewMat)
-        .normalize();
-      dynUniforms.uViewL2.value
-        .copy(tmpL2.copy(worldLightPos2).normalize())
-        .applyMatrix3(worldToViewMat)
-        .normalize();
-      dynUniforms.uViewL3.value
-        .copy(tmpL3.copy(worldLightPos3).normalize())
-        .applyMatrix3(worldToViewMat)
-        .normalize();
-
-      cardWorldMat.setFromMatrix4(root.matrixWorld);
-      dynUniforms.uViewT.value
-        .copy(tmpT.set(1, 0, 0).applyMatrix3(cardWorldMat))
-        .applyMatrix3(worldToViewMat)
-        .normalize();
-      dynUniforms.uViewB.value
-        .copy(tmpB.set(0, 1, 0).applyMatrix3(cardWorldMat))
-        .applyMatrix3(worldToViewMat)
-        .normalize();
-
-      // Keep a single stable DPR on the hero preview so pointerdown/up never
-      // reallocates the backing canvas mid-drag, and render 1x for 200x280 tiles.
-      const dpr = options.tileFraming
-        ? 1
-        : sharedWebGLStudio.previewDpr(true);
-      const ok = sharedWebGLStudio.renderAndBlit(
-        scene,
-        camera,
-        displayCanvas,
-        curWidth,
-        curHeight,
-        dpr,
-        1.14,
+  const isFrameActive = (): boolean => {
+    if (disposed || !compiled) return false;
+    if (options.tileFraming) {
+      return (
+        texturesLoaded &&
+        !sharedWebGLStudio.isInteracting() &&
+        displayCanvas.dataset.blitted !== "1"
       );
-      if (ok) {
-        displayCanvas.dataset.blitted = "1";
+    }
+    if (typeof document !== "undefined" && document.hidden) {
+      return false;
+    }
+    if (orbitDragging || autoRotate || cameraGoal !== null) return true;
+    if (
+      options.hoverTilt &&
+      (Math.abs(targetHoverX - root.rotation.x) > 0.001 ||
+        Math.abs(targetHoverY - root.rotation.y) > 0.001)
+    ) {
+      return true;
+    }
+    return performance.now() < activeUntilMs;
+  };
+
+  const renderFrame = (dtSec: number): void => {
+    if (disposed) return;
+    const dt = Math.min(dtSec, 0.05);
+
+    if (cameraGoal && controls) {
+      camera.position.lerp(cameraGoal.pos, Math.min(1, dt * 7));
+      controls.target.lerp(cameraGoal.target, Math.min(1, dt * 7));
+      if (
+        camera.position.distanceTo(cameraGoal.pos) < 0.02 &&
+        controls.target.distanceTo(cameraGoal.target) < 0.02
+      ) {
+        cameraGoal = null;
       }
-    },
-  });
+    }
+
+    if (autoRotate) {
+      root.rotation.y += dt * 0.48;
+    } else if (options.hoverTilt && !options.tileFraming) {
+      const follow = Math.min(1, dt * 8);
+      root.rotation.x += (targetHoverX - root.rotation.x) * follow;
+      root.rotation.y += (targetHoverY - root.rotation.y) * follow;
+    }
+
+    controls?.update();
+    camera.updateMatrixWorld();
+    root.updateMatrixWorld();
+
+    dynUniforms.uTime.value = (performance.now() - mountStartMs) * 0.001;
+
+    // Transform fixed world studio lights + card local tangent axes into current camera view space every frame!
+    worldToViewMat.setFromMatrix4(camera.matrixWorldInverse);
+    dynUniforms.uViewL1.value
+      .copy(tmpL1.copy(worldLightPos1).normalize())
+      .applyMatrix3(worldToViewMat)
+      .normalize();
+    dynUniforms.uViewL2.value
+      .copy(tmpL2.copy(worldLightPos2).normalize())
+      .applyMatrix3(worldToViewMat)
+      .normalize();
+    dynUniforms.uViewL3.value
+      .copy(tmpL3.copy(worldLightPos3).normalize())
+      .applyMatrix3(worldToViewMat)
+      .normalize();
+
+    cardWorldMat.setFromMatrix4(root.matrixWorld);
+    dynUniforms.uViewT.value
+      .copy(tmpT.set(1, 0, 0).applyMatrix3(cardWorldMat))
+      .applyMatrix3(worldToViewMat)
+      .normalize();
+    dynUniforms.uViewB.value
+      .copy(tmpB.set(0, 1, 0).applyMatrix3(cardWorldMat))
+      .applyMatrix3(worldToViewMat)
+      .normalize();
+
+    if (heroClaim) {
+      const heroDpr = Math.min(
+        typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1,
+        1.5,
+      );
+      heroClaim.render(scene, camera, curWidth, curHeight, heroDpr, 1.14);
+      return;
+    }
+
+    const activelyMoving =
+      orbitDragging ||
+      autoRotate ||
+      cameraGoal !== null ||
+      performance.now() < pointerMovingUntilMs ||
+      (options.hoverTilt &&
+        (Math.abs(targetHoverX - root.rotation.x) > 0.004 ||
+          Math.abs(targetHoverY - root.rotation.y) > 0.004));
+    const dpr = options.tileFraming
+      ? 1
+      : activelyMoving
+        ? 1
+        : sharedWebGLStudio.previewDpr(false);
+    const ok = sharedWebGLStudio.renderAndBlit(
+      scene,
+      camera,
+      displayCanvas,
+      curWidth,
+      curHeight,
+      dpr,
+      1.14,
+    );
+    if (ok) {
+      displayCanvas.dataset.blitted = "1";
+    }
+  };
+
+  let heroRafId: number | null = null;
+  let heroLastMs = performance.now();
+  const tickHero = (nowMs: number): void => {
+    heroRafId = null;
+    if (disposed || !heroClaim) return;
+    const dtSec = Math.min(Math.max((nowMs - heroLastMs) / 1000, 0.001), 0.1);
+    heroLastMs = nowMs;
+    if (!isFrameActive()) return;
+    renderFrame(dtSec);
+    if (isFrameActive()) {
+      heroRafId = window.requestAnimationFrame(tickHero);
+    }
+  };
+  wakeHeroLoop = (): void => {
+    if (!heroClaim || disposed || heroRafId !== null) return;
+    heroLastMs = performance.now();
+    heroRafId = window.requestAnimationFrame(tickHero);
+  };
+
+  const unregisterLive =
+    options.directTileCapture
+      ? () => {}
+      : heroClaim
+        ? () => {
+            if (heroRafId !== null) {
+              window.cancelAnimationFrame(heroRafId);
+              heroRafId = null;
+            }
+          }
+        : sharedWebGLStudio.registerLive({
+            id: liveId,
+            isActive: isFrameActive,
+            render: (_renderer, _nowMs, dtSec) => renderFrame(dtSec),
+          });
 
   const onResize = (): void => {
     if (disposed) return;
@@ -1982,6 +2189,48 @@ export function mountCosmeticSleeve3D(
       autoRotate = enabled;
       bumpActive(300);
     },
+    ...(options.directTileCapture
+      ? {
+          captureBitmap: (): Promise<ImageBitmap | null> => {
+            if (disposed) return Promise.resolve(null);
+            camera.updateMatrixWorld();
+            root.updateMatrixWorld();
+            dynUniforms.uTime.value = 0;
+            worldToViewMat.setFromMatrix4(camera.matrixWorldInverse);
+            dynUniforms.uViewL1.value
+              .copy(tmpL1.copy(worldLightPos1).normalize())
+              .applyMatrix3(worldToViewMat)
+              .normalize();
+            dynUniforms.uViewL2.value
+              .copy(tmpL2.copy(worldLightPos2).normalize())
+              .applyMatrix3(worldToViewMat)
+              .normalize();
+            dynUniforms.uViewL3.value
+              .copy(tmpL3.copy(worldLightPos3).normalize())
+              .applyMatrix3(worldToViewMat)
+              .normalize();
+            cardWorldMat.setFromMatrix4(root.matrixWorld);
+            dynUniforms.uViewT.value
+              .copy(tmpT.set(1, 0, 0).applyMatrix3(cardWorldMat))
+              .applyMatrix3(worldToViewMat)
+              .normalize();
+            dynUniforms.uViewB.value
+              .copy(tmpB.set(0, 1, 0).applyMatrix3(cardWorldMat))
+              .applyMatrix3(worldToViewMat)
+              .normalize();
+            const vp = sharedWebGLStudio.prepareViewport(curWidth, curHeight);
+            if (!vp) return Promise.resolve(null);
+            const { renderer, pixelW, pixelH, srcY } = vp;
+            renderer.toneMappingExposure = 1.14;
+            camera.aspect = curWidth / Math.max(curHeight, 1);
+            camera.updateProjectionMatrix();
+            renderer.render(scene, camera);
+            return sharedWebGLStudio
+              .captureRegionBitmap(pixelW, pixelH, srcY)
+              .catch(() => null);
+          },
+        }
+      : {}),
     dispose() {
       if (disposed) return;
       disposed = true;
@@ -2011,9 +2260,167 @@ export function mountCosmeticSleeve3D(
       controls?.dispose();
       for (const g of disposableGeometries) g.dispose();
       for (const m of disposableMaterials) m.dispose();
-      displayCanvas.remove();
+      if (heroClaim) {
+        heroClaim.release();
+      } else {
+        displayCanvas.remove();
+      }
     },
   };
+}
+
+const SLEEVE_TILE_BITMAP_CACHE = new Map<string, ImageBitmap>();
+type SleeveTileBitmapInflightEntry = {
+  promise: Promise<ImageBitmap | null>;
+  activeCallers: number;
+  abortAll: () => void;
+};
+const SLEEVE_TILE_BITMAP_INFLIGHT = new Map<string, SleeveTileBitmapInflightEntry>();
+
+/**
+ * Render an exact 3D studio still of any sleeve or card back as a GPU-backed
+ * `ImageBitmap` (zero synchronous `canvas.toDataURL` WebP encoding stalls on
+ * the main thread).
+ */
+export function renderCosmeticSleeveTileBitmap3D(
+  spec: CosmeticSleeve3DSpec,
+  options: {
+    cardFaceUrl: string;
+    magicBackUrl: string;
+    cardBackStyle: CardBack3DStyle;
+    width?: number;
+    height?: number;
+    signal?: AbortSignal;
+  },
+): Promise<ImageBitmap | null> {
+  if (options.signal?.aborted) return Promise.resolve(null);
+  if (typeof createImageBitmap !== "function") return Promise.resolve(null);
+  const width = options.width ?? 160;
+  const height = options.height ?? 224;
+  const cardBackStyle: CardBack3DStyle =
+    spec.defaultBackStyle ?? options.cardBackStyle;
+  const key = `${spec.id}:${cardBackStyle}:${options.magicBackUrl}:${width}x${height}`;
+  const cached = SLEEVE_TILE_BITMAP_CACHE.get(key);
+  if (cached) return Promise.resolve(cached);
+
+  let entry = SLEEVE_TILE_BITMAP_INFLIGHT.get(key);
+  if (!entry) {
+    let abortAllFn = (): void => {};
+    let abortedAll = false;
+
+    const promise = new Promise<ImageBitmap | null>((resolve) => {
+      if (
+        abortedAll ||
+        typeof document === "undefined" ||
+        !sharedWebGLStudio.getRenderer()
+      ) {
+        resolve(null);
+        return;
+      }
+      // Load textures in parallel across near-viewport tiles; only the ~1-2ms
+      // GPU render + bitmap capture runs through `sharedWebGLStudio.enqueueStill`.
+      const host = document.createElement("div");
+      host.style.width = `${width}px`;
+      host.style.height = `${height}px`;
+      let finished = false;
+      let handle: CosmeticSleeve3DHandle | null = null;
+      let timeoutId: number | null = null;
+
+      const abortEarly = (): void => {
+        abortedAll = true;
+        if (finished) return;
+        finished = true;
+        if (timeoutId !== null) window.clearTimeout(timeoutId);
+        handle?.dispose();
+        resolve(null);
+      };
+      abortAllFn = abortEarly;
+
+      const capture = (): void => {
+        if (finished) return;
+        finished = true;
+        if (timeoutId !== null) window.clearTimeout(timeoutId);
+        sharedWebGLStudio.enqueueStill(() => {
+          if (abortedAll || !handle?.captureBitmap) {
+            handle?.dispose();
+            resolve(null);
+            return;
+          }
+          void handle.captureBitmap().then((bitmap) => {
+            if (bitmap && !abortedAll) {
+              SLEEVE_TILE_BITMAP_CACHE.set(key, bitmap);
+              resolve(bitmap);
+            } else {
+              bitmap?.close();
+              resolve(null);
+            }
+            handle?.dispose();
+          });
+        });
+      };
+
+      handle = mountCosmeticSleeve3D({
+        container: host,
+        spec,
+        cardFaceUrl: options.cardFaceUrl,
+        cardBackStyle,
+        magicBackUrl: options.magicBackUrl,
+        cameraPreset: "back",
+        autoRotate: false,
+        showPedestal: false,
+        hoverTilt: false,
+        tileFraming: true,
+        directTileCapture: true,
+        width,
+        height,
+        onTexturesLoaded: capture,
+      });
+      timeoutId = window.setTimeout(abortEarly, 15000);
+    }).finally(() => {
+      SLEEVE_TILE_BITMAP_INFLIGHT.delete(key);
+    });
+
+    entry = {
+      promise,
+      activeCallers: 0,
+      abortAll: () => {
+        abortedAll = true;
+        abortAllFn();
+      },
+    };
+    SLEEVE_TILE_BITMAP_INFLIGHT.set(key, entry);
+  }
+
+  const sharedEntry = entry;
+  sharedEntry.activeCallers += 1;
+  const callerSignal = options.signal;
+  if (!callerSignal) {
+    return sharedEntry.promise;
+  }
+
+  return new Promise<ImageBitmap | null>((resolve) => {
+    let settled = false;
+    const onCallerAbort = (): void => {
+      if (settled) return;
+      settled = true;
+      sharedEntry.activeCallers = Math.max(0, sharedEntry.activeCallers - 1);
+      if (sharedEntry.activeCallers === 0) {
+        sharedEntry.abortAll();
+      }
+      resolve(null);
+    };
+    if (callerSignal.aborted) {
+      onCallerAbort();
+      return;
+    }
+    callerSignal.addEventListener("abort", onCallerAbort, { once: true });
+    void sharedEntry.promise.then((result) => {
+      if (settled) return;
+      settled = true;
+      callerSignal.removeEventListener("abort", onCallerAbort);
+      resolve(result);
+    });
+  });
 }
 
 const SLEEVE_TILE_3D_CACHE = new Map<string, string>();
@@ -2058,6 +2465,8 @@ export function renderCosmeticSleeveTile3D(
     const promise = new Promise<string | null>((resolve) => {
       sleeveTileQueue = sleeveTileQueue.then(
         async () => {
+          await sharedWebGLStudio.waitUntilNotInteracting();
+          await new Promise<void>((r) => window.setTimeout(r, 32));
           await sharedWebGLStudio.waitUntilNotInteracting();
           await new Promise<void>((done) => {
             if (

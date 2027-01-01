@@ -40,6 +40,12 @@ export const modalShell = style({
       backdropFilter: "none",
       WebkitBackdropFilter: "none",
     },
+    "&&::backdrop": {
+      // Avoid live full-viewport Gaussian blur behind the 60fps 3D stage.
+      backdropFilter: "none",
+      WebkitBackdropFilter: "none",
+      background: "rgba(6, 9, 14, 0.76)" /* token-allow: modal backdrop scrim */,
+    },
     '&&[data-presentation="dialog"]': {
       width: "min(1080px, 92vw)",
       height: "min(760px, calc(100dvh - 36PX))",
@@ -460,6 +466,7 @@ export const grid = style({
   overscrollBehavior: "contain",
   display: "grid",
   gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+  alignItems: "stretch",
   alignContent: "start",
   gap: "12px",
   // The focus ring needs room inside the scroller's edge.
@@ -477,13 +484,18 @@ export const grid = style({
     },
   },
 });
+export const gridItem = style({
+  display: "flex",
+  minWidth: 0,
+  height: "100%",
+});
 /** One recessed well per item, with the item standing straight in it. */
 export const cosmeticTile = style({
   selectors: {
     "&&": {
       height: "100%",
-      padding: "12px 10px 14px",
-      gap: "10px",
+      padding: "10px 10px 12px",
+      gap: "6px",
       borderRadius: t.radius.lg,
       borderColor: tokens.paneDivider,
       backgroundColor: t.glass.recessed,
@@ -505,19 +517,35 @@ export const cosmeticTile = style({
 export const cosmeticTileArtBox = style({
   selectors: {
     "&&": {
-      aspectRatio: "4 / 4.2",
-      padding: "6px",
+      aspectRatio: "4 / 3.55",
+      padding: "2px",
       border: 0,
       borderRadius: 0,
       backgroundColor: "transparent",
     },
   },
 });
+export const cosmeticTileArtBoxCompact = style({
+  selectors: {
+    "&&": {
+      aspectRatio: "1 / 0.82",
+    },
+  },
+});
+export const cosmeticTileArtBoxWide = style({
+  selectors: {
+    "&&": {
+      aspectRatio: "16 / 10",
+    },
+  },
+});
 export const tileBody = style({
+  flex: 1,
   display: "flex",
   flexDirection: "column",
   alignItems: "center",
-  gap: "4px",
+  justifyContent: "flex-end",
+  gap: "3px",
   width: "100%",
   textAlign: "center",
 });
@@ -713,16 +741,6 @@ export const sleeve3dStage = style({
   transform: "translateY(-50%)",
   display: "grid",
   placeItems: "center",
-  selectors: {
-    // A sleeve's camera stands well back. Drawing past the frame brings it up
-    // to size, and the chamber clips the transparent overhang.
-    '&[data-subject="sleeve"]': { height: "146%" },
-  },
-  "@media": {
-    // A wide, shallow frame already fills with the sleeve.
-    [stacked]: { selectors: { '&[data-subject="sleeve"]': { height: "112%" } } },
-    [short]: { selectors: { '&[data-subject="sleeve"]': { height: "112%" } } },
-  },
 });
 
 export const sleeveTileFrame = style({
@@ -758,8 +776,9 @@ globalStyle(
   },
 );
 globalStyle(`${cosmeticTileArtBox} ${diceTileFrame}`, {
-  width: "100%",
-  height: "auto",
+  height: "100%",
+  width: "auto",
+  maxWidth: "100%",
   aspectRatio: "1 / 1",
 });
 globalStyle(`${cosmeticTileArtBox} ${playmatFrame}`, {

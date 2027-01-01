@@ -223,6 +223,7 @@ export {
   mountCosmeticSleeve3D,
   paintCosmeticSleeve2D,
   renderCosmeticSleeveTile3D,
+  renderCosmeticSleeveTileBitmap3D,
   sleeveFilmKind,
   sleevePigment,
   type CardBack3DStyle,

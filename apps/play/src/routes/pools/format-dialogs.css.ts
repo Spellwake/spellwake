@@ -216,9 +216,9 @@ export const rarity = style({
   selectors: {
     "&:hover": { borderColor: t.color.goldEdge, color: t.ink.primary },
     '&[aria-pressed="true"]': {
-      borderColor: t.ink.gold,
-      background: t.status.warningFill,
-      color: t.ink.goldBright,
+      borderColor: t.chrome.selectedBorder,
+      background: t.chrome.selected,
+      color: t.ink.primary,
     },
     "&:focus-visible": {
       outline: `${t.ring.line} solid ${t.color.focus}`,

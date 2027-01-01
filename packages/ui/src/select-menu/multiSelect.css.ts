@@ -16,8 +16,8 @@ export const control = style({
   minHeight: t.size.control,
   padding: "8px 14px",
   borderRadius: t.size.radius,
-  border: `1px solid ${t.color.fieldEdge}`,
-  backgroundColor: t.color.field,
+  border: `1px solid ${t.glass.border}`,
+  backgroundColor: t.glass.control,
   color: t.color.ink,
   cursor: "text",
   transition: `border-color ${feedbackTransition}, box-shadow ${feedbackTransition}`,
@@ -38,10 +38,10 @@ export const pill = style({
   gap: "6px",
   height: "32px",
   padding: "0 9px 0 12px",
-  borderRadius: "999px",
+  borderRadius: t.radius.pill,
   border: "1px solid rgba(239, 233, 216, 0.24)",
   backgroundColor: "rgba(239, 233, 216, 0.12)",
-  color: "#f6f2e8",
+  color: t.ink.primary,
   fontSize: t.type.sm,
   fontWeight: 500,
   lineHeight: 1,
@@ -57,14 +57,14 @@ export const pillRemove = style({
   height: "20px",
   padding: 0,
   border: 0,
-  borderRadius: "999px",
+  borderRadius: t.radius.pill,
   background: "transparent",
-  color: "#bfb7a9",
+  color: t.ink.muted,
   cursor: "pointer",
   selectors: {
     "&:hover": {
       backgroundColor: "rgba(255, 255, 255, 0.14)",
-      color: "#f6f2e8",
+      color: t.ink.primary,
     },
     "&:focus-visible": {
       outline: `2px solid ${t.color.focus}`,
@@ -116,10 +116,10 @@ export const dropdown = style({
   overflowY: "auto",
   overscrollBehavior: "contain",
   padding: "6px",
-  borderRadius: "12px",
+  borderRadius: t.radius.lg,
   border: `1px solid ${t.color.headerEdge}`,
   backgroundColor: t.glass.opaque,
-  boxShadow: "0 20px 52px rgba(0, 0, 0, 0.66)",
+  boxShadow: t.shadow.panel,
   scrollbarWidth: "thin",
   scrollbarColor: "rgba(255, 255, 255, 0.22) transparent",
   "@media": {
@@ -139,7 +139,7 @@ export const option = style({
   minHeight: t.size.row,
   padding: "8px 14px",
   border: 0,
-  borderRadius: "8px",
+  borderRadius: t.radius.md,
   background: "transparent",
   color: t.color.ink,
   fontFamily: t.font.face,
@@ -155,7 +155,7 @@ export const option = style({
     },
     '&[aria-selected="true"]': {
       background: t.color.emphasis,
-      color: "#f6f2e8",
+      color: t.ink.primary,
       fontWeight: 600,
     },
     "&:focus-visible": {
@@ -174,7 +174,7 @@ export const optionLabel = style({
 export const checkIcon = style({
   width: "18px",
   height: "18px",
-  color: "#efe9d8",
+  color: t.ink.ivory,
   flexShrink: 0,
 });
 

@@ -653,3 +653,156 @@ class SharedWebGLStudio {
 }
 
 export const sharedWebGLStudio = new SharedWebGLStudio();
+
+export interface HeroWebGLClaim {
+  readonly renderer: THREE.WebGLRenderer;
+  readonly canvas: HTMLCanvasElement;
+  getEnvironment: (preset: StudioLightingPreset) => THREE.Texture | null;
+  render: (
+    scene: THREE.Scene,
+    camera: THREE.PerspectiveCamera,
+    width: number,
+    height: number,
+    dpr: number,
+    exposure?: number,
+  ) => boolean;
+  release: () => void;
+}
+
+/**
+ * Dedicated singleton onscreen WebGL2 stage for the single active hero 3D
+ * preview (Cosmetics sleeve/back/dice/pet showcase). Renders directly to the
+ * GPU swapchain without `ctx2d.drawImage(webglCanvas)` readback/blit stalls,
+ * matching in-game `live-match-scene` frame pacing while using at most one
+ * reusable WebGL context across item switches.
+ */
+class HeroWebGLStage {
+  private renderer: THREE.WebGLRenderer | null = null;
+  private contextLost = false;
+  private claimed = false;
+  private lastW = 0;
+  private lastH = 0;
+  private lastDpr = 0;
+  private readonly envCache = new Map<StudioLightingPreset, THREE.Texture>();
+  private readonly contextRestoredListeners = new Set<() => void>();
+
+  onContextRestored(listener: () => void): () => void {
+    this.contextRestoredListeners.add(listener);
+    return () => {
+      this.contextRestoredListeners.delete(listener);
+    };
+  }
+
+  private getRenderer(): THREE.WebGLRenderer | null {
+    if (this.contextLost) return null;
+    if (this.renderer) return this.renderer;
+    if (typeof document === "undefined") return null;
+    try {
+      const renderer = new THREE.WebGLRenderer({
+        antialias: true,
+        alpha: true,
+        preserveDrawingBuffer: false,
+        powerPreference: "high-performance",
+      });
+      renderer.debug.checkShaderErrors = false;
+      renderer.transmissionResolutionScale = 0.5;
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.08;
+      renderer.domElement.addEventListener("webglcontextlost", (event) => {
+        event.preventDefault();
+        this.contextLost = true;
+      });
+      renderer.domElement.addEventListener("webglcontextrestored", () => {
+        this.contextLost = false;
+        this.lastW = 0;
+        this.lastH = 0;
+        this.lastDpr = 0;
+        this.envCache.clear();
+        for (const listener of this.contextRestoredListeners) {
+          try {
+            listener();
+          } catch {
+            // Isolate listener errors on context restore.
+          }
+        }
+      });
+      this.renderer = renderer;
+      return renderer;
+    } catch {
+      return null;
+    }
+  }
+
+  private getEnv(preset: StudioLightingPreset): THREE.Texture | null {
+    const existing = this.envCache.get(preset);
+    if (existing) return existing;
+    const renderer = this.getRenderer();
+    if (!renderer) return null;
+    const tex = buildStudioEnvironment(renderer, preset);
+    this.envCache.set(preset, tex);
+    return tex;
+  }
+
+  claim(container: HTMLElement): HeroWebGLClaim | null {
+    if (this.claimed) return null;
+    const renderer = this.getRenderer();
+    if (!renderer) return null;
+    this.claimed = true;
+
+    const canvas = renderer.domElement;
+    canvas.style.display = "block";
+    canvas.style.width = "100%";
+    canvas.style.height = "100%";
+    canvas.style.touchAction = "none";
+    container.replaceChildren(canvas);
+
+    let released = false;
+    return {
+      renderer,
+      canvas,
+      getEnvironment: (preset) => (released ? null : this.getEnv(preset)),
+      render: (scene, camera, width, height, dpr, exposure = 1.08) => {
+        if (released || this.contextLost) return false;
+        const w = Math.max(1, Math.round(width));
+        const h = Math.max(1, Math.round(height));
+        const clampedDpr = Math.min(Math.max(dpr, 1), 2);
+        if (w !== this.lastW || h !== this.lastH || clampedDpr !== this.lastDpr) {
+          renderer.setPixelRatio(clampedDpr);
+          renderer.setSize(w, h, false);
+          this.lastW = w;
+          this.lastH = h;
+          this.lastDpr = clampedDpr;
+        }
+        renderer.shadowMap.enabled = false;
+        renderer.setScissorTest(false);
+        renderer.setViewport(0, 0, w, h);
+        renderer.setClearColor(0x000000, 0);
+        renderer.toneMappingExposure = exposure;
+        camera.aspect = w / Math.max(h, 1);
+        camera.updateProjectionMatrix();
+        renderer.clear(true, true, true);
+        renderer.render(scene, camera);
+        return true;
+      },
+      release: () => {
+        if (released) return;
+        released = true;
+        this.claimed = false;
+        if (!this.contextLost) {
+          try {
+            renderer.setClearColor(0x000000, 0);
+            renderer.clear(true, true, true);
+          } catch {
+            // Ignore cleanup errors if context was lost during teardown.
+          }
+        }
+        if (canvas.parentElement === container) {
+          canvas.remove();
+        }
+      },
+    };
+  }
+}
+
+export const heroWebGLStage = new HeroWebGLStage();
