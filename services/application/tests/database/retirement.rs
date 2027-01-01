@@ -675,6 +675,17 @@ async fn retirement_worker_rediscovers_committed_cleanup_and_never_completes_fro
         .await?
         .get(0);
     assert_eq!(page["items"], json!([actor]));
+    assert_eq!(
+        client
+            .query_one(
+                "SELECT count(*) FROM app.account_deletion_proof WHERE account_id=$1",
+                &[&actor],
+            )
+            .await?
+            .get::<_, i64>(0),
+        0,
+        "clearing the cleanup subject alone is not proof"
+    );
     client
         .execute(
             "UPDATE app.account SET auth_cleanup_subject=$2 WHERE id=$1",
@@ -715,6 +726,33 @@ async fn retirement_worker_rediscovers_committed_cleanup_and_never_completes_fro
         .get(0);
     assert_ne!(page["items"], json!([actor]));
     client.batch_execute("RESET ROLE").await?;
+    // A valid immutable receipt chain must never mask a new minimization
+    // violation, even in the transaction before deferred guards run.
+    let tx = client.transaction().await?;
+    assert_eq!(
+        tx.query_one(
+            "SELECT count(*) FROM app.account_deletion_proof WHERE account_id=$1",
+            &[&actor],
+        )
+        .await?
+        .get::<_, i64>(0),
+        1
+    );
+    tx.execute(
+        "INSERT INTO app.notification(recipient_id,source_kind,source_ref,body)
+         VALUES($1,'fixture',$2::uuid::text,'late personal data')",
+        &[&actor, &Uuid::new_v4()],
+    )
+    .await?;
+    let rediscovered: Value = tx
+        .query_one(
+            "SELECT app.read_deletion_account_page($1,1)",
+            &[&Uuid::from_u128(actor.as_u128() - 1)],
+        )
+        .await?
+        .get(0);
+    assert_eq!(rediscovered["items"], json!([actor]));
+    tx.rollback().await?;
     Ok(())
 }
 
