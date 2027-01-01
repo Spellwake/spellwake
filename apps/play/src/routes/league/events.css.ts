@@ -777,10 +777,11 @@ export const eventTitle = style({
 
 export const eventMeta = style({
   marginTop: "auto",
-  display: "inline-flex",
+  display: "flex",
   alignItems: "center",
   gap: "5px",
   flexWrap: "wrap",
+  minWidth: 0,
   fontSize: t.type.sm,
   color: muted,
   selectors: {
@@ -793,6 +794,33 @@ export const eventMeta = style({
       fontWeight: 500,
     },
   },
+});
+
+export const eventMetaStack = style({
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "flex-start",
+  gap: "2px",
+  minWidth: 0,
+  width: "100%",
+});
+
+export const eventMetaOwnership = style({
+  fontSize: t.type.xs,
+  lineHeight: 1.25,
+  color: muted,
+  whiteSpace: "nowrap",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  maxWidth: "100%",
+});
+
+export const eventMetaCost = style({
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "4px",
+  whiteSpace: "nowrap",
+  lineHeight: 1.25,
 });
 
 /* --------------------------------------------------------------------------

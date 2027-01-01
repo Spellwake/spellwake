@@ -776,13 +776,15 @@ export function HistoryPage({
                   <span className={h.ledgerQuietAccent}>—</span>
                 )}
               </span>
-              {summary.totalMatches > 0 && (
-                <span className={h.ledgerSub}>
-                  {summary.totalMatches === 1
-                    ? "1 match"
-                    : `${summary.totalMatches} matches`}
-                </span>
-              )}
+              <div className={h.ledgerSubSlot}>
+                {summary.totalMatches > 0 ? (
+                  <span className={h.ledgerSub}>
+                    {summary.totalMatches === 1
+                      ? "1 match"
+                      : `${summary.totalMatches} matches`}
+                  </span>
+                ) : null}
+              </div>
             </div>
 
             <div className={h.ledgerCell}>
@@ -794,14 +796,16 @@ export function HistoryPage({
                   <span className={h.ledgerQuietAccent}>—</span>
                 )}
               </span>
-              {summary.winRatePct !== null && (
-                <div className={h.winRateTrack} aria-hidden="true">
-                  <div
-                    className={h.winRateFill}
-                    style={{ width: `${summary.winRatePct}%` }}
-                  />
-                </div>
-              )}
+              <div className={h.ledgerSubSlot} aria-hidden="true">
+                {summary.winRatePct !== null ? (
+                  <div className={h.winRateTrack}>
+                    <div
+                      className={h.winRateFill}
+                      style={{ width: `${summary.winRatePct}%` }}
+                    />
+                  </div>
+                ) : null}
+              </div>
             </div>
 
             <div className={h.ledgerCell}>
@@ -819,11 +823,13 @@ export function HistoryPage({
                   {streakLabel}
                 </span>
               </span>
-              {summary.bestWinStreak > 0 && (
-                <span className={h.ledgerSub}>
-                  {`Best: ${summary.bestWinStreak}W`}
-                </span>
-              )}
+              <div className={h.ledgerSubSlot}>
+                {summary.bestWinStreak > 0 ? (
+                  <span className={h.ledgerSub}>
+                    {`Best: ${summary.bestWinStreak}W`}
+                  </span>
+                ) : null}
+              </div>
             </div>
           </div>
 

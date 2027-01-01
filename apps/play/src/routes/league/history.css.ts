@@ -168,6 +168,12 @@ export const ledgerQuietAccent = style({
   color: t.ink.quiet,
 });
 
+export const ledgerSubSlot = style({
+  height: "18px",
+  display: "flex",
+  alignItems: "center",
+});
+
 export const ledgerSub = style({
   font: `400 ${t.type.xs}/1.2 ${t.font.face}`,
   fontVariantNumeric: "tabular-nums",
@@ -181,7 +187,6 @@ export const winRateTrack = style({
   borderRadius: t.radius.pill,
   backgroundColor: "rgba(255, 255, 255, 0.1)",
   overflow: "hidden",
-  marginTop: "2px",
 });
 
 export const winRateFill = style({

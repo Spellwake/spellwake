@@ -48,8 +48,24 @@ const REST_ROT_X = 0.03;
 // Calibrated to match the baked 2D WebP orthographic span (ORTHO_SCALE = 2.08
 // at FOV 32deg -> 2.08 / (2 * tan(16deg)) = 3.627 + ~0.05 front Z relief)
 // so 2D->3D hover transitions never jump in size.
+const CAMERA_FOV_DEG = 32;
 const CAMERA_Z = 3.68;
 const HOVER_CAMERA_Z = 3.68;
+// Every 3D seal GLB maps PortraitAperture UVs [0, 1] across 1.200 world units
+// at z = +0.008. At CAMERA_Z / CAMERA_FOV_DEG that UV square spans ~56.98% of
+// the canvas, whereas 2D `CroppedArt` sizes artwork inside a 61.5% `.clip` box.
+// Scaling the virtual clip box by this ratio keeps 2D and 3D artwork framing
+// pixel-identical for both default and custom player crops.
+const APERTURE_UV_WORLD_SPAN = 1.2;
+const APERTURE_Z = 0.008;
+const CSS_CLIP_FRACTION = 0.615;
+const APERTURE_VIEW_SPAN =
+  2 * (CAMERA_Z - APERTURE_Z) * Math.tan((CAMERA_FOV_DEG * Math.PI) / 360);
+export const PORTRAIT_3D_CLIP_SCALE =
+  CSS_CLIP_FRACTION / (APERTURE_UV_WORLD_SPAN / APERTURE_VIEW_SPAN);
+
+const MIN_PORTRAIT_ZOOM = 1;
+const MAX_PORTRAIT_ZOOM = 3;
 
 const MAX_TEMPLATE_CACHE = 32;
 const MAX_PORTRAIT_SOURCE_CACHE = 64;
@@ -420,6 +436,51 @@ function imageDimensions(source: CanvasImageSource): { width: number; height: nu
   return { width: 512, height: 512 };
 }
 
+/**
+ * Computes the exact canvas draw rectangle for the 3D aperture texture so
+ * artwork placement and zoom match 2D `CroppedArt` (`coveringCrop` inside the
+ * 61.5% `.clip` box) pixel-for-pixel across every aspect ratio and crop.
+ */
+export function computeCroppedPortraitDrawRect(
+  iw: number,
+  ih: number,
+  size: number,
+  crop: PortraitCropRect | null | undefined,
+): { dx: number; dy: number; drawW: number; drawH: number } {
+  const safeW = Math.max(1, iw);
+  const safeH = Math.max(1, ih);
+  const aspect = safeW / safeH;
+  const rawScale = crop?.scale;
+  const scale = Math.min(
+    MAX_PORTRAIT_ZOOM,
+    Math.max(
+      MIN_PORTRAIT_ZOOM,
+      Number.isFinite(rawScale) ? (rawScale as number) : MIN_PORTRAIT_ZOOM,
+    ),
+  );
+  const drawnW = aspect >= 1 ? scale * aspect : scale;
+  const drawnH = aspect >= 1 ? scale : scale / aspect;
+  const marginX = 0.5 / drawnW;
+  const marginY = 0.5 / drawnH;
+  const rawX = crop?.x;
+  const rawY = crop?.y;
+  const cx = Math.min(
+    1 - marginX,
+    Math.max(marginX, Number.isFinite(rawX) ? (rawX as number) : 0.5),
+  );
+  const cy = Math.min(
+    1 - marginY,
+    Math.max(marginY, Number.isFinite(rawY) ? (rawY as number) : 0.5),
+  );
+
+  const clipSize = size * PORTRAIT_3D_CLIP_SCALE;
+  const drawW = drawnW * clipSize;
+  const drawH = drawnH * clipSize;
+  const dx = size * 0.5 - cx * drawW;
+  const dy = size * 0.5 - cy * drawH;
+  return { dx, dy, drawW, drawH };
+}
+
 export function buildCroppedPortraitTexture(
   source: CanvasImageSource,
   crop: PortraitCropRect | null | undefined,
@@ -435,19 +496,14 @@ export function buildCroppedPortraitTexture(
   ctx.fillRect(0, 0, size, size);
 
   const { width: iw, height: ih } = imageDimensions(source);
-  const zoom = Math.max(1, crop?.scale ?? 1);
-  const cx = crop?.x ?? 0.5;
-  const cy = crop?.y ?? 0.5;
+  const { dx, dy, drawW, drawH } = computeCroppedPortraitDrawRect(
+    iw,
+    ih,
+    size,
+    crop,
+  );
 
-  const baseScale = Math.max(size / iw, size / ih) * zoom;
-  const drawW = iw * baseScale;
-  const drawH = ih * baseScale;
-  const dx = size * 0.5 - cx * drawW;
-  const dy = size * 0.5 - cy * drawH;
-  const clampedX = Math.min(0, Math.max(size - drawW, dx));
-  const clampedY = Math.min(0, Math.max(size - drawH, dy));
-
-  ctx.drawImage(source, clampedX, clampedY, drawW, drawH);
+  ctx.drawImage(source, dx, dy, drawW, drawH);
 
   const vig = ctx.createRadialGradient(
     size * 0.5,
@@ -643,7 +699,7 @@ export function PortraitSeal3D({
     const env = sharedRenderer.getEnvironment();
     const scene = new THREE.Scene();
     addStudioLights(scene, env);
-    const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 100);
+    const camera = new THREE.PerspectiveCamera(CAMERA_FOV_DEG, 1, 0.1, 100);
     camera.position.set(0, 0, CAMERA_Z);
     camera.lookAt(0, 0, 0);
 

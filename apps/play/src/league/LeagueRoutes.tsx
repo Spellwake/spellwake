@@ -78,17 +78,11 @@ function Standings({
   useEffect(() => {
     if (chosen && chosen !== wanted) choose(chosen, true);
   }, [chosen, wanted, choose]);
-  const navigate = useNavigate();
-  const openEvents = useCallback(
-    () => void navigate("/league/events"),
-    [navigate],
-  );
   return (
     <StandingsPage
       source={source}
       format={chosen}
       onFormat={choose}
-      onOpenEvents={openEvents}
     />
   );
 }

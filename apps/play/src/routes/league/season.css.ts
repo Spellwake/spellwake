@@ -343,6 +343,7 @@ export const tierPill = style({
 });
 
 export const formatCardBody = style({
+  flex: 1,
   display: "flex",
   flexDirection: "column",
   gap: "11px",
@@ -472,7 +473,7 @@ export const formatCardFoot = style({
   justifyContent: "space-between",
   gap: "10px",
   paddingTop: "10px",
-  marginTop: "2px",
+  marginTop: "auto",
   fontFamily: t.font.face,
   fontSize: t.type.sm,
   color: muted,
