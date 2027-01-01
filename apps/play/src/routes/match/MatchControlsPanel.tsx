@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import { useAtomValue, useSetAtom } from "jotai";
-import { Camera, RotateCcw, X } from "@spellwake/ui/icons";
+import { ChevronDown, ChevronRight, RotateCcw, X } from "@spellwake/ui/icons";
 import { RadioGroup, SelectMenu, SettingSwitch, toast } from "@spellwake/ui";
 import {
   DEFAULT_MATCH_CONTROLS,
   GAMEPAD_GLYPH_OPTIONS,
   MATCH_CONTROL_DEFINITIONS,
-  SEAT_CAMERA_BEHAVIOR_OPTIONS,
   captureControlChordOnKeyUp,
   captureKeyBindingOnKeyDown,
   formatKeyBinding,
@@ -15,7 +14,6 @@ import {
   isMatchGamepadControlCustomized,
   matchControlsAtom,
   parseGamepadGlyphOverride,
-  parseSeatCameraBehavior,
   activeControlsAtom,
   rebindMatchControl,
   rebindMatchGamepadControl,
@@ -48,11 +46,7 @@ const GAMEPLAY_DEFINITIONS = MATCH_CONTROL_DEFINITIONS.filter(
   (def) => def.group === "gameplay",
 );
 
-/**
- * In-game Controls tab inside MatchSettings: keyboard and native multi-controller
- * (Xbox, PlayStation, Nintendo Switch, GameCube, Wii, generic) bindings plus
- * camera peek behavior and haptics.
- */
+/** Shared keyboard and controller settings for the account and in-match dialogs. */
 export function MatchControlsPanel({
   active,
   standalone = false,
@@ -67,6 +61,8 @@ export function MatchControlsPanel({
   const primaryController = controllers[0] ?? null;
 
   const [device, setDevice] = useState<ControlInputDevice>("keyboard");
+  const [advanced, setAdvanced] = useState(false);
+  const AdvancedChevron = advanced ? ChevronDown : ChevronRight;
   const [listeningAction, setListeningAction] =
     useState<MatchControlActionId | null>(null);
 
@@ -77,6 +73,7 @@ export function MatchControlsPanel({
 
   useEffect(() => {
     if (!active) {
+      setAdvanced(false);
       setListeningAction(null);
     }
   }, [active]);
@@ -301,6 +298,7 @@ export function MatchControlsPanel({
           value={device}
           onValueChange={(next) => {
             setListeningAction(null);
+            setAdvanced(false);
             setDevice(next);
           }}
           options={[
@@ -328,23 +326,6 @@ export function MatchControlsPanel({
             </span>
           </div>
           <div className={account.staticRow}>
-            <span className={account.rowTitle}>Button prompts</span>
-            <span className={s.settingControl}>
-              <SelectMenu
-                label="Controller button prompts"
-                value={controls.gamepadGlyphOverride}
-                options={GAMEPAD_GLYPH_OPTIONS}
-                onValueChange={(value) => {
-                  setListeningAction(null);
-                  store({
-                    ...controls,
-                    gamepadGlyphOverride: parseGamepadGlyphOverride(value),
-                  });
-                }}
-              />
-            </span>
-          </div>
-          <div className={account.staticRow}>
             <span className={account.rowTitle}>Vibration</span>
             <SettingSwitch
               label="Controller vibration"
@@ -355,6 +336,37 @@ export function MatchControlsPanel({
               }}
             />
           </div>
+          <button
+            type="button"
+            className={account.interactiveRow}
+            aria-expanded={advanced}
+            onClick={() => {
+              setListeningAction(null);
+              setAdvanced((open) => !open);
+            }}
+          >
+            <span className={account.rowTitle}>Advanced</span>
+            <AdvancedChevron className={account.chevronIcon} aria-hidden="true" size={18} strokeWidth={1.8} />
+          </button>
+          {advanced && (
+            <div className={account.staticRow}>
+              <span className={account.rowTitle}>Button prompts</span>
+              <span className={s.settingControl}>
+                <SelectMenu
+                  label="Controller button prompts"
+                  value={controls.gamepadGlyphOverride}
+                  options={GAMEPAD_GLYPH_OPTIONS}
+                  onValueChange={(value) => {
+                    setListeningAction(null);
+                    store({
+                      ...controls,
+                      gamepadGlyphOverride: parseGamepadGlyphOverride(value),
+                    });
+                  }}
+                />
+              </span>
+            </div>
+          )}
         </>
       )}
 
@@ -365,28 +377,7 @@ export function MatchControlsPanel({
       {MATCH_CONTROL_DEFINITIONS.filter(def => def.group === "table").map(renderRow)}
 
       <h3 className={s.controlsSectionHeading}>Camera</h3>
-      <div className={account.staticRow}>
-        <span className={account.rowLeft}>
-          <span className={account.rowIcon}>
-            <Camera aria-hidden="true" size={20} strokeWidth={1.7} />
-          </span>
-          <span className={account.rowTitle}>Seat hotkeys</span>
-        </span>
-        <span className={s.settingControl}>
-          <SelectMenu
-            label="Seat hotkey behavior"
-            value={controls.seatCameraBehavior}
-            options={SEAT_CAMERA_BEHAVIOR_OPTIONS}
-            onValueChange={(value) => {
-              setListeningAction(null);
-              store({
-                ...controls,
-                seatCameraBehavior: parseSeatCameraBehavior(value),
-              });
-            }}
-          />
-        </span>
-      </div>
+      <p className={s.cameraHint}>Tap to switch seats or hold to peek.</p>
       {CAMERA_DEFINITIONS.map(renderRow)}
 
       <h3 className={s.controlsSectionHeading}>Menus and builders</h3>

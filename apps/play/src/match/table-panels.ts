@@ -31,8 +31,6 @@ export interface MatchPreferences {
   graphicsQuality: GraphicsQuality;
   /** Gameplay camera tilt: classic overhead-tilt or deeper room framing. */
   cameraAngle: CameraAngleMode;
-  /** Spike Fast Mode: trims VFX, card travel, and camera impulse durations. */
-  spikeFastMode: boolean;
 }
 
 export const DEFAULT_PREFERENCES: MatchPreferences = {
@@ -42,7 +40,6 @@ export const DEFAULT_PREFERENCES: MatchPreferences = {
   autoTap: true,
   graphicsQuality: "high",
   cameraAngle: "room",
-  spikeFastMode: false,
 };
 
 const level = (value: unknown, fallback: number): number =>
@@ -79,10 +76,6 @@ export function readPreferences(
           record.cameraAngle,
           DEFAULT_PREFERENCES.cameraAngle,
         ),
-    spikeFastMode:
-      typeof record.spikeFastMode === "boolean"
-        ? record.spikeFastMode
-        : DEFAULT_PREFERENCES.spikeFastMode,
   };
 }
 

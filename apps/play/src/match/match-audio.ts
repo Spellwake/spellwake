@@ -80,12 +80,11 @@ export type MatchSoundCue =
 /**
  * Timing shared with the scene's departures. Pass the scene's own timeline
  * (`playDepartures`) when available; otherwise `count` cards follow the
- * standard sweep at `speed` (0.55 in Spike Fast Mode).
+ * standard sweep.
  */
 export type DepartureCueTiming = {
   delay?: number;
   count?: number;
-  speed?: number;
   departures?: readonly DepartureTiming[];
 };
 
@@ -351,7 +350,6 @@ export function lifecycleCueToMatchSoundCue(cue: LifecycleAudioCue): MatchSoundC
           departureKind: cue.departureKind,
           batchIndex: cue.batchIndex,
           batchSize: cue.batchSize,
-          speed: cue.speedScale,
           departures: [timing],
         };
       }
@@ -361,7 +359,6 @@ export function lifecycleCueToMatchSoundCue(cue: LifecycleAudioCue): MatchSoundC
           tier: cue.tier,
           batchIndex: cue.batchIndex,
           batchSize: cue.batchSize,
-          speed: cue.speedScale,
           departures: [timing],
         };
       }
@@ -370,7 +367,6 @@ export function lifecycleCueToMatchSoundCue(cue: LifecycleAudioCue): MatchSoundC
           kind: "card-bounce",
           batchIndex: cue.batchIndex,
           batchSize: cue.batchSize,
-          speed: cue.speedScale,
           departures: [timing],
         };
       }
@@ -379,7 +375,6 @@ export function lifecycleCueToMatchSoundCue(cue: LifecycleAudioCue): MatchSoundC
           kind: "card-tuck",
           batchIndex: cue.batchIndex,
           batchSize: cue.batchSize,
-          speed: cue.speedScale,
           departures: [timing],
         };
       }
@@ -388,7 +383,6 @@ export function lifecycleCueToMatchSoundCue(cue: LifecycleAudioCue): MatchSoundC
         tier: cue.tier,
         batchIndex: cue.batchIndex,
         batchSize: cue.batchSize,
-        speed: cue.speedScale,
         departures: [timing],
       };
     }
@@ -562,7 +556,6 @@ export function matchCueVoices(cue: MatchSoundCue, rand: () => number = Math.ran
         cue.departures ??
         departureSchedule(
           Array.from({ length: Math.max(1, Math.floor(cue.count ?? 1)) }, () => departureKindFor(cue)),
-          cue.speed ?? 1,
         );
       const voices: MatchVoice[] = [];
       const total = Math.max(timeline.length, Math.floor(cue.batchSize ?? timeline.length));
@@ -591,8 +584,7 @@ export function matchCueVoices(cue: MatchSoundCue, rand: () => number = Math.ran
         // Single-card multi-piece rip adds a subtle secondary tear as the cross-seam zips.
         if (total === 1 && entry.kind === "rip") {
           const secondTake = (take === 1 ? 2 : 1) as 1 | 2;
-          const speed = Math.max(0.2, Math.min(2, cue.speed ?? 1));
-          voices.push(voice(`rip-${secondTake}` as const, level * 0.48, rate * 1.08 * jitter(0.02), at + 0.15 * speed));
+          voices.push(voice(`rip-${secondTake}` as const, level * 0.48, rate * 1.08 * jitter(0.02), at + 0.15));
         }
       }
       return voices;

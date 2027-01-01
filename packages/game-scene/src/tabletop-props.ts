@@ -88,7 +88,6 @@ export class TabletopPropsRig {
   private deckBoxLoaded = false;
   private disposed = false;
   private reducedMotion = false;
-  private fastMode = false;
   private readonly d20BasePos = new THREE.Vector3(0, d20Radius, 0);
   private readonly coinBasePos = new THREE.Vector3(1.18, 0.08, 0.36);
   private d20Linger = 0;
@@ -238,9 +237,8 @@ export class TabletopPropsRig {
     this.diceAnchor.position.set(cx + halfW - 4.15, 0.085, cz + halfH - 0.95);
   }
 
-  configure(options: { reducedMotion: boolean; fastMode: boolean }): void {
+  configure(options: { reducedMotion: boolean }): void {
     this.reducedMotion = options.reducedMotion;
-    this.fastMode = options.fastMode;
   }
 
   setDeckBoxColors(colors: readonly TabletopDeckBoxColor[] | undefined): void {
@@ -279,7 +277,7 @@ export class TabletopPropsRig {
     this.group.visible = true;
     this.diceAnchor.visible = true;
     this.d20Mesh.visible = true;
-    this.d20Linger = this.fastMode ? 0.8 : 1.5;
+    this.d20Linger = 1.5;
     if (this.reducedMotion) {
       this.d20Anim.active = false;
       this.d20Mesh.position.copy(this.d20BasePos);
@@ -288,7 +286,7 @@ export class TabletopPropsRig {
       return result;
     }
     this.diceAssembly?.shake(sides);
-    this.d20Anim = dieTumble(this.d20BasePos, dieLanding(sides, result), result, this.fastMode);
+    this.d20Anim = dieTumble(this.d20BasePos, dieLanding(sides, result), result);
     this.onUpdate?.();
     return result;
   }
@@ -306,7 +304,7 @@ export class TabletopPropsRig {
     this.group.visible = true;
     this.diceAnchor.visible = true;
     this.coinGroup.visible = true;
-    this.coinLinger = this.fastMode ? 0.8 : 1.5;
+    this.coinLinger = 1.5;
     if (this.reducedMotion) {
       this.coinAnim.active = false;
       this.coinGroup.position.copy(this.coinBasePos);
@@ -318,9 +316,9 @@ export class TabletopPropsRig {
     this.coinAnim = {
       active: true,
       age: 0,
-      duration: this.fastMode ? 0.42 : 0.9,
+      duration: 0.9,
       startPos: this.coinBasePos.clone(),
-      peakY: this.fastMode ? 2.8 : 4.2,
+      peakY: 4.2,
       spinAxis: new THREE.Vector3(1, 0.12, 0.06).normalize(),
       totalSpin: Math.PI * (side === "heads" ? 8 : 9),
       endQuat: new THREE.Quaternion().setFromEuler(
@@ -391,20 +389,20 @@ export class TabletopPropsRig {
 }
 
 export function dieTumble(
-  base: THREE.Vector3, landing: THREE.Quaternion, result: number, fastMode: boolean,
+  base: THREE.Vector3, landing: THREE.Quaternion, result: number,
 ): TumbleAnim {
   return {
     active: true,
     age: 0,
-    duration: fastMode ? 0.38 : 0.84,
+    duration: 0.84,
     startPos: base.clone(),
-    peakY: fastMode ? 2.1 : 3.2,
+    peakY: 3.2,
     spinAxis: new THREE.Vector3(
       0.8 + (result % 3) * 0.25,
       0.55 + (result % 5) * 0.12,
       0.35,
     ).normalize(),
-    totalSpin: Math.PI * (fastMode ? 4 : 7) + result * 0.31,
+    totalSpin: Math.PI * 7 + result * 0.31,
     endQuat: landing,
   };
 }

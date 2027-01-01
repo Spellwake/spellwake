@@ -1449,7 +1449,6 @@ export function GameExperience({
           handBottomInset={handBottomInset}
           graphicsQuality={preferences.graphicsQuality}
           cameraAngle={preferences.cameraAngle}
-          fastMode={preferences.spikeFastMode}
           feedbackSnapshot={snapshot}
           effectsVolume={(preferences.master * preferences.effects) / 10000}
           audible={ready}
@@ -1494,7 +1493,6 @@ export function GameExperience({
           onHoverStackItem={handleStackHover}
           folded={stackFolded}
           onExpandedChange={setStackExpanded}
-          fastMode={preferences.spikeFastMode}
           follow={follow}
           clearBottom={inset}
           {...play?.stack}

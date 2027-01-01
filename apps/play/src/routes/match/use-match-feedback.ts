@@ -38,7 +38,6 @@ export interface MatchFeedbackOptions {
   audible?: boolean | undefined;
   /** Combined effects volume in [0, 1] (`master * effects / 10000`). */
   volume: number;
-  fastMode?: boolean;
   /** Terminal match outcome when the game finishes. */
   outcome?: MatchOutcomeSound | null | undefined;
 }
@@ -76,7 +75,6 @@ export function useMatchFeedback({
   active = true,
   audible = true,
   volume,
-  fastMode = false,
   outcome = null,
 }: MatchFeedbackOptions): void {
   const audioRef = useRef<MatchAudioEngine | null>(null);
@@ -257,7 +255,7 @@ export function useMatchFeedback({
         case "coin-flip":
         case "dice-roll": {
           const coin = event.kind === "coin-flip";
-          audio?.play({ kind: event.kind, settle: coin ? (fastMode ? 0.42 : 0.9) : (fastMode ? 0.38 : 0.84) });
+          audio?.play({ kind: event.kind, settle: coin ? 0.9 : 0.84 });
           break;
         }
 
@@ -266,5 +264,5 @@ export function useMatchFeedback({
           break;
       }
     }
-  }, [snapshot, movementFrame, mountedScene, sceneRef, active, audible, volume, fastMode, outcome]);
+  }, [snapshot, movementFrame, mountedScene, sceneRef, active, audible, volume, outcome]);
 }

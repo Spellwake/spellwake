@@ -116,15 +116,11 @@ test("a wave staggers attackers with a bounded delay and shares one contact cloc
     expect(entry.contact).toBeCloseTo(entry.launch + strikeContactSeconds(entry.profile));
     expect(entry.release).toBeCloseTo(entry.contact + entry.profile.hitstop);
   }
-  // Fast mode compresses the whole timeline together.
-  const fast = strikeSchedule([2, 7, 3], 0.55);
-  expect(fast[1]!.contact).toBeCloseTo(wave[1]!.contact * 0.55);
 });
 
 test("dense strikes span the wave and keep the heaviest contacts", () => {
-  expect(strikeVoices([], false)).toEqual([]);
-  expect(strikeVoices([1, 3, 2], false)).toEqual([0, 1, 2]);
-  expect(strikeVoices(Array(8).fill(1), false)).toEqual([0, null, null, 1, null, null, null, 2]);
-  expect(strikeVoices([1, 8, 2, 5, 3, 7, 1, 1], false)).toEqual([null, 0, null, 1, null, 2, null, null]);
-  expect(strikeVoices(Array(8).fill(1), true)).toEqual([0, null, null, null, null, null, null, 1]);
+  expect(strikeVoices([])).toEqual([]);
+  expect(strikeVoices([1, 3, 2])).toEqual([0, 1, 2]);
+  expect(strikeVoices(Array(8).fill(1))).toEqual([0, null, null, 1, null, null, null, 2]);
+  expect(strikeVoices([1, 8, 2, 5, 3, 7, 1, 1])).toEqual([null, 0, null, 1, null, 2, null, null]);
 });

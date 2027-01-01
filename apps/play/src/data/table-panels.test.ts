@@ -64,9 +64,8 @@ describe("stored settings", () => {
       autoTap: false,
       graphicsQuality: "medium" as const,
       cameraAngle: "room" as const,
-      spikeFastMode: true,
     };
-    expect(readPreferences({ ...kept, roomId: "retired-room" }, true)).toEqual(kept);
+    expect(readPreferences({ ...kept, roomId: "retired-room", spikeFastMode: true }, true)).toEqual(kept);
     expect(readPreferences({ ...kept, cameraAngle: "classic" }, false)).toEqual({
       ...kept,
       cameraAngle: DEFAULT_PREFERENCES.cameraAngle,
@@ -93,7 +92,6 @@ describe("stored settings", () => {
       autoTap: DEFAULT_PREFERENCES.autoTap,
       graphicsQuality: DEFAULT_PREFERENCES.graphicsQuality,
       cameraAngle: DEFAULT_PREFERENCES.cameraAngle,
-      spikeFastMode: DEFAULT_PREFERENCES.spikeFastMode,
     });
   });
 });

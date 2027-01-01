@@ -184,15 +184,14 @@ export interface CriticallyDampedSpringStepResult {
 
 /**
  * Convert a `CardMotionProfile` into its critically-damped angular frequency
- * (`omega`, rad/s), scaled cleanly for `fastMode`.
+ * (`omega`, rad/s).
  */
 export function springOmegaForProfile(
   profile: CardMotionProfile,
-  fastMode = false,
 ): number {
   if (profile.durationMs <= 0) return Number.POSITIVE_INFINITY;
   const durationSec = profile.durationMs / 1000;
-  return (profile.stiffnessFactor / durationSec) * (fastMode ? 1.45 : 1);
+  return profile.stiffnessFactor / durationSec;
 }
 
 /**
@@ -343,8 +342,6 @@ export interface MovementLifecycleMetadata {
   readonly continuityMode?: "forward" | "snapshot-reset" | "replay-seek" | undefined;
   /** Pre-scheduled delay (seconds) until visual accent/contact (e.g. strike or departure). */
   readonly accentDelaySec?: number | undefined;
-  /** Departure animation speed scale (e.g. 0.55 in fast mode). */
-  readonly speedScale?: number | undefined;
   /** Pile kind for pile expand/collapse (`"graveyard" | "exile" | "library" | ...`). */
   readonly pileKind?: string | undefined;
   /** Departure visual kind when integrated with `card-departure.ts`. */

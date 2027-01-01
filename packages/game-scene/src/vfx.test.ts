@@ -147,18 +147,14 @@ describe("SceneVfxManager", () => {
     vfx.dispose();
   });
 
-  test("fastMode shortens effect duration", () => {
-    const normal = new SceneVfxManager();
-    normal.trigger({ kind: "damage-hit", at: { x: 0, z: 0 }, amount: 6 });
-    const normalTime = advanceUntilSettled(normal, 4, 0.02);
-
-    const fast = new SceneVfxManager();
-    fast.configure({ enabled: true, reducedMotion: false, fastMode: true });
-    fast.trigger({ kind: "damage-hit", at: { x: 0, z: 0 }, amount: 6 });
-    const fastTime = advanceUntilSettled(fast, 4, 0.02);
-
-    expect(fastTime).toBeLessThan(normalTime * 0.7);
-    normal.dispose();
-    fast.dispose();
+  test("damage effects run at the same pace across frame rates", () => {
+    const duration = (step: number) => {
+      const vfx = new SceneVfxManager();
+      vfx.trigger({ kind: "damage-hit", at: { x: 0, z: 0 }, amount: 6 });
+      const seconds = advanceUntilSettled(vfx, 4, step);
+      vfx.dispose();
+      return seconds;
+    };
+    expect(Math.abs(duration(1 / 30) - duration(1 / 120))).toBeLessThan(0.05);
   });
 });

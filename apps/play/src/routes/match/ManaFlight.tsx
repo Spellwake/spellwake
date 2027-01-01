@@ -22,17 +22,15 @@ const manaLight: Record<Mana["color"], string> = {
 export function ManaFlight({
   player,
   origin,
-  fast,
   onFlight,
 }: {
   onFlight?: (() => void) | undefined;
   player: Seat | undefined;
   origin: { handle: string; rect: DOMRect } | null;
-  fast: boolean;
 }) {
   const root = useRef<SVGSVGElement>(null);
   const previous = useRef(player);
-  const allowed = useAllowsControlMotion() && !fast;
+  const allowed = useAllowsControlMotion();
   const [flights, setFlights] = useState<{ path: string; color: string }[]>([]);
   useLayoutEffect(() => {
     const prior = previous.current;

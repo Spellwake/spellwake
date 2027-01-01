@@ -154,6 +154,11 @@ export const controlsSectionHeading = style({
     },
   },
 });
+export const cameraHint = style({
+  margin: "4px 6px",
+  font: `400 ${t.type.sm}/1.25 ${t.font.face}`,
+  color: t.ink.muted,
+});
 export const controlsDeviceBar = style({ margin: "2px 6px 10px" });
 export const controllerStatusValue = style({
   font: `500 ${t.type.xs}/1.25 ${t.font.face}`,

@@ -352,14 +352,14 @@ export function OpeningTable({
   const motion = useAllowsControlMotion();
   const roll = !opening.fromPreviousGame;
   const { request, preferences, onFailure } = room;
-  const { spikeFastMode, graphicsQuality, cameraAngle } = preferences;
+  const { graphicsQuality, cameraAngle } = preferences;
   const effectsVolume = (preferences.master * preferences.effects) / 10000;
   const effectsVolumeRef = useRef(effectsVolume);
   effectsVolumeRef.current = effectsVolume;
   const playDieCue = useCallback((contact: number, settle: number) => {
     playMatchOneShot({ kind: "dice-roll", contact, settle }, effectsVolumeRef.current);
   }, []);
-  const load = useOpeningLoad(opening, !children, motion && !spikeFastMode, refresh, onCanceled);
+  const load = useOpeningLoad(opening, !children, motion, refresh, onCanceled);
   const { setLoaded, released: showTable } = load;
   useEffect(() => {
     if (children || !opening.preparing) return;
@@ -391,16 +391,11 @@ export function OpeningTable({
       setReleased(true);
     }
   }, [scene]);
-  useEffect(() => {
-    if (
-      waiting &&
-      (spikeFastMode || (!chooserIsAi && (children || opening.firstSeatId)))
-    ) {
-      toss();
-    }
-  }, [waiting, children, opening.firstSeatId, chooserIsAi, spikeFastMode, toss]);
-  const syncThrow = services?.openingThrow;
   const admitted = !chooserIsAi && (!!children || !!opening.firstSeatId);
+  useEffect(() => {
+    if (waiting && admitted) toss();
+  }, [waiting, admitted, toss]);
+  const syncThrow = services?.openingThrow;
   const releasePeer = useCallback((index: number) => {
     if (scene?.openingGesture({ kind: "peer", index })) {
       setPeerCount(count => count + 1);
@@ -410,13 +405,13 @@ export function OpeningTable({
   // window. Missing signals, older clients and bots cannot stall admission.
   useEffect(() => {
     if (!scene || !anchor || settled) return;
-    if (waiting && !admitted && !spikeFastMode) return;
+    if (waiting && !admitted) return;
     const timers = seats.slice(1).map(({ seat }, i) => {
-      const delay = admitted || spikeFastMode ? 0 : seat.aiTier ? 280 + i * 260 : 10000;
+      const delay = admitted ? 0 : seat.aiTier ? 280 + i * 260 : 10000;
       return window.setTimeout(() => releasePeer(i + 1), delay);
     });
     return () => timers.forEach(id => window.clearTimeout(id));
-  }, [scene, anchor, settled, waiting, seats, admitted, spikeFastMode, releasePeer]);
+  }, [scene, anchor, settled, waiting, seats, admitted, releasePeer]);
   useEffect(() => {
     if (!scene || !anchor || !syncThrow || admitted || settled) return;
     const controller = new AbortController();
@@ -469,7 +464,6 @@ export function OpeningTable({
           hoveredKey: null,
           tilted: true,
           reducedMotion: !motion,
-          fastMode: spikeFastMode,
           seatCount: seats.length,
           graphicsQuality,
           cameraAngle,
@@ -488,7 +482,6 @@ export function OpeningTable({
     viewer,
     seatIds,
     motion,
-    spikeFastMode,
     graphicsQuality,
     cameraAngle,
   ]);
@@ -538,12 +531,9 @@ export function OpeningTable({
   }, [showTable, arrival.preparing, scene, seats, roll, interactive, onFailure, playDieCue]);
   useEffect(() => {
     if (!settled || !roll) return;
-    const timer = window.setTimeout(
-      () => setShown(true),
-      spikeFastMode ? 90 : 320,
-    );
+    const timer = window.setTimeout(() => setShown(true), 320);
     return () => window.clearTimeout(timer);
-  }, [settled, spikeFastMode, roll]);
+  }, [settled, roll]);
   useEffect(() => {
     // Keep the dice in view until the real board can take over, so there
     // is no intermediate empty table or second loading screen.
@@ -577,10 +567,10 @@ export function OpeningTable({
         <div ref={host} className={s.rollStage} aria-hidden="true" />
       )}
       {!arrived && (
-        <div className={s.rollStage} data-opening-table="" data-motion={motion && !spikeFastMode}>
-          <MotionConfig transition={{ duration: motion && !spikeFastMode ? 0.15 : 0 }}>
+        <div className={s.rollStage} data-opening-table="" data-motion={motion}>
+          <MotionConfig transition={{ duration: motion ? 0.15 : 0 }}>
             <AnimatePresence>
-              {waiting && scene && !spikeFastMode && (
+              {waiting && scene && (
                 <RollPrompt key="roll" anchor={anchor} scene={scene} onThrow={toss} />
               )}
               {waitingForRoll && peerCount < seats.length - 1 && !settled && (

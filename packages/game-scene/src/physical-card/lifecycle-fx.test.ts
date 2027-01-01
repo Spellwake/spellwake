@@ -74,7 +74,7 @@ describe("MovementLifecycleFxCoordinator", () => {
     });
     fx.attach(bus);
     const powers = [1, 5, 2, 3, 1, 1, 1, 1];
-    const voices = strikeVoices(powers, false);
+    const voices = strikeVoices(powers);
     for (const phase of ["leave", "impact", "settle"] as const) {
       powers.forEach((power, i) => {
         clock += 60;

@@ -167,10 +167,9 @@ describe("matchCueVoices", () => {
     expect(spell!.gain).toBeGreaterThan(ability!.gain);
   });
 
-  test("dice and coins follow the toss, including fast mode and manual contact", () => {
+  test("dice and coins follow the toss, including manual contact", () => {
     for (const [kind, piece, settle] of [
       ["dice-roll", "dice", 0.84], ["coin-flip", "coin", 0.9],
-      ["dice-roll", "dice", 0.38], ["coin-flip", "coin", 0.42],
     ] as const) {
       const voices = matchCueVoices(lifecycleCueToMatchSoundCue({ kind, settle }));
       expect(voices.map(v => v.sample)).toEqual([`${piece}-release`, `${piece}-contact`, `${piece}-settle`]);
@@ -227,10 +226,9 @@ describe("matchCueVoices", () => {
     expect(voices.map((v) => v.sample.replace(/-\d$/, ""))).toEqual(["rip", "burn", "bounce", "tuck"]);
   });
 
-  test("Fast Mode tightens the departure foley with the animation", () => {
-    const [normal] = matchCueVoices({ kind: "card-destroy", count: 1 }, fixed);
-    const [fast] = matchCueVoices({ kind: "card-destroy", count: 1, speed: 0.55 }, fixed);
-    expect(fast!.delay).toBeCloseTo(normal!.delay * 0.55);
+  test("the second tear follows the first by 150 ms", () => {
+    const [first, second] = matchCueVoices({ kind: "card-destroy", count: 1 }, fixed);
+    expect(second!.delay - first!.delay).toBeCloseTo(0.15);
   });
 
   test("lifecycleCueToMatchSoundCue maps coordinated board-wipe and physical lifecycle cues accurately", () => {
@@ -243,7 +241,6 @@ describe("matchCueVoices", () => {
       batchIndex: 3,
       batchSize: 10,
       accentDelaySec: 0.16,
-      speedScale: 1,
     });
     expect(wipeCue.kind).toBe("board-wipe");
     const voices = matchCueVoices(wipeCue, fixed);
@@ -260,7 +257,6 @@ describe("matchCueVoices", () => {
       batchIndex: 7,
       batchSize: 10,
       accentDelaySec: 0.16,
-      speedScale: 1,
     });
     expect(matchCueVoices(cappedCue, fixed)).toEqual([]);
 

@@ -139,8 +139,8 @@ export function strikeDelay(index: number, count: number): number {
  * swish and one hit on its strongest creature's actual contact frame. In a
  * tie, keep the contacts nearest the start, middle and end of the sweep.
  */
-export function strikeVoices(powers: readonly number[], fastMode: boolean): (number | null)[] {
-  const slots = Math.min(powers.length, fastMode ? 2 : 3);
+export function strikeVoices(powers: readonly number[]): (number | null)[] {
+  const slots = Math.min(powers.length, 3);
   const voices = powers.map((): number | null => null);
   for (let slot = 0; slot < slots; slot++) {
     const first = Math.floor(slot * powers.length / slots);
@@ -175,18 +175,17 @@ export type StrikeScheduleEntry = {
  */
 export function strikeSchedule(
   powers: readonly number[],
-  speedScale = 1,
 ): StrikeScheduleEntry[] {
   return powers.map((power, index) => {
     const profile = strikeProfile(power);
-    const launch = speedScale * strikeDelay(index, powers.length);
-    const contact = launch + speedScale * strikeContactSeconds(profile);
+    const launch = strikeDelay(index, powers.length);
+    const contact = launch + strikeContactSeconds(profile);
     return {
       index,
       profile,
       launch,
       contact,
-      release: contact + speedScale * profile.hitstop,
+      release: contact + profile.hitstop,
     };
   });
 }

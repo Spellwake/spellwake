@@ -1080,7 +1080,7 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
   // readbacks or 2D back-image generation.
   useEffect(() => {
     if (!prepared || arrived || !loaded) return;
-    if (motion && !preferences.spikeFastMode && hasOpeningHand && !choosingCompanion && !deal) {
+    if (motion && hasOpeningHand && !choosingCompanion && !deal) {
       setDeal(true);
       return;
     }
@@ -1091,7 +1091,6 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
     loaded,
     onBoardReady,
     motion,
-    preferences.spikeFastMode,
     hasOpeningHand,
     choosingCompanion,
     deal,
@@ -2723,7 +2722,6 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
               key={choosingCompanion || openingHand?.kind === "bottom" ? openingHand?.decision : "opening"}
               decision={openingHand}
               deal={!choosingCompanion && !!deal}
-              fastMode={preferences.spikeFastMode}
               choosingCompanion={choosingCompanion}
               revealedCompanions={snapshot.visibleObjects.filter(o => o.revealedCompanion)}
               seatNames={seatNames}
@@ -2749,7 +2747,6 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
         <ManaFlight
           player={viewerPlayer}
           origin={manaOrigin}
-          fast={preferences.spikeFastMode}
           onFlight={manaStart && !manaStart.tapsSource && source.movementFrame?.continuityMode === "forward"
             ? playManaFlight : undefined}
         />
@@ -2774,7 +2771,6 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
         )}
         <TableChat
           open={chatOpen}
-          fastMode={preferences.spikeFastMode}
           matchId={source.matchId}
           humanOpponents={source.humanOpponents}
           seatNames={seatNames}
@@ -2886,7 +2882,7 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
     </DecisionConnection>
   );
   return (
-    <div className={tableMotion.live} data-table-ready={tableReady && !preferences.spikeFastMode}>
+    <div className={tableMotion.live} data-table-ready={tableReady}>
       {content}
     </div>
   );

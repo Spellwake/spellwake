@@ -240,7 +240,6 @@ export function MatchStack({
   casting = false,
   activationPayment,
   previewTargets,
-  fastMode = false,
   follow,
   clearBottom = 0,
 }: {
@@ -271,7 +270,6 @@ export function MatchStack({
     targets: WireEntry["targets"];
   } | undefined;
   activationPayment?: { source: string; paySources: readonly string[] } | null;
-  fastMode?: boolean;
   follow: unknown;
   clearBottom?: number;
 }): ReactElement {
@@ -288,8 +286,7 @@ export function MatchStack({
   const listboxRef = useRef<HTMLDivElement>(null);
   const arrowLayer = useRef<HTMLDivElement>(null);
   const optPrefix = useId();
-  const prefersReduced = useReducedMotion();
-  const reduced = fastMode || prefersReduced;
+  const reduced = useReducedMotion();
   const entries = useMemo(
     () => snapshot.stack.filter((entry) => !entry.awaitingPayment),
     [snapshot.stack],

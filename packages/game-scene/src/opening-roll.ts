@@ -328,17 +328,17 @@ export class OpeningRoll {
   }
 
   /** Time begins on the first visible draw, after room and shader preparation. */
-  update(now: number, reducedMotion: boolean, fastMode: boolean): boolean {
+  update(now: number, reducedMotion: boolean): boolean {
     // All players must see the first bounce, even on a cold texture cache.
     if (!this.result || this.dice.some(die => die.assembly.loading)) {
       this.group.visible = false;
-      this.elapsed = fastMode || reducedMotion ? null : -approachMs;
+      this.elapsed = reducedMotion ? null : -approachMs;
       return true;
     }
     this.group.visible = true;
     if (this.callback) this.start ??= now;
     const age = this.start === null ? 0 : now - this.start;
-    const approach = fastMode || reducedMotion ? 0 : approachMs;
+    const approach = reducedMotion ? 0 : approachMs;
     if (this.invite && age >= approach) this.waiting = true;
     // Each seat owns its first toss. The last release starts the shared
     // camera follow and tie clock, even if another die has long since landed.
@@ -348,8 +348,8 @@ export class OpeningRoll {
     }
     const time = !this.manual || age < approach ? age - approach :
       this.thrownAt === null ? 0 : now - this.thrownAt;
-    this.elapsed = fastMode || reducedMotion ? null : time;
-    const elapsed = Math.max(0, time) / (fastMode ? 0.65 : 1);
+    this.elapsed = reducedMotion ? null : time;
+    const elapsed = Math.max(0, time);
     const round = Math.min(this.rounds - 1, Math.floor(elapsed / this.stride));
     const complete = !this.manual || this.thrownAt !== null;
     let rolling = complete && !reducedMotion &&
@@ -361,10 +361,10 @@ export class OpeningRoll {
       const launched = !this.manual || die.launch !== null;
       const skip = reducedMotion && !!this.callback && complete;
       const pass = skip || this.landed ? last : Math.min(round, last);
-      const manual = this.manual && !fastMode && !reducedMotion;
+      const manual = this.manual && !reducedMotion;
       const useFlight = manual && pass === 0 && this.result;
       const local = this.manual && round === 0
-        ? (now - (die.launch ?? now)) / (fastMode ? 0.65 : 1)
+        ? now - (die.launch ?? now)
         : elapsed - pass * this.stride - i * staggerMs;
       const t = skip || this.landed || round > last || (launched && reducedMotion && !!this.callback) ? 1 :
         THREE.MathUtils.clamp(useFlight ? local / flightMs : local * die.speed / rollMs, 0, 1);
@@ -424,7 +424,7 @@ export class OpeningRoll {
           const seconds = flightMs / 1000;
           this.onToss?.(contact < 0 ? seconds : seconds * contact / (die.flight.length - 1), seconds);
         } else {
-          const seconds = rollMs * (fastMode ? 0.65 : 1) / (1000 * die.speed);
+          const seconds = rollMs / (1000 * die.speed);
           this.onToss?.(seconds * 0.52, seconds * 0.92);
         }
       }

@@ -378,7 +378,6 @@ export function MatchTable({
   cameraAngle = "classic",
   cameraCue = "idle",
   cameraTuning = null,
-  fastMode = false,
   feedbackSnapshot,
   feedbackActive = true,
   audible = true,
@@ -485,8 +484,6 @@ export function MatchTable({
   cameraCue?: CameraEventCue;
   /** Non-prod DEV live camera framing overrides. */
   cameraTuning?: LiveCameraTuning | null;
-  /** Spike Fast Mode: accelerates card travel, camera transitions, and VFX durations. */
-  fastMode?: boolean;
   /** Authoritative snapshot used for diffing animation/audio cues (defaults to `snapshot`). */
   feedbackSnapshot?: PlayerSnapshot | undefined;
   /** Whether live transition animations should fire. */
@@ -1544,7 +1541,6 @@ export function MatchTable({
       combat: combatState,
       movementFrame: liveMovementFrame,
       reducedMotion: reduced,
-      fastMode,
       seatCount,
       graphicsQuality,
       cameraAngle,
@@ -1584,7 +1580,6 @@ export function MatchTable({
     combatState,
     liveMovementFrame,
     reduced,
-    fastMode,
     seatCount,
     graphicsQuality,
     cameraAngle,
@@ -1599,7 +1594,6 @@ export function MatchTable({
     active: feedbackActive,
     audible,
     volume: effectsVolume,
-    fastMode,
     outcome,
   });
 

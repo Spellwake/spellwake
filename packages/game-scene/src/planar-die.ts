@@ -414,7 +414,7 @@ export function tablePlanarDie(redraw: () => void) {
   return {
     pivot,
     sync(x: number, z: number, radius: number, key: string, outcome: PlanarOutcome | null,
-      index: number, fast: boolean, reduced: boolean) {
+      index: number, reduced: boolean) {
       base.set(x, radius + .12, z);
       pivot.scale.setScalar(radius);
       if (previous !== key || reduced) {
@@ -425,7 +425,7 @@ export function tablePlanarDie(redraw: () => void) {
         die.rollTo(outcome, index);
         die.pose(1);
         if (outcome === null) die.object.quaternion.copy(rest);
-        tumble = animate ? dieTumble(base, landing, index, fast) : undefined;
+        tumble = animate ? dieTumble(base, landing, index) : undefined;
         if (!tumble) pivot.quaternion.copy(landing);
       }
       if (!tumble?.active) pivot.position.copy(base);

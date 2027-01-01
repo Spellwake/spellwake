@@ -23,7 +23,6 @@ import {
   Music,
   Volume2,
   X,
-  Zap,
 } from "@spellwake/ui/icons";
 import {
   CAMERA_ANGLE_OPTIONS,
@@ -90,7 +89,6 @@ const AT_END = 24;
  */
 export function TableChat({
   open,
-  fastMode = false,
   matchId = null,
   humanOpponents = [],
   seatNames,
@@ -104,7 +102,6 @@ export function TableChat({
   onClose,
 }: {
   open: boolean;
-  fastMode?: boolean;
   matchId?: string | null;
   humanOpponents?: ReadonlyArray<{ accountId: string; username: string }> | undefined;
   seatNames?: ReadonlyMap<string, string> | undefined;
@@ -120,7 +117,7 @@ export function TableChat({
   onSeen: (id: string) => void;
   onClose: () => void;
 }): ReactElement {
-  const reduced = useReducedMotion() || fastMode;
+  const reduced = useReducedMotion();
   const log = useRef<HTMLDivElement>(null);
   const atEnd = useRef(true);
   const [sending, setSending] = useState(false);
@@ -508,19 +505,6 @@ export function MatchSettings({
                 />
               </div>
             )}
-            <div className={account.staticRow}>
-              <span className={account.rowLeft}>
-                <span className={account.rowIcon}>
-                  <Zap aria-hidden="true" size={20} strokeWidth={1.7} />
-                </span>
-                <span className={account.rowTitle}>Fast animations</span>
-              </span>
-              <SettingSwitch
-                label="Fast animations"
-                checked={preferences.spikeFastMode}
-                onCheckedChange={(spikeFastMode) => change({ spikeFastMode })}
-              />
-            </div>
           </div>
         )}
         {section === "controls" && (

@@ -44,7 +44,7 @@ test("the top triangle of every die landing carries the requested atlas number, 
   built.dispose();
 });
 
-test("normal, fast and reduced motion rolls agree, including a change of set during play", () => {
+test("normal and reduced motion rolls agree, including a change of set during play", () => {
   let anchor!: THREE.Group;
   const rig = new TabletopPropsRig({
     onMount: (root) => {
@@ -55,9 +55,8 @@ test("normal, fast and reduced motion rolls agree, including a change of set dur
   const first = anchor.children[0]!.children[0];
   rig.setDiceStyle("store-dice-living-flame-glass");
   expect(anchor.children[0]!.children[0]).not.toBe(first);
-  for (const mode of ["normal", "fast", "reduced"]) {
+  for (const mode of ["normal", "reduced"]) {
     rig.configure({
-      fastMode: mode === "fast",
       reducedMotion: mode === "reduced",
     });
     for (const n of sizes) {

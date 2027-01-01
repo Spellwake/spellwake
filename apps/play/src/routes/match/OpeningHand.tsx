@@ -115,7 +115,6 @@ export function OpeningHand({
   firstName,
   viewerSeatId,
   deal = false,
-  fastMode = false,
   hidden = false,
   inspectedKey = null,
   onPhysicalStateChange,
@@ -144,7 +143,6 @@ export function OpeningHand({
   viewerSeatId: string;
   /** The table has just launched and its projected library is visible. */
   deal?: boolean;
-  fastMode?: boolean;
   hidden?: boolean;
   inspectedKey?: string | null | undefined;
   onPhysicalStateChange?: (state: LivePhysicalOpeningHandState | null) => void;
@@ -432,12 +430,12 @@ export function OpeningHand({
       inert={!present}
       initial={false}
       exit={{ opacity: 0 }}
-      transition={{ duration: fastMode || reduced ? 0 : 0.16 }}
+      transition={{ duration: reduced ? 0 : 0.16 }}
       className={s.presentation}
       data-opening=""
       data-physical-opening="true"
-      data-motion={!fastMode && !reduced}
-      data-deal={deal && !fastMode && !reduced && !bottom}
+      data-motion={!reduced}
+      data-deal={deal && !reduced && !bottom}
       data-peeking={peeking}
       data-dragging={draggedCard ? "true" : undefined}
       onKeyDown={(event) => {

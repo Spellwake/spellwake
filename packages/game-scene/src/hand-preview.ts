@@ -17,8 +17,8 @@ export const HAND_LIFT_SECONDS = 0.19;
 
 /** Interpolate the remaining distance along a smoothstep curve. Reversing
  * direction starts at the current pose without snapping back to an endpoint. */
-export function handLiftAlpha(elapsed: number, dt: number, raised: boolean, fast: boolean): number {
-  const duration = (raised ? HAND_LIFT_SECONDS : 0.135) * (fast ? 0.7 : 1);
+export function handLiftAlpha(elapsed: number, dt: number, raised: boolean): number {
+  const duration = raised ? HAND_LIFT_SECONDS : 0.135;
   if (elapsed + dt >= duration) return 1;
   const remaining = (u: number) => (1 - u) ** 2 * (1 + 2 * u);
   return 1 - remaining((elapsed + dt) / duration) / remaining(elapsed / duration);

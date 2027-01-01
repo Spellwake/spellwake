@@ -98,7 +98,6 @@ export type LifecycleAudioCue =
       readonly batchIndex: number;
       readonly batchSize: number;
       readonly accentDelaySec: number;
-      readonly speedScale: number;
     }
   | {
       readonly kind: "shuffle";
@@ -149,8 +148,6 @@ export interface MovementLifecycleFxOptions {
   audioEnabled?: boolean | undefined;
   /** Suppress flashes, particles, and camera impulses while keeping crisp motion (default `false`). */
   reducedMotion?: boolean | undefined;
-  /** Spike Fast Mode timing compression (default `false`). */
-  fastMode?: boolean | undefined;
   /** Monotonic clock in milliseconds (injectable for deterministic tests). */
   nowMs?: (() => number) | undefined;
 }
@@ -159,7 +156,6 @@ export interface LifecycleFxConfig {
   vfxEnabled?: boolean | undefined;
   audioEnabled?: boolean | undefined;
   reducedMotion?: boolean | undefined;
-  fastMode?: boolean | undefined;
 }
 
 /** Max coordinated audio voices per simultaneous board-wipe / departure `batchId`. */
@@ -247,7 +243,6 @@ export class MovementLifecycleFxCoordinator {
   private vfxEnabled: boolean;
   private audioEnabled: boolean;
   private reducedMotion: boolean;
-  private fastMode: boolean;
   private suppressed = false;
   private unsubscribeSource: (() => void) | null = null;
   private disposed = false;
@@ -260,7 +255,6 @@ export class MovementLifecycleFxCoordinator {
     this.vfxEnabled = options.vfxEnabled ?? true;
     this.audioEnabled = options.audioEnabled ?? true;
     this.reducedMotion = options.reducedMotion ?? false;
-    this.fastMode = options.fastMode ?? false;
     if (options.onAudioCue) {
       this.audioListeners.add(options.onAudioCue);
     }
@@ -289,7 +283,6 @@ export class MovementLifecycleFxCoordinator {
     if (config.vfxEnabled !== undefined) this.vfxEnabled = config.vfxEnabled;
     if (config.audioEnabled !== undefined) this.audioEnabled = config.audioEnabled;
     if (config.reducedMotion !== undefined) this.reducedMotion = config.reducedMotion;
-    if (config.fastMode !== undefined) this.fastMode = config.fastMode;
   }
 
   /**
@@ -543,7 +536,7 @@ export class MovementLifecycleFxCoordinator {
           isViewer: true,
           batchIndex: idx,
           batchSize: Math.max(meta?.batchSize ?? 7, idx + 1),
-          delaySec: idx * (this.fastMode ? 0.055 : 0.088),
+          delaySec: idx * 0.088,
         });
       }
       return;
@@ -601,7 +594,7 @@ export class MovementLifecycleFxCoordinator {
           if (voiceIdx < 0) return;
         }
         const batchSize = Math.max(meta?.batchSize ?? 1, voiceIdx + 1);
-        const staggerSec = voiceIdx > 0 ? voiceIdx * (this.fastMode ? 0.022 : 0.036) : 0;
+        const staggerSec = voiceIdx > 0 ? voiceIdx * 0.036 : 0;
         if (isTap) {
           this.emitAudio({
             kind: "tap",
@@ -862,7 +855,6 @@ export class MovementLifecycleFxCoordinator {
             batchIndex: voiceIdx,
             batchSize: declaredBatchSize,
             accentDelaySec: Math.max(0, meta?.accentDelaySec ?? 0),
-            speedScale: meta?.speedScale ?? (this.fastMode ? 0.55 : 1),
           });
         }
       }

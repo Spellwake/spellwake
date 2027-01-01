@@ -461,8 +461,6 @@ export type LiveMatchSceneState = {
   /** Active physical 3D decision card tray (Scry, Surveil, Ordering, Search, Partition, etc.). */
   decisionTray?: LivePhysicalDecisionTrayState | null | undefined;
   reducedMotion: boolean;
-  /** Spike Fast Mode: trims card travel, camera transitions, and VFX durations. */
-  fastMode?: boolean | undefined;
   /** Total active seats at the table (aligns dynamic 3D room chairs cleanly). */
   seatCount?: number | undefined;
   /** Player-selected graphics preset (defaults to high). */
@@ -1009,7 +1007,7 @@ function advanceStrikeSeconds(
   strike.lastNow = now;
   const prev = strike.elapsed ?? 0;
   const contact = strikeContactSeconds(strike.profile);
-  let next = prev + Math.min(rawDelta, 0.1) / strike.speed;
+  let next = prev + Math.min(rawDelta, 0.1);
   if (prev < contact && next > contact) {
     next = contact;
   }
@@ -1038,7 +1036,7 @@ function advanceRecoilSeconds(
       ? (now - recoil.start) * 0.001
       : Math.max(0, (now - recoil.lastNow) * 0.001);
   recoil.lastNow = now;
-  const next = (recoil.elapsed ?? 0) + Math.min(rawDelta, 0.1) / recoil.speed;
+  const next = (recoil.elapsed ?? 0) + Math.min(rawDelta, 0.1);
   recoil.elapsed = next;
   return next;
 }
@@ -1157,7 +1155,6 @@ type CardActor = {
     hasImpact?: boolean | undefined;
     elapsed?: number | undefined;
     lastNow?: number | undefined;
-    speed: number;
     profile: StrikeProfile;
     dirX: number;
     dirZ: number;
@@ -1173,7 +1170,6 @@ type CardActor = {
     abandoned?: boolean | undefined;
     elapsed?: number | undefined;
     lastNow?: number | undefined;
-    speed: number;
     profile: StrikeProfile;
     dirX: number;
     dirZ: number;
@@ -1635,7 +1631,6 @@ export function mountLiveMatchScene(
     vfxEnabled: activeProfile.vfxEnabled,
     audioEnabled: true,
     reducedMotion: false,
-    fastMode: false,
   });
   lifecycleFx.attach(lifecycleBus);
   // Card departures (rip, burn, return home). Fire lights mount dark with the
@@ -1832,7 +1827,6 @@ export function mountLiveMatchScene(
   let matPoses: readonly SeatPlaymatWorldPose[] = [];
   let currentStage = { width: 0, height: 0 };
   let reducedMotion = false;
-  let fastMode = false;
   let activeCameraCue: CameraEventCue = "idle";
   let activeFovDeg = FOV_DEG;
   let shakeAge = 0;
@@ -1894,7 +1888,6 @@ export function mountLiveMatchScene(
     boardGroup, canvas, camera, scheduleRender,
     () => !openingRoll && !reveal && !waitingForRoom && !freeLookEnabled &&
       !latestState?.draggedCard && !latestState?.cameraDrag,
-    () => fastMode,
     root => atmosphere.attachGroup(root),
   );
   function syncDice(roll?: OpeningRoll | null) {
@@ -2212,7 +2205,6 @@ export function mountLiveMatchScene(
     lifecycleFx.configure({
       vfxEnabled: activeProfile.vfxEnabled,
       reducedMotion,
-      fastMode,
     });
   }
 
@@ -3395,7 +3387,7 @@ export function mountLiveMatchScene(
       next.distance !== prior.distance ||
       next.pitch !== prior.pitch
     ) {
-      const quick = fastMode || Boolean(state.quickCamera);
+      const quick = Boolean(state.quickCamera);
       glide = planGlide(cameraPose, next, performance.now(), quick);
       dragOrigin = null;
     }
@@ -6476,7 +6468,7 @@ export function mountLiveMatchScene(
       toSpace: options.toSpace,
       delayRemainingSec: Math.max(0, options.delaySec),
       elapsedSec: 0,
-      durationSec: Math.max(0.08, options.durationSec * (fastMode ? 0.58 : 1)),
+      durationSec: Math.max(0.08, options.durationSec),
       arcHeight: options.arcHeight,
       flipFaceDown: options.flipFaceDown,
       flipFaceUp: options.flipFaceUp,
@@ -6663,7 +6655,7 @@ export function mountLiveMatchScene(
           if (!reducedMotion) {
             libraryShufflePulses.set(`${seatId}:library`, {
               startedAtMs: performance.now() + delaySec * 1000,
-              durationMs: fastMode ? 240 : 420,
+              durationMs: 420,
             });
           }
           const libActor = actors.get(`${seatId}:library`);
@@ -7196,7 +7188,7 @@ export function mountLiveMatchScene(
           };
           if (dependsOnQueuedDraw) {
             const lastQueuedDraw = queuedDrawsForSeat[queuedDrawsForSeat.length - 1];
-            const drawDurationSec = Math.max(0.08, 0.28 * (fastMode ? 0.58 : 1));
+            const drawDurationSec = 0.28;
             const waitSec = (lastQueuedDraw?.delaySec ?? 0) + drawDurationSec;
             deferredAnonymousHandDepartures.push({
               seatId: source.ownerSeatId,
@@ -7586,7 +7578,7 @@ export function mountLiveMatchScene(
       if (!reducedMotion) {
         libraryShufflePulses.set(`${nextOpening.seatId}:library`, {
           startedAtMs: performance.now() + 180,
-          durationMs: fastMode ? 240 : 420,
+          durationMs: 420,
         });
       }
       const libActor = actors.get(`${nextOpening.seatId}:library`);
@@ -8498,7 +8490,6 @@ export function mountLiveMatchScene(
       prev.cameraCue === next.cameraCue &&
       prev.cameraTuning === next.cameraTuning &&
       prev.reducedMotion === next.reducedMotion &&
-      prev.fastMode === next.fastMode &&
       prev.seatCount === next.seatCount &&
       prev.graphicsQuality === next.graphicsQuality &&
       prev.cameraAngle === next.cameraAngle &&
@@ -8623,7 +8614,6 @@ export function mountLiveMatchScene(
     const prevState = latestState;
     latestState = state;
     reducedMotion = state.reducedMotion;
-    fastMode = Boolean(state.fastMode);
     activeCameraCue = state.cameraCue ?? "idle";
     const { width, height } = state.stage;
     if (width <= 0 || height <= 0) return;
@@ -8815,14 +8805,11 @@ export function mountLiveMatchScene(
     vfx.configure({
       enabled: activeProfile.vfxEnabled,
       reducedMotion,
-      fastMode,
     });
     lifecycleFx.configure({
       vfxEnabled: activeProfile.vfxEnabled,
       reducedMotion,
-      fastMode,
     });
-    departures.configure({ fastMode });
     if (reducedMotion) {
       cancelDepartures();
       pendingImpacts.length = 0;
@@ -8831,7 +8818,7 @@ export function mountLiveMatchScene(
       shakeDuration = 0;
       shakeStrength = 0;
     }
-    tabletopProps.configure({ reducedMotion, fastMode });
+    tabletopProps.configure({ reducedMotion });
     const die = state.planarDie;
     if (die) {
       if (!planar) {
@@ -8839,7 +8826,7 @@ export function mountLiveMatchScene(
         boardGroup.add(planar.pivot);
       }
       const { x, z } = stageToTableWorld(die.x, die.y, 0, state.stage);
-      planar.sync(x, z, d6HalfSize, die.key, die.outcome, die.index, fastMode, reducedMotion);
+      planar.sync(x, z, d6HalfSize, die.key, die.outcome, die.index, reducedMotion);
     } else if (planar) {
       planar.dispose();
       planar = undefined;
@@ -10466,7 +10453,6 @@ export function mountLiveMatchScene(
                 batchIndex: planned.batchIndex,
                 batchSize: planned.batchSize,
                 accentDelaySec: planned.delaySec,
-                speedScale: departures.speed,
                 colorHex: prevCard?.colorHex,
                 impactTier: prevCard?.impactTier,
                 worldPos: { x: actor.baseBoardPos.x, z: actor.baseBoardPos.z },
@@ -10799,7 +10785,7 @@ export function mountLiveMatchScene(
       if (!reducedMotion && !freeLookEnabled && pending.thump > 0) {
         thumps.push({
           start: now,
-          strength: pending.thump * (fastMode ? 0.6 : 1),
+          strength: pending.thump,
           dirX: pending.seam.dir.x,
           dirZ: pending.seam.dir.z,
         });
@@ -10851,7 +10837,7 @@ export function mountLiveMatchScene(
       reveal.phase = "moving";
       // Only anonymous backs enter from another seat's library. Public
       // cards, including command-zone shortcuts, retain their own poses.
-      if (glide && !fastMode && !reducedMotion && reveal.onDeal) {
+      if (glide && !reducedMotion && reveal.onDeal) {
         reveal.backs = [];
         for (const actor of actors.values()) {
           const match = /^(.+):back:(\d+)$/.exec(actor.key);
@@ -10860,7 +10846,7 @@ export function mountLiveMatchScene(
           if (pile) reveal.backs.push({ actor, pile, slot: Number(match[2]) });
         }
       }
-      if (glide) glide = { ...glide, start: now, duration: fastMode ? 300 : 910, logarithmicDistance: true };
+      if (glide) glide = { ...glide, start: now, duration: 910, logarithmicDistance: true };
     }
 
     const frameCpuStart = performance.now();
@@ -10868,7 +10854,7 @@ export function mountLiveMatchScene(
     if (animateRims && flameLight) advanceFlame(flameLight.map, now);
     const dt = Math.min(0.05, Math.max(0.001, (now - lastTick) / 1000));
     lastTick = now;
-    const dampSpeed = fastMode ? 21 : 10.5;
+    const dampSpeed = 10.5;
     const alpha = reducedMotion ? 1 : 1 - Math.exp(-dampSpeed * dt);
 
     let animating = false;
@@ -10933,7 +10919,7 @@ export function mountLiveMatchScene(
     }
 
     if (openingRoll) {
-      if (openingRoll.update(now, reducedMotion, fastMode)) animating = true;
+      if (openingRoll.update(now, reducedMotion)) animating = true;
       boardMoved = true;
       if (destination) {
         const pose = openingRoll.camera(destination, activeFovDeg);
@@ -10987,7 +10973,7 @@ export function mountLiveMatchScene(
         ? 0.68
         : 0;
     if (Math.abs(inspectScrimOpacity - targetScrimOpacity) > 0.002) {
-      const scrimAlpha = reducedMotion ? 1 : 1 - Math.exp(-(fastMode ? 32 : 18) * dt);
+      const scrimAlpha = reducedMotion ? 1 : 1 - Math.exp(-18 * dt);
       inspectScrimOpacity = THREE.MathUtils.lerp(
         inspectScrimOpacity,
         targetScrimOpacity,
@@ -11008,17 +10994,17 @@ export function mountLiveMatchScene(
       decisionActors.size > 0 ||
       collapsingPileActors.size > 0;
 
-    const boardSpringOmega = fastMode ? 15.0 : 11.2;
-    const dragFollowOmega = springOmegaForProfile(CARD_MOTION_PROFILES.dragFollow, fastMode);
-    const handLiftOmega = springOmegaForProfile(CARD_MOTION_PROFILES.handLift, fastMode);
-    const handReturnOmega = springOmegaForProfile(CARD_MOTION_PROFILES.handReturn, fastMode);
-    const inspectEnterOmega = springOmegaForProfile(CARD_MOTION_PROFILES.inspectEnter, fastMode);
-    const inspectReturnOmega = springOmegaForProfile(CARD_MOTION_PROFILES.inspectReturn, fastMode);
-    const pileExpandOmega = springOmegaForProfile(CARD_MOTION_PROFILES.pileExpand, fastMode);
-    const pileCollapseOmega = springOmegaForProfile(CARD_MOTION_PROFILES.pileCollapse, fastMode);
-    const castingEnterOmega = springOmegaForProfile(CARD_MOTION_PROFILES.releaseToCasting, fastMode);
-    const stackCommitOmega = springOmegaForProfile(CARD_MOTION_PROFILES.castingToStack, fastMode);
-    const zoneTravelOmega = springOmegaForProfile(CARD_MOTION_PROFILES.zoneTravel, fastMode);
+    const boardSpringOmega = 11.2;
+    const dragFollowOmega = springOmegaForProfile(CARD_MOTION_PROFILES.dragFollow);
+    const handLiftOmega = springOmegaForProfile(CARD_MOTION_PROFILES.handLift);
+    const handReturnOmega = springOmegaForProfile(CARD_MOTION_PROFILES.handReturn);
+    const inspectEnterOmega = springOmegaForProfile(CARD_MOTION_PROFILES.inspectEnter);
+    const inspectReturnOmega = springOmegaForProfile(CARD_MOTION_PROFILES.inspectReturn);
+    const pileExpandOmega = springOmegaForProfile(CARD_MOTION_PROFILES.pileExpand);
+    const pileCollapseOmega = springOmegaForProfile(CARD_MOTION_PROFILES.pileCollapse);
+    const castingEnterOmega = springOmegaForProfile(CARD_MOTION_PROFILES.releaseToCasting);
+    const stackCommitOmega = springOmegaForProfile(CARD_MOTION_PROFILES.castingToStack);
+    const zoneTravelOmega = springOmegaForProfile(CARD_MOTION_PROFILES.zoneTravel);
 
     // Step unified physical drag grip sway springs (exact landing-page physics).
     if (handDragGrip && latestState?.draggedCard && !reducedMotion) {
@@ -11100,29 +11086,29 @@ export function mountLiveMatchScene(
     }
 
     // Keep the hand's scale, rotation and travel together during fast sweeps.
-    const handAlpha = reducedMotion ? 1 : 1 - Math.exp(-(fastMode ? 36 : 24) * dt);
+    const handAlpha = reducedMotion ? 1 : 1 - Math.exp(-24 * dt);
     const inspectEnterAlpha = reducedMotion
       ? 1
-      : 1 - Math.exp(-(CARD_MOTION_PROFILES.inspectEnter.stiffnessFactor / (CARD_MOTION_PROFILES.inspectEnter.durationMs / 1000)) * (fastMode ? 1.5 : 0.72) * dt);
+      : 1 - Math.exp(-(CARD_MOTION_PROFILES.inspectEnter.stiffnessFactor / (CARD_MOTION_PROFILES.inspectEnter.durationMs / 1000)) * 0.72 * dt);
     const inspectReturnAlpha = reducedMotion
       ? 1
-      : 1 - Math.exp(-(CARD_MOTION_PROFILES.inspectReturn.stiffnessFactor / (CARD_MOTION_PROFILES.inspectReturn.durationMs / 1000)) * (fastMode ? 1.5 : 0.65) * dt);
+      : 1 - Math.exp(-(CARD_MOTION_PROFILES.inspectReturn.stiffnessFactor / (CARD_MOTION_PROFILES.inspectReturn.durationMs / 1000)) * 0.65 * dt);
     const pileExpandAlpha = reducedMotion
       ? 1
-      : 1 - Math.exp(-(CARD_MOTION_PROFILES.pileExpand.stiffnessFactor / (CARD_MOTION_PROFILES.pileExpand.durationMs / 1000)) * (fastMode ? 1.5 : 0.72) * dt);
+      : 1 - Math.exp(-(CARD_MOTION_PROFILES.pileExpand.stiffnessFactor / (CARD_MOTION_PROFILES.pileExpand.durationMs / 1000)) * 0.72 * dt);
     const pileCollapseAlpha = reducedMotion
       ? 1
-      : 1 - Math.exp(-(CARD_MOTION_PROFILES.pileCollapse.stiffnessFactor / (CARD_MOTION_PROFILES.pileCollapse.durationMs / 1000)) * (fastMode ? 1.5 : 0.78) * dt);
+      : 1 - Math.exp(-(CARD_MOTION_PROFILES.pileCollapse.stiffnessFactor / (CARD_MOTION_PROFILES.pileCollapse.durationMs / 1000)) * 0.78 * dt);
     const castingEnterAlpha = reducedMotion
       ? 1
-      : 1 - Math.exp(-(CARD_MOTION_PROFILES.releaseToCasting.stiffnessFactor / (CARD_MOTION_PROFILES.releaseToCasting.durationMs / 1000)) * (fastMode ? 1.5 : 0.74) * dt);
+      : 1 - Math.exp(-(CARD_MOTION_PROFILES.releaseToCasting.stiffnessFactor / (CARD_MOTION_PROFILES.releaseToCasting.durationMs / 1000)) * 0.74 * dt);
     const stackCommitAlpha = reducedMotion
       ? 1
-      : 1 - Math.exp(-(CARD_MOTION_PROFILES.castingToStack.stiffnessFactor / (CARD_MOTION_PROFILES.castingToStack.durationMs / 1000)) * (fastMode ? 1.5 : 0.74) * dt);
+      : 1 - Math.exp(-(CARD_MOTION_PROFILES.castingToStack.stiffnessFactor / (CARD_MOTION_PROFILES.castingToStack.durationMs / 1000)) * 0.74 * dt);
     const tapQuatAlpha = reducedMotion
       ? 1
-      : 1 - Math.exp(-(CARD_MOTION_PROFILES.tapUntap.stiffnessFactor / (CARD_MOTION_PROFILES.tapUntap.durationMs / 1000)) * (fastMode ? 1.5 : 0.7) * dt);
-    const bfHoverAlpha = reducedMotion ? 1 : 1 - Math.exp(-(fastMode ? 34 : 21) * dt);
+      : 1 - Math.exp(-(CARD_MOTION_PROFILES.tapUntap.stiffnessFactor / (CARD_MOTION_PROFILES.tapUntap.durationMs / 1000)) * 0.7 * dt);
+    const bfHoverAlpha = reducedMotion ? 1 : 1 - Math.exp(-21 * dt);
     for (const actor of actors.values()) {
       const isActivelyDragged = draggedKeyNow === actor.key;
       const isInspecting = actor.inspected && activeInspection?.key === actor.key;
@@ -11163,7 +11149,7 @@ export function mountLiveMatchScene(
             if (reducedMotion) {
               actor.flipProgress = desiredFlip;
             } else {
-              const step = dt / (fastMode ? 0.14 : 0.24);
+              const step = dt / 0.24;
               actor.flipProgress =
                 desiredFlip > actor.flipProgress
                   ? Math.min(1, actor.flipProgress + step)
@@ -11198,7 +11184,7 @@ export function mountLiveMatchScene(
       let quatAlpha = actor.tapping ? tapQuatAlpha : poseAlpha;
       if (inHand && !actor.inspectReturning && !reducedMotion && actor.hoverAge < HAND_LIFT_SECONDS) {
         const step = Math.min(dt, actor.hoverAge === 0 ? 1 / 60 : 1 / 30);
-        poseAlpha = handLiftAlpha(actor.hoverAge, step, actor.raised, fastMode);
+        poseAlpha = handLiftAlpha(actor.hoverAge, step, actor.raised);
         quatAlpha = poseAlpha;
         actor.hoverAge += step;
       } else if (isActivelyDragged && !reducedMotion) {
@@ -11445,7 +11431,7 @@ export function mountLiveMatchScene(
             if (reducedMotion) {
               actor.flipProgress = desiredFlip;
             } else {
-              const stepFlip = dt / (fastMode ? 0.14 : 0.24);
+              const stepFlip = dt / 0.24;
               actor.flipProgress =
                 desiredFlip > actor.flipProgress
                   ? Math.min(1, actor.flipProgress + stepFlip)
@@ -11573,7 +11559,7 @@ export function mountLiveMatchScene(
             if (reducedMotion) {
               actor.flipProgress = desiredFlip;
             } else {
-              const stepFlip = dt / (fastMode ? 0.14 : 0.24);
+              const stepFlip = dt / 0.24;
               actor.flipProgress =
                 desiredFlip > actor.flipProgress
                   ? Math.min(1, actor.flipProgress + stepFlip)
@@ -11718,7 +11704,7 @@ export function mountLiveMatchScene(
             if (reducedMotion) {
               actor.flipProgress = desiredFlip;
             } else {
-              const stepFlip = dt / (fastMode ? 0.14 : 0.24);
+              const stepFlip = dt / 0.24;
               actor.flipProgress =
                 desiredFlip > actor.flipProgress
                   ? Math.min(1, actor.flipProgress + stepFlip)
@@ -11824,7 +11810,7 @@ export function mountLiveMatchScene(
             if (reducedMotion) {
               actor.flipProgress = desiredFlip;
             } else {
-              const stepFlip = dt / (fastMode ? 0.14 : 0.24);
+              const stepFlip = dt / 0.24;
               actor.flipProgress =
                 desiredFlip > actor.flipProgress
                   ? Math.min(1, actor.flipProgress + stepFlip)
@@ -12474,7 +12460,7 @@ export function mountLiveMatchScene(
   ): void {
     if (lifetime.disposed || !strikes.length) return;
     const powers = strikes.map(({ power }) => power ?? 2);
-    const voices = strikeVoices(powers, fastMode);
+    const voices = strikeVoices(powers);
     if (reducedMotion) {
       // Under reducedMotion, suppress 3D lunge, impact light, and camera thump
       // while still emitting lifecycle `impact` hooks so contact audio plays.
@@ -12502,8 +12488,7 @@ export function mountLiveMatchScene(
       return;
     }
     const now = performance.now();
-    const speed = fastMode ? 0.55 : 1;
-    const schedule = strikeSchedule(powers, speed);
+    const schedule = strikeSchedule(powers);
     const touchedCombatActors = new Set<CardActor>();
     const activeStrikeByActor = new Map<
       CardActor,
@@ -12542,8 +12527,8 @@ export function mountLiveMatchScene(
       const launchSec = targetStrike
         ? Math.max(entry.launch, targetStrike.returnSec)
         : entry.launch;
-      const contactSec = launchSec + speed * strikeContactSeconds(profile);
-      const releaseSec = contactSec + speed * profile.hitstop;
+      const contactSec = launchSec + strikeContactSeconds(profile);
+      const releaseSec = contactSec + profile.hitstop;
       // The leading edge stops a hair over the defender's near edge; a seat
       // strike pulls up just short of the player's seal.
       const stop = struck
@@ -12555,7 +12540,6 @@ export function mountLiveMatchScene(
         contactAt: now + contactSec * 1000,
         waitForStrike: targetStrike?.strike,
         hasImpact: true,
-        speed,
         profile,
         dirX,
         dirZ,
@@ -12567,7 +12551,7 @@ export function mountLiveMatchScene(
       actor.strike = strikeState;
       activeStrikeByActor.set(actor, {
         strike: strikeState,
-        returnSec: launchSec + speed * strikeTotalSeconds(profile),
+        returnSec: launchSec + strikeTotalSeconds(profile),
       });
       touchedCombatActors.add(actor);
       lifecycleBus.emitQuick({
@@ -12623,7 +12607,6 @@ export function mountLiveMatchScene(
           struck.recoil = {
             start: nextRecoilStart,
             afterStrike: strikeState,
-            speed,
             profile,
             dirX,
             dirZ,
@@ -12809,13 +12792,13 @@ export function mountLiveMatchScene(
     if (actor.recoil) {
       wait = Math.max(
         wait,
-        Math.max(0, actor.recoil.start - now) / 1000 + 0.16 * actor.recoil.speed,
+        Math.max(0, actor.recoil.start - now) / 1000 + 0.16,
       );
     }
     if (actor.strike?.contactAt !== undefined) {
       wait = Math.max(
         wait,
-        Math.max(0, actor.strike.contactAt - now) / 1000 + 0.1 * actor.strike.speed,
+        Math.max(0, actor.strike.contactAt - now) / 1000 + 0.1,
       );
     }
     return wait;
@@ -12987,8 +12970,7 @@ export function mountLiveMatchScene(
       departureKind: item.kind,
       batchIndex: held.batchIndex ?? 0,
       batchSize: held.batchSize ?? 1,
-      accentDelaySec: held.accentDelaySec ?? DEPARTURE_ACCENT[item.kind] * departures.speed,
-      speedScale: departures.speed,
+      accentDelaySec: held.accentDelaySec ?? DEPARTURE_ACCENT[item.kind],
       colorHex: card?.colorHex,
       impactTier: card?.impactTier,
       worldPos: { x: actor.group.position.x, z: actor.group.position.z },
@@ -13069,8 +13051,7 @@ export function mountLiveMatchScene(
         b.actor.group.position.z - a.actor.group.position.z,
     );
     const now = performance.now();
-    const speed = departures.speed;
-    const schedule = departureSchedule(claimed.map(({ item }) => item.kind), speed);
+    const schedule = departureSchedule(claimed.map(({ item }) => item.kind));
     const density = (activeProfile.vfxEnabled ? 1 : 0.35) / Math.sqrt(claimed.length);
     const fallbackBatchId = `dep:${Math.round(now)}:${claimed.length}`;
     const timings = claimed.map(({ actor, card, item }, i) => {
@@ -13104,7 +13085,7 @@ export function mountLiveMatchScene(
         batchIndex: i,
         batchSize: claimed.length,
         reason: planned?.reason,
-        accentDelaySec: DEPARTURE_ACCENT[item.kind] * speed,
+        accentDelaySec: DEPARTURE_ACCENT[item.kind],
       });
       departing.add(actor);
       return { kind: base.kind, start, accent: base.accent + shift, end: base.end + shift };
@@ -13541,15 +13522,13 @@ export function mountLiveMatchScene(
   function triggerCameraImpulse(strength: number, duration: number, delay = 0): void {
     if (reducedMotion || freeLookEnabled) return;
     if (delay > 0) {
-      const scaledDelay = fastMode ? delay * 0.5 : delay;
       if (pendingImpulses.length < 24) {
-        pendingImpulses.push({ delay: scaledDelay, strength, duration });
+        pendingImpulses.push({ delay, strength, duration });
       }
       return;
     }
-    const scale = fastMode ? 0.45 : 1;
-    shakeStrength = Math.max(shakeStrength, strength * scale);
-    shakeDuration = Math.max(shakeDuration, duration * scale);
+    shakeStrength = Math.max(shakeStrength, strength);
+    shakeDuration = Math.max(shakeDuration, duration);
     shakeAge = 0;
   }
 
@@ -13590,7 +13569,7 @@ export function mountLiveMatchScene(
         if (latestState && currentStage.height > 0) {
           syncCamera(latestState, false);
           if (next) {
-            next.update(performance.now(), reducedMotion, fastMode);
+            next.update(performance.now(), reducedMotion);
             if (destination) cameraPose = next.camera(destination, activeFovDeg);
           }
         }
@@ -13612,7 +13591,7 @@ export function mountLiveMatchScene(
         const len = Math.hypot(dx, dz) || 1;
         if (!reducedMotion && !freeLookEnabled) {
           thumps.push({
-            start: performance.now() + 1000 * impulseDelay * (fastMode ? 0.5 : 1),
+            start: performance.now() + 1000 * impulseDelay,
             strength: 0.012 + 0.29 * weight ** 1.6,
             dirX: dx / len,
             dirZ: dz / len,
@@ -13647,7 +13626,7 @@ export function mountLiveMatchScene(
     },
     rollDice(seedValue?: number): number {
       const value = tabletopProps.rollD20(seedValue);
-      lifecycleFx.tabletopToss("dice-roll", fastMode ? 0.38 : 0.84);
+      lifecycleFx.tabletopToss("dice-roll", 0.84);
       const pos = tabletopProps.getDiceWorldPosition();
       vfx.trigger({ kind: "card-play", at: pos, colorHex: 0xe7cf9f, impactTier: "subtle" });
       scheduleRender();
@@ -13655,7 +13634,7 @@ export function mountLiveMatchScene(
     },
     rollDie(sides: 4 | 6 | 8 | 10 | 12 | 20, seedValue?: number): number {
       const value = tabletopProps.rollDie(sides, seedValue);
-      lifecycleFx.tabletopToss("dice-roll", fastMode ? 0.38 : 0.84);
+      lifecycleFx.tabletopToss("dice-roll", 0.84);
       const pos = tabletopProps.getDiceWorldPosition();
       vfx.trigger({ kind: "card-play", at: pos, colorHex: 0xe7cf9f, impactTier: "subtle" });
       scheduleRender();
@@ -13663,7 +13642,7 @@ export function mountLiveMatchScene(
     },
     flipCoin(forced?: "heads" | "tails"): "heads" | "tails" {
       const side = tabletopProps.flipCoin(forced);
-      lifecycleFx.tabletopToss("coin-flip", fastMode ? 0.42 : 0.9);
+      lifecycleFx.tabletopToss("coin-flip", 0.9);
       const pos = tabletopProps.getCoinWorldPosition();
       vfx.trigger({ kind: "card-play", at: pos, colorHex: 0xf4cf72, impactTier: "subtle" });
       scheduleRender();
