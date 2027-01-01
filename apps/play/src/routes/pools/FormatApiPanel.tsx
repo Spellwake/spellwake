@@ -75,7 +75,8 @@ export function FormatApiPanel({
   const lookup = usePublicFormat(code, Boolean(code));
   const example = REQUEST_EXAMPLES[exampleIndex] ?? REQUEST_EXAMPLES[0];
   const endpoint = new URL(lookup.endpoint);
-  const command = example.before + JSON.stringify(endpoint.href) + example.after;
+  const command =
+    example.before + JSON.stringify(endpoint.href) + example.after;
 
   const fallbackBody = fallbackPool
     ? {
@@ -178,11 +179,7 @@ export function FormatApiPanel({
             )}
             <CopyButton value={json} label="JSON" />
           </div>
-          <pre
-            className={s.output}
-            tabIndex={0}
-            aria-label="JSON response"
-          >
+          <pre className={s.output} tabIndex={0} aria-label="JSON response">
             <code>
               <JsonOutput json={json} />
             </code>
@@ -208,6 +205,7 @@ export function FormatApiDialog({
       open
       title={`${pool.name} API`}
       size="wide"
+      className={s.dialog}
       onClose={onClose}
     >
       <FormatApiPanel code={pool.code} fallbackPool={pool} />

@@ -3,7 +3,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ActionButton, Dialog, toast } from "@spellwake/ui";
 import { useAccount } from "../../auth/AccountProvider";
 import { ownerBearer } from "../../data/account";
-import * as s from "./moderation.css";
+import * as u from "../../components/utility-dialog.css";
+import * as s from "./moderation-dialogs.css";
+import { noticeBar, noticeText } from "./moderation.css";
 
 const SCOPE_LABELS: Record<string, string> = {
   messaging: "Messaging",
@@ -104,10 +106,10 @@ export function AccountRestrictionsNotice(): ReactElement | null {
       <div
         role="status"
         aria-live="polite"
-        className={s.noticeBar}
+        className={noticeBar}
         data-restriction-notice="active"
       >
-        <span className={s.noticeText}>
+        <span className={noticeText}>
           {hasFullSuspension
             ? "Your account has an active temporary suspension."
             : activeBans.length > 0
@@ -125,7 +127,13 @@ export function AccountRestrictionsNotice(): ReactElement | null {
       <Dialog
         open={dialogOpen}
         size="standard"
+        className={u.shell}
         title="Account restrictions"
+        titleBadge={
+          <span className={u.titleEyebrow}>
+            {activeBans.length > 0 ? `${activeBans.length} active` : "Warning"}
+          </span>
+        }
         subtitle="Active restrictions expire automatically. You may submit an appeal for staff review."
         onClose={() => {
           setDialogOpen(false);
@@ -134,6 +142,7 @@ export function AccountRestrictionsNotice(): ReactElement | null {
         actions={
           <ActionButton
             treatment="form"
+            className={u.primaryAction}
             onClick={() => {
               setDialogOpen(false);
               setAppealTargetId(null);
@@ -143,7 +152,7 @@ export function AccountRestrictionsNotice(): ReactElement | null {
           </ActionButton>
         }
       >
-        <div className={s.stack}>
+        <div className={u.stack}>
           {visibleItems.map((item) => {
             const isAppealing = appealTargetId === item.id;
             const appealStatus = item.appeal?.status ?? null;
@@ -152,20 +161,25 @@ export function AccountRestrictionsNotice(): ReactElement | null {
               appealStatus !== "pending" &&
               appealStatus !== "upheld";
             return (
-              <div key={item.id} className={s.previewBox}>
-                <div className={s.rowMeta}>
-                  <strong>{scopeLabel(item.scope)}</strong>
-                  <span className={s.pill}>{actionKindLabel(item.actionKind)}</span>
+              <div key={item.id} className={s.restriction}>
+                <div className={s.row}>
+                  <h3 className={s.scope}>{scopeLabel(item.scope)}</h3>
+                  <span
+                    className={s.pill}
+                    data-tone={item.isActive ? "danger" : "warning"}
+                  >
+                    {actionKindLabel(item.actionKind)}
+                  </span>
                 </div>
-                <div>{item.reason}</div>
-                <div className={s.rowMeta}>
-                  <span>{formatExpiry(item.expiresAt)}</span>
+                <p className={s.reason}>{item.reason}</p>
+                <div className={s.row}>
+                  <span className={s.expiry}>{formatExpiry(item.expiresAt)}</span>
                   {appealStatus && (
                     <span className={s.pill}>Appeal: {appealStatus}</span>
                   )}
                 </div>
                 {canAppeal && !isAppealing && (
-                  <div className={s.actionRow}>
+                  <div className={s.appealActions}>
                     <ActionButton
                       treatment="compact-form"
                       onClick={() => {
@@ -178,22 +192,22 @@ export function AccountRestrictionsNotice(): ReactElement | null {
                   </div>
                 )}
                 {isAppealing && (
-                  <div className={s.stack}>
+                  <div className={s.appeal}>
                     <label
-                      className={s.label}
+                      className={u.label}
                       htmlFor={`appeal-note-${item.id}`}
                     >
                       Appeal explanation
                     </label>
                     <textarea
                       id={`appeal-note-${item.id}`}
-                      className={s.textarea}
+                      className={u.textarea}
                       maxLength={2000}
                       value={appealText}
                       onChange={(e) => setAppealText(e.target.value)}
                       placeholder="Explain why you believe this restriction should be reconsidered…"
                     />
-                    <div className={s.actionRow}>
+                    <div className={s.appealActions}>
                       <ActionButton
                         treatment="compact-form"
                         onClick={() => setAppealTargetId(null)}

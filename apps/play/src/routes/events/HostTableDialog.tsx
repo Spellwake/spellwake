@@ -25,9 +25,9 @@ import {
   Dialog,
   EmptyState,
   QuantityControl,
+  RadioGroup,
   SelectMenu,
   SettingSwitch,
-  TabBar,
   TextField,
   type SelectOption,
 } from "@spellwake/ui";
@@ -37,7 +37,11 @@ import { SealedProductStill } from "../packs/SealedProductStill";
 import { isCommanderFormatLabel } from "../../data/commander-brackets";
 import { toEventCardZoomCard } from "./event-card-inspection";
 import { EventMediaZoomOverlay, useOriginZoom } from "./EventMediaZoom";
-import { tableProfileLabel } from "./tables-types";
+import { useAccount } from "../../auth/AccountProvider";
+import { useTableBackdropArt } from "./table-backdrop";
+import { TableShowcase, type ShowcaseSeat } from "./TableShowcase";
+import { cardSourceLabel, tableProfileLabel } from "./tables-types";
+import * as d from "./event-dialog.css";
 import * as s from "./table-lobby.css";
 
 export interface TableProfileOption {
@@ -1426,888 +1430,988 @@ export function HostTableDialog({
 
   const hasVariableSeats = seatOptions.length > 1;
 
+  // The showcase follows the form, so the host sees the table as others will.
+  const { state: accountState } = useAccount();
+  const hostAccountId =
+    accountState.status === "ready" ? accountState.session.accountId : null;
+  const showcaseSeats: readonly ShowcaseSeat[] = hostIsSpectator
+    ? []
+    : [
+        {
+          id: "host",
+          accountId: hostAccountId,
+          controllerKind: "human",
+          aiTier: null,
+        },
+      ];
+  const showcasePack =
+    isPackLimitedMode && packTray[0]
+      ? packById.get(packTray[0].packId)
+      : undefined;
+  const showcaseCube =
+    topMode === "limited" && limitedType === "cube_draft"
+      ? selectedCube
+      : undefined;
+  const cardSource: EventCardSource =
+    topMode === "constructed" ? "constructed" : limitedType;
+  const formatLabel =
+    topMode === "constructed"
+      ? ((mode === "open" ? poolName : null) ??
+        selectedFormat?.name ??
+        "Constructed")
+      : cardSourceLabel(cardSource);
+  const backdropArt = useTableBackdropArt(
+    open
+      ? {
+          cardSource,
+          setCode: showcasePack?.setCode ?? null,
+          title: "",
+        }
+      : null,
+    topMode === "constructed" ? (selectedFormat?.name ?? null) : null,
+  );
+  const showcasePackLine = showcasePack
+    ? classifyMtgjsonProductLine(undefined, undefined, showcasePack.title)
+    : undefined;
+  const showcasePackModel =
+    showcasePack && showcasePackLine
+      ? resolveSealedModelKind(showcasePackLine, showcasePack.title)
+      : undefined;
+  const showcaseSubject =
+    showcasePack && showcasePackLine && showcasePackModel ? (
+      <SealedProductStill
+        eager
+        fillHeight={showcasePackModel === "booster_pack"}
+        className={s.packStillBox}
+        setCode={showcasePack.setCode}
+        setName={showcasePack.setName ?? showcasePack.title}
+        title={showcasePack.title}
+        productLine={showcasePackLine}
+        modelKind={showcasePackModel}
+      />
+    ) : showcaseCube ? (
+      <CubeBoxStill
+        faceArt={showcaseCube.faceArtUrl ?? null}
+        assetBaseUrl={import.meta.env.BASE_URL}
+        className={s.packStillBox}
+      />
+    ) : undefined;
+  const showcaseTitle = title.trim() || suggestedTitle || "New Table";
+  const showcaseDetail = [
+    STRUCTURE_OPTIONS.find((o) => o.value === effectiveStructure)?.label,
+    `${seatedCount} seats`,
+    VISIBILITY_OPTIONS.find((o) => o.value === visibility)?.label,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
   return (
     <Dialog
       open={open}
       onClose={onClose}
       busy={submitting}
+      chrome="bare"
       title="Create table"
-      className={s.hostModalDialog}
-      actions={
-        <div className={s.hostModalActions}>
-          <ActionButton
-            treatment="compact-form"
-            disabled={submitting}
-            onClick={onClose}
-          >
-            Cancel
-          </ActionButton>
-          <ActionButton
-            emphasis="primary"
-            treatment="form"
-            pending={submitting}
-            disabled={!selectedProfile || missingCube || missingPack}
-            onClick={handleSubmit}
-          >
-            <span>Create table</span>
-            <ArrowRight size={15} aria-hidden="true" />
-          </ActionButton>
-        </div>
-      }
+      className={d.formShell}
     >
-      <div className={s.hostModalBody}>
-        {/* Very top: Table name & Visibility on the same line */}
-        <div className={s.nameVisibilityRow}>
-          <div className={s.modalField}>
-            <span className={s.modalFieldLabel}>Table name</span>
-            <TextField
-              label="Table name"
-              hideLabel
-              treatment="compact-form"
-              value={title}
-              maxLength={64}
-              placeholder={suggestedTitle || "New Table"}
-              onValueChange={(next) => {
-                setTitle(next);
-                setHasCustomTitle(next.trim().length > 0);
-              }}
-            />
-          </div>
-
-          <div className={s.modalField}>
-            <span className={s.modalFieldLabel}>Visibility</span>
-            <SelectMenu
-              label="Visibility"
-              value={visibility}
-              options={VISIBILITY_OPTIONS}
-              onValueChange={(v) => setVisibility(v as EventVisibility)}
-            />
-          </div>
-        </div>
-
-        {/* Mode tabs directly underneath */}
-        <TabBar
-          label="Table mode"
-          value={topMode}
-          onValueChange={(mode) => {
-            revealEntry.current = false;
-            setTopMode(mode);
-            // Limited needs pack or cube selection. Keep configured prizes visible.
-            setEntryPrizesOpen(mode === "limited" || prizeSlots.length > 0 || Number(prizeFee) > 0);
-          }}
-          tabs={[
-            { value: "constructed", label: "Constructed" },
-            { value: "limited", label: "Limited" },
-          ]}
+      <div className={d.split}>
+        <TableShowcase
+          artUrl={showcaseCube?.faceArtUrl ?? backdropArt}
+          eyebrow={
+            // A table named for its format need not say so twice.
+            formatLabel === showcaseTitle
+              ? mode === "open"
+                ? "Open Play"
+                : "Collection Play"
+              : formatLabel
+          }
+          title={showcaseTitle}
+          detail={showcaseDetail}
+          seats={showcaseSeats}
+          targetSeats={seatedCount}
+          subject={showcaseSubject}
         />
+        <div className={d.controls}>
+          <div className={d.paneTitle} aria-hidden="true">
+            Create table
+          </div>
+          <div className={d.scroll}>
+            {/* Very top: Table name & Visibility on the same line */}
+            <div className={s.nameVisibilityRow}>
+              <div className={s.modalField}>
+                <span className={s.modalFieldLabel}>Table name</span>
+                <TextField
+                  label="Table name"
+                  hideLabel
+                  value={title}
+                  maxLength={64}
+                  placeholder={suggestedTitle || "New Table"}
+                  onValueChange={(next) => {
+                    setTitle(next);
+                    setHasCustomTitle(next.trim().length > 0);
+                  }}
+                />
+              </div>
 
-        {/* Container 1: Game rules */}
-        <section className={s.sectionCard} aria-label="Game rules">
-          <button
-            type="button"
-            className={s.sectionHeaderBtn}
-            data-open={rulesOpen ? "true" : "false"}
-            aria-expanded={rulesOpen}
-            onClick={() => setRulesOpen((v) => !v)}
-          >
-            <span className={s.sectionTitle}>Game rules</span>
-            <ChevronDown
-              size={14}
-              className={
-                rulesOpen ? s.sectionChevronOpen : s.sectionChevronClosed
-              }
-              aria-hidden="true"
+              <div className={s.modalField}>
+                <span className={s.modalFieldLabel}>Visibility</span>
+                <SelectMenu
+                  label="Visibility"
+                  value={visibility}
+                  options={VISIBILITY_OPTIONS}
+                  onValueChange={(v) => setVisibility(v as EventVisibility)}
+                />
+              </div>
+            </div>
+
+            {/* Mode directly underneath */}
+            <RadioGroup
+              treatment="segmented"
+              label="Table mode"
+              value={topMode}
+              onValueChange={(mode) => {
+                revealEntry.current = false;
+                setTopMode(mode);
+                // Limited needs pack or cube selection. Keep configured prizes visible.
+                setEntryPrizesOpen(mode === "limited" || prizeSlots.length > 0 || Number(prizeFee) > 0);
+              }}
+              options={[
+                { value: "constructed", label: "Constructed" },
+                { value: "limited", label: "Limited" },
+              ]}
             />
-          </button>
 
-          <AnimatePresence initial={false}>
-            {rulesOpen && (
-              <motion.div
-                key="game-rules-body"
-                className={s.collapsibleBody}
-                initial={{ height: 0, opacity: 0 }}
-                animate={{ height: "auto", opacity: 1 }}
-                exit={{ height: 0, opacity: 0 }}
-                transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+            {/* Container 1: Game rules */}
+            <section className={s.sectionCard} aria-label="Game rules">
+              <button
+                type="button"
+                className={s.sectionHeaderBtn}
+                data-open={rulesOpen ? "true" : "false"}
+                aria-expanded={rulesOpen}
+                onClick={() => setRulesOpen((v) => !v)}
               >
-                <div className={s.collapsibleInner}>
-              <div className={s.modalFormGrid} data-wide-profile={selectedProfile?.key === "alternating_teams"}>
-            {topMode === "constructed" ? (
-              <div className={s.modalField} style={mode === "open" ? { gridColumn: "1 / -1" } : undefined}>
-                <span className={s.modalFieldLabel}>Format</span>
-                {mode === "open" ? (
-                  <OpenFormatSelector
-                    formats={formats}
-                    baseId={selectedFormat?.id ?? ""}
-                    value={poolId}
-                    onChange={(base, pool) => {
-                      setFormatId(base);
-                      setPoolId(pool?.id ?? null);
-                      setPoolName(pool?.name ?? null);
+                <span className={s.sectionTitle}>Game rules</span>
+                <ChevronDown
+                  size={14}
+                  className={
+                    rulesOpen ? s.sectionChevronOpen : s.sectionChevronClosed
+                  }
+                  aria-hidden="true"
+                />
+              </button>
+
+              <AnimatePresence initial={false}>
+                {rulesOpen && (
+                  <motion.div
+                    key="game-rules-body"
+                    className={s.collapsibleBody}
+                    initial={{ height: 0, opacity: 0 }}
+                    animate={{ height: "auto", opacity: 1 }}
+                    exit={{ height: 0, opacity: 0 }}
+                    transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                  >
+                    <div className={s.collapsibleInner}>
+                  <div className={s.modalFormGrid} data-wide-profile={selectedProfile?.key === "alternating_teams"}>
+                {topMode === "constructed" ? (
+                  <div className={s.modalField} style={mode === "open" ? { gridColumn: "1 / -1" } : undefined}>
+                    <span className={s.modalFieldLabel}>Format</span>
+                    {mode === "open" ? (
+                      <OpenFormatSelector
+                        formats={formats}
+                        baseId={selectedFormat?.id ?? ""}
+                        value={poolId}
+                        onChange={(base, pool) => {
+                          setFormatId(base);
+                          setPoolId(pool?.id ?? null);
+                          setPoolName(pool?.name ?? null);
+                        }}
+                      />
+                    ) : (
+                      <FormatSelector
+                        formats={formats}
+                        scope="constructed"
+                        value={selectedFormat?.id ?? ""}
+                        onValueChange={setFormatId}
+                      />
+                    )}
+                  </div>
+                ) : (
+                  <div className={s.modalField}>
+                    <span className={s.modalFieldLabel}>Limited event</span>
+                    <SelectMenu
+                      label="Limited event"
+                      value={limitedType}
+                      options={LIMITED_EVENT_OPTIONS}
+                      onValueChange={(v) => setLimitedType(v as LimitedEventType)}
+                    />
+                  </div>
+                )}
+
+                <div className={s.modalField} style={mode === "open" && topMode === "constructed" ? { gridColumn: "1 / -1" } : undefined}>
+                  <span className={s.modalFieldLabel}>Game Mode</span>
+                  <SelectMenu
+                    label="Game Mode"
+                    searchable
+                    searchPlaceholder="Search game modes…"
+                    value={selectedProfile?.id ?? ""}
+                    options={profileOptions}
+                    onValueChange={(next) => {
+                      setProfileId(next);
+                      setHasCustomProfile(true);
                     }}
                   />
-                ) : (
-                  <FormatSelector
-                    formats={formats}
-                    scope="constructed"
-                    value={selectedFormat?.id ?? ""}
-                    onValueChange={setFormatId}
-                  />
-                )}
+                </div>
               </div>
-            ) : (
-              <div className={s.modalField}>
-                <span className={s.modalFieldLabel}>Limited event</span>
-                <SelectMenu
-                  label="Limited event"
-                  value={limitedType}
-                  options={LIMITED_EVENT_OPTIONS}
-                  onValueChange={(v) => setLimitedType(v as LimitedEventType)}
-                />
-              </div>
-            )}
 
-            <div className={s.modalField} style={mode === "open" && topMode === "constructed" ? { gridColumn: "1 / -1" } : undefined}>
-              <span className={s.modalFieldLabel}>Game Mode</span>
-              <SelectMenu
-                label="Game Mode"
-                searchable
-                searchPlaceholder="Search game modes…"
-                value={selectedProfile?.id ?? ""}
-                options={profileOptions}
-                onValueChange={(next) => {
-                  setProfileId(next);
-                  setHasCustomProfile(true);
-                }}
-              />
-            </div>
-          </div>
-
-          {/* Event scale: Structure and Seats stay in a symmetrical 2-column row (rounds auto-calculated) */}
-          <div className={s.modalFormGrid}>
-            <div className={s.modalField}>
-              <span className={s.modalFieldLabel}>Structure</span>
-              <SelectMenu
-                label="Structure"
-                value={effectiveStructure}
-                options={STRUCTURE_OPTIONS}
-                disabled={!supportsTournament}
-                onValueChange={(v) => setStructure(v as StructureChoice)}
-              />
-            </div>
-
-            <div className={s.modalField}>
-              <span className={s.modalFieldLabel}>Seats</span>
-              <SelectMenu
-                label="Seats"
-                value={seatsValue}
-                options={seatOptions}
-                disabled={!hasVariableSeats}
-                onValueChange={setSeatsValue}
-              />
-            </div>
-          </div>
-
-          {/* Permutation selectors: Commander bracket, Range of influence, Planechase */}
-          <div className={s.modalFormGrid}>
-            {isCommander && (
-              <div className={s.modalField}>
-                <span className={s.modalFieldLabel}>Commander bracket</span>
-                <SelectMenu
-                  label="Commander bracket"
-                  value={commanderBracket}
-                  options={BRACKET_OPTIONS}
-                  onValueChange={setCommanderBracket}
-                />
-              </div>
-            )}
-            {supportsRoi && (
-              <div className={s.modalField}>
-                <span className={s.modalFieldLabel}>Range of influence</span>
-                <SelectMenu
-                  label="Range of influence"
-                  value={rangeOfInfluence}
-                  options={ROI_OPTIONS}
-                  onValueChange={setRangeOfInfluence}
-                />
-              </div>
-            )}
+              {/* Event scale: Structure and Seats stay in a symmetrical 2-column row (rounds auto-calculated) */}
+              <div className={s.modalFormGrid}>
                 <div className={s.modalField}>
-                  <span className={s.modalFieldLabel}>Planechase</span>
+                  <span className={s.modalFieldLabel}>Structure</span>
                   <SelectMenu
-                    label="Planechase"
-                    value={planechaseEnabled ? "yes" : "no"}
-                    options={YES_NO_OPTIONS}
-                    onValueChange={(v) => setPlanechaseEnabled(v === "yes")}
+                    label="Structure"
+                    value={effectiveStructure}
+                    options={STRUCTURE_OPTIONS}
+                    disabled={!supportsTournament}
+                    onValueChange={(v) => setStructure(v as StructureChoice)}
+                  />
+                </div>
+
+                <div className={s.modalField}>
+                  <span className={s.modalFieldLabel}>Seats</span>
+                  <SelectMenu
+                    label="Seats"
+                    value={seatsValue}
+                    options={seatOptions}
+                    disabled={!hasVariableSeats}
+                    onValueChange={setSeatsValue}
                   />
                 </div>
               </div>
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </section>
 
-        {/* Container 2: Entry & prizes (both Open Play and Collection Play) */}
-        <section ref={entrySection} className={s.sectionCard} aria-label="Entry and prizes">
-          <button
-            type="button"
-            className={s.sectionHeaderBtn}
-            data-open={entryPrizesOpen ? "true" : "false"}
-            aria-expanded={entryPrizesOpen}
-            onClick={() => {
-              revealEntry.current = !entryPrizesOpen;
-              setEntryPrizesOpen(!entryPrizesOpen);
-            }}
-          >
-            <span className={s.sectionTitle}>Entry &amp; prizes</span>
-            <ChevronDown
-              size={14}
-              className={
-                entryPrizesOpen ? s.sectionChevronOpen : s.sectionChevronClosed
-              }
-              aria-hidden="true"
-            />
-          </button>
-
-          <AnimatePresence initial={false}>
-            {entryPrizesOpen && (
-              <motion.div
-                key="entry-prizes-body"
-                onAnimationComplete={() => {
-                  if (!revealEntry.current) return;
-                  revealEntry.current = false;
-                  entrySection.current?.scrollIntoView({ block: "nearest" });
-                }}
-                className={s.collapsibleBody}
-                initial={{ height: 0, opacity: 0 }}
-                animate={{ height: "auto", opacity: 1 }}
-                exit={{ height: 0, opacity: 0 }}
-                transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-              >
-                <div className={s.collapsibleInner}>
-
-          {/* Booster packs or Cube picker lives in Entry & prizes for Limited */}
-          {topMode === "limited" && limitedType === "cube_draft" && (
-            <div className={s.packTrayWell}>
-              <div className={s.packTrayHeader}>
-                <span className={s.packTrayTitle}>Cube</span>
-                <span className={s.packTrayQuota}>
-                  <span className={s.packTrayMuted}>
-                    {selectedCubeRequiredCards}+ cards required for{" "}
-                    {seatedCount} seats
-                  </span>
-                </span>
-              </div>
-
-              <SelectMenu
-                label="Cube"
-                searchable
-                placeholder="Select a cube…"
-                searchPlaceholder="Search cubes…"
-                value={selectedCube?.revisionId ?? ""}
-                options={cubeOptions}
-                onValueChange={setSelectedCubeRevId}
-              />
-
-              {selectedCube ? (
-                <div className={s.cubeShowcaseSlot}>
-                  <div className={s.cubeShowcaseCard}>
-                    <button
-                      type="button"
-                      className={s.packMiniRemove}
-                      aria-label={`Remove ${selectedCube.name}`}
-                      onClick={() => setSelectedCubeRevId("")}
-                    >
-                      <X size={13} aria-hidden="true" />
-                    </button>
-                    <div className={s.cubeShowcaseArt} aria-hidden="true">
-                      <CubeBoxStill
-                        faceArt={selectedCube.faceArtUrl ?? null}
-                        assetBaseUrl={import.meta.env.BASE_URL}
-                        className={s.cubeShowcaseStill}
-                      />
-                    </div>
-                    <div className={s.cubeShowcaseInfo}>
-                      <span
-                        className={s.cubeShowcaseName}
-                        title={selectedCube.name}
-                      >
-                        {selectedCube.name}
-                      </span>
-                      <TreatmentTagList
-                        tags={[
-                          `${selectedCube.cardCount} cards`,
-                          `Up to ${Math.floor(selectedCube.cardCount / cardsPerSeatForCube(selectedCube))} seats`,
-                          ...(selectedCube.isCommanderCube
-                            ? ["Commander Cube"]
-                            : []),
-                        ]}
+              {/* Permutation selectors: Commander bracket, Range of influence, Planechase */}
+              <div className={s.modalFormGrid}>
+                {isCommander && (
+                  <div className={s.modalField}>
+                    <span className={s.modalFieldLabel}>Commander bracket</span>
+                    <SelectMenu
+                      label="Commander bracket"
+                      value={commanderBracket}
+                      options={BRACKET_OPTIONS}
+                      onValueChange={setCommanderBracket}
+                    />
+                  </div>
+                )}
+                {supportsRoi && (
+                  <div className={s.modalField}>
+                    <span className={s.modalFieldLabel}>Range of influence</span>
+                    <SelectMenu
+                      label="Range of influence"
+                      value={rangeOfInfluence}
+                      options={ROI_OPTIONS}
+                      onValueChange={setRangeOfInfluence}
+                    />
+                  </div>
+                )}
+                    <div className={s.modalField}>
+                      <span className={s.modalFieldLabel}>Planechase</span>
+                      <SelectMenu
+                        label="Planechase"
+                        value={planechaseEnabled ? "yes" : "no"}
+                        options={YES_NO_OPTIONS}
+                        onValueChange={(v) => setPlanechaseEnabled(v === "yes")}
                       />
                     </div>
                   </div>
-                </div>
-              ) : (
-                <div className={s.packTrayEmptyBooster}>
-                  <EmptyState
-                    size="compact"
-                    illustration="cube"
-                    title={
-                      cubes.length === 0
-                        ? "No cubes built yet"
-                        : "Select a cube"
-                    }
-                  />
-                </div>
-              )}
-            </div>
-          )}
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </section>
 
-          {topMode === "limited" && limitedType !== "cube_draft" && (
-            <div className={s.packTrayWell}>
-              <div className={s.packTrayHeader}>
-                <span className={s.packTrayTitle}>
-                  Booster packs{" "}
-                  <span className={s.packTrayMuted}>
-                    ({seatedCount} × {packSlotCount})
-                  </span>
-                </span>
-                <span
+            {/* Container 2: Entry & prizes (both Open Play and Collection Play) */}
+            <section ref={entrySection} className={s.sectionCard} aria-label="Entry and prizes">
+              <button
+                type="button"
+                className={s.sectionHeaderBtn}
+                data-open={entryPrizesOpen ? "true" : "false"}
+                aria-expanded={entryPrizesOpen}
+                onClick={() => {
+                  revealEntry.current = !entryPrizesOpen;
+                  setEntryPrizesOpen(!entryPrizesOpen);
+                }}
+              >
+                <span className={s.sectionTitle}>Entry &amp; prizes</span>
+                <ChevronDown
+                  size={14}
                   className={
-                    isQuotaComplete ? s.packTrayQuotaDone : s.packTrayQuota
+                    entryPrizesOpen ? s.sectionChevronOpen : s.sectionChevronClosed
                   }
-                >
-                  {totalTrayPacks}{" "}
-                  <span className={s.packTrayMuted}>/ {totalEventPacks}</span>
-                </span>
-              </div>
-
-              <div className={s.packTrayProgressTrack}>
-                <div
-                  className={
-                    isQuotaComplete
-                      ? s.packTrayProgressFillDone
-                      : s.packTrayProgressFill
-                  }
-                  style={{ width: `${quotaPct}%` }}
+                  aria-hidden="true"
                 />
-              </div>
+              </button>
 
-              {/* Searchable add dropdowns directly inside the imprinted tray (zero nested modals) */}
-              {mode === "collection" ? (
-                <div className={s.modalFormGrid}>
-                  <SelectMenu
-                    label="Add from collection"
-                    searchable
-                    searchPlaceholder="Search owned packs…"
-                    placeholder="+ Collection"
-                    value=""
-                    options={collectionPackOptions}
-                    disabled={remainingPacks <= 0}
-                    onValueChange={(id) => addPackToTray(id, "collection")}
-                  />
-                  <SelectMenu
-                    label="Add from Supply"
-                    searchable
-                    searchPlaceholder="Search Supply packs…"
-                    placeholder="+ Supply"
-                    value=""
-                    options={packOptions}
-                    disabled={remainingPacks <= 0 || packOptions.length === 0}
-                    onValueChange={(id) => addPackToTray(id, "supply")}
-                  />
-                </div>
-              ) : (
-                <SelectMenu
-                  label="Add booster pack"
-                  searchable
-                  searchPlaceholder="Search booster packs…"
-                  placeholder="+ Add booster pack"
-                  value=""
-                  options={packOptions}
-                  disabled={remainingPacks <= 0 || packOptions.length === 0}
-                  onValueChange={(id) => addPackToTray(id, "open")}
-                />
-              )}
+              <AnimatePresence initial={false}>
+                {entryPrizesOpen && (
+                  <motion.div
+                    key="entry-prizes-body"
+                    onAnimationComplete={() => {
+                      if (!revealEntry.current) return;
+                      revealEntry.current = false;
+                      entrySection.current?.scrollIntoView({ block: "nearest" });
+                    }}
+                    className={s.collapsibleBody}
+                    initial={{ height: 0, opacity: 0 }}
+                    animate={{ height: "auto", opacity: 1 }}
+                    exit={{ height: 0, opacity: 0 }}
+                    transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                  >
+                    <div className={s.collapsibleInner}>
 
-              {packTray.length === 0 && supplyLoading ? (
-                <p role="status">Loading Supply packs…</p>
-              ) : packTray.length === 0 && retrySupply ? (
-                <div className={s.packTrayEmptyBooster}>
-                  <EmptyState
-                    size="compact"
-                    illustration="packs"
-                    title="Couldn’t load Supply packs"
-                    action={
-                      <ActionButton treatment="compact-form" onClick={retrySupply}>
-                        Retry
-                      </ActionButton>
-                    }
+              {/* Booster packs or Cube picker lives in Entry & prizes for Limited */}
+              {topMode === "limited" && limitedType === "cube_draft" && (
+                <div className={s.packTrayWell}>
+                  <div className={s.packTrayHeader}>
+                    <span className={s.packTrayTitle}>Cube</span>
+                    <span className={s.packTrayQuota}>
+                      <span className={s.packTrayMuted}>
+                        {selectedCubeRequiredCards}+ cards required for{" "}
+                        {seatedCount} seats
+                      </span>
+                    </span>
+                  </div>
+
+                  <SelectMenu
+                    label="Cube"
+                    searchable
+                    placeholder="Select a cube…"
+                    searchPlaceholder="Search cubes…"
+                    value={selectedCube?.revisionId ?? ""}
+                    options={cubeOptions}
+                    onValueChange={setSelectedCubeRevId}
                   />
-                </div>
-              ) : packTray.length === 0 ? (
-                <div className={s.packTrayEmptyBooster}>
-                  <EmptyState
-                    size="compact"
-                    illustration="packs"
-                    title={
-                      (mode === "collection"
-                        ? packOptions.length === 0 &&
-                          collectionPackOptions.length === 0
-                        : packOptions.length === 0)
-                        ? mode === "collection"
-                          ? "No owned or Supply packs available"
-                          : "No Supply packs available"
-                        : `Add ${totalEventPacks} booster packs`
-                    }
-                  />
-                </div>
-              ) : (
-                <div className={s.packTrayGridBooster}>
-                  {packTray.map((entry) => {
-                    const pack = packById.get(entry.packId);
-                    if (!pack) return null;
-                    const productLine = classifyMtgjsonProductLine(
-                      undefined,
-                      undefined,
-                      pack.title,
-                    );
-                    const modelKind = resolveSealedModelKind(productLine, pack.title);
-                    const unit = pack.packEquivalent ?? 1;
-                    return (
-                      <div key={entry.id} className={s.packMiniCard}>
-                        {mode === "collection" && (
-                          <span
-                            className={
-                              entry.source === "collection"
-                                ? s.packSourceCornerOwned
-                                : s.packSourceCornerSupply
-                            }
-                          >
-                            {entry.source === "collection"
-                              ? "Collection"
-                              : "Supply"}
-                          </span>
-                        )}
+
+                  {selectedCube ? (
+                    <div className={s.cubeShowcaseSlot}>
+                      <div className={s.cubeShowcaseCard}>
                         <button
                           type="button"
                           className={s.packMiniRemove}
-                          aria-label={`Remove ${pack.title}`}
-                          onClick={() => removeTrayEntry(entry.id)}
+                          aria-label={`Remove ${selectedCube.name}`}
+                          onClick={() => setSelectedCubeRevId("")}
                         >
-                          <X size={12} aria-hidden="true" />
+                          <X size={13} aria-hidden="true" />
                         </button>
-                        <button
-                          type="button"
-                          className={s.packStillButton}
-                          aria-label={`Inspect ${pack.title}`}
-                          onClick={(e) => {
-                            zoom.openSealed(
-                              {
-                                setCode: pack.setCode,
-                                setName: pack.setName ?? pack.title,
-                                title: pack.title,
-                                productLine,
-                                modelKind,
-                              },
-                              e.currentTarget,
-                              { sourceKey: `tray:${entry.id}` },
-                            );
-                          }}
-                        >
-                          <SealedProductStill
-                            className={s.packStillBox}
-                            setCode={pack.setCode}
-                            setName={pack.setName ?? pack.title}
-                            title={pack.title}
-                            productLine={productLine}
-                            modelKind={modelKind}
+                        <div className={s.cubeShowcaseArt} aria-hidden="true">
+                          <CubeBoxStill
+                            faceArt={selectedCube.faceArtUrl ?? null}
+                            assetBaseUrl={import.meta.env.BASE_URL}
+                            className={s.cubeShowcaseStill}
                           />
-                        </button>
-                        <span className={s.packMiniName} title={pack.title}>
-                          {pack.setName ?? pack.title}
-                        </span>
-                        <QuantityControl
-                          label={pack.title}
-                          value={entry.quantity}
-                          size="xs"
-                          removeOnDecrease={entry.quantity <= 1}
-                          canDecrease={entry.quantity > 0}
-                          canIncrease={remainingPacks >= unit}
-                          onDecrease={() => stepTrayEntry(entry.id, -1)}
-                          onIncrease={() => stepTrayEntry(entry.id, 1)}
-                        />
+                        </div>
+                        <div className={s.cubeShowcaseInfo}>
+                          <span
+                            className={s.cubeShowcaseName}
+                            title={selectedCube.name}
+                          >
+                            {selectedCube.name}
+                          </span>
+                          <TreatmentTagList
+                            tags={[
+                              `${selectedCube.cardCount} cards`,
+                              `Up to ${Math.floor(selectedCube.cardCount / cardsPerSeatForCube(selectedCube))} seats`,
+                              ...(selectedCube.isCommanderCube
+                                ? ["Commander Cube"]
+                                : []),
+                            ]}
+                          />
+                        </div>
                       </div>
-                    );
-                  })}
+                    </div>
+                  ) : (
+                    <div className={s.packTrayEmptyBooster}>
+                      <EmptyState
+                        size="compact"
+                        illustration="cube"
+                        title={
+                          cubes.length === 0
+                            ? "No cubes built yet"
+                            : "Select a cube"
+                        }
+                      />
+                    </div>
+                  )}
                 </div>
               )}
-            </div>
-          )}
 
-          {/* Imprinted Card Tray for Prize Pool (matches Booster Packs card grid) */}
-          <div className={s.packTrayWell}>
-            <div className={s.packTrayHeader}>
-              <span className={s.packTrayTitle}>Prize pool</span>
-              {prizeSlots.length > 1 && (
-                <button
-                  type="button"
-                  className={s.prizeSortBtn}
-                  onClick={sortPrizesByRank}
-                  title="Sort prizes by placement"
-                >
-                  <ArrowUpDown size={11} aria-hidden="true" />
-                  <span>Sort</span>
-                </button>
-              )}
-            </div>
-
-            {mode === "collection" ? (
-              <div className={s.modalFormGrid}>
-                <SelectMenu
-                  label="Add prize from collection"
-                  searchable
-                  searchPlaceholder="Search cards & sealed…"
-                  placeholder="+ Collection"
-                  value=""
-                  options={hostAssetOptions}
-                  disabled={prizeSlots.length >= 6}
-                  onValueChange={(id) => addPrizeItem("host_asset", id)}
-                />
-                <SelectMenu
-                  label="Add prize from Supply"
-                  searchable
-                  searchPlaceholder="Search Supply…"
-                  placeholder="+ Supply"
-                  value=""
-                  options={prizeSupplyOptions}
-                  disabled={
-                    prizeSlots.length >= 6 || prizeSupplyOptions.length === 0
-                  }
-                  onValueChange={(id) => addPrizeItem("supply_purchase", id)}
-                />
-              </div>
-            ) : (
-              <SelectMenu
-                label="Add prize from collection"
-                searchable
-                searchPlaceholder="Search cards & sealed…"
-                placeholder="+ Collection"
-                value=""
-                options={hostAssetOptions}
-                disabled={prizeSlots.length >= 6}
-                onValueChange={(id) => addPrizeItem("host_asset", id)}
-              />
-            )}
-
-            {prizeSlots.length === 0 ? (
-              <div className={s.packTrayEmptyPrize}>
-                <EmptyState
-                  size="compact"
-                  illustration="prizes"
-                  title={
-                    mode === "collection" || hostAssetOptions.length > 0
-                      ? "No prizes added yet"
-                      : "No collection items available"
-                  }
-                />
-              </div>
-            ) : (
-              <div className={s.packTrayGridPrize}>
-                {prizeSlots.map((slot) => {
-                  const isSupply = slot.sourceKind === "supply_purchase";
-                  const pack = isSupply ? packById.get(slot.itemId) : undefined;
-                  const asset = !isSupply
-                    ? hostAssetById.get(slot.itemId)
-                    : undefined;
-                  const itemName = isSupply
-                    ? (pack?.title ?? "")
-                    : (asset?.label ?? "");
-                  const setCode = isSupply ? pack?.setCode : asset?.setCode;
-                  const isCard = !isSupply && asset?.assetKind === "card";
-                  const rankLabel = ordinalRank(slot.targetRank);
-                  const rankClass =
-                    slot.targetRank === 1
-                      ? s.prizeRankGold
-                      : slot.targetRank === 2
-                        ? s.prizeRankSilver
-                        : slot.targetRank === 3
-                          ? s.prizeRankBronze
-                          : s.prizeRankNeutral;
-                  const usedElsewhere = isSupply
-                    ? 0
-                    : prizeSlots
-                        .filter(
-                          (other) =>
-                            other.id !== slot.id &&
-                            other.sourceKind === "host_asset" &&
-                            other.itemId === slot.itemId,
-                        )
-                        .reduce((sum, other) => sum + other.quantity, 0);
-                  const maxQty = isSupply
-                    ? 12
-                    : Math.max(0, (asset?.availableQuantity ?? 1) - usedElsewhere);
-                  return (
-                    <div key={slot.id} className={s.packMiniCard}>
-                      <span
-                        className={
-                          isSupply
-                            ? s.packSourceCornerSupply
-                            : s.packSourceCornerOwned
-                        }
-                      >
-                        {isSupply ? "Supply" : "Collection"}
+              {topMode === "limited" && limitedType !== "cube_draft" && (
+                <div className={s.packTrayWell}>
+                  <div className={s.packTrayHeader}>
+                    <span className={s.packTrayTitle}>
+                      Booster packs{" "}
+                      <span className={s.packTrayMuted}>
+                        ({seatedCount} × {packSlotCount})
                       </span>
-                      <button
-                        type="button"
-                        className={s.packMiniRemove}
-                        aria-label={`Remove ${itemName}`}
-                        onClick={() => removePrizeSlot(slot.id)}
-                      >
-                        <X size={12} aria-hidden="true" />
-                      </button>
+                    </span>
+                    <span
+                      className={
+                        isQuotaComplete ? s.packTrayQuotaDone : s.packTrayQuota
+                      }
+                    >
+                      {totalTrayPacks}{" "}
+                      <span className={s.packTrayMuted}>/ {totalEventPacks}</span>
+                    </span>
+                  </div>
 
-                      {isCard && asset?.faceUrl ? (
-                        <button
-                          type="button"
-                          className={s.packStillButton}
-                          aria-label={`Inspect ${itemName}`}
-                          onClick={(e) => {
-                            zoom.openCard(
-                              toEventCardZoomCard({
-                                name: itemName,
-                                faceUrl: asset.faceUrl ?? null,
-                                backUrl: asset.backUrl ?? null,
-                                finish: asset.finish ?? null,
-                                setCode: asset.setCode ?? null,
-                                collectorNumber: asset.collectorNumber ?? null,
-                                layout: asset.layout ?? null,
-                                typeLine: asset.typeLine ?? null,
-                                promoTypes: asset.promoTypes ?? null,
-                                frameEffects: asset.frameEffects ?? null,
-                                borderColor: asset.borderColor ?? null,
-                                fullArt: asset.fullArt ?? null,
-                                squareCorners: Boolean(asset.squareCorners),
-                              }),
-                              e.currentTarget,
-                              { sourceKey: `prize-card:${slot.id}` },
-                            );
-                          }}
-                        >
-                          <img
-                            src={asset.faceUrl}
-                            alt={itemName}
-                            className={s.prizeCardArtImg}
-                            draggable={false}
-                          />
-                        </button>
-                      ) : isCard ? (
-                        <div className={s.packStillFrame}>
-                          {setCode ? (
-                            <SetBadge
-                              setCode={setCode}
-                              setName={itemName}
-                              size="md"
-                            />
-                          ) : (
-                            <span className={s.packTrayMuted}>CARD</span>
-                          )}
-                        </div>
-                      ) : setCode ? (
-                        (() => {
-                          const pLine = classifyMtgjsonProductLine(
-                            undefined,
-                            undefined,
-                            itemName,
-                          );
-                          const mKind = resolveSealedModelKind(pLine, itemName);
-                          return (
+                  <div className={s.packTrayProgressTrack}>
+                    <div
+                      className={
+                        isQuotaComplete
+                          ? s.packTrayProgressFillDone
+                          : s.packTrayProgressFill
+                      }
+                      style={{ width: `${quotaPct}%` }}
+                    />
+                  </div>
+
+                  {/* Searchable add dropdowns directly inside the imprinted tray (zero nested modals) */}
+                  {mode === "collection" ? (
+                    <div className={s.modalFormGrid}>
+                      <SelectMenu
+                        label="Add from collection"
+                        searchable
+                        searchPlaceholder="Search owned packs…"
+                        placeholder="+ Collection"
+                        value=""
+                        options={collectionPackOptions}
+                        disabled={remainingPacks <= 0}
+                        onValueChange={(id) => addPackToTray(id, "collection")}
+                      />
+                      <SelectMenu
+                        label="Add from Supply"
+                        searchable
+                        searchPlaceholder="Search Supply packs…"
+                        placeholder="+ Supply"
+                        value=""
+                        options={packOptions}
+                        disabled={remainingPacks <= 0 || packOptions.length === 0}
+                        onValueChange={(id) => addPackToTray(id, "supply")}
+                      />
+                    </div>
+                  ) : (
+                    <SelectMenu
+                      label="Add booster pack"
+                      searchable
+                      searchPlaceholder="Search booster packs…"
+                      placeholder="+ Add booster pack"
+                      value=""
+                      options={packOptions}
+                      disabled={remainingPacks <= 0 || packOptions.length === 0}
+                      onValueChange={(id) => addPackToTray(id, "open")}
+                    />
+                  )}
+
+                  {packTray.length === 0 && supplyLoading ? (
+                    <p role="status">Loading Supply packs…</p>
+                  ) : packTray.length === 0 && retrySupply ? (
+                    <div className={s.packTrayEmptyBooster}>
+                      <EmptyState
+                        size="compact"
+                        illustration="packs"
+                        title="Couldn’t load Supply packs"
+                        action={
+                          <ActionButton treatment="compact-form" onClick={retrySupply}>
+                            Retry
+                          </ActionButton>
+                        }
+                      />
+                    </div>
+                  ) : packTray.length === 0 ? (
+                    <div className={s.packTrayEmptyBooster}>
+                      <EmptyState
+                        size="compact"
+                        illustration="packs"
+                        title={
+                          (mode === "collection"
+                            ? packOptions.length === 0 &&
+                              collectionPackOptions.length === 0
+                            : packOptions.length === 0)
+                            ? mode === "collection"
+                              ? "No owned or Supply packs available"
+                              : "No Supply packs available"
+                            : `Add ${totalEventPacks} booster packs`
+                        }
+                      />
+                    </div>
+                  ) : (
+                    <div className={s.packTrayGridBooster}>
+                      {packTray.map((entry) => {
+                        const pack = packById.get(entry.packId);
+                        if (!pack) return null;
+                        const productLine = classifyMtgjsonProductLine(
+                          undefined,
+                          undefined,
+                          pack.title,
+                        );
+                        const modelKind = resolveSealedModelKind(productLine, pack.title);
+                        const unit = pack.packEquivalent ?? 1;
+                        return (
+                          <div key={entry.id} className={s.packMiniCard}>
+                            {mode === "collection" && (
+                              <span
+                                className={
+                                  entry.source === "collection"
+                                    ? s.packSourceCornerOwned
+                                    : s.packSourceCornerSupply
+                                }
+                              >
+                                {entry.source === "collection"
+                                  ? "Collection"
+                                  : "Supply"}
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              className={s.packMiniRemove}
+                              aria-label={`Remove ${pack.title}`}
+                              onClick={() => removeTrayEntry(entry.id)}
+                            >
+                              <X size={12} aria-hidden="true" />
+                            </button>
                             <button
                               type="button"
                               className={s.packStillButton}
-                              aria-label={`Inspect ${itemName}`}
+                              aria-label={`Inspect ${pack.title}`}
                               onClick={(e) => {
                                 zoom.openSealed(
                                   {
-                                    setCode,
-                                    setName: pack?.setName ?? itemName,
-                                    title: itemName,
-                                    productLine: pLine,
-                                    modelKind: mKind,
+                                    setCode: pack.setCode,
+                                    setName: pack.setName ?? pack.title,
+                                    title: pack.title,
+                                    productLine,
+                                    modelKind,
                                   },
                                   e.currentTarget,
-                                  { sourceKey: `prize-sealed:${slot.id}` },
+                                  { sourceKey: `tray:${entry.id}` },
                                 );
                               }}
                             >
                               <SealedProductStill
                                 className={s.packStillBox}
-                                setCode={setCode}
-                                setName={pack?.setName ?? itemName}
-                                title={itemName}
-                                productLine={pLine}
-                                modelKind={mKind}
+                                setCode={pack.setCode}
+                                setName={pack.setName ?? pack.title}
+                                title={pack.title}
+                                productLine={productLine}
+                                modelKind={modelKind}
                               />
                             </button>
-                          );
-                        })()
-                      ) : null}
-
-                      <span className={s.packMiniName} title={itemName}>
-                        {isSupply ? (pack?.setName ?? itemName) : itemName}
-                      </span>
-
-                      <button
-                        type="button"
-                        className={rankClass}
-                        title="Click to change placement"
-                        aria-label={`Change placement (currently ${rankLabel})`}
-                        onClick={() => cyclePrizeRank(slot.id)}
-                      >
-                        {rankLabel}
-                      </button>
-
-                      <QuantityControl
-                        label={itemName}
-                        value={slot.quantity}
-                        size="xs"
-                        removeOnDecrease={slot.quantity <= 1}
-                        canDecrease={slot.quantity > 0}
-                        canIncrease={slot.quantity < maxQty}
-                        onDecrease={() => stepPrizeQty(slot.id, -1)}
-                        onIncrease={() => stepPrizeQty(slot.id, 1)}
-                      />
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          {mode === "collection" && (
-            <div className={s.modalField}>
-              <span className={s.modalFieldLabel}>
-                {topMode === "limited" ? "Additional entry fee" : "Entry fee"}
-              </span>
-              {tradeRestricted ? (
-                <div
-                  className={s.lockedEntryField}
-                  aria-disabled="true"
-                  title="Entry fees unlock once your account is no longer trade-restricted."
-                >
-                  <span className={s.lockedEntryLeft}>
-                    <Lock size={13} aria-hidden="true" />
-                    <span>Locked for new accounts</span>
-                  </span>
-                  <span className={s.lockedEntryBadge}>0 / player</span>
-                </div>
-              ) : (
-                <TextField
-                  label={
-                    topMode === "limited" ? "Additional entry fee" : "Entry fee"
-                  }
-                  hideLabel
-                  treatment="compact-form"
-                  type="number"
-                  min={0}
-                  max={100000}
-                  value={prizeFee}
-                  onValueChange={setPrizeFee}
-                  leading={
-                    topMode === "limited" ? (
-                      <span className={s.entryFeePlus} aria-hidden="true">
-                        +
-                      </span>
-                    ) : undefined
-                  }
-                  trailing={
-                    <span className={s.entryFeeTrailing}>
-                      <img
-                        src={COIN_ICON_SRC}
-                        alt="Spellwake coins"
-                        className={s.coinFieldIcon}
-                      />
-                      <span>/ player</span>
-                    </span>
-                  }
-                />
-              )}
-            </div>
-          )}
-
-          {mode === "collection" && (
-            <div className={s.packCostSummary}>
-              <span>Entry fee (per player)</span>
-              <span className={s.entryFeeValueGroup}>
-                <CoinAmount
-                  amount={totalEntryPerPlayer}
-                  iconSrc={COIN_ICON_SRC}
-                  className={s.entryEstimateCoin}
-                />
-                {topMode === "limited" &&
-                  limitedType !== "cube_draft" &&
-                  supplyEntryBreakdown.subsidizablePacks.length > 0 && (
-                    <span className={s.entryBreakdownInline}>
-                      <span>(</span>
-                      {supplyEntryBreakdown.subsidizablePacks.map((p, idx) => (
-                        <span
-                          key={p.setCode}
-                          className={s.entryBreakdownPart}
-                        >
-                          {idx > 0 && <span className={s.entryBreakdownOp}>+</span>}
-                          <span>{p.count}</span>
-                          <X size={9} aria-hidden="true" />
-                          <span className={s.entryBreakdownSetWrap}>
-                            <SetBadge
-                              setCode={p.setCode}
-                              setName={p.setName}
-                              size="md"
+                            <span className={s.packMiniName} title={pack.title}>
+                              {pack.setName ?? pack.title}
+                            </span>
+                            <QuantityControl
+                              label={pack.title}
+                              value={entry.quantity}
+                              size="xs"
+                              removeOnDecrease={entry.quantity <= 1}
+                              canDecrease={entry.quantity > 0}
+                              canIncrease={remainingPacks >= unit}
+                              onDecrease={() => stepTrayEntry(entry.id, -1)}
+                              onIncrease={() => stepTrayEntry(entry.id, 1)}
                             />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Imprinted Card Tray for Prize Pool (matches Booster Packs card grid) */}
+              <div className={s.packTrayWell}>
+                <div className={s.packTrayHeader}>
+                  <span className={s.packTrayTitle}>Prize pool</span>
+                  {prizeSlots.length > 1 && (
+                    <button
+                      type="button"
+                      className={s.prizeSortBtn}
+                      onClick={sortPrizesByRank}
+                      title="Sort prizes by placement"
+                    >
+                      <ArrowUpDown size={11} aria-hidden="true" />
+                      <span>Sort</span>
+                    </button>
+                  )}
+                </div>
+
+                {mode === "collection" ? (
+                  <div className={s.modalFormGrid}>
+                    <SelectMenu
+                      label="Add prize from collection"
+                      searchable
+                      searchPlaceholder="Search cards & sealed…"
+                      placeholder="+ Collection"
+                      value=""
+                      options={hostAssetOptions}
+                      disabled={prizeSlots.length >= 6}
+                      onValueChange={(id) => addPrizeItem("host_asset", id)}
+                    />
+                    <SelectMenu
+                      label="Add prize from Supply"
+                      searchable
+                      searchPlaceholder="Search Supply…"
+                      placeholder="+ Supply"
+                      value=""
+                      options={prizeSupplyOptions}
+                      disabled={
+                        prizeSlots.length >= 6 || prizeSupplyOptions.length === 0
+                      }
+                      onValueChange={(id) => addPrizeItem("supply_purchase", id)}
+                    />
+                  </div>
+                ) : (
+                  <SelectMenu
+                    label="Add prize from collection"
+                    searchable
+                    searchPlaceholder="Search cards & sealed…"
+                    placeholder="+ Collection"
+                    value=""
+                    options={hostAssetOptions}
+                    disabled={prizeSlots.length >= 6}
+                    onValueChange={(id) => addPrizeItem("host_asset", id)}
+                  />
+                )}
+
+                {prizeSlots.length === 0 ? (
+                  <div className={s.packTrayEmptyPrize}>
+                    <EmptyState
+                      size="compact"
+                      illustration="prizes"
+                      title={
+                        mode === "collection" || hostAssetOptions.length > 0
+                          ? "No prizes added yet"
+                          : "No collection items available"
+                      }
+                    />
+                  </div>
+                ) : (
+                  <div className={s.packTrayGridPrize}>
+                    {prizeSlots.map((slot) => {
+                      const isSupply = slot.sourceKind === "supply_purchase";
+                      const pack = isSupply ? packById.get(slot.itemId) : undefined;
+                      const asset = !isSupply
+                        ? hostAssetById.get(slot.itemId)
+                        : undefined;
+                      const itemName = isSupply
+                        ? (pack?.title ?? "")
+                        : (asset?.label ?? "");
+                      const setCode = isSupply ? pack?.setCode : asset?.setCode;
+                      const isCard = !isSupply && asset?.assetKind === "card";
+                      const rankLabel = ordinalRank(slot.targetRank);
+                      const rankClass =
+                        slot.targetRank === 1
+                          ? s.prizeRankGold
+                          : slot.targetRank === 2
+                            ? s.prizeRankSilver
+                            : slot.targetRank === 3
+                              ? s.prizeRankBronze
+                              : s.prizeRankNeutral;
+                      const usedElsewhere = isSupply
+                        ? 0
+                        : prizeSlots
+                            .filter(
+                              (other) =>
+                                other.id !== slot.id &&
+                                other.sourceKind === "host_asset" &&
+                                other.itemId === slot.itemId,
+                            )
+                            .reduce((sum, other) => sum + other.quantity, 0);
+                      const maxQty = isSupply
+                        ? 12
+                        : Math.max(0, (asset?.availableQuantity ?? 1) - usedElsewhere);
+                      return (
+                        <div key={slot.id} className={s.packMiniCard}>
+                          <span
+                            className={
+                              isSupply
+                                ? s.packSourceCornerSupply
+                                : s.packSourceCornerOwned
+                            }
+                          >
+                            {isSupply ? "Supply" : "Collection"}
                           </span>
-                        </span>
-                      ))}
-                      {nonPackCoinsPerPlayer > 0 && (
-                        <span className={s.entryBreakdownPart}>
-                          <span className={s.entryBreakdownOp}>+</span>
+                          <button
+                            type="button"
+                            className={s.packMiniRemove}
+                            aria-label={`Remove ${itemName}`}
+                            onClick={() => removePrizeSlot(slot.id)}
+                          >
+                            <X size={12} aria-hidden="true" />
+                          </button>
+
+                          {isCard && asset?.faceUrl ? (
+                            <button
+                              type="button"
+                              className={s.packStillButton}
+                              aria-label={`Inspect ${itemName}`}
+                              onClick={(e) => {
+                                zoom.openCard(
+                                  toEventCardZoomCard({
+                                    name: itemName,
+                                    faceUrl: asset.faceUrl ?? null,
+                                    backUrl: asset.backUrl ?? null,
+                                    finish: asset.finish ?? null,
+                                    setCode: asset.setCode ?? null,
+                                    collectorNumber: asset.collectorNumber ?? null,
+                                    layout: asset.layout ?? null,
+                                    typeLine: asset.typeLine ?? null,
+                                    promoTypes: asset.promoTypes ?? null,
+                                    frameEffects: asset.frameEffects ?? null,
+                                    borderColor: asset.borderColor ?? null,
+                                    fullArt: asset.fullArt ?? null,
+                                    squareCorners: Boolean(asset.squareCorners),
+                                  }),
+                                  e.currentTarget,
+                                  { sourceKey: `prize-card:${slot.id}` },
+                                );
+                              }}
+                            >
+                              <img
+                                src={asset.faceUrl}
+                                alt={itemName}
+                                className={s.prizeCardArtImg}
+                                draggable={false}
+                              />
+                            </button>
+                          ) : isCard ? (
+                            <div className={s.packStillFrame}>
+                              {setCode ? (
+                                <SetBadge
+                                  setCode={setCode}
+                                  setName={itemName}
+                                  size="md"
+                                />
+                              ) : (
+                                <span className={s.packTrayMuted}>CARD</span>
+                              )}
+                            </div>
+                          ) : setCode ? (
+                            (() => {
+                              const pLine = classifyMtgjsonProductLine(
+                                undefined,
+                                undefined,
+                                itemName,
+                              );
+                              const mKind = resolveSealedModelKind(pLine, itemName);
+                              return (
+                                <button
+                                  type="button"
+                                  className={s.packStillButton}
+                                  aria-label={`Inspect ${itemName}`}
+                                  onClick={(e) => {
+                                    zoom.openSealed(
+                                      {
+                                        setCode,
+                                        setName: pack?.setName ?? itemName,
+                                        title: itemName,
+                                        productLine: pLine,
+                                        modelKind: mKind,
+                                      },
+                                      e.currentTarget,
+                                      { sourceKey: `prize-sealed:${slot.id}` },
+                                    );
+                                  }}
+                                >
+                                  <SealedProductStill
+                                    className={s.packStillBox}
+                                    setCode={setCode}
+                                    setName={pack?.setName ?? itemName}
+                                    title={itemName}
+                                    productLine={pLine}
+                                    modelKind={mKind}
+                                  />
+                                </button>
+                              );
+                            })()
+                          ) : null}
+
+                          <span className={s.packMiniName} title={itemName}>
+                            {isSupply ? (pack?.setName ?? itemName) : itemName}
+                          </span>
+
+                          <button
+                            type="button"
+                            className={rankClass}
+                            title="Click to change placement"
+                            aria-label={`Change placement (currently ${rankLabel})`}
+                            onClick={() => cyclePrizeRank(slot.id)}
+                          >
+                            {rankLabel}
+                          </button>
+
+                          <QuantityControl
+                            label={itemName}
+                            value={slot.quantity}
+                            size="xs"
+                            removeOnDecrease={slot.quantity <= 1}
+                            canDecrease={slot.quantity > 0}
+                            canIncrease={slot.quantity < maxQty}
+                            onDecrease={() => stepPrizeQty(slot.id, -1)}
+                            onIncrease={() => stepPrizeQty(slot.id, 1)}
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {mode === "collection" && (
+                <div className={s.modalField}>
+                  <span className={s.modalFieldLabel}>
+                    {topMode === "limited" ? "Additional entry fee" : "Entry fee"}
+                  </span>
+                  {tradeRestricted ? (
+                    <div
+                      className={s.lockedEntryField}
+                      aria-disabled="true"
+                      title="Entry fees unlock once your account is no longer trade-restricted."
+                    >
+                      <span className={s.lockedEntryLeft}>
+                        <Lock size={13} aria-hidden="true" />
+                        <span>Locked for new accounts</span>
+                      </span>
+                      <span className={s.lockedEntryBadge}>0 / player</span>
+                    </div>
+                  ) : (
+                    <TextField
+                      label={
+                        topMode === "limited" ? "Additional entry fee" : "Entry fee"
+                      }
+                      hideLabel
+                      treatment="compact-form"
+                      type="number"
+                      min={0}
+                      max={100000}
+                      value={prizeFee}
+                      onValueChange={setPrizeFee}
+                      leading={
+                        topMode === "limited" ? (
+                          <span className={s.entryFeePlus} aria-hidden="true">
+                            +
+                          </span>
+                        ) : undefined
+                      }
+                      trailing={
+                        <span className={s.entryFeeTrailing}>
                           <img
                             src={COIN_ICON_SRC}
                             alt="Spellwake coins"
-                            className={s.entryBreakdownCoinIcon}
+                            className={s.coinFieldIcon}
                           />
-                          <span>{nonPackCoinsPerPlayer.toLocaleString()}</span>
+                          <span>/ player</span>
+                        </span>
+                      }
+                    />
+                  )}
+                </div>
+              )}
+
+              {mode === "collection" && (
+                <div className={s.packCostSummary}>
+                  <span>Entry fee (per player)</span>
+                  <span className={s.entryFeeValueGroup}>
+                    <CoinAmount
+                      amount={totalEntryPerPlayer}
+                      iconSrc={COIN_ICON_SRC}
+                      className={s.entryEstimateCoin}
+                    />
+                    {topMode === "limited" &&
+                      limitedType !== "cube_draft" &&
+                      supplyEntryBreakdown.subsidizablePacks.length > 0 && (
+                        <span className={s.entryBreakdownInline}>
+                          <span>(</span>
+                          {supplyEntryBreakdown.subsidizablePacks.map((p, idx) => (
+                            <span
+                              key={p.setCode}
+                              className={s.entryBreakdownPart}
+                            >
+                              {idx > 0 && <span className={s.entryBreakdownOp}>+</span>}
+                              <span>{p.count}</span>
+                              <X size={9} aria-hidden="true" />
+                              <span className={s.entryBreakdownSetWrap}>
+                                <SetBadge
+                                  setCode={p.setCode}
+                                  setName={p.setName}
+                                  size="md"
+                                />
+                              </span>
+                            </span>
+                          ))}
+                          {nonPackCoinsPerPlayer > 0 && (
+                            <span className={s.entryBreakdownPart}>
+                              <span className={s.entryBreakdownOp}>+</span>
+                              <img
+                                src={COIN_ICON_SRC}
+                                alt="Spellwake coins"
+                                className={s.entryBreakdownCoinIcon}
+                              />
+                              <span>{nonPackCoinsPerPlayer.toLocaleString()}</span>
+                            </span>
+                          )}
+                          <span>)</span>
                         </span>
                       )}
-                      <span>)</span>
-                    </span>
-                  )}
-              </span>
-            </div>
-          )}
+                  </span>
                 </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </section>
+              )}
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </section>
 
-        {/* Very bottom: Host keeps cards (when host funds all packs) & Host as spectator */}
-        <div className={s.bottomMiscGroup}>
-          {canHostKeepAllCards && (
-            <div className={s.bottomMiscRow}>
-              <span className={s.switchLabel}>Host keeps cards</span>
-              <SettingSwitch
-                label="Host keeps cards"
-                checked={hostKeepsAll}
-                onCheckedChange={setHostKeepsAll}
-              />
+            {/* Very bottom: Host keeps cards (when host funds all packs) & Host as spectator */}
+            <div className={s.bottomMiscGroup}>
+              {canHostKeepAllCards && (
+                <div className={s.bottomMiscRow}>
+                  <span className={s.switchLabel}>Host keeps cards</span>
+                  <SettingSwitch
+                    label="Host keeps cards"
+                    checked={hostKeepsAll}
+                    onCheckedChange={setHostKeepsAll}
+                  />
+                </div>
+              )}
+              <div className={s.bottomMiscRow}>
+                <span className={s.switchLabel}>Host as spectator</span>
+                <SettingSwitch
+                  label="Host as spectator"
+                  checked={hostIsSpectator}
+                  onCheckedChange={setHostIsSpectator}
+                />
+              </div>
             </div>
-          )}
-          <div className={s.bottomMiscRow}>
-            <span className={s.switchLabel}>Host as spectator</span>
-            <SettingSwitch
-              label="Host as spectator"
-              checked={hostIsSpectator}
-              onCheckedChange={setHostIsSpectator}
-            />
+          </div>
+          <div className={d.foot}>
+            <div className={d.actions}>
+              <ActionButton
+                treatment="form"
+                disabled={submitting}
+                onClick={onClose}
+              >
+                Cancel
+              </ActionButton>
+              <ActionButton
+                emphasis="primary"
+                treatment="form"
+                className={d.primaryAction}
+                pending={submitting}
+                disabled={!selectedProfile || missingCube || missingPack}
+                onClick={handleSubmit}
+              >
+                <span>Create table</span>
+                <ArrowRight size={15} aria-hidden="true" />
+              </ActionButton>
+            </div>
           </div>
         </div>
       </div>

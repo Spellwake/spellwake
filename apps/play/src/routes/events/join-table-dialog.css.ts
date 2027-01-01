@@ -1,76 +1,13 @@
 import { style } from "@vanilla-extract/css";
 import {
   controlTokens as t,
-  dividerTokens,
   splitStageTokens as stage,
 } from "@spellwake/ui/tokens";
 
-export const dialog = style({
-  width: "min(520px, calc(100vw - 28px))",
-});
-
-export const body = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "16px",
-  paddingTop: "2px",
-});
-
-export const subtitle = style({
-  margin: "-8px 0 0",
-  font: `400 ${t.type.sm}/1.4 ${t.font.face}`,
-  color: t.ink.muted,
-});
-
-export const summaryCard = style({
-  margin: 0,
-  display: "flex",
-  flexDirection: "column",
-  borderRadius: t.radius.md,
-  border: `1px solid ${t.glass.border}`,
-  backgroundColor: t.glass.recessed,
-  padding: "2px 14px",
-});
-
-export const summaryRow = style({
-  position: "relative",
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "12px",
-  padding: "10px 0",
-  font: `500 ${t.type.xs}/1.25 ${t.font.face}`,
-  color: t.ink.muted,
-  selectors: {
-    "& + &::before": {
-      content: '""',
-      position: "absolute",
-      top: 0,
-      left: 0,
-      right: 0,
-      height: "1px",
-      background: dividerTokens.cutX,
-      pointerEvents: "none",
-    },
-  },
-});
-
-export const summaryVal = style({
-  margin: 0,
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "flex-end",
-  flexWrap: "wrap",
-  gap: "6px",
-  font: `500 ${t.type.sm}/1.25 ${t.font.face}`,
-  color: t.ink.primary,
-  textAlign: "right",
-});
-
-export const prizeSection = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "8px",
+export const subjectStill = style({
+  display: "block",
+  pointerEvents: "none",
+  userSelect: "none",
 });
 
 export const freeLabel = style({
@@ -88,10 +25,10 @@ export const packRowCard = style({
   alignItems: "center",
   justifyContent: "space-between",
   gap: "12px",
-  padding: "10px 12px",
-  borderRadius: t.radius.sm,
+  padding: "12px 16px 12px 12px",
+  borderRadius: t.radius.lg,
   border: `1px solid ${stage.paneDivider}`,
-  backgroundColor: stage.shellBg,
+  backgroundColor: t.glass.recessed,
 });
 
 export const rowLeft = style({
@@ -156,8 +93,8 @@ export const remainderRow = style({
   alignItems: "center",
   justifyContent: "space-between",
   gap: "12px",
-  paddingTop: "4px",
-  font: `500 ${t.type.xs}/1.2 ${t.font.face}`,
+  paddingInline: "16px",
+  font: `500 ${t.type.sm}/1.3 ${t.font.face}`,
   color: t.ink.secondary,
 });
 
@@ -169,33 +106,24 @@ export const remainderCoin = style({
   },
 });
 
-export const footerBar = style({
+export const due = style({
+  display: "flex",
+  flexDirection: "column",
+  gap: "6px",
+});
+
+export const dueRow = style({
   display: "flex",
   alignItems: "center",
   justifyContent: "space-between",
   gap: "12px",
-  width: "100%",
-});
-
-export const dueGroup = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "3px",
 });
 
 export const dueLabel = style({
-  font: `500 ${t.type.xs}/1.1 ${t.font.face}`,
+  font: `500 ${t.type.sm}/1.2 ${t.font.face}`,
   color: t.ink.secondary,
 });
 
-export const dueValueRow = style({
-  display: "inline-flex",
-  alignItems: "baseline",
-  gap: "6px",
-});
-
-export const footerActions = style({
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "8px",
+export const dueCoin = style({
+  selectors: { "&&": { fontSize: t.type.lg } },
 });

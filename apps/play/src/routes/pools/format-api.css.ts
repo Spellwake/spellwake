@@ -4,7 +4,9 @@ import {
   controlTokens as t,
   dividerBottom,
   dividerTop,
+  splitStageTokens as stage,
 } from "@spellwake/ui/tokens";
+import { shell } from "../../components/stage-dialog.css";
 
 const phone = "screen and (max-width: 660px)";
 
@@ -217,4 +219,25 @@ globalStyle(`${metadata} dd`, {
   margin: 0,
   color: t.ink.primary,
   fontFamily: t.font.mono,
+});
+
+/** The reference opened over a saved format. The public page keeps its own ground. */
+export const dialog = style([
+  shell,
+  {
+    selectors: {
+      '&&[data-presentation="dialog"]': { width: "min(1080px, 94vw)" },
+    },
+  },
+]);
+globalStyle(`${dialog} > [data-dialog-body]`, { paddingInline: "22px" });
+globalStyle(`${dialog} ${request}, ${dialog} ${codePanel}`, {
+  background: stage.showcaseBg,
+  borderColor: t.glass.divider,
+});
+globalStyle(`${dialog} ${codePanel}`, {
+  // Both panes grow with the window instead of leaving the dialog half empty.
+  height: "clamp(260PX, 52dvh, 480px)",
+  minHeight: 0,
+  maxHeight: "none",
 });

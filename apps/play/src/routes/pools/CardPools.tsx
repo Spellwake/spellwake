@@ -62,6 +62,8 @@ import { useAllSets } from "../../market/connected-supply";
 import { FormatSelector } from "../../components/FormatSelector";
 import { type SelectOption } from "@spellwake/ui";
 import { SetBadge } from "../../components/SetBadge";
+import * as stage from "../../components/stage-dialog.css";
+import * as dialogs from "./format-dialogs.css";
 import * as s from "./pools.css";
 export { useOutsidePool } from "./pool-data";
 
@@ -875,13 +877,14 @@ export function FormatsPage() {
           open
           title="Link format"
           size="compact"
-          className={s.dialog}
+          className={dialogs.link}
           busy={linking}
           onClose={() => setDialog(null)}
           actions={
             <ActionButton
               treatment="form"
               emphasis="primary"
+              className={dialogs.linkAction}
               pending={linking}
               disabled={!code.trim()}
               onClick={linkFormat}
@@ -1004,77 +1007,47 @@ function Editor({
   return (
     <Dialog
       open
+      chrome="bare"
       title={initial.id ? "Edit format" : "New format"}
-      headerEnd={initial.code && <FormatCode code={initial.code} />}
       size="wide"
-      className={s.dialog}
+      className={dialogs.editor}
       busy={busy}
       onClose={close}
-      actions={
-        <div className={s.footer}>
-          <ActionButton
-            treatment="compact-form"
-            disabled={busy}
-            onClick={remove ?? close}
-          >
-            {remove ? "Remove format" : "Cancel"}
-          </ActionButton>
-          {names.length > 0 && tab !== "cards" && (
-            <ActionButton onClick={() => setTab("cards")}>
-              Finish exceptions
-            </ActionButton>
-          )}
-          {!preview.error &&
-            !names.length &&
-            (!name.trim() || preview.data?.count === 0) && (
-              <span className={s.hint}>
-                {!name.trim()
-                  ? "Enter a format name"
-                  : "No cards match these rules"}
-              </span>
-            )}
-          <ActionButton
-            treatment="form"
-            emphasis="primary"
-            pending={busy}
-            disabled={
-              !!names.length ||
-              !name.trim() ||
-              !preview.data?.count ||
-              key !== ready
-            }
-            onClick={save}
-          >
-            Save format
-          </ActionButton>
-        </div>
-      }
     >
-      <div className={s.split}>
-        <Portrait
-          rules={rules}
-          count={ready === key ? preview.data?.count : undefined}
-          links={
-            <FormatLinksRow
-              rules={rules}
-              code={initial.code}
-              onOpenApi={openApi}
-            />
-          }
-        >
-          <label className={s.editName}>
-            <input
-              aria-label="Format name"
-              maxLength={60}
-              placeholder="Name your format"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-            />
-            <Pencil size={15} />
-          </label>
-        </Portrait>
-        <div className={s.settings}>
-          <div className={s.field}>
+      <div className={dialogs.split}>
+        <div className={dialogs.showcase}>
+          <Portrait
+            rules={rules}
+            count={ready === key ? preview.data?.count : undefined}
+            links={
+              <FormatLinksRow
+                rules={rules}
+                code={initial.code}
+                onOpenApi={openApi}
+              />
+            }
+          >
+            <label className={s.editName}>
+              <input
+                aria-label="Format name"
+                maxLength={60}
+                placeholder="Name your format"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+              />
+              <Pencil size={15} />
+            </label>
+          </Portrait>
+        </div>
+        <div className={dialogs.controls}>
+          <div className={dialogs.head}>
+            {/* The dialog already carries this name for assistive technology. */}
+            <div className={dialogs.title} aria-hidden="true">
+              {initial.id ? "Edit format" : "New format"}
+            </div>
+            {initial.code && <FormatCode code={initial.code} />}
+          </div>
+          <div className={dialogs.field}>
             Base format
             <FormatSelector
               formats={formats}
@@ -1102,180 +1075,225 @@ function Editor({
               },
             ]}
           />
-          {tab === "sets" && (
-            <>
-              <TextField
-                type="search"
-                label="Search sets"
-                hideLabel
-                placeholder="Search sets"
-                value={query}
-                onValueChange={setQuery}
-              />
-              <div className={s.list} key={query}>
-                {!query && (
-                  <button
-                    className={s.item}
-                    aria-pressed={!chosen.size}
-                    onClick={() => setDraft({ ...draft, sets: [] })}
-                  >
-                    <Globe size={19} />
-                    <span className={s.grow}>All sets</span>
-                    {!chosen.size && <Check size={15} />}
-                  </button>
-                )}
-                {catalog.isError ? (
-                  <ActionButton onClick={() => void catalog.refetch()}>
-                    Retry
-                  </ActionButton>
-                ) : catalog.isPending ? (
-                  "Loading…"
-                ) : !matches.length ? (
-                  "No sets found"
-                ) : (
-                  visible.map((o) => {
-                    const code = codeOf(o);
-                    const checked = chosen.has(code);
-                    return (
+          <div className={dialogs.panel}>
+            {tab === "sets" && (
+              <>
+                <TextField
+                  type="search"
+                  label="Search sets"
+                  hideLabel
+                  placeholder="Search sets"
+                  value={query}
+                  onValueChange={setQuery}
+                />
+                <div className={s.list} key={query}>
+                  {!query && (
+                    <button
+                      className={s.item}
+                      aria-pressed={!chosen.size}
+                      onClick={() => setDraft({ ...draft, sets: [] })}
+                    >
+                      <Globe size={19} />
+                      <span className={s.grow}>All sets</span>
+                      {!chosen.size && <Check size={15} />}
+                    </button>
+                  )}
+                  {catalog.isError ? (
+                    <ActionButton onClick={() => void catalog.refetch()}>
+                      Retry
+                    </ActionButton>
+                  ) : catalog.isPending ? (
+                    "Loading…"
+                  ) : !matches.length ? (
+                    "No sets found"
+                  ) : (
+                    visible.map((o) => {
+                      const code = codeOf(o);
+                      const checked = chosen.has(code);
+                      return (
+                        <button
+                          className={s.item}
+                          key={code}
+                          aria-pressed={checked}
+                          onClick={() =>
+                            setDraft({
+                              ...draft,
+                              sets: checked
+                                ? draft.sets.filter((v) => v !== code)
+                                : [...draft.sets, code],
+                            })
+                          }
+                        >
+                          <SetBadge setCode={code} />
+                          <span className={s.grow}>{nameOf(o)}</span>
+                          <small className={s.hint}>{code}</small>
+                          {checked ? <Check size={15} /> : <Plus size={15} />}
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              </>
+            )}
+            {tab === "rules" && (
+              <>
+                <div className={dialogs.pair}>
+                  {(["from", "until"] as const).map((k) => (
+                    <label className={dialogs.field} key={k}>
+                      {k === "from" ? "From" : "Through"}
+                      <input
+                        type="date"
+                        className={dialogs.dateInput}
+                        value={draft[k]}
+                        onChange={(e) =>
+                          setDraft({ ...draft, [k]: e.target.value })
+                        }
+                      />
+                    </label>
+                  ))}
+                </div>
+                <div className={dialogs.field}>
+                  {draft.rarities.length ? "Rarity" : "All rarities"}
+                  <div className={dialogs.rarities}>
+                    {["common", "uncommon", "rare", "mythic"].map((r) => (
                       <button
-                        className={s.item}
-                        key={code}
-                        aria-pressed={checked}
+                        className={dialogs.rarity}
+                        key={r}
+                        aria-pressed={draft.rarities.includes(r)}
                         onClick={() =>
                           setDraft({
                             ...draft,
-                            sets: checked
-                              ? draft.sets.filter((v) => v !== code)
-                              : [...draft.sets, code],
+                            rarities: draft.rarities.includes(r)
+                              ? draft.rarities.filter((v) => v !== r)
+                              : [...draft.rarities, r],
                           })
                         }
                       >
-                        <SetBadge setCode={code} />
-                        <span className={s.grow}>{nameOf(o)}</span>
-                        <small className={s.hint}>{code}</small>
-                        {checked ? <Check size={15} /> : <Plus size={15} />}
+                        {r}
                       </button>
-                    );
-                  })
-                )}
-              </div>
-            </>
-          )}
-          {tab === "rules" && (
-            <>
-              <div className={s.pair}>
-                {(["from", "until"] as const).map((k) => (
-                  <label className={s.field} key={k}>
-                    {k === "from" ? "From" : "Through"}
-                    <input
-                      type="date"
-                      className={s.input}
-                      value={draft[k]}
-                      onChange={(e) =>
-                        setDraft({ ...draft, [k]: e.target.value })
-                      }
-                    />
-                  </label>
-                ))}
-              </div>
-              <div className={s.field}>
-                {draft.rarities.length ? "Rarity" : "All rarities"}
-                <div className={s.row}>
-                  {["common", "uncommon", "rare", "mythic"].map((r) => (
-                    <button
-                      className={s.rarity}
-                      key={r}
-                      aria-pressed={draft.rarities.includes(r)}
-                      onClick={() =>
-                        setDraft({
-                          ...draft,
-                          rarities: draft.rarities.includes(r)
-                            ? draft.rarities.filter((v) => v !== r)
-                            : [...draft.rarities, r],
-                        })
-                      }
-                    >
-                      {r}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              {(["basicLands", "noUB"] as const).map((k) => {
-                const label =
-                  k === "noUB"
-                    ? "Universes Beyond"
-                    : "Always include basic lands";
-                return (
-                  <div className={s.line} key={k}>
-                    {label}
-                    <SettingSwitch
-                      label={label}
-                      checked={
-                        k === "basicLands" ? !!draft.basicLands : !draft.noUB
-                      }
-                      onCheckedChange={(v) =>
-                        setDraft({ ...draft, [k]: k === "basicLands" ? v : !v })
-                      }
-                    />
+                    ))}
                   </div>
-                );
-              })}
-            </>
-          )}
-          {tab === "cards" && (
-            <>
-              <TextField
-                label="Card name"
-                hideLabel
-                placeholder={names.length > 1 ? "" : "Card name"}
-                value={names.length > 1 ? names.length + " pasted cards" : card}
-                onValueChange={setCard}
-                onPaste={(e) => {
-                  const value = e.clipboardData.getData("text");
-                  if (value.includes("\n")) {
-                    e.preventDefault();
-                    setCard(value);
-                  }
-                }}
-                type="search"
-              />
-              <div className={s.pair}>
-                {(["allow", "bans"] as const).map((k) => (
-                  <ActionButton
-                    key={k}
-                    treatment="compact-form"
-                    disabled={!names.length}
-                    onClick={() => assign(k)}
-                  >
-                    {k === "allow" ? "Include" : "Ban"}
-                  </ActionButton>
-                ))}
-              </div>
-              <div className={s.exceptions}>
-                {(["allow", "bans"] as const).map((k) =>
-                  draft[k].map((n, i) => (
-                    <div className={s.line} key={k + i}>
-                      <span className={s.grow}>{n}</span>
-                      <span className={k === "allow" ? s.hint : s.error}>
-                        {k === "allow" ? "Included" : "Banned"}
-                      </span>
-                      <ActionButton
-                        treatment="compact-form"
-                        aria-label={"Remove " + n}
-                        icon={<X size={13} />}
-                        onClick={() =>
+                </div>
+                {(["basicLands", "noUB"] as const).map((k) => {
+                  const label =
+                    k === "noUB"
+                      ? "Universes Beyond"
+                      : "Always include basic lands";
+                  return (
+                    <div className={s.line} key={k}>
+                      {label}
+                      <SettingSwitch
+                        label={label}
+                        checked={
+                          k === "basicLands" ? !!draft.basicLands : !draft.noUB
+                        }
+                        onCheckedChange={(v) =>
                           setDraft({
                             ...draft,
-                            [k]: draft[k].filter((_, idx) => i !== idx),
+                            [k]: k === "basicLands" ? v : !v,
                           })
                         }
                       />
                     </div>
-                  )),
-                )}
-              </div>
-            </>
-          )}
+                  );
+                })}
+              </>
+            )}
+            {tab === "cards" && (
+              <>
+                <TextField
+                  label="Card name"
+                  hideLabel
+                  placeholder={names.length > 1 ? "" : "Card name"}
+                  value={
+                    names.length > 1 ? names.length + " pasted cards" : card
+                  }
+                  onValueChange={setCard}
+                  onPaste={(e) => {
+                    const value = e.clipboardData.getData("text");
+                    if (value.includes("\n")) {
+                      e.preventDefault();
+                      setCard(value);
+                    }
+                  }}
+                  type="search"
+                />
+                <div className={dialogs.pair}>
+                  {(["allow", "bans"] as const).map((k) => (
+                    <ActionButton
+                      key={k}
+                      treatment="compact-form"
+                      disabled={!names.length}
+                      onClick={() => assign(k)}
+                    >
+                      {k === "allow" ? "Include" : "Ban"}
+                    </ActionButton>
+                  ))}
+                </div>
+                <div className={s.exceptions}>
+                  {(["allow", "bans"] as const).map((k) =>
+                    draft[k].map((n, i) => (
+                      <div className={s.line} key={k + i}>
+                        <span className={s.grow}>{n}</span>
+                        <span className={k === "allow" ? s.hint : s.error}>
+                          {k === "allow" ? "Included" : "Banned"}
+                        </span>
+                        <ActionButton
+                          treatment="compact-form"
+                          aria-label={"Remove " + n}
+                          icon={<X size={13} />}
+                          onClick={() =>
+                            setDraft({
+                              ...draft,
+                              [k]: draft[k].filter((_, idx) => i !== idx),
+                            })
+                          }
+                        />
+                      </div>
+                    )),
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+          <div className={`${stage.actions} ${dialogs.actions}`}>
+            <ActionButton
+              treatment="form"
+              disabled={busy}
+              onClick={remove ?? close}
+            >
+              {remove ? "Remove format" : "Cancel"}
+            </ActionButton>
+            {names.length > 0 && tab !== "cards" && (
+              <ActionButton treatment="form" onClick={() => setTab("cards")}>
+                Finish exceptions
+              </ActionButton>
+            )}
+            {!preview.error &&
+              !names.length &&
+              (!name.trim() || preview.data?.count === 0) && (
+                <span className={dialogs.status}>
+                  {!name.trim()
+                    ? "Enter a format name"
+                    : "No cards match these rules"}
+                </span>
+              )}
+            <ActionButton
+              treatment="form"
+              emphasis="primary"
+              className={dialogs.save}
+              pending={busy}
+              disabled={
+                !!names.length ||
+                !name.trim() ||
+                !preview.data?.count ||
+                key !== ready
+              }
+              onClick={save}
+            >
+              Save format
+            </ActionButton>
+          </div>
         </div>
       </div>
     </Dialog>

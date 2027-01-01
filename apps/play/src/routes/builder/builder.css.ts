@@ -1299,60 +1299,6 @@ export const fieldError = style({
   fontSize: "20px",
   color: "#ffb4a8",
 });
-export const exportBox = style({
-  position: "relative",
-  width: "100%",
-});
-export const exportCopy = style({
-  position: "absolute",
-  top: "10px",
-  right: "10px",
-  zIndex: 1,
-  appearance: "none",
-  display: "grid",
-  placeItems: "center",
-  width: "36px",
-  height: "36px",
-  padding: 0,
-  borderRadius: "8px",
-  border: "1px solid rgba(255, 255, 255, 0.12)",
-  background: "rgba(25, 29, 39, 0.88)",
-  backdropFilter: "blur(8px)",
-  color: "rgba(226, 224, 214, 0.82)",
-  cursor: "pointer",
-  transition: "color 160ms ease, border-color 160ms ease, background-color 160ms ease",
-  selectors: {
-    "&:hover:not(:disabled)": {
-      color: "#f2deb0",
-      borderColor: "rgba(242, 222, 176, 0.48)",
-      background: "rgba(242, 200, 117, 0.12)",
-    },
-    '&[data-copied="true"]': {
-      color: "#fff3d2",
-      borderColor: "rgba(242, 222, 176, 0.65)",
-      background: "rgba(242, 200, 117, 0.18)",
-    },
-    "&:focus-visible": { ...focus, outlineOffset: "2px" },
-    "&:disabled": { opacity: 0.4, cursor: "default" },
-  },
-});
-globalStyle(`${exportCopy} svg`, { width: "17px", height: "17px" });
-export const exportText = style({
-  display: "block",
-  width: "100%",
-  minHeight: "220px",
-  maxHeight: "46vh",
-  resize: "none",
-  padding: "16px 56px 16px 18px",
-  borderRadius: "10px",
-  border: "1px solid rgba(255, 255, 255, 0.10)",
-  background: "rgba(9, 12, 18, 0.72)",
-  color: shellTokens.ink,
-  font: `${t.type.sm}/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`,
-  scrollbarWidth: "thin",
-  scrollbarColor: "#71674f transparent",
-  selectors: { "&:focus-visible": focus },
-});
 
 /** Cube tag badge used in the list row end slot and cards grid top-left slot (where Deck Builder places legality `!`). */
 export const rowTagBadge = style({
