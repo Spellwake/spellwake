@@ -132,9 +132,10 @@ impl NativeGameRuntime {
                 )
             })
             .map_err(ConfigError::Backend)?;
+        let boot = crate::native_game::dynamic_boot::DynamicBoot::new(&backend);
         if let Some(parent) = release.as_deref() {
-            let saved: BootRules = backend
-                .rpc_diagnostic(
+            let saved: BootRules = boot
+                .rpc(
                     "dynamic_commander_input_for_boot",
                     &serde_json::json!({"p_parent":parent.release_id}),
                 )
@@ -173,16 +174,14 @@ impl NativeGameRuntime {
                 ConfigError::Initial(err)
             })?;
         if let Some(release) = release {
-            release
-                .refresh_dynamic(&backend, &programs)
-                .map_err(|code| {
-                    tracing::error!(code, "Commander release refresh rejected");
-                    ConfigError::Invalid
-                })?;
+            release.refresh_dynamic(&boot, &programs).map_err(|code| {
+                tracing::error!(code, "Commander release refresh rejected");
+                ConfigError::Invalid
+            })?;
         }
         if let Some(admission) = admission {
             admission
-                .refresh_dynamic(&backend, &programs)
+                .refresh_dynamic(&boot, &programs)
                 .map_err(|code| {
                     tracing::error!(code, "Constructed admission manifest refresh rejected");
                     ConfigError::Invalid

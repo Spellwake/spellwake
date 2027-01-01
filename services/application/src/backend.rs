@@ -41,6 +41,7 @@ impl BackendConfig {
 pub(crate) enum RpcDiagnosticError {
     Configuration,
     Transport(&'static str),
+    InterruptedBody,
     Http {
         status: u16,
         pg_code: Option<String>,
@@ -57,7 +58,7 @@ impl RpcDiagnosticError {
                     || *status >= 500
                     || matches!(pg_code.as_deref(), Some("57014" | "40001" | "40P01"))
             }
-            Self::Configuration | Self::Decode(_) => false,
+            Self::Configuration | Self::InterruptedBody | Self::Decode(_) => false,
         }
     }
 
@@ -65,6 +66,7 @@ impl RpcDiagnosticError {
         match self {
             Self::Configuration => "config".to_owned(),
             Self::Transport(stage) => format!("transport_{stage}"),
+            Self::InterruptedBody => "transport_body".to_owned(),
             Self::Decode(stage) => format!("decode_{stage}"),
             Self::Http {
                 status,
@@ -131,6 +133,18 @@ impl BackendClient {
         self.rpc_bounded_diagnostic(name, payload, MAX_JSON)
     }
 
+    /// Cap this call without changing the timeout of the shared transport or later RPCs.
+    pub(crate) fn rpc_diagnostic_with_timeout<T: DeserializeOwned>(
+        &self,
+        name: &str,
+        payload: &Value,
+        timeout: Duration,
+    ) -> Result<T, RpcDiagnosticError> {
+        let mut client = self.clone();
+        client.timeout = self.timeout.min(timeout);
+        client.rpc_diagnostic(name, payload)
+    }
+
     /// Invoke a trusted RPC with an explicit response size bound and safe diagnostic error.
     pub(crate) fn rpc_bounded_diagnostic<T: DeserializeOwned>(
         &self,
@@ -172,6 +186,15 @@ impl BackendClient {
             });
         }
         read_json_body_bounded(response, maximum_bytes).map_err(|err| match err {
+            BackendError::RequestCause {
+                stage: "body",
+                source,
+            } if source
+                .downcast_ref::<std::io::Error>()
+                .is_some_and(|e| e.kind() != std::io::ErrorKind::InvalidData) =>
+            {
+                RpcDiagnosticError::InterruptedBody
+            }
             BackendError::RequestCause { stage, .. } => RpcDiagnosticError::Decode(stage),
             _ => RpcDiagnosticError::Decode("json"),
         })

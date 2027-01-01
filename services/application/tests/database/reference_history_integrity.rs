@@ -61,7 +61,62 @@ async fn version_rows_cannot_be_rewritten_and_program_mapping_freezes_when_a_con
     let game: Uuid = c.query_one("INSERT INTO app.game(match_id,game_index,state,accepted_revision) VALUES($1,1,'active',0) RETURNING id", &[&f.match_id]).await?.get(0);
     c.execute("INSERT INTO app.game_context(game_id,release_id,profile_id,snapshot_ref,context_revision) VALUES($1,$2,$3,'fixture','fixture')", &[&game,&version,&profile]).await?;
     let (_, added) = definition(&c).await?;
-    assert_eq!(c.execute("INSERT INTO app.release_card_program(release_id,definition_revision_id,program_ref) VALUES($1,$2,'late')", &[&version,&added]).await.unwrap_err().code(), Some(&SqlState::CHECK_VIOLATION));
+    let fresh = release(&c).await?;
+    let error = c
+        .execute(
+            "INSERT INTO app.release_card_program(release_id,definition_revision_id,program_ref)
+         VALUES($1,$3,'new'),($2,$3,'late')",
+            &[&fresh, &version, &added],
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(error.code(), Some(&SqlState::CHECK_VIOLATION));
+    assert_eq!(
+        error.as_db_error().unwrap().message(),
+        "accepted release program set is immutable"
+    );
+    assert!(
+        c.query(
+            "SELECT FROM app.release_card_program WHERE release_id=$1",
+            &[&fresh]
+        )
+        .await?
+        .is_empty()
+    );
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires isolated migrated Postgres"]
+async fn release_program_batches_require_published_revisions_and_read_committed() -> TestResult {
+    let mut c = connection().await?;
+    let version = release(&c).await?;
+    let (_, program) = definition(&c).await?;
+    const INSERT: &str =
+        "INSERT INTO app.release_card_program(release_id,definition_revision_id,program_ref)
+                         VALUES($1,$2,'fixture')";
+    let error = c
+        .execute(INSERT, &[&version, &Uuid::new_v4()])
+        .await
+        .unwrap_err();
+    assert_eq!(error.code(), Some(&SqlState::CHECK_VIOLATION));
+    assert_eq!(
+        error.as_db_error().unwrap().message(),
+        "published definition revision required"
+    );
+
+    let tx = c
+        .build_transaction()
+        .isolation_level(tokio_postgres::IsolationLevel::RepeatableRead)
+        .start()
+        .await?;
+    let error = tx.execute(INSERT, &[&version, &program]).await.unwrap_err();
+    assert_eq!(error.code(), Some(&SqlState::T_R_SERIALIZATION_FAILURE));
+    assert_eq!(
+        error.as_db_error().unwrap().message(),
+        "reference publication requires read committed retry"
+    );
+    tx.rollback().await?;
     Ok(())
 }
 
