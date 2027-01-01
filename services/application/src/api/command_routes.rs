@@ -184,13 +184,10 @@ async fn command_inner(state: ApiState, input: Request, lookup: bool, kind: Writ
             if actor.account().is_none() {
                 return fail(StatusCode::CONFLICT, "account", "unavailable");
             }
-            let backend =
-                match BackendConfig::new(&config.base, &config.secret_key).and_then(|config| {
-                    BackendClient::new(config, "spellwake-commands", Duration::from_secs(60))
-                }) {
-                    Ok(backend) => backend,
-                    Err(_) => return unavailable(),
-                };
+            let backend = match config.backend("spellwake-commands") {
+                Ok(backend) => backend,
+                Err(_) => return unavailable(),
+            };
             let (function, parameters) = command.rpc(actor.subject(), actor.session(), lookup);
             let response: Result<ApiResponse<CommandResponse>, _> =
                 backend.rpc(function, &parameters);

@@ -246,8 +246,7 @@ pub(super) async fn search_cards_rich(State(state): State<ApiState>, request: Re
         Err(()) => return unavailable(),
     };
     state
-        .blocking(move |config| {
-            let _lobby_permit = lobby_permit;
+        .blocking_lobby(lobby_permit, move |config| {
             if let Some(cached) = cache.get_shared_json(&cache_key) {
                 if let Err(resp) = cache.verify_active_caller(config, &token) {
                     return resp;

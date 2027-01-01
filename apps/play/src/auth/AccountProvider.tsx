@@ -16,8 +16,13 @@ import {
 } from "@tanstack/react-query";
 import type { AccountSession } from "@spellwake/application-contracts";
 import { clearBakedCardCache } from "../custom-cards/baked-card-cache";
+import type { ApiResponse } from "../data/application-api";
 import { clearCustomArtCache } from "../data/custom-art-cache";
-import { credentialFailure, recoveryDelay } from "./session-recovery";
+import {
+  canRevalidateSession,
+  credentialFailure,
+  recoveryDelay,
+} from "./session-recovery";
 import { forgetTable } from "../pwa/last-table";
 import {
   defaultApplicationServices,
@@ -105,9 +110,12 @@ function AccountSessionProvider({
       if (installed?.bearer === bearer) {
         // The SDK repeats SIGNED_IN when another window recovers the same
         // credential. Recheck authority without unmounting unsaved drafts.
-        void queries.invalidateQueries({
-          queryKey: ["account-session", authorityGeneration.current],
-        });
+        const queryKey = ["account-session", authorityGeneration.current];
+        // Repeated SDK notifications must not bypass outage backoff.
+        const previous =
+          queries.getQueryData<ApiResponse<AccountSession>>(queryKey);
+        if (canRevalidateSession(previous))
+          void queries.invalidateQueries({ queryKey });
         return;
       }
       if (
@@ -225,7 +233,8 @@ function AccountSessionProvider({
       ),
     retry: false,
     staleTime: 0,
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus: (query) => canRevalidateSession(query.state.data),
+    refetchOnReconnect: (query) => canRevalidateSession(query.state.data),
   });
   const { refetch } = canonical;
   const reconnect = useCallback(() => {
@@ -273,7 +282,8 @@ function AccountSessionProvider({
       reconnect();
     };
     const timer = window.setTimeout(retry, recoveryDelay(failures.current));
-    window.addEventListener("online", retry);
+    // Canonical API outages use the timer. Keep manual Reconnect immediate.
+    if (readIssue) window.addEventListener("online", retry);
     return () => {
       window.clearTimeout(timer);
       window.removeEventListener("online", retry);
@@ -282,6 +292,7 @@ function AccountSessionProvider({
     unavailable,
     pending,
     reconnect,
+    readIssue,
     credential.generation,
     canonical.dataUpdatedAt,
   ]);

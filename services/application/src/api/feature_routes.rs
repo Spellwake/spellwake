@@ -65,8 +65,8 @@ fn relay_rpc_value(
     reason = "Return the existing Axum rejection directly so route handlers preserve its response."
 )]
 fn service_backend(config: &ApiConfig) -> Result<BackendClient, Response> {
-    BackendConfig::new(&config.base, &config.secret_key)
-        .and_then(|cfg| BackendClient::new(cfg, "spellwake-features", Duration::from_secs(30)))
+    config
+        .backend("spellwake-features")
         .map_err(|_| unavailable())
 }
 
