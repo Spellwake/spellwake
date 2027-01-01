@@ -20,7 +20,11 @@ use crate::{
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{sync::Arc, time::Duration};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
 use tokio::sync::watch;
 use uuid::Uuid;
 
@@ -109,6 +113,38 @@ struct PendingEventPairingPage {
     items: Vec<PendingEventPairingItem>,
 }
 
+// Pod numbers are reused each round. A failure must never delay another table.
+type PairingKey = (Uuid, i16, Option<Uuid>, Option<i16>);
+
+impl PendingEventPairingItem {
+    fn key(&self) -> PairingKey {
+        (
+            self.event_id,
+            self.round_number,
+            self.pairing_id,
+            self.pod_number,
+        )
+    }
+}
+
+#[derive(Default)]
+struct PairingRetries(HashMap<PairingKey, (Instant, Duration)>);
+
+impl PairingRetries {
+    fn due(&self, key: PairingKey, now: Instant) -> bool {
+        self.0.get(&key).is_none_or(|(next, _)| now >= *next)
+    }
+
+    fn defer(&mut self, key: PairingKey, now: Instant, transient: bool) -> Duration {
+        let initial = Duration::from_secs(if transient { 5 } else { 120 });
+        let delay = self.0.get(&key).map_or(initial, |(_, last)| {
+            (*last * 2).clamp(initial, Duration::from_secs(900))
+        });
+        self.0.insert(key, (now + delay, delay));
+        delay
+    }
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(
     rename_all = "camelCase",
@@ -162,12 +198,16 @@ impl NativeLifecycleTickSummary {
 /// reserved game openings, match/rank settlement handoffs, and scheduled events.
 pub struct NativeLifecycleSupervisor {
     config: NativeLifecycleSupervisorConfig,
+    pairing_retries: Mutex<PairingRetries>,
 }
 
 impl NativeLifecycleSupervisor {
     #[must_use]
     pub fn new(config: NativeLifecycleSupervisorConfig) -> Self {
-        Self { config }
+        Self {
+            config,
+            pairing_retries: Mutex::default(),
+        }
     }
 
     /// Run one synchronous sweep of due countdowns, openings, handoffs, and
@@ -555,6 +595,12 @@ impl NativeLifecycleSupervisor {
                 return 0;
             }
         };
+        // Keep retry state bounded by the pending page. The database owns recovery.
+        self.pairing_retries
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .0
+            .retain(|key, _| page.items.iter().any(|item| item.key() == *key));
         let mut launched = 0usize;
         for item in page.items {
             if self.launch_tournament_pairing(backend, runtime, &item) {
@@ -564,6 +610,61 @@ impl NativeLifecycleSupervisor {
             crate::api::EventChange::event(item.event_id).publish();
         }
         launched
+    }
+
+    fn provision_pairing(
+        &self,
+        backend: &BackendClient,
+        item: &PendingEventPairingItem,
+        profile: Option<Uuid>,
+        legality: Uuid,
+        release: Uuid,
+        structure: &str,
+    ) -> Option<TournamentPairingRoom> {
+        let key = item.key();
+        let retries = || {
+            self.pairing_retries
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+        };
+        if !retries().due(key, Instant::now()) {
+            return None;
+        }
+        let result = backend.rpc_diagnostic::<ApiResponse<TournamentPairingRoom>>(
+            "provision_event_pairing_room",
+            &json!({
+                "p_event_id": item.event_id,
+                "p_pairing_id": item.pairing_id,
+                "p_pod_number": item.pod_number,
+                "p_profile_id": profile,
+                "p_legality": legality,
+                "p_release": release,
+                "p_structure": structure,
+            }),
+        );
+        let (tag, transient) = match result {
+            Ok(ApiResponse::Success { data }) => {
+                retries().0.remove(&key);
+                return Some(data);
+            }
+            Ok(ApiResponse::Fail { data }) => {
+                let reason = if data.contains_key("deck") || data.contains_key("botDeck") {
+                    "deck_rejected"
+                } else {
+                    "provision_rejected"
+                };
+                (reason.to_owned(), false)
+            }
+            Ok(ApiResponse::Error { .. }) => ("rpc_error".to_owned(), true),
+            Err(err) => (err.safe_tag(), err.is_retryable()),
+        };
+        let delay = retries().defer(key, Instant::now(), transient);
+        tracing::warn!(
+            event_id = %item.event_id, round = item.round_number,
+            pairing_id = ?item.pairing_id, pod = item.pod_number,
+            %tag, retry_after_secs = delay.as_secs(), "provision_event_pairing_room failed"
+        );
+        None
     }
 
     fn launch_tournament_pairing(
@@ -585,30 +686,15 @@ impl NativeLifecycleSupervisor {
             } else {
                 manifest.event_profile(item.profile_key.as_deref(), None)
             };
-            let provision: ApiResponse<TournamentPairingRoom> = match backend.rpc(
-                "provision_event_pairing_room",
-                &json!({
-                    "p_event_id": item.event_id,
-                    "p_pairing_id": item.pairing_id,
-                    "p_pod_number": item.pod_number,
-                    "p_profile_id": profile_arg,
-                    "p_legality": manifest.legality_revision_id,
-                    "p_release": manifest.release_id,
-                    "p_structure": "bo1",
-                }),
-            ) {
-                Ok(v) => v,
-                Err(err) => {
-                    tracing::warn!(event_id = %item.event_id, ?err, "provision_event_pairing_room (commander) failed");
-                    return false;
-                }
-            };
-            let room = match provision {
-                ApiResponse::Success { data } => data,
-                other => {
-                    tracing::debug!(event_id = %item.event_id, ?other, "commander pairing provision skipped");
-                    return false;
-                }
+            let Some(room) = self.provision_pairing(
+                backend,
+                item,
+                profile_arg,
+                manifest.legality_revision_id,
+                manifest.release_id,
+                "bo1",
+            ) else {
+                return false;
             };
             let (match_id, game_id) = match room {
                 TournamentPairingRoom::Preparing
@@ -724,30 +810,15 @@ impl NativeLifecycleSupervisor {
             MatchStructure::Bo1 => "bo1",
             MatchStructure::Bo3 => "bo3",
         };
-        let provision: ApiResponse<TournamentPairingRoom> = match backend.rpc(
-            "provision_event_pairing_room",
-            &json!({
-                "p_event_id": item.event_id,
-                "p_pairing_id": item.pairing_id,
-                "p_pod_number": item.pod_number,
-                "p_profile_id": profile_id,
-                "p_legality": manifest.legality_revision_id(),
-                "p_release": manifest.release_id(),
-                "p_structure": structure_str,
-            }),
-        ) {
-            Ok(v) => v,
-            Err(err) => {
-                tracing::warn!(event_id = %item.event_id, ?err, "provision_event_pairing_room failed");
-                return false;
-            }
-        };
-        let room = match provision {
-            ApiResponse::Success { data } => data,
-            other => {
-                tracing::debug!(event_id = %item.event_id, ?other, "pairing provision skipped");
-                return false;
-            }
+        let Some(room) = self.provision_pairing(
+            backend,
+            item,
+            Some(profile_id),
+            manifest.legality_revision_id(),
+            manifest.release_id(),
+            structure_str,
+        ) else {
+            return false;
         };
         let (match_id, game_id) = match room {
             TournamentPairingRoom::Preparing
@@ -911,5 +982,110 @@ impl NativeLifecycleSupervisor {
         }
         let _ = scheduled_handle.await;
         tracing::info!("native lifecycle supervisor stopped");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_http::{Mock, Step};
+
+    #[test]
+    fn retries_are_bounded_and_isolated_by_pairing_pod_and_round() {
+        let mut retries = PairingRetries::default();
+        let now = Instant::now();
+        let event = Uuid::new_v4();
+        let pod = (event, 1, None, Some(1));
+        assert_eq!(retries.defer(pod, now, true), Duration::from_secs(5));
+        assert!(!retries.due(pod, now + Duration::from_secs(4)));
+        assert!(retries.due(pod, now + Duration::from_secs(5)));
+        assert!(retries.due((event, 2, None, Some(1)), now));
+        assert!(retries.due((event, 1, None, Some(2)), now));
+        assert!(retries.due((event, 1, Some(Uuid::new_v4()), None), now));
+        for _ in 0..20 {
+            retries.defer(pod, now, true);
+        }
+        assert_eq!(retries.defer(pod, now, true), Duration::from_secs(900));
+    }
+
+    #[test]
+    fn provisioning_defers_timeouts_and_deck_rejections_and_resets_after_recovery() {
+        let path = "/rest/v1/rpc/provision_event_pairing_room";
+        let mut timeout = Step::json(path, json!({"code":"57014","message":"private detail"}));
+        timeout.status = 500;
+        let mock = Mock::new(vec![
+            timeout,
+            Step::json(path, json!({"status":"fail","data":{"deck":"unavailable"}})),
+            Step::json(
+                path,
+                json!({"status":"success","data":{"phase":"preparing"}}),
+            ),
+        ]);
+        let backend = BackendClient::new(
+            BackendConfig::new(&mock.base, "sb_secret_test_only").unwrap(),
+            "pairing-test",
+            Duration::from_secs(2),
+        )
+        .unwrap();
+        let supervisor = NativeLifecycleSupervisor::new(NativeLifecycleSupervisorConfig {
+            supabase_base: mock.base.clone(),
+            supabase_secret_key: "sb_secret_test_only".into(),
+            native_views: None,
+            commander_admission: None,
+            admission: None,
+            host_owner: None,
+            poll_interval: DEFAULT_POLL_INTERVAL,
+        });
+        let event = Uuid::new_v4();
+        let item = |pairing: Uuid| PendingEventPairingItem {
+            event_id: event,
+            pairing_id: Some(pairing),
+            pod_number: None,
+            round_number: 1,
+            format_key: "standard".into(),
+            play_mode: "collection".into(),
+            origin: "system_scheduled".into(),
+            is_ranked: true,
+            has_ai: true,
+            profile_key: None,
+        };
+        let first = item(Uuid::new_v4());
+        let second = item(Uuid::new_v4());
+        let provision = |item| {
+            supervisor.provision_pairing(
+                &backend,
+                item,
+                Some(Uuid::new_v4()),
+                Uuid::new_v4(),
+                Uuid::new_v4(),
+                "bo1",
+            )
+        };
+        assert!(provision(&first).is_none());
+        assert!(provision(&first).is_none());
+        assert!(provision(&second).is_none());
+        {
+            let mut retries = supervisor.pairing_retries.lock().unwrap();
+            assert_eq!(retries.0[&first.key()].1, Duration::from_secs(5));
+            assert!(!retries.due(second.key(), Instant::now() + Duration::from_secs(60)));
+            retries.0.get_mut(&first.key()).unwrap().0 = Instant::now();
+        }
+        assert!(matches!(
+            provision(&first),
+            Some(TournamentPairingRoom::Preparing)
+        ));
+        assert!(
+            !supervisor
+                .pairing_retries
+                .lock()
+                .unwrap()
+                .0
+                .contains_key(&first.key())
+        );
+        let seen = mock.finish();
+        assert_eq!(seen.len(), 3);
+        let payload: Value = serde_json::from_slice(&seen[1].2).unwrap();
+        assert_eq!(payload["p_pairing_id"], json!(second.pairing_id));
+        assert_eq!(payload["p_pod_number"], Value::Null);
     }
 }
