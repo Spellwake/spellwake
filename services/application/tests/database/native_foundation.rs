@@ -359,6 +359,156 @@ async fn first_view_wins_and_raw_split_frame_cursors_keep_their_issued_ceiling()
 }
 #[tokio::test]
 #[ignore = "requires isolated migrated Postgres"]
+async fn remote_clock_cannot_overtake_unflushed_ram_or_release_another_writer() -> TestResult {
+    let writer = connection().await?;
+    let clock = connection().await?;
+    let f = native(&writer, "bo1").await?;
+    let account: Uuid = writer
+        .query_one(
+            "SELECT account_id FROM app.match_seat WHERE id=$1",
+            &[&f.seat],
+        )
+        .await?
+        .get(0);
+    for client in [&writer, &clock] {
+        client.batch_execute("SET ROLE service_role").await?;
+    }
+    let token = Uuid::new_v4();
+    let peer = Uuid::new_v4();
+    let reserve = "SELECT app.reserve_native_ram_batch($1,$2,1,0,$3)";
+    for (client, id, expected) in [
+        (&writer, token, true),
+        (&writer, token, true),
+        (&clock, peer, false),
+    ] {
+        assert_eq!(
+            client
+                .query_one(reserve, &[&f.game, &OWNER, &id])
+                .await?
+                .get::<_, bool>(0),
+            expected
+        );
+    }
+    let request = Uuid::new_v4();
+    let original = json!({"version":"native-host-input-v1","basis":basis(&f,"0"),"kind":"clock","inputRef":artifact(&f,"input",20),"runtimeId":"1".repeat(64),"programSourceId":"2".repeat(64)});
+    let candidate = candidate(&writer, &f).await?;
+    let prepared = json!({"owner":OWNER,"fenceEpoch":"1","candidate":candidate});
+    let timeout = "SELECT app.commit_native_host_input($1,$2,$3,$4)";
+    let mut steps = json!([{
+        "actorSeatId":f.seat, "accountId":account, "writerId":peer, "finalChunk":true,
+        "original":{"requestId":Uuid::new_v4(),"basis":basis(&f,"0"),"action":{"kind":"pass"}},
+        "prepared":{"version":"native-player-accept-v1","basis":basis(&f,"0"),"actorSeatId":f.seat,
+            "ramAuthoritative":true,"runtimeId":"1".repeat(64),"programSourceId":"2".repeat(64),
+            "inputRef":artifact(&f,"input",41),"owner":OWNER,"fenceEpoch":"1","candidate":candidate}
+    }]);
+    let flush = "SELECT app.commit_native_ram_batch($1,$2,1,$3)";
+    let foreign: Value = clock
+        .query_one(flush, &[&f.game, &OWNER, &steps])
+        .await?
+        .get(0);
+    assert_eq!(foreign["status"], "fail");
+    let err = clock
+        .query_one(timeout, &[&f.game, &request, &original, &prepared])
+        .await
+        .unwrap_err();
+    assert_eq!(
+        err.as_db_error().unwrap().message(),
+        "native RAM checkpoint pending"
+    );
+    let warning: Value = clock
+        .query_one(
+            "SELECT app.record_native_clock_warning($1,0,$2,0,10000,1::smallint)",
+            &[&f.game, &f.seat],
+        )
+        .await?
+        .get(0);
+    assert_eq!(warning["data"]["clock"], "stale_or_pending");
+    steps[0]["writerId"] = json!(token);
+    steps[0]["finalChunk"] = json!(false);
+    let partial: Value = writer
+        .query_one(flush, &[&f.game, &OWNER, &steps])
+        .await?
+        .get(0);
+    assert_eq!(partial["status"], "success", "{partial}");
+    let err = clock
+        .query_one(timeout, &[&f.game, &request, &original, &prepared])
+        .await
+        .unwrap_err();
+    assert_eq!(
+        err.as_db_error().unwrap().message(),
+        "native RAM checkpoint pending"
+    );
+    steps[0]["finalChunk"] = json!(true);
+    for _ in 0..2 {
+        let committed: Value = writer
+            .query_one(flush, &[&f.game, &OWNER, &steps])
+            .await?
+            .get(0);
+        assert_eq!(committed["status"], "success", "{committed}");
+    }
+    assert!(
+        !clock
+            .query_one(reserve, &[&f.game, &OWNER, &peer])
+            .await?
+            .get::<_, bool>(0)
+    );
+    let err = clock
+        .query_one(timeout, &[&f.game, &request, &original, &prepared])
+        .await
+        .unwrap_err();
+    assert_eq!(
+        err.as_db_error().unwrap().message(),
+        "native system basis changed"
+    );
+    host_advance(&clock, &f).await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires isolated migrated Postgres"]
+async fn ai_follower_renews_own_game_and_can_recover_an_expired_driver() -> TestResult {
+    let admin = connection().await?;
+    let f = native_with_roster(&admin, "bo1", false).await?;
+    let c = connection().await?;
+    c.batch_execute("SET ROLE service_role").await?;
+    let a = Uuid::new_v4();
+    let b = Uuid::new_v4();
+    let poll = "SELECT app.read_native_ai_worker_games($1,NULL,NULL,100)->'items' @> jsonb_build_array(jsonb_build_object('id',$2::uuid))";
+    let claim = "SELECT app.claim_native_ai_game_drivers($1,ARRAY[$2::uuid])";
+    assert!(c.query_one(poll, &[&a, &f.game]).await?.get::<_, bool>(0));
+    c.query_one(claim, &[&a, &f.game]).await?;
+    let scoped = "SELECT app.read_native_ai_worker_games($1,ARRAY[$2::uuid],NULL,100)->'items' @> jsonb_build_array(jsonb_build_object('id',$3::uuid))";
+    assert!(
+        c.query_one(scoped, &[&a, &f.game, &f.game])
+            .await?
+            .get::<_, bool>(0)
+    );
+    assert!(
+        !c.query_one(scoped, &[&a, &Uuid::new_v4(), &f.game])
+            .await?
+            .get::<_, bool>(0)
+    );
+    assert!(!c.query_one(poll, &[&b, &f.game]).await?.get::<_, bool>(0));
+    admin
+        .execute(
+            "UPDATE app.native_ai_driver_lease SET expires_at=now() WHERE game_id=$1",
+            &[&f.game],
+        )
+        .await?;
+    assert!(c.query_one(poll, &[&b, &f.game]).await?.get::<_, bool>(0));
+    for _ in 0..2 {
+        assert_eq!(
+            c.query_one(claim, &[&b, &f.game]).await?.get::<_, Value>(0),
+            json!([f.game])
+        );
+        assert!(c.query_one(poll, &[&b, &f.game]).await?.get::<_, bool>(0));
+        assert!(!c.query_one(poll, &[&a, &f.game]).await?.get::<_, bool>(0));
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires isolated migrated Postgres"]
 async fn player_original_replays_before_new_preparation_and_changed_terms_conflict() -> TestResult {
     let c = connection().await?;
     let f = native(&c, "bo1").await?;

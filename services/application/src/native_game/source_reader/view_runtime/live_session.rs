@@ -1,8 +1,8 @@
 //! RAM-authoritative live match sessions for high-concurrency human-vs-human play.
 //!
 //! Active human-vs-human matches execute moves, cast-batches, view projections, and
-//! SSE frame notifications entirely in process RAM (<2ms/move, zero per-move Postgres
-//! or Storage round-trips). Pending transitions are flushed atomically in batches via
+//! SSE frame notifications in RAM. The first move in each dirty batch reserves the
+//! SQL checkpoint against remote clock commits. Pending transitions are flushed via
 //! `app.commit_native_ram_batch` on:
 //! - terminal game completion / concession (synchronously, before returning the ack),
 //! - periodic background checkpoints (every 30s, 32 moves, or 20s idle),
@@ -86,6 +86,8 @@ pub(super) struct LiveGameSession {
     last_flush_attempt_at: Option<Instant>,
     pending_entropy_refill: Option<(Uuid, NativeHostOwner)>,
     pending: Vec<PendingRamStep>,
+    writer: Uuid,
+    flush_uncertain: bool,
     receipts: HashMap<Uuid, (PlayerCommand, ApiResponse<PlayerCommandAck>)>,
     /// Cached views for the current `checkpoint.basis().revision` keyed by `viewer_seat_id`.
     views_revision: u64,
@@ -137,6 +139,8 @@ impl LiveGameSession {
             last_flush_attempt_at: None,
             pending_entropy_refill: None,
             pending: Vec::new(),
+            writer: Uuid::new_v4(),
+            flush_uncertain: false,
             receipts: HashMap::new(),
             views_revision: flushed_revision,
             views: HashMap::new(),
@@ -210,8 +214,32 @@ impl LiveGameSession {
             || self.last_activity_at.elapsed() >= RAM_FLUSH_IDLE
     }
 
+    fn reserve_batch(
+        &self,
+        repository: &NativeSourceRepository,
+    ) -> Result<bool, NativeSourceError> {
+        if !self.pending.is_empty() {
+            return Ok(true);
+        }
+        let (owner, fence, _, _, _) = self.recovered_base.source().operational_basis();
+        let reserved: bool = repository
+            .backend
+            .rpc(
+                "reserve_native_ram_batch",
+                &json!({
+                    "p_game": self.game_id, "p_owner": owner, "p_epoch": fence,
+                    "p_revision": self.flushed_revision.to_string(), "p_writer": self.writer,
+                }),
+            )
+            .map_err(|error| NativeSourceError(Failure::Backend(error)))?;
+        Ok(reserved)
+    }
+
     fn should_apply_backpressure(&self) -> bool {
-        should_apply_backpressure_for(self.pending.len(), self.flush_failures)
+        // A lost final response may already have released our SQL reservation.
+        // Resolve that exact batch before accepting any more RAM moves.
+        self.flush_uncertain
+            || should_apply_backpressure_for(self.pending.len(), self.flush_failures)
     }
 
     fn is_evictable(&self) -> bool {
@@ -894,6 +922,10 @@ impl NativeGameRuntime {
                 .map_err(|error| NativeSourceError(Failure::Checkpoint(error)))?;
             let next_basis = next_checkpoint.basis().clone();
             let next_rev = next_basis.revision.get();
+            if !session.reserve_batch(repository)? {
+                flush_reason = Some(FlushReason::OwnershipLost);
+                return Err(invalid());
+            }
             session.checkpoint = next_checkpoint.clone();
             session.last_event_sequence = session
                 .last_event_sequence
@@ -1185,6 +1217,10 @@ impl NativeGameRuntime {
                     .entropy()
                     .is_some_and(|tape| tape.remaining() < ENTROPY_REFILL_THRESHOLD);
 
+            if !session.reserve_batch(repository)? {
+                flush_reason = Some(FlushReason::OwnershipLost);
+                return Err(invalid());
+            }
             let mut step_seq = session.last_event_sequence.clone();
             for step in &staged_steps {
                 let next_step_seq = step_seq
@@ -1304,7 +1340,7 @@ impl NativeGameRuntime {
         let mut post_flush = None;
         let res = {
             let Ok(mut session) = session_arc.lock() else {
-                return Ok(());
+                return Err(invalid());
             };
             let pending_count = session.pending.len();
             match self.flush_locked_session(repository, &mut session) {
@@ -1697,6 +1733,9 @@ impl NativeGameRuntime {
                 return Err(FlushError::Transient(err));
             }
 
+            step_payloads[0]["writerId"] = json!(session.writer);
+            step_payloads[0]["finalChunk"] = json!(take == session.pending.len());
+            session.flush_uncertain = true;
             let response: ObjectResponse<RamBatchAck> = match repository.backend.rpc_diagnostic(
                 "commit_native_ram_batch",
                 &json!({
@@ -1742,6 +1781,10 @@ impl NativeGameRuntime {
                         Some((next_evidence, session.last_event_sequence.clone())),
                     );
                     session.pending.drain(..take);
+                    session.flush_uncertain = false;
+                    if session.pending.is_empty() {
+                        session.writer = Uuid::new_v4();
+                    }
                     session.flushed_revision = committed_rev;
                     session.last_flushed_paused = prior_paused;
                     session.flush_failures = 0;

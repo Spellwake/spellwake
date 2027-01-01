@@ -382,13 +382,21 @@ fn process_idle_game(
                 // Record strike 1 + bank drain for a mandatory non-passable decision
                 // (e.g., mulligan, discard, blockers) so the seat gets one shorter warning
                 // window before strike 2 auto-concedes.
-                persist_turn_clock_tick(
-                    repository,
-                    seat_clock,
-                    eval.next_time_bank_ms,
-                    eval.next_strikes,
-                    "active",
-                );
+                let warning: serde_json::Value = repository.native_record(
+                    "record_native_clock_warning",
+                    &json!({
+                        "p_game": row.game_id,
+                        "p_revision": checkpoint.basis().revision.get().to_string(),
+                        "p_seat": seat_clock.seat_id,
+                        "p_expected_revision": seat_clock.clock_revision.to_string(),
+                        "p_next_time_bank_ms": eval.next_time_bank_ms,
+                        "p_next_strikes": eval.next_strikes,
+                    }),
+                    None,
+                )?;
+                if warning["status"] != "success" {
+                    return Ok(false);
+                }
                 tracing::info!(
                     game_id = %row.game_id,
                     seat_id = %stalling_seat,

@@ -193,7 +193,7 @@ struct DefaultDeckRow {
     deck_revision_id: Option<Uuid>,
 }
 
-/// Active or reserved game returned by `app.read_native_ai_active_games`.
+/// Active or reserved game returned by `app.read_native_ai_worker_games`.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ActiveAiGameRow {
@@ -267,17 +267,19 @@ impl AiLifecycleClient {
         Ok(out)
     }
 
-    /// Discover all reserved/active games that contain at least one AI seat.
+    /// Discover this worker's AI games and games available for takeover.
     pub(crate) fn read_active_ai_games(
         &self,
+        worker: Uuid,
+        owned: Option<&[Uuid]>,
         limit: u16,
     ) -> Result<Vec<ActiveAiGameRow>, BackendError> {
         let mut out = Vec::new();
         let mut cursor: Option<Uuid> = None;
         loop {
             let page: WorkPage<ActiveAiGameRow> = self.backend.rpc(
-                "read_native_ai_active_games",
-                &json!({ "p_after": cursor, "p_limit": limit.clamp(1, 100) }),
+                "read_native_ai_worker_games",
+                &json!({ "p_worker": worker, "p_owned": owned, "p_after": cursor, "p_limit": limit.clamp(1, 100) }),
             )?;
             out.extend(page.items);
             match page.next_after {

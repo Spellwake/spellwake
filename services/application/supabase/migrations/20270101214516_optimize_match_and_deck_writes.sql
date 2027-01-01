@@ -1,9 +1,5 @@
 BEGIN;
 
--- Both the pre-admission lock and final reservation search historical claims.
-CREATE INDEX queue_entry_claimed_room ON app.queue_entry (claimed_room_id, id)
-  WHERE claimed_room_id IS NOT NULL;
-
 CREATE OR REPLACE FUNCTION app.save_deck_contents(p_actor uuid, p_deck uuid, p_expected_revision uuid, p_entries jsonb, p_request uuid, p_custom_entries jsonb DEFAULT '[]'::jsonb)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -724,5 +720,12 @@ BEGIN
   UPDATE app.match m SET accepted_release_id = p_release, admission_qualification_ref = p_qualification, revision = m.revision + 1 WHERE m.id = p_match;
   RETURN app.finish_account_command(receipt.id, true, jsonb_build_object('resourceId', p_match, 'revision', (p_expected + 1)::text, 'releaseId', p_release, 'qualificationRef', p_qualification));
 END $function$;
+
+-- Acquire the write-conflicting lock last and bound both queuing and build time.
+SET LOCAL lock_timeout = '2s';
+SET LOCAL statement_timeout = '10s';
+-- Both the pre-admission lock and final reservation search historical claims.
+CREATE INDEX queue_entry_claimed_room ON app.queue_entry (claimed_room_id, id)
+  WHERE claimed_room_id IS NOT NULL;
 
 COMMIT;

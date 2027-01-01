@@ -2530,6 +2530,13 @@
     ]
   },
   {
+    "name": "read_native_ai_worker_games",
+    "arguments": "p_worker uuid, p_owned uuid[], p_after uuid, p_limit integer",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "read_native_archive_source",
     "arguments": "p_game uuid, p_context uuid, p_viewer uuid, p_after_sequence numeric, p_limit integer, p_disclosure text, p_source_view_receipt uuid",
     "roles": [
@@ -3202,6 +3209,13 @@
     ]
   },
   {
+    "name": "record_native_clock_warning",
+    "arguments": "p_game uuid, p_revision numeric, p_seat uuid, p_expected_revision numeric, p_next_time_bank_ms integer, p_next_strikes smallint",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "record_ops_component_signal",
     "arguments": "p_component_key text, p_ok boolean, p_severity text, p_title text, p_error text, p_min_failures integer, p_reminder_hours integer",
     "roles": [
@@ -3316,6 +3330,13 @@
   {
     "name": "reseed_commander_pods_round",
     "arguments": "p_event_id uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "reserve_native_ram_batch",
+    "arguments": "p_game uuid, p_owner text, p_epoch numeric, p_revision numeric, p_writer uuid",
     "roles": [
       "service_role"
     ]

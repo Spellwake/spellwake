@@ -19,10 +19,17 @@ DECLARE
 BEGIN
   IF p_worker IS NULL OR p_worker = '00000000-0000-0000-0000-000000000000'
      OR p_domain IS NULL OR NOT (
-       p_domain IN ('lifecycle', 'matchmaking', 'ai')
-       OR (left(p_domain, 7) = 'clocks:' AND length(p_domain) BETWEEN 8 AND 263)
+       p_domain IN ('lifecycle', 'scheduled', 'matchmaking', 'ai', 'ai_limited', 'ai_fallback')
+       OR (left(p_domain, 7) = 'clocks:' AND char_length(btrim(substr(p_domain, 8))) BETWEEN 1 AND 256)
      ) THEN
     RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'invalid supervisor claim';
+  END IF;
+
+  -- Only run degraded binding cleanup if no fully capable worker is polling.
+  IF p_domain = 'ai_fallback' AND EXISTS (
+    SELECT FROM app.supervisor_lease WHERE domain = 'ai' AND expires_at > checked_at
+  ) THEN
+    RETURN false;
   END IF;
 
   -- Followers normally need only a read. The conflict predicate arbitrates

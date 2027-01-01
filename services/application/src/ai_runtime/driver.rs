@@ -116,6 +116,32 @@ impl LimitedPoll {
 // conservatively from before the network call, never from response delivery.
 const LOCAL_DRIVER_WINDOW: Duration = Duration::from_secs(15);
 
+fn can_lead_discovery(provider: &dyn AiDecisionProvider) -> bool {
+    provider.ready_for_new_seats()
+        && !provider.quota_exhausted(AiTier::Normal, None)
+        && !provider.quota_exhausted(AiTier::Advanced, None)
+}
+
+// Only the primary does full discovery every tick. Followers periodically
+// probe for abandoned games and otherwise request only their local drivers.
+fn driver_poll_scope(
+    primary: bool,
+    next: &Mutex<Option<Instant>>,
+    now: Instant,
+    owned: impl FnOnce() -> Vec<Uuid>,
+) -> Option<Vec<Uuid>> {
+    if primary {
+        return None;
+    }
+    if let Ok(mut due) = next.lock()
+        && due.is_none_or(|at| now >= at)
+    {
+        *due = Some(now + Duration::from_secs(10));
+        return None;
+    }
+    Some(owned())
+}
+
 struct DriverLease {
     game: ActiveAiGameRow,
     valid_until: Instant,
@@ -154,6 +180,9 @@ pub struct AiRuntimeConfig {
 /// Shared AI runtime service mounted inside `application_api` or `ai_runtime_worker`.
 pub struct AiRuntimeService {
     discovery: SupervisorLease,
+    fallback: SupervisorLease,
+    limited: SupervisorLease,
+    next_recovery: Mutex<Option<Instant>>,
     config: AiRuntimeConfig,
     runtime: Arc<NativeGameRuntime>,
     registry: Arc<AiControllerRegistry>,
@@ -198,6 +227,9 @@ impl AiRuntimeService {
         });
         Self {
             discovery: SupervisorLease::new("ai"),
+            fallback: SupervisorLease::new("ai_fallback"),
+            limited: SupervisorLease::new("ai_limited"),
+            next_recovery: Mutex::default(),
             config,
             runtime,
             registry,
@@ -385,13 +417,19 @@ impl AiRuntimeService {
         let Some(backend) = self.lifecycle_backend.clone() else {
             return false;
         };
-        if !self.discovery.allows(&backend) {
-            return false;
-        }
-        let lifecycle = AiLifecycleClient::new(backend, self.config.runner_label.clone());
+        // Quota loss must yield the primary poller even when its local grant
+        // is still cached. Degraded workers can still drain pending stops.
+        let ready = can_lead_discovery(self.provider.as_ref());
+        let primary = ready && self.discovery.allows(&backend);
+        let poll_bindings = primary || (!ready && self.fallback.allows(&backend));
+        let lifecycle = AiLifecycleClient::new(backend.clone(), self.config.runner_label.clone());
         let mut had_work = false;
 
-        let mut bindings = lifecycle.read_binding_work(None, 50);
+        let mut bindings = if poll_bindings {
+            lifecycle.read_binding_work(None, 50)
+        } else {
+            Ok(Vec::new())
+        };
         if let Ok(items) = &mut bindings {
             items.retain(|item| {
                 item.has_pending_stops || item.can_provision(self.provider.as_ref())
@@ -457,13 +495,27 @@ impl AiRuntimeService {
         // runs on its own background task so slow LLM calls never block seat
         // binding or wakeups.
         if include_limited_and_sideboard
+            && self.limited.allows(&backend)
             && Self::reconcile_limited_and_sideboard(self.provider.as_ref(), &lifecycle, shutdown)
                 == LimitedPoll::Progressed
         {
             had_work = true;
         }
 
-        let Ok(mut games) = lifecycle.read_active_ai_games(50) else {
+        // A binding election never fences a game driver. Idle followers
+        // periodically look for expired/quarantined work, while a driver
+        // refreshes its own seats and lease at the normal cadence.
+        let scope = driver_poll_scope(primary, &self.next_recovery, Instant::now(), || {
+            self.active_tasks
+                .lock()
+                .map(|tasks| tasks.keys().copied().collect())
+                .unwrap_or_default()
+        });
+        if scope.as_ref().is_some_and(Vec::is_empty) {
+            return had_work;
+        }
+        let Ok(mut games) = lifecycle.read_active_ai_games(self.worker_id, scope.as_deref(), 50)
+        else {
             return had_work;
         };
         if let Ok(mut quarantined) = self.quarantined_games.lock() {
@@ -473,7 +525,13 @@ impl AiRuntimeService {
         }
         let candidates: Vec<_> = games
             .iter()
-            .filter(|game| !game.ai_seats.is_empty())
+            .filter(|game| {
+                !game.ai_seats.is_empty()
+                    && game
+                        .ai_seats
+                        .iter()
+                        .all(|seat| !self.provider.quota_exhausted(seat.ai_tier, None))
+            })
             .map(|game| game.id)
             .collect();
         let valid_until = Instant::now() + LOCAL_DRIVER_WINDOW;
@@ -492,7 +550,7 @@ impl AiRuntimeService {
         }
         // Renew only after both discovery paths completed. A stalled worker
         // cannot keep advertising seats from an independent timer.
-        if discovered && !*shutdown.borrow() && self.provider.ready_for_new_seats() {
+        if primary && discovered && !*shutdown.borrow() && self.provider.ready_for_new_seats() {
             lifecycle.report_progress();
         }
         // Keep the task's slot occupied until it exits, even on loss of ownership.
@@ -672,7 +730,7 @@ impl AiRuntimeService {
                             let Some(backend) = svc.lifecycle_backend.clone() else {
                                 return LimitedPoll::Idle;
                             };
-                            if !svc.discovery.allows(&backend) {
+                            if !svc.limited.allows(&backend) {
                                 return LimitedPoll::Idle;
                             }
                             let lifecycle = AiLifecycleClient::new(
@@ -913,7 +971,7 @@ impl AiRuntimeService {
             Ok((crate::native_game::NativeActingSeat::Unavailable, _)) | Err(_) => (None, None),
         };
 
-        // Stage 1 — Scheduler-before-probing + Zero-View-Upload fast-pass:
+        // Stage 1 â€” Scheduler-before-probing + Zero-View-Upload fast-pass:
         // project a lightweight in-memory snapshot (ZERO Storage View upload, ZERO
         // `publish_native_view_source` DB RPC) to handle bot-only concedes, model-granted
         // delegated passes, and sound zero-play fast-passes before ever publishing a View.
@@ -1020,7 +1078,7 @@ impl AiRuntimeService {
 
             // Check model-authored pass delegation BEFORE running `probe_legal_surface`!
             // `WakeCondition` inspects only turn/stack/board/hand/life/sequence on the
-            // lightweight snapshot — zero legal probing and zero View Storage writes needed.
+            // lightweight snapshot â€” zero legal probing and zero View Storage writes needed.
             if preview.decisions.is_empty() {
                 let decision = {
                     let mut map = match state_map.lock() {
@@ -1065,7 +1123,7 @@ impl AiRuntimeService {
                 }
             }
 
-            // Stage 2 — Waking the seat (or required decision): issue verified live View +
+            // Stage 2 â€” Waking the seat (or required decision): issue verified live View +
             // legal affordances using the exact same recovered cut (zero re-recovery).
             let view = match self.runtime.controller_view_for_step(
                 &repository,
@@ -2271,6 +2329,21 @@ mod tests {
             poll.next_delay(0, Duration::from_millis(750), Duration::from_secs(5)),
             Duration::from_secs(1)
         );
+    }
+
+    #[test]
+    fn follower_renews_drivers_and_periodically_recovers_quarantined_work() {
+        let start = Instant::now();
+        let next = Mutex::default();
+        let id = Uuid::new_v4();
+        let tick = |seconds, games: Vec<Uuid>| {
+            driver_poll_scope(false, &next, start + Duration::from_secs(seconds), || games)
+        };
+        assert_eq!(tick(0, vec![]), None);
+        assert_eq!(tick(1, vec![]), Some(vec![]));
+        assert_eq!(tick(1, vec![id]), Some(vec![id]));
+        assert_eq!(tick(10, vec![]), None);
+        assert!(!can_lead_discovery(&Exhausted));
     }
 
     #[test]

@@ -7,7 +7,7 @@ use uuid::Uuid;
 type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
 
 // The current application schema table count (verified alongside whole_access.rs).
-const APPLICATION_TABLE_COUNT: i64 = 220;
+const APPLICATION_TABLE_COUNT: i64 = 221;
 const APPLICATION_VIEW_COUNT: i64 = 12;
 
 #[tokio::test]
@@ -62,7 +62,17 @@ async fn supervisor_lease_elects_one_of_five_and_fences_the_expired_worker() -> 
             .await?
             .get::<_, bool>(0)
     );
-    for invalid in [("unknown", *worker), ("ai", Uuid::nil())] {
+    let padded = format!("clocks:  {worker}{}  ", "x".repeat(220));
+    assert!(
+        c.query_one(claim, &[&padded, worker])
+            .await?
+            .get::<_, bool>(0)
+    );
+    for invalid in [
+        ("unknown", *worker),
+        ("clocks:   ", *worker),
+        ("ai", Uuid::nil()),
+    ] {
         assert_eq!(
             c.query_one(claim, &[&invalid.0, &invalid.1])
                 .await
@@ -71,6 +81,60 @@ async fn supervisor_lease_elects_one_of_five_and_fences_the_expired_worker() -> 
             Some(&tokio_postgres::error::SqlState::INVALID_PARAMETER_VALUE)
         );
     }
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires isolated migrated Postgres"]
+async fn supervisor_lease_secondary_loops_cannot_renew_stalled_primaries() -> TestResult {
+    let mut c = connection().await?;
+    let tx = c.transaction().await?;
+    let a = Uuid::new_v4();
+    let b = Uuid::new_v4();
+    let claim = "SELECT app.claim_supervisor_lease($1,$2)";
+    for (primary, secondary) in [("lifecycle", "scheduled"), ("ai", "ai_limited")] {
+        tx.execute(
+            "DELETE FROM app.supervisor_lease WHERE domain IN ($1, $2)",
+            &[&primary, &secondary],
+        )
+        .await?;
+        assert!(
+            tx.query_one(claim, &[&primary, &a])
+                .await?
+                .get::<_, bool>(0)
+        );
+        assert!(
+            tx.query_one(claim, &[&secondary, &a])
+                .await?
+                .get::<_, bool>(0)
+        );
+        tx.execute(
+            "UPDATE app.supervisor_lease SET expires_at = now() WHERE domain = $1",
+            &[&primary],
+        )
+        .await?;
+        assert!(
+            tx.query_one(claim, &[&secondary, &a])
+                .await?
+                .get::<_, bool>(0)
+        );
+        assert!(
+            tx.query_one(claim, &[&primary, &b])
+                .await?
+                .get::<_, bool>(0)
+        );
+        assert!(
+            !tx.query_one(claim, &[&secondary, &b])
+                .await?
+                .get::<_, bool>(0)
+        );
+    }
+    assert!(
+        !tx.query_one(claim, &[&"ai_fallback", &a])
+            .await?
+            .get::<_, bool>(0)
+    );
+    tx.rollback().await?;
     Ok(())
 }
 

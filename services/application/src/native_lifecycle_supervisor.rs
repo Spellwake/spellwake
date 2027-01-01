@@ -283,6 +283,7 @@ impl NativeLifecycleTickSummary {
 /// reserved game openings, match/rank settlement handoffs, and scheduled events.
 pub struct NativeLifecycleSupervisor {
     lifecycle: SupervisorLease,
+    scheduled: SupervisorLease,
     clocks: Option<SupervisorLease>,
     config: NativeLifecycleSupervisorConfig,
     pairing_retries: Mutex<Retries<PairingKey>>,
@@ -294,6 +295,7 @@ impl NativeLifecycleSupervisor {
     pub fn new(config: NativeLifecycleSupervisorConfig) -> Self {
         Self {
             lifecycle: SupervisorLease::new("lifecycle"),
+            scheduled: SupervisorLease::new("scheduled"),
             clocks: config
                 .host_owner
                 .as_ref()
@@ -330,6 +332,10 @@ impl NativeLifecycleSupervisor {
                 summary.anti_rope_timeouts_applied = self.sweep_anti_rope_timeouts(&backend);
             }
         }
+        if run_scheduled_sweep && self.scheduled.allows(&backend) {
+            summary.scheduled_swept = self.sweep_scheduled_events(&backend);
+            summary.stale_matches_retired = self.sweep_stale_active_matches(&backend);
+        }
         if !self.lifecycle.allows(&backend) {
             return summary;
         }
@@ -345,10 +351,7 @@ impl NativeLifecycleSupervisor {
         {
             crate::api::EventChange::Running.publish();
         }
-        if run_scheduled_sweep {
-            summary.scheduled_swept = self.sweep_scheduled_events(&backend);
-            summary.stale_matches_retired = self.sweep_stale_active_matches(&backend);
-        } else if summary.handoffs_delivered > 0 {
+        if !run_scheduled_sweep && summary.handoffs_delivered > 0 {
             let _ = backend.rpc::<Value>("sweep_tournament_lifecycle", &json!({}));
             crate::api::EventChange::Running.publish();
         }
@@ -994,7 +997,7 @@ impl NativeLifecycleSupervisor {
                     ) else {
                         return;
                     };
-                    if svc.lifecycle.allows(&backend) {
+                    if svc.scheduled.allows(&backend) {
                         let _ = svc.sweep_scheduled_events(&backend);
                         let _ = svc.sweep_stale_active_matches(&backend);
                     }
@@ -1049,15 +1052,17 @@ mod tests {
 
     #[test]
     fn follower_skips_live_and_scheduled_sweeps_across_ticks() {
-        let mock = Mock::new(vec![Step::json(
-            "/rest/v1/rpc/claim_supervisor_lease",
-            json!(false),
-        )]);
+        let mock = Mock::new(vec![
+            Step::json("/rest/v1/rpc/claim_supervisor_lease", json!(false)),
+            Step::json("/rest/v1/rpc/claim_supervisor_lease", json!(false)),
+        ]);
         let (supervisor, _) = setup(&mock);
         assert!(!supervisor.tick_once(true).has_activity());
         assert!(!supervisor.tick_once(false).has_activity());
         let requests = mock.finish();
         let claim: Value = serde_json::from_slice(&requests[0].2).unwrap();
+        assert_eq!(claim["p_domain"], "scheduled");
+        let claim: Value = serde_json::from_slice(&requests[1].2).unwrap();
         assert_eq!(claim["p_domain"], "lifecycle");
     }
 
