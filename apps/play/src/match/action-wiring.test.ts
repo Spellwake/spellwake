@@ -1375,14 +1375,9 @@ test("a double-X morph keeps the service's exact red and colorless totals", () =
   expect(playerActionSchema.parse(steps[1]!.action)).toEqual(actionOffers[1]!.action);
 });
 
-test("Build 116 R8-R9-D1/D2: MatchPage routes slots to abilityTarget and ActionSheet has zero oracle-text regex inference", async () => {
+test("Build 116 R8-R9-D1/D2: MatchPage routes all targeted abilities to abilityTarget and legacy ActionSheet is deleted", async () => {
   const matchPageSrc = await Bun.file(new URL("../routes/match/MatchPage.tsx", import.meta.url)).text();
-  expect(matchPageSrc).toContain("ab.activation?.slots?.length ||");
-  const actionSheetSrc = await Bun.file(new URL("../routes/match/ActionSheet.tsx", import.meta.url)).text();
-  expect(actionSheetSrc).not.toMatch(/\/\\bup to\\b\/i/);
-  expect(actionSheetSrc).not.toMatch(/\/\\bdiscard\\b\/i/);
-  expect(actionSheetSrc).not.toMatch(/\/\\bsacrifice\\b\/i/);
-  expect(actionSheetSrc).not.toMatch(/\/\\bexile\\b\/i/);
-  expect(actionSheetSrc).not.toMatch(/\/\\btap\\b\/i/);
-  expect(actionSheetSrc).toContain("request.ability.activation?.slots?.every((slot) => slot.minimum === 0)");
+  expect(matchPageSrc).toContain("abilityTarget.start(");
+  expect(matchPageSrc).not.toContain("ActionSheet");
+  expect(await Bun.file(new URL("../routes/match/ActionSheet.tsx", import.meta.url)).exists()).toBe(false);
 });

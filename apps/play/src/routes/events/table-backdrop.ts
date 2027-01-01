@@ -65,7 +65,7 @@ function inferLimitedSetCode(title: string): string | null {
  * or set showcase lookup (for Limited/Cube).
  */
 export function useTableBackdropArt(
-  table: TableSummary | null,
+  table: Pick<TableSummary, "cardSource" | "setCode" | "title"> | null,
   formatName: string | null,
 ): string | null {
   const isConstructed = Boolean(table && table.cardSource === "constructed");

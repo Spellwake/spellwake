@@ -3,18 +3,15 @@ import {
   useContext,
   useEffect,
   useId,
+  useRef,
   type CSSProperties,
   type ReactElement,
   type ReactNode,
   type WheelEvent as ReactWheelEvent,
 } from "react";
-import { Minus, Plus } from "@spellwake/ui/icons";
-import {
-  ActionButton,
-  QuantityControl,
-  TextField,
-} from "@spellwake/ui";
-import { manaSymbols } from "../../match/seat-counters";
+import { Check, ChevronLeft, ChevronRight } from "@spellwake/ui/icons";
+import { resolveCardCursor } from "@spellwake/game-scene";
+import { QuantityControl } from "@spellwake/ui";
 import { parseRulesInteger } from "../../match/decision-drafts";
 import {
   decisionMana as manaFor,
@@ -108,6 +105,9 @@ export function DecisionCardChoice({
   zoneId?: string | undefined;
 }) {
   const host = usePhysicalDecisionHost();
+  const hostActive = Boolean(host?.active);
+  const registerCard = host?.registerCard;
+  const defaultDeck = host?.defaultDeck;
   const zoneCtx = useContext(DecisionZoneContext);
   const autoKey = useId();
   const resolvedZoneId = zoneId ?? zoneCtx.id;
@@ -118,32 +118,50 @@ export function DecisionCardChoice({
     onClick,
   );
   const isCardVisual = Boolean(face.trigger || (!oracleText && face.src));
-  const usePhysical3D = Boolean(host?.active && !oracleText);
+  const usePhysical3D = Boolean(hostActive && !oracleText);
   const slot = usePhysical3D ? host?.layout?.slotsByKey.get(resolvedKey) : undefined;
+  const triggerSpec = face.trigger;
+  const triggerSignature = triggerSpec
+    ? `${triggerSpec.name}|${triggerSpec.typeLine}|${triggerSpec.oracleText}|${triggerSpec.artUrl ?? ""}|${triggerSpec.artist ?? ""}|${triggerSpec.manaCost ?? ""}|${triggerSpec.frameAccent ?? ""}|${triggerSpec.colorIndicator?.join(",") ?? ""}|${triggerSpec.isLegendary ? "1" : "0"}`
+    : "";
+  const triggerSpecRef = useRef(triggerSpec);
+  triggerSpecRef.current = triggerSpec;
+
+  const printSig = face.print
+    ? `${face.print.finish}|${face.print.borderColor ?? ""}|${face.print.neonColor ?? ""}|${face.print.patternKind ?? ""}|${face.print.originalFrame ?? ""}|${face.print.squareCorners ? "1" : "0"}|${face.print.serialNumber ?? ""}`
+    : "";
+  const facePrintRef = useRef(face.print);
+  facePrintRef.current = face.print;
 
   useEffect(() => {
-    if (!host?.active || !usePhysical3D) return;
-    return host.registerCard({
+    if (!hostActive || !registerCard || !usePhysical3D) return;
+    return registerCard({
       zoneId: resolvedZoneId,
       zoneLabel: zoneCtx.label,
       index: orderPosition ?? index ?? hand?.slot ?? 0,
       card: {
         key: resolvedKey,
-        faceUrl: face.src ?? undefined,
+        visualId: face.faceDown ? undefined : face.visualId,
+        faceUrl: face.faceDown ? undefined : (face.src ?? undefined),
+        backFaceUrl: face.faceDown ? undefined : face.backFaceUrl,
+        faceDown: Boolean(face.faceDown),
+        print: face.faceDown ? undefined : facePrintRef.current,
         fallback: {
           name: face.name,
-          rulesText: face.rulesText ?? face.trigger?.oracleText,
+          rulesText: face.rulesText ?? triggerSpecRef.current?.oracleText,
         },
-        deck: host.defaultDeck,
+        deck: defaultDeck,
         selected,
         disabled,
         orderIndex: index != null ? index + 1 : undefined,
         rim: selected ? "gold" : null,
       },
-      triggerSpec: face.trigger,
+      triggerSpec: triggerSpecRef.current,
     });
   }, [
-    host,
+    hostActive,
+    registerCard,
+    defaultDeck,
     usePhysical3D,
     resolvedZoneId,
     zoneCtx.label,
@@ -151,18 +169,24 @@ export function DecisionCardChoice({
     index,
     hand?.slot,
     resolvedKey,
+    face.visualId,
     face.src,
+    face.backFaceUrl,
+    face.faceDown,
     face.name,
     face.rulesText,
-    face.trigger,
+    printSig,
+    triggerSignature,
     selected,
     disabled,
   ]);
 
+  const stageOffsetX = host?.stageOffset.left ?? 0;
+  const stageOffsetY = host?.stageOffset.top ?? 0;
   const slotStyle: CSSProperties | undefined = slot
     ? {
-        left: `${slot.stageCenterX - slot.stageWidth / 2}px`,
-        top: `${slot.stageCenterY - slot.stageHeight / 2}px`,
+        left: `${stageOffsetX + slot.stageCenterX - slot.stageWidth / 2}px`,
+        top: `${stageOffsetY + slot.stageCenterY - slot.stageHeight / 2}px`,
         width: `${slot.stageWidth}px`,
         height: `${slot.stageHeight}px`,
         zIndex: slot.depthOrder,
@@ -185,7 +209,11 @@ export function DecisionCardChoice({
       data-physical-decision-card={usePhysical3D ? resolvedKey : undefined}
       data-physical-slot={slot ? "true" : undefined}
       data-trigger-card={Boolean(face.trigger) || undefined}
-      data-card-cursor={isDraggingThis ? "grabbing" : disabled ? "default" : "grab"}
+      data-card-cursor={resolveCardCursor({
+        targetKind: "card",
+        held: isDraggingThis,
+        disabled,
+      })}
       aria-label={label ?? face.name}
       aria-pressed={selected}
       disabled={disabled}
@@ -199,6 +227,12 @@ export function DecisionCardChoice({
       }}
       onPointerLeave={() => {
         if (usePhysical3D) host?.setHover(null);
+      }}
+      onFocus={() => {
+        if (usePhysical3D) host?.setFocus(resolvedKey);
+      }}
+      onBlur={() => {
+        if (usePhysical3D) host?.setFocus(null);
       }}
       {...movement}
     >
@@ -235,7 +269,7 @@ export function DraftCards({
     <DecisionWorkspace wide title={title} enabled={enabled} pending={pending}
       onConfirm={onConfirm} confirmLabel={confirmLabel} onCancel={onCancel} onBack={onBack}
       {...(onUndo && { onUndo })}>
-      <CardZone title={`${selected.length} selected`}>
+      <CardZone title={null}>
         {cards.map(({ id, face, disabled }, idx) => (
           <DecisionCardChoice key={id} cardKey={id} orderPosition={idx} face={face} selected={selected.includes(id)}
             disabled={pending || !!disabled} onClick={() => onPick(id)} />
@@ -263,19 +297,31 @@ export function CardZone({
   frameless?: boolean;
 }) {
   const host = usePhysicalDecisionHost();
+  const hostActive = Boolean(host?.active);
+  const registerZone = host?.registerZone;
   const autoZoneId = useId();
   const resolvedZoneId = zone ?? autoZoneId;
   const resolvedLabel =
     ariaLabel ?? (typeof title === "string" ? title : resolvedZoneId);
 
   useEffect(() => {
-    if (!host?.active) return;
-    return host.registerZone(resolvedZoneId, resolvedLabel);
-  }, [host, resolvedZoneId, resolvedLabel]);
+    if (!hostActive || !registerZone) return;
+    return registerZone(resolvedZoneId, resolvedLabel);
+  }, [hostActive, registerZone, resolvedZoneId, resolvedLabel]);
 
   const zoneRect = host?.hasPhysicalCards
     ? host.layout?.zonesById.get(resolvedZoneId)
     : undefined;
+  const stageOffsetX = host?.stageOffset.left ?? 0;
+  const stageOffsetY = host?.stageOffset.top ?? 0;
+  const currentScroll = host?.getZoneScroll(resolvedZoneId) ?? 0;
+  const nudgeScroll = (delta: number) => {
+    if (!host || !zoneRect || zoneRect.maxScroll <= 0) return;
+    host.setZoneScroll(
+      resolvedZoneId,
+      Math.max(0, Math.min(zoneRect.maxScroll, Math.round(currentScroll + delta))),
+    );
+  };
 
   const handleWheel = (event: ReactWheelEvent<HTMLDivElement>) => {
     if (!host || !zoneRect || zoneRect.maxScroll <= 0 || event.ctrlKey) return;
@@ -304,8 +350,8 @@ export function CardZone({
         style={
           zoneRect
             ? {
-                left: `${zoneRect.left}px`,
-                top: `${zoneRect.top}px`,
+                left: `${stageOffsetX + zoneRect.left}px`,
+                top: `${stageOffsetY + zoneRect.top}px`,
                 width: `${zoneRect.width}px`,
                 height: `${zoneRect.height}px`,
               }
@@ -320,16 +366,41 @@ export function CardZone({
             <div className={ui.stackImprint}>Stack</div>
             {title && <div className={ui.stackOrderSub}>{title}</div>}
           </div>
-        ) : (
+        ) : title ? (
           <div className={ui.zoneTitle}>{title}</div>
-        )}
+        ) : null}
         <div className={hand && !zoneRect ? opening.hand : ui.cards}>{children}</div>
+        {zoneRect && zoneRect.maxScroll > 0 && (
+          <>
+            {currentScroll > 0.05 && (
+              <button
+                type="button"
+                className={ui.zoneScrollBtn}
+                data-dir="prev"
+                aria-label="Scroll cards left"
+                onClick={() => nudgeScroll(-1)}
+              >
+                <ChevronLeft size={18} aria-hidden="true" />
+              </button>
+            )}
+            {currentScroll < zoneRect.maxScroll - 0.05 && (
+              <button
+                type="button"
+                className={ui.zoneScrollBtn}
+                data-dir="next"
+                aria-label="Scroll cards right"
+                onClick={() => nudgeScroll(1)}
+              >
+                <ChevronRight size={18} aria-hidden="true" />
+              </button>
+            )}
+          </>
+        )}
         {controls && <div className={ui.controls}>{controls}</div>}
       </div>
     </DecisionZoneContext.Provider>
   );
 }
-const allMana = Object.values(manaSymbols);
 export function ColorChoices({
   options,
   value,
@@ -344,34 +415,34 @@ export function ColorChoices({
   const colors = options
     .map((option) => ({ ...option, mana: manaFor(option.label) }))
     .sort((a, b) => manaOrder(a.label, b.label));
-  const wheel =
-    colors.length === 5 &&
-    colors.every((c, index) => c.mana === allMana[index]);
   return (
-    <div className={ui.colors} data-wheel={wheel}>
-      {colors.map(({ id, label, mana }, index) => {
-        const angle = (index * 2 * Math.PI) / 5;
+    <div className={ui.colors} role="radiogroup" aria-label="Colors">
+      {colors.map(({ id, label, mana }) => {
+        const picked = value === id;
+        const displayLabel = mana?.label.replace(" mana", "") ?? label;
         return (
           <button
             key={id}
             type="button"
-            aria-label={mana?.label.replace(" mana", "") ?? label}
-            aria-pressed={value === id}
+            role="radio"
+            aria-checked={picked}
+            aria-label={displayLabel}
+            data-picked={picked ? "true" : undefined}
             disabled={disabled}
             onClick={() => onChange(id)}
-            style={
-              wheel
-                ? {
-                    left: 50 + 35 * Math.sin(angle) + "%",
-                    top: 50 - 35 * Math.cos(angle) + "%",
-                  }
-                : undefined
-            }
           >
-            {mana ? (
-              <img alt="" src={"/mana-symbols/" + mana.symbol + ".svg"} />
-            ) : (
-              label
+            <span className={ui.colorRowLeft}>
+              {mana && (
+                <img
+                  alt=""
+                  className={ui.colorRowSymbol}
+                  src={"/mana-symbols/" + mana.symbol + ".svg"}
+                />
+              )}
+              <span>{displayLabel}</span>
+            </span>
+            {picked && (
+              <Check size={16} className={ui.colorRowCheck} aria-hidden="true" />
             )}
           </button>
         );
@@ -402,22 +473,14 @@ export function NumberChoice({
   return (
     <Amount
       label={label}
+      value={value}
+      setAmount={onChange}
+      inputMode={low < 0n ? "text" : "numeric"}
       disabled={disabled}
       less={amount !== null && amount > low}
       more={amount !== null && (high === null || amount < high)}
       onStep={(delta) => onChange(String((amount ?? low) + BigInt(delta)))}
-    >
-      <TextField
-        label={label}
-        hideLabel
-        type="text"
-        inputMode={low < 0n ? "text" : "numeric"}
-        value={value}
-        disabled={disabled}
-        onValueChange={onChange}
-        treatment="compact-form"
-      />
-    </Amount>
+    />
   );
 }
 
@@ -427,9 +490,9 @@ function Amount({
   less,
   more,
   onStep,
-  children,
   value,
   setAmount,
+  inputMode,
   color,
 }: {
   label: string;
@@ -437,9 +500,9 @@ function Amount({
   less: boolean;
   more: boolean;
   onStep: (delta: -1 | 1) => void;
-  children?: ReactNode;
-  value?: string | number;
+  value: string | number;
   setAmount?: ((text: string) => void) | undefined;
+  inputMode?: "numeric" | "text" | "decimal" | undefined;
   color?: string | undefined;
 }) {
   const mana = color && manaFor(color);
@@ -454,35 +517,25 @@ function Amount({
       ) : (
         <span>{label}</span>
       )}
-      {value !== undefined ? (
-        <QuantityControl
-          label={label}
-          value={value}
-          {...(setAmount ? { edit: { draft: String(value), onChange: setAmount } } : {})}
-          treatment="joined"
-          disabled={disabled}
-          canDecrease={less}
-          canIncrease={more}
-          onDecrease={() => onStep(-1)}
-          onIncrease={() => onStep(1)}
-        />
-      ) : (
-        <span className={ui.adjust}>
-          <ActionButton
-            aria-label={`One fewer: ${label}`}
-            icon={<Minus />}
-            disabled={disabled || !less}
-            onClick={() => onStep(-1)}
-          />
-          {children}
-          <ActionButton
-            aria-label={`One more: ${label}`}
-            icon={<Plus />}
-            disabled={disabled || !more}
-            onClick={() => onStep(1)}
-          />
-        </span>
-      )}
+      <QuantityControl
+        label={label}
+        value={value}
+        {...(setAmount
+          ? {
+              edit: {
+                draft: String(value),
+                onChange: setAmount,
+                ...(inputMode ? { inputMode } : {}),
+              },
+            }
+          : {})}
+        size="sm"
+        disabled={disabled}
+        canDecrease={less}
+        canIncrease={more}
+        onDecrease={() => onStep(-1)}
+        onIncrease={() => onStep(1)}
+      />
     </div>
   );
 }
@@ -587,13 +640,13 @@ export function AllocationTotal({
   total,
   unit = "assigned",
 }: {
-  assigned: number;
-  total: number;
+  assigned: number | bigint | string;
+  total: number | bigint | string;
   unit?: string;
 }) {
   return (
     <output className={ui.total}>
-      {assigned} / {total} {unit}
+      {String(assigned)} / {String(total)} {unit}
     </output>
   );
 }

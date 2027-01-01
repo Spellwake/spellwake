@@ -18,7 +18,11 @@ import { RejectedIntentError } from "../data/intent-recovery";
 import { useMarketListings, usePackProducts } from "../data/economy-queries";
 import { friendlyErrorMessage, friendlyFailMessage } from "../lib/friendly-errors";
 import { useAllSets } from "./connected-supply";
-import { formatPrintingTreatment } from "../cosmetics/card-foils";
+import {
+  formatPrintingTreatment,
+  parseBorderColor,
+  resolveBackFaceUrl,
+} from "../cosmetics/card-foils";
 import { CONSTRUCTED_FORMAT_NAMES, isConstructedFormat } from "../data/formats";
 import { RARITIES, type Rarity } from "../collection/card-sources";
 import {
@@ -379,6 +383,16 @@ export function useConnectedListings(): ListingsSource {
         }),
         layout: printing.layout ?? richMeta?.layout ?? null,
         ...(promoTypes ? { promoTypes } : {}),
+        backUrl: resolveBackFaceUrl({
+          backImageRef: printing.backImageRef,
+          externalPrintingRef: printing.externalPrintingRef,
+          layout: printing.layout ?? richMeta?.layout ?? null,
+          imageUrl:
+            richMeta?.imageUrl ??
+            scryfallImage(printing.externalPrintingRef, "normal"),
+        }),
+        borderColor: parseBorderColor(printing.borderColor) ?? null,
+        squareCorners: printing.squareCorners === true,
         rarity: rarityOf(printing.rarity),
         faceUrl:
           richMeta?.imageUrl ??

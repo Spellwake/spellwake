@@ -12,6 +12,7 @@ import {
 } from "../collection/connected-inventory";
 import {
   competitionPlaces,
+  pickCurrentSeason,
   seasonOf,
   STARTING_RATING,
   tierByName,
@@ -106,10 +107,7 @@ export function useConnectedLeague(
       return page(seasonItem).parse(result.data).items;
     },
   });
-  const season =
-    seasons.data?.find((item) => item.state === "active") ??
-    seasons.data?.[0] ??
-    null;
+  const season = pickCurrentSeason(seasons.data ?? []);
 
   const ranks = useQuery({
     queryKey: ["league-ranks", owner?.accountId, season?.id],

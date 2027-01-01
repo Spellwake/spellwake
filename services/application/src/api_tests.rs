@@ -42,6 +42,63 @@ mod object_shapes;
 mod ui_surface;
 
 #[tokio::test]
+async fn card_pools_preserves_caller_and_redacts_database_cancellation() {
+    let (token, _) = identity();
+    let path = "/rest/v1/rpc/card_pools";
+    let mut canceled = caller_step(
+        path,
+        &token,
+        json!({"code":"57014","message":"private database detail"}),
+    );
+    canceled.status = 500;
+    let backend = Mock::new(vec![
+        canceled,
+        caller_step(
+            path,
+            &token,
+            json!({"status":"success","data":{"count":42}}),
+        ),
+    ]);
+    let app = router(config(&backend.base));
+    let params = json!({"action":"preview","rules":{"sets":["ABC"]}});
+    for (status, expected) in [
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            json!({
+                "status":"error","code":"unavailable",
+                "message":"Application service is temporarily unavailable"
+            }),
+        ),
+        (
+            StatusCode::OK,
+            json!({"status":"success","data":{"count":42}}),
+        ),
+    ] {
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/v1/card-pools")
+                    .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(params.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), status);
+        assert_eq!(body(response).await, expected);
+    }
+    for (_, _, bytes) in backend.finish() {
+        assert_eq!(
+            serde_json::from_slice::<Value>(&bytes).unwrap(),
+            json!({"p_params":params})
+        );
+    }
+}
+
+#[tokio::test]
 async fn private_objects_registration_ack_requires_a_record_without_duplicate_keys() {
     let (token, session) = identity();
     let account = Uuid::new_v4();

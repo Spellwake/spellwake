@@ -199,9 +199,9 @@ describe("@spellwake/game-scene core contracts and geometry", () => {
     );
   });
 
-  test("VFX manager supports impact-scaled stack, counterspell, turn-start, and Spike Fast Mode", () => {
+  test("VFX manager supports impact-scaled stack, counterspell, and turn-start effects", () => {
     const vfx = new SceneVfxManager();
-    vfx.configure({ enabled: true, reducedMotion: false, fastMode: true });
+    vfx.configure({ enabled: true, reducedMotion: false });
     expect(vfx.trigger({ kind: "stack-resolve", at: { x: 0, z: 0 } })).toBe(true);
     expect(vfx.trigger({ kind: "counterspell", at: { x: 1, z: -1 } })).toBe(true);
     expect(vfx.trigger({ kind: "turn-start", at: { x: 0, z: 5 } })).toBe(true);

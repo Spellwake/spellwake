@@ -43,6 +43,16 @@ export function hasAnchorListeners(): boolean {
 }
 
 /**
+ * Subscribe to 3D scene anchor projection updates. Returns an unsubscribe cleanup.
+ */
+export function subscribeAnchorsChanged(listener: () => void): () => void {
+  anchorListeners.add(listener);
+  return () => {
+    anchorListeners.delete(listener);
+  };
+}
+
+/**
  * Notify all active `useAnchors` hooks immediately after the 3D scene projects
  * updated card or seat-plate DOM rectangles so lines and damage pills lock onto
  * every moving 3D card on the exact same frame with zero lag or drift.
@@ -76,8 +86,14 @@ export function useAnchors(
     let frame = 0;
     let settled = 0;
     let frames = 0;
-    let until = 0;
     let latest = NONE;
+    let activeTransitions = 0;
+    const observedNodes = new Set<Element>();
+    const ro =
+      typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => measureOnce()) : null;
+    ro?.observe(element);
+    observedNodes.add(element);
+
     const measureOnce = () => {
       const origin = element.getBoundingClientRect();
       const rects = new Map<string, AnchorRect>();
@@ -91,6 +107,10 @@ export function useAnchors(
               ? `[data-physical-stack] [data-item="${CSS.escape(name.slice(6))}"]`
               : `[data-anchor="${CSS.escape(name)}"]`,
         );
+        if (node && ro && !observedNodes.has(node)) {
+          ro.observe(node);
+          observedNodes.add(node);
+        }
         const rect = node?.getBoundingClientRect();
         if (!rect || rect.width === 0) continue;
         let { top, bottom } = rect;
@@ -118,36 +138,60 @@ export function useAnchors(
       latest = next;
       setAnchors((current) => (same(current, next) ? current : next));
     };
-    const measure = () => {
+    // Event-driven anchor sync: `notifyAnchorsChanged()` pushes updates on every
+    // 3D scene projection, `ResizeObserver` tracks the overlay & resolved anchor
+    // nodes, and transition/animation listeners follow independent CSS motion
+    // only while transitions are actually running.
+    const settleBurst = () => {
       measureOnce();
-      // Keep following while cards or CSS panels travel to a new view.
       frames += 1;
-      if ((performance.now() < until || settled < 8) && frames < 900)
-        frame = requestAnimationFrame(measure);
+      if ((activeTransitions > 0 && frames < 120) || (settled < 2 && frames < 4)) {
+        frame = requestAnimationFrame(settleBurst);
+      }
     };
     const restart = () => {
       cancelAnimationFrame(frame);
       settled = 0;
       frames = 0;
-      until = performance.now() + 900;
-      measure();
+      settleBurst();
     };
     const onSceneProject = () => {
       if (!wanted) return;
       measureOnce();
     };
+    const onMotionStart = () => {
+      activeTransitions += 1;
+      restart();
+    };
+    const onMotionEnd = () => {
+      activeTransitions = Math.max(0, activeTransitions - 1);
+      measureOnce();
+    };
     restart();
     anchorListeners.add(onSceneProject);
     window.addEventListener("resize", restart);
-    // A narrow player bar scrolls independently of the camera.
     document.addEventListener("scroll", measureOnce, { capture: true, passive: true });
     document.addEventListener("visibilitychange", restart);
+    document.addEventListener("transitionrun", onMotionStart, true);
+    document.addEventListener("transitionend", onMotionEnd, true);
+    document.addEventListener("transitioncancel", onMotionEnd, true);
+    document.addEventListener("animationstart", onMotionStart, true);
+    document.addEventListener("animationend", onMotionEnd, true);
+    document.addEventListener("animationcancel", onMotionEnd, true);
     return () => {
       cancelAnimationFrame(frame);
+      ro?.disconnect();
+      observedNodes.clear();
       anchorListeners.delete(onSceneProject);
       window.removeEventListener("resize", restart);
       document.removeEventListener("scroll", measureOnce, true);
       document.removeEventListener("visibilitychange", restart);
+      document.removeEventListener("transitionrun", onMotionStart, true);
+      document.removeEventListener("transitionend", onMotionEnd, true);
+      document.removeEventListener("transitioncancel", onMotionEnd, true);
+      document.removeEventListener("animationstart", onMotionStart, true);
+      document.removeEventListener("animationend", onMotionEnd, true);
+      document.removeEventListener("animationcancel", onMotionEnd, true);
     };
   }, [root, wanted, follow]);
   return anchors;

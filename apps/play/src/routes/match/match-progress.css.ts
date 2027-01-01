@@ -1,36 +1,22 @@
 import { globalStyle, style } from "@vanilla-extract/css";
-import { controlTokens as t } from "@spellwake/ui/tokens";
-import * as stage from "./decision-stage.css";
 
-export const next = stage.next;
-export const other = style({
-  selectors: {
-    "&&": {
-      width: "min(42vw, max(144PX,28dvh))",
-      borderRadius: t.radius.pill,
-      borderColor: t.glass.border,
-      color: t.ink.ivory,
-      background: t.glass.control,
-    },
-    "&&:enabled:hover": { background: t.glass.elevated },
-  },
+const narrow = "(max-width: 600px)";
+const short = "(min-width: 601px) and (max-height: 470px)";
+
+/** One row of equal actions, the way forward last. */
+export const actions = style({
+  display: "flex",
+  flexWrap: "wrap",
+  gap: "10px",
+  pointerEvents: "auto",
+  "@media": { [short]: { flexDirection: "column", flexWrap: "nowrap" } },
 });
-
-export const actions = style([
-  stage.actions,
-  {
-    height: "auto",
-    maxWidth: "96vw",
-    flexWrap: "wrap",
-    rowGap: "1.25dvh",
-    pointerEvents: "auto",
-    "@media": { "(max-width: 660px)": { columnGap: "2vw" } },
-  },
-]);
-
 globalStyle(`${actions} > button`, {
-  height: "max(44PX, 7dvh)",
-  paddingInline: t.space.md,
-  fontSize: `clamp(${t.type.lg},2.7dvh,${t.type.hero})`,
-  "@media": { "(max-width: 660px)": { fontSize: t.type.lg } },
+  flex: "1 1 0",
+  minWidth: "max-content",
+  "@media": { [short]: { flex: "none", width: "100%" } },
+});
+// Three actions don't fit across a phone, so the last takes a row of its own.
+globalStyle(`${actions} > button:nth-child(3)`, {
+  "@media": { [narrow]: { flexBasis: "100%" } },
 });

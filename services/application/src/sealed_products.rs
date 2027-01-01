@@ -49,7 +49,7 @@ pub enum SealedProductLine {
     SealedCase,
 }
 
-/// All 16 canonical reusable 3D procedural product-line forms (`packages/sealed-products/`).
+/// All 23 canonical reusable 3D procedural product-line forms (`packages/sealed-products/`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SealedProductModelKind {
@@ -69,6 +69,13 @@ pub enum SealedProductModelKind {
     VintageDeckBox,
     MultiplayerBoardBox,
     MasterCarton,
+    ModernDeckBox,
+    DraftMultipack,
+    CollectorTin,
+    ToolkitBox,
+    MultiDeckDisplay,
+    SecretLairBundleBox,
+    ModernTournamentPack,
 }
 
 /// Explicit legality scope so memorabilia & Un-sets stay clear of competitive formats.
@@ -94,7 +101,8 @@ impl SealedProductLine {
             | Self::MicroBooster
             | Self::PromoPack => SealedProductModelKind::BoosterPack,
             Self::ThemeBooster => SealedProductModelKind::ThemeBooster,
-            Self::TournamentPack | Self::PreconDeck => SealedProductModelKind::VintageDeckBox,
+            Self::TournamentPack => SealedProductModelKind::VintageDeckBox,
+            Self::PreconDeck => SealedProductModelKind::ModernDeckBox,
             Self::PrereleasePack => SealedProductModelKind::PrereleasePack,
             Self::BoosterBox => SealedProductModelKind::BoosterBox,
             Self::Bundle | Self::GiftBundle => SealedProductModelKind::BundleBox,

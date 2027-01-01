@@ -195,8 +195,8 @@ function buildWearMeshes(
       tierSpec.cornerBend,
       tierSpec.lipWave,
       false,
-      images.wear ? 92 : 40,
-      images.wear ? 130 : 54,
+      images.wear ? 56 : 36,
+      images.wear ? 80 : 48,
     );
     disposers.push(wornGeos.dispose);
 
@@ -575,9 +575,10 @@ export function mountCosmeticEffect3D(
         Math.abs(targetCamZ - camZ) > 0.002
       );
     },
-    render: (_renderer, now) => {
+    render: (_renderer, now, dtSec) => {
       if (disposed) return;
       needsRender = false;
+      const dt = Math.min(dtSec, 0.05);
       const elapsed = (now - startTime) * 0.001;
       if (!dragging && !reducedMotion) {
         if (isPlaymat) {
@@ -586,20 +587,22 @@ export function mountCosmeticEffect3D(
             targetRotX = baseRotX + Math.sin(elapsed * 0.4) * 0.05;
           }
         } else {
-          targetRotY += 0.0045;
+          targetRotY += dt * 0.27;
           if (!userDragged) {
             targetRotX = baseRotX + Math.sin(elapsed * 0.65) * 0.045;
           }
         }
       }
-      rotX += (targetRotX - rotX) * 0.12;
-      rotY += (targetRotY - rotY) * 0.12;
-      camZ += (targetCamZ - camZ) * 0.14;
+      const rotLerp = 1 - Math.exp(-9 * dt);
+      const zoomLerp = 1 - Math.exp(-10 * dt);
+      rotX += (targetRotX - rotX) * rotLerp;
+      rotY += (targetRotY - rotY) * rotLerp;
+      camZ += (targetCamZ - camZ) * zoomLerp;
       const zoomRatio = camZ / baseCamZ;
       camera.position.set(0, lookY + (baseCamY - lookY) * zoomRatio, camZ);
       camera.lookAt(0, lookY, 0);
       pivot.rotation.set(rotX, rotY, 0);
-      const dpr = sharedWebGLStudio.previewDpr(dragging);
+      const dpr = sharedWebGLStudio.previewDpr(true);
       sharedWebGLStudio.renderAndBlit(
         scene,
         camera,

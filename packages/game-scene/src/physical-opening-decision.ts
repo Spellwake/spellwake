@@ -253,6 +253,13 @@ export type LivePhysicalDecisionDrag = {
   readonly previewIndex?: number | null | undefined;
 };
 
+export type LivePhysicalDecisionTrayBounds = {
+  readonly left: number;
+  readonly top: number;
+  readonly width: number;
+  readonly height: number;
+};
+
 export type LivePhysicalDecisionTrayState = {
   readonly decisionId: string;
   readonly peeking: boolean;
@@ -260,8 +267,36 @@ export type LivePhysicalDecisionTrayState = {
   readonly originPileKey?: string | undefined;
   readonly zones: readonly LivePhysicalDecisionZone[];
   readonly hoveredKey: string | null;
+  readonly focusedKey?: string | null | undefined;
+  readonly selectedZoneId?: string | null | undefined;
   readonly draggedCard?: LivePhysicalDecisionDrag | null | undefined;
+  /** Measured `.comparison` bounding box in stage CSS pixels, preventing header/footer overlaps. */
+  readonly bounds?: LivePhysicalDecisionTrayBounds | null | undefined;
 };
+
+/** Compare committed slots only. Drag previews, scrolling and search filters are silent. */
+export function decisionTrayMotion(
+  previous: LivePhysicalDecisionTrayState | null,
+  next: LivePhysicalDecisionTrayState,
+): "pile-expand" | "reorder" | null {
+  if (next.peeking || !next.zones.some(z => z.cards.length)) return null;
+  if (!previous || previous.decisionId !== next.decisionId) return "pile-expand";
+  if (previous.zones === next.zones || previous.peeking || next.draggedCard) return null;
+  const slots = new Map<string, { zone: string; index: number }>();
+  for (const zone of previous.zones) {
+    zone.cards.forEach((card, index) => slots.set(card.key, { zone: zone.id, index }));
+  }
+  let moved = false;
+  for (const zone of next.zones) {
+    for (const [index, card] of zone.cards.entries()) {
+      const slot = slots.get(card.key);
+      if (!slot) return null;
+      slots.delete(card.key);
+      if (slot.zone !== zone.id || slot.index !== index) moved = true;
+    }
+  }
+  return moved && slots.size === 0 ? "reorder" : null;
+}
 
 export type PhysicalDecisionSlotPose = {
   readonly key: string;
@@ -313,37 +348,117 @@ export function computeDecisionTrayLayout(options: {
   hoveredKey?: string | null | undefined;
   draggedCard?: LivePhysicalDecisionDrag | null | undefined;
   inspectedKey?: string | null | undefined;
+  bounds?: LivePhysicalDecisionTrayBounds | null | undefined;
 }): PhysicalDecisionTrayLayout {
   const vw = Math.max(320, options.viewportWidth);
   const vh = Math.max(240, options.viewportHeight);
   const zoneCount = Math.max(1, options.zones.length);
-  const sideBySide = zoneCount === 2 && vw >= 760;
+  const isSubjectOnly =
+    options.zones.length === 1 && options.zones[0]?.id === "subject";
+  const gridCols =
+    zoneCount === 1
+      ? 1
+      : zoneCount === 2
+        ? vw >= 760
+          ? 2
+          : 1
+        : zoneCount === 3
+          ? vw >= 900
+            ? 3
+            : 1
+          : vw >= 1100
+            ? Math.min(4, Math.ceil(Math.sqrt(zoneCount)))
+            : vw >= 700
+              ? 2
+              : 1;
+  const gridRows = Math.ceil(zoneCount / gridCols);
+  const sideBySide = gridCols > 1 && gridRows === 1;
 
-  const topMargin = Math.max(82, vh * 0.14);
-  const bottomMargin = Math.max(96, vh * 0.16);
-  const availH = Math.max(160, vh - topMargin - bottomMargin);
-  const availW = Math.max(280, vw * 0.92);
-  const zoneGap = sideBySide ? 24 : 16;
+  const bounds = options.bounds;
+  const hasSubjectBounds = Boolean(
+    isSubjectOnly && bounds && bounds.width >= 60 && bounds.height >= 80,
+  );
+  const hasBounds =
+    hasSubjectBounds ||
+    Boolean(bounds && bounds.width >= 200 && bounds.height >= 120);
+  const topMargin = hasSubjectBounds
+    ? Math.max(0, bounds!.top)
+    : hasBounds
+      ? Math.max(76, bounds!.top)
+      : Math.max(132, vh * 0.21);
+  const bottomMargin = hasSubjectBounds
+    ? Math.max(0, vh - (bounds!.top + bounds!.height))
+    : hasBounds
+      ? Math.max(72, vh - (bounds!.top + bounds!.height))
+      : Math.max(108, vh * 0.17);
+  const availH = hasSubjectBounds
+    ? Math.max(80, bounds!.height)
+    : Math.max(140, vh - topMargin - bottomMargin);
+  const availW = hasSubjectBounds
+    ? Math.max(60, bounds!.width)
+    : hasBounds
+      ? Math.max(280, Math.min(vw * 0.94, bounds!.width))
+      : Math.max(280, vw * 0.92);
+  const availLeft = hasSubjectBounds
+    ? bounds!.left
+    : hasBounds
+      ? Math.max(vw * 0.03, bounds!.left + (bounds!.width - availW) * 0.5)
+      : (vw - availW) * 0.5;
+  const zoneGapX = gridCols >= 3 ? 16 : gridCols === 2 ? 22 : 14;
+  const zoneGapY = gridRows >= 3 ? 10 : 14;
 
-  const zoneW = sideBySide
-    ? (availW - zoneGap * (zoneCount - 1)) / zoneCount
-    : availW;
-  const zoneH = sideBySide
-    ? availH
-    : (availH - zoneGap * (zoneCount - 1)) / zoneCount;
+  const zoneW = (availW - zoneGapX * (gridCols - 1)) / gridCols;
+  const maxZoneH = (availH - zoneGapY * (gridRows - 1)) / gridRows;
 
   const maxCardsInAnyZone = Math.max(
     1,
     ...options.zones.map((z) => z.cards.length),
   );
-  const maxCardWFromHeight = Math.max(76, (zoneH - 46) / CARD_ASPECT);
-  const maxCardWFromWidth = Math.max(
-    76,
-    (zoneW - 24) / Math.min(maxCardsInAnyZone, sideBySide ? 4 : 6),
+  const headerReserve = hasSubjectBounds ? 0 : maxZoneH >= 240 ? 48 : maxZoneH >= 150 ? 34 : 24;
+  const footerReserve = hasSubjectBounds ? 0 : maxZoneH >= 240 ? 28 : maxZoneH >= 150 ? 16 : 8;
+  const targetCols = Math.min(
+    maxCardsInAnyZone,
+    gridCols >= 3 ? 3 : gridCols === 2 ? 4 : 6,
   );
-  const cardWidthPx = Math.min(184, maxCardWFromHeight, maxCardWFromWidth);
-  const cardHeightPx = cardWidthPx * CARD_ASPECT;
+  const estGap = 14;
+  const maxCardWFromHeight = Math.max(
+    hasSubjectBounds ? 56 : 52,
+    (maxZoneH - headerReserve - footerReserve) / CARD_ASPECT,
+  );
+  const maxCardWFromWidth = hasSubjectBounds
+    ? Math.max(56, availW)
+    : Math.max(
+        52,
+        (zoneW - 28 - Math.max(0, targetCols - 1) * estGap) / targetCols,
+      );
+  let cardWidthPx = hasSubjectBounds
+    ? Math.min(260, maxCardWFromHeight, maxCardWFromWidth)
+    : Math.min(184, maxCardWFromHeight, maxCardWFromWidth);
   const cardGap = Math.max(8, Math.min(16, cardWidthPx * 0.09));
+  const innerZoneW = Math.max(52, zoneW - (hasSubjectBounds ? 0 : 24));
+  if (
+    !hasSubjectBounds &&
+    targetCols > 1 &&
+    targetCols * cardWidthPx + (targetCols - 1) * cardGap > innerZoneW
+  ) {
+    cardWidthPx = Math.max(
+      52,
+      (innerZoneW - (targetCols - 1) * cardGap) / targetCols,
+    );
+  }
+  const cardHeightPx = cardWidthPx * CARD_ASPECT;
+  // Hug the single card row snugly instead of stretching empty glass panels
+  // across the full viewport height on single-row and side-by-side layouts.
+  const tightZoneH = hasSubjectBounds
+    ? Math.round(availH)
+    : Math.round(cardHeightPx + headerReserve + footerReserve + (gridRows > 1 ? 20 : 40));
+  const zoneH = hasSubjectBounds
+    ? availH
+    : Math.min(maxZoneH, Math.max(Math.min(maxZoneH, 176), tightZoneH));
+  const totalStackH = zoneH * gridRows + zoneGapY * (gridRows - 1);
+  const stackTop = hasSubjectBounds
+    ? topMargin
+    : topMargin + Math.max(0, (availH - totalStackH) * (sideBySide ? 0.34 : 0.28));
 
   const zones: PhysicalDecisionZoneRect[] = [];
   const zonesById = new Map<string, PhysicalDecisionZoneRect>();
@@ -352,27 +467,34 @@ export function computeDecisionTrayLayout(options: {
 
   let orderCounter = 1;
 
-  const isSubjectOnly =
-    options.zones.length === 1 && options.zones[0]?.id === "subject" && vw >= 760;
+  const isSubjectFallback = isSubjectOnly && !hasSubjectBounds && vw >= 760;
 
   for (let zi = 0; zi < options.zones.length; zi += 1) {
     const zone = options.zones[zi]!;
-    const left = isSubjectOnly
+    const col = zi % gridCols;
+    const row = Math.floor(zi / gridCols);
+    const left = isSubjectFallback
       ? vw * 0.08
-      : sideBySide
-        ? (vw - availW) * 0.5 + zi * (zoneW + zoneGap)
-        : (vw - zoneW) * 0.5;
-    const effectiveZoneW = isSubjectOnly ? Math.min(340, vw * 0.34) : zoneW;
-    const top = sideBySide
-      ? topMargin
-      : topMargin + zi * (zoneH + zoneGap);
+      : availLeft + col * (zoneW + zoneGapX);
+    const effectiveZoneW = isSubjectFallback ? Math.min(340, vw * 0.34) : zoneW;
+    const top = stackTop + row * (zoneH + zoneGapY);
 
-    const innerW = Math.max(cardWidthPx, effectiveZoneW - 24);
-    const visibleCapacity = Math.max(
+    const baseInnerW = Math.max(cardWidthPx, effectiveZoneW - 24);
+    const baseCapacity = Math.max(
       1,
-      Math.floor((innerW + cardGap) / (cardWidthPx + cardGap)),
+      Math.floor((baseInnerW + cardGap + 0.5) / (cardWidthPx + cardGap)),
     );
     const count = zone.cards.length;
+    // Reserve clean left/right gutters for scroll chevrons when the zone overflows
+    // so buttons sit beside the cards rather than covering card art.
+    const needsScroll = count > baseCapacity;
+    const scrollInnerW = needsScroll
+      ? Math.max(cardWidthPx, effectiveZoneW - 104)
+      : baseInnerW;
+    const visibleCapacity = Math.max(
+      1,
+      Math.floor((scrollInnerW + cardGap + 0.5) / (cardWidthPx + cardGap)),
+    );
     const maxScroll = Math.max(0, count - visibleCapacity);
     const scroll = Math.max(0, Math.min(maxScroll, zone.scrollOffset ?? 0));
 
@@ -392,7 +514,8 @@ export function computeDecisionTrayLayout(options: {
     const rowSpan =
       visibleCount * cardWidthPx + Math.max(0, visibleCount - 1) * cardGap;
     const rowStartX = left + (effectiveZoneW - rowSpan) * 0.5 + cardWidthPx * 0.5;
-    const rowCenterY = top + 34 + (zoneH - 34) * 0.5;
+    const rowCenterY =
+      top + headerReserve + Math.max(0, zoneH - headerReserve - footerReserve) * 0.5;
 
     // Preview visual reordering when dragging within the same zone.
     const drag = options.draggedCard;

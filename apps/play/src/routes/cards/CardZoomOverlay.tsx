@@ -27,7 +27,7 @@ import {
   resolveCardFlipPreview,
 } from "./card-preview-policy";
 export { hidePromotedSourceElement };
-import { cardTilt } from "./card-tilt";
+import { cardTilt, resolveMenuCardCursor } from "./card-tilt";
 import * as s from "./card-zoom-overlay.css";
 
 /** The CSS angle 270° is a counterclockwise quarter turn. Reverse the arrow on reset. */
@@ -877,6 +877,10 @@ export function ZoomCardFace({
     <div
       className={`${s.cardFrame} ${grip}`}
       data-zoom-card=""
+      data-card-cursor={resolveMenuCardCursor({
+        targetKind: "card",
+        interactive: true,
+      })}
       style={{ touchAction: !activeUrl && fallback ? "pan-y" : "none" }}
       data-rotation={effectiveRotation || undefined}
     >

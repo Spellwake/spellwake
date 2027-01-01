@@ -8,6 +8,7 @@ import {
   SelectMenu,
   isLongOptionList,
   SettingSwitch,
+  SplitStageBackdrop,
   TabBar,
 } from "@spellwake/ui";
 import { CubeBox } from "@spellwake/deck-box";
@@ -59,7 +60,7 @@ function RuleQuantityControl({
   return (
     <QuantityControl
       label={label}
-      treatment="joined"
+      size="sm"
       value={value}
       canDecrease={value > min || removeOnDecrease}
       canIncrease={value < max}
@@ -98,10 +99,8 @@ export interface CubeDraftRulesDialogProps {
 }
 
 /**
- * Cube Draft Rules modal built on the same stately Split Stage modal shell as
- * Appearance (`CosmeticsDialog`) and Account Settings (`AccountSettingsDialog`):
- * live 3D CubeBox showcase on the left, 34px serif title + spring pill tabs on
- * the right (`Rules` and `Pack slots` for `tagged_slots` collation).
+ * How a cube is drafted, on the same split stage as Play and the table dialogs:
+ * the live cube case over its artwork on the left, its rules on the right.
  */
 export function CubeDraftRulesDialog({
   open,
@@ -206,6 +205,7 @@ export function CubeDraftRulesDialog({
     >
       <div className={s.modalBody}>
         <div className={s.showcaseChamber}>
+          <SplitStageBackdrop artUrl={showcaseFaceArt} />
           <span className={s.showcaseGlow} aria-hidden="true" />
           <div className={s.cubeStage}>
             <CubeBox
@@ -218,257 +218,264 @@ export function CubeDraftRulesDialog({
             />
           </div>
           <div className={s.showcaseCaption}>
-            <h3 className={s.showcaseTitle}>
-              {rules.isCommanderCube ? "Commander Draft" : "Standard Draft"}
+            <h3 className={s.showcaseTitle} title={cubeName}>
+              {cubeName || "Untitled Cube"}
             </h3>
             <p className={s.showcaseSubtitle}>
-              {rules.draftMethod === "booster_draft" ? "Booster Draft" : "Sealed"}
-              {" · "}
-              {rules.packCount} × {rules.packSize} cards
-              {" · "}
-              {rules.minDeckSize}-card deck
+              {rules.isCommanderCube ? "Commander" : "Standard"}
+              {rules.draftMethod === "booster_draft"
+                ? " booster draft"
+                : " sealed"}
             </p>
-            <span className={s.showcasePill}>
+            <p
+              className={s.showcaseSubtitle}
+              data-short={supportedSeats < 2 ? "true" : undefined}
+            >
               {supportedSeats >= 2
-                ? `Up to ${Math.min(8, supportedSeats)} seats (${poolPerPlayer} / player)`
+                ? `Up to ${Math.min(8, supportedSeats)} seats · ${poolPerPlayer} cards each`
                 : `Needs ${poolPerPlayer * 2} cards for 2 seats`}
-            </span>
+            </p>
           </div>
         </div>
 
         <div className={s.controlsPane}>
           <div className={s.headerRow}>
             <h2 className={s.title}>Draft rules</h2>
+            <TabBar
+              label="Draft rule sections"
+              className={draftTabs}
+              layout="inline"
+              layoutId={`cube-rules-tab-${tabPlateId}`}
+              value={tab}
+              onValueChange={setTab}
+              tabs={[
+                { value: "rules", label: "Rules" },
+                {
+                  value: "slots",
+                  label: "Pack slots",
+                  dot:
+                    rules.collationMode === "tagged_slots" && slotDelta !== 0
+                      ? "danger"
+                      : undefined,
+                  dotLabel:
+                    rules.collationMode === "tagged_slots" && slotDelta !== 0
+                      ? "Pack slot issue"
+                      : undefined,
+                },
+              ]}
+            />
           </div>
-
-          <TabBar
-            label="Draft rule sections"
-            className={draftTabs}
-            layout="inline"
-            layoutId={`cube-rules-tab-${tabPlateId}`}
-            value={tab}
-            onValueChange={setTab}
-            tabs={[
-              { value: "rules", label: "Rules" },
-              {
-                value: "slots",
-                label: "Pack slots",
-                dot:
-                  rules.collationMode === "tagged_slots" && slotDelta !== 0
-                    ? "danger"
-                    : undefined,
-                dotLabel:
-                  rules.collationMode === "tagged_slots" && slotDelta !== 0
-                    ? "Pack slot issue"
-                    : undefined,
-              },
-            ]}
-          />
 
           <div className={s.scrollBody} role="tabpanel">
             {tab === "rules" ? (
               <>
-                <div className={s.settingRow}>
-                  <div className={s.rowMeta}>
-                    <span className={s.rowLabel}>Cube format</span>
-                    <span className={s.rowHint}>
-                      Sets default pack size, picks, deck minimum, and life
-                    </span>
+                <div className={s.ledger}>
+                  <div className={s.choiceRow}>
+                    <div className={s.rowMeta}>
+                      <span className={s.rowLabel}>Cube format</span>
+                      <span className={s.rowHint}>
+                        Sets default pack size, picks, deck minimum, and life
+                      </span>
+                    </div>
+                    <RadioGroup
+                      treatment="segmented"
+                      segmentSize="compact"
+                      label="Cube format"
+                      value={rules.isCommanderCube ? "commander" : "standard"}
+                      options={[
+                        { value: "standard", label: "Standard" },
+                        { value: "commander", label: "Commander" },
+                      ]}
+                      onValueChange={(format) => {
+                        const isCmd = format === "commander";
+                        const nextPackSize = isCmd ? 20 : 15;
+                        const nextPicks = isCmd ? 2 : 1;
+                        onChange({
+                          ...rules,
+                          isCommanderCube: isCmd,
+                          packSize: nextPackSize,
+                          picksPerPass: nextPicks,
+                          burnsPerPass: Math.min(
+                            rules.burnsPerPass,
+                            nextPackSize - nextPicks,
+                          ),
+                          minDeckSize: isCmd ? 60 : 40,
+                          startingLife: isCmd ? 40 : 20,
+                        });
+                      }}
+                    />
                   </div>
-                  <RadioGroup
-                    treatment="segmented"
-                    segmentSize="compact"
-                    label="Cube format"
-                    value={rules.isCommanderCube ? "commander" : "standard"}
-                    options={[
-                      { value: "standard", label: "Standard" },
-                      { value: "commander", label: "Commander" },
-                    ]}
-                    onValueChange={(format) => {
-                      const isCmd = format === "commander";
-                      const nextPackSize = isCmd ? 20 : 15;
-                      const nextPicks = isCmd ? 2 : 1;
-                      onChange({
-                        ...rules,
-                        isCommanderCube: isCmd,
-                        packSize: nextPackSize,
-                        picksPerPass: nextPicks,
-                        burnsPerPass: Math.min(
-                          rules.burnsPerPass,
-                          nextPackSize - nextPicks,
-                        ),
-                        minDeckSize: isCmd ? 60 : 40,
-                        startingLife: isCmd ? 40 : 20,
-                      });
-                    }}
-                  />
-                </div>
-
-                <div className={s.settingRow}>
-                  <div className={s.rowMeta}>
-                    <span className={s.rowLabel}>Draft method</span>
+                  <div className={s.choiceRow}>
+                    <div className={s.rowMeta}>
+                      <span className={s.rowLabel}>Draft method</span>
+                    </div>
+                    <RadioGroup
+                      treatment="segmented"
+                      segmentSize="compact"
+                      label="Draft method"
+                      value={rules.draftMethod}
+                      options={[
+                        { value: "booster_draft", label: "Booster Draft" },
+                        { value: "sealed", label: "Sealed" },
+                      ]}
+                      onValueChange={(draftMethod) =>
+                        onChange({ ...rules, draftMethod })
+                      }
+                    />
                   </div>
-                  <RadioGroup
-                    treatment="segmented"
-                    segmentSize="compact"
-                    label="Draft method"
-                    value={rules.draftMethod}
-                    options={[
-                      { value: "booster_draft", label: "Booster Draft" },
-                      { value: "sealed", label: "Sealed" },
-                    ]}
-                    onValueChange={(draftMethod) =>
-                      onChange({ ...rules, draftMethod })
-                    }
-                  />
                 </div>
-
-                <div className={s.settingRow}>
-                  <span className={s.rowLabel}>Packs per player</span>
-                  <RuleQuantityControl
-                    label="Packs per player"
-                    value={rules.packCount}
-                    min={1}
-                    max={12}
-                    onCommit={(packCount) => onChange({ ...rules, packCount })}
-                  />
-                </div>
-
-                <div className={s.settingRow}>
-                  <span className={s.rowLabel}>Cards per pack</span>
-                  <RuleQuantityControl
-                    label="Cards per pack"
-                    value={rules.packSize}
-                    min={5}
-                    max={30}
-                    onCommit={setPackSize}
-                  />
-                </div>
-
-                {rules.draftMethod === "booster_draft" && (
-                  <>
+                <section className={s.section}>
+                  <h3 className={s.sectionTitle}>Packs</h3>
+                  <div className={s.ledger}>
                     <div className={s.settingRow}>
-                      <span className={s.rowLabel}>Picks per pass</span>
+                      <span className={s.rowLabel}>Packs per player</span>
                       <RuleQuantityControl
-                        label="Picks per pass"
-                        value={rules.picksPerPass}
+                        label="Packs per player"
+                        value={rules.packCount}
                         min={1}
-                        max={maxPicksPerPass}
-                        onCommit={(picksPerPass) =>
-                          onChange({ ...rules, picksPerPass })
-                        }
+                        max={12}
+                        onCommit={(packCount) => onChange({ ...rules, packCount })}
                       />
                     </div>
-
                     <div className={s.settingRow}>
-                      <span className={s.rowLabel}>Burns per pass</span>
+                      <span className={s.rowLabel}>Cards per pack</span>
                       <RuleQuantityControl
-                        label="Burns per pass"
-                        value={rules.burnsPerPass}
-                        min={0}
-                        max={maxBurnsPerPass}
-                        onCommit={(burnsPerPass) =>
-                          onChange({ ...rules, burnsPerPass })
+                        label="Cards per pack"
+                        value={rules.packSize}
+                        min={5}
+                        max={30}
+                        onCommit={setPackSize}
+                      />
+                    </div>
+                    {rules.draftMethod === "booster_draft" && (
+                      <>
+                        <div className={s.settingRow}>
+                          <span className={s.rowLabel}>Picks per pass</span>
+                          <RuleQuantityControl
+                            label="Picks per pass"
+                            value={rules.picksPerPass}
+                            min={1}
+                            max={maxPicksPerPass}
+                            onCommit={(picksPerPass) =>
+                              onChange({ ...rules, picksPerPass })
+                            }
+                          />
+                        </div>
+                        <div className={s.settingRow}>
+                          <span className={s.rowLabel}>Burns per pass</span>
+                          <RuleQuantityControl
+                            label="Burns per pass"
+                            value={rules.burnsPerPass}
+                            min={0}
+                            max={maxBurnsPerPass}
+                            onCommit={(burnsPerPass) =>
+                              onChange({ ...rules, burnsPerPass })
+                            }
+                          />
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </section>
+                <section className={s.section}>
+                  <h3 className={s.sectionTitle}>Decks</h3>
+                  <div className={s.ledger}>
+                    <div className={s.settingRow}>
+                      <span className={s.rowLabel}>Minimum deck size</span>
+                      <RuleQuantityControl
+                        label="Minimum deck size"
+                        value={rules.minDeckSize}
+                        min={30}
+                        max={100}
+                        onCommit={(minDeckSize) =>
+                          onChange({ ...rules, minDeckSize })
                         }
                       />
                     </div>
-                  </>
-                )}
-
-                <div className={s.settingRow}>
-                  <span className={s.rowLabel}>Minimum deck size</span>
-                  <RuleQuantityControl
-                    label="Minimum deck size"
-                    value={rules.minDeckSize}
-                    min={30}
-                    max={100}
-                    onCommit={(minDeckSize) =>
-                      onChange({ ...rules, minDeckSize })
-                    }
-                  />
-                </div>
-
-                <div className={s.settingRow}>
-                  <span className={s.rowLabel}>Starting life</span>
-                  <RuleQuantityControl
-                    label="Starting life"
-                    value={rules.startingLife}
-                    min={10}
-                    max={60}
-                    onCommit={(startingLife) =>
-                      onChange({ ...rules, startingLife })
-                    }
-                  />
-                </div>
-
-                <div className={s.settingRow}>
-                  <div className={s.rowMeta}>
-                    <span className={s.rowLabel}>Unlimited basic lands</span>
-                    <span className={s.rowHint}>
-                      Allow free basic lands during deckbuilding
-                    </span>
+                    <div className={s.settingRow}>
+                      <span className={s.rowLabel}>Starting life</span>
+                      <RuleQuantityControl
+                        label="Starting life"
+                        value={rules.startingLife}
+                        min={10}
+                        max={60}
+                        onCommit={(startingLife) =>
+                          onChange({ ...rules, startingLife })
+                        }
+                      />
+                    </div>
+                    <div className={s.settingRow}>
+                      <div className={s.rowMeta}>
+                        <span className={s.rowLabel}>Unlimited basic lands</span>
+                        <span className={s.rowHint}>
+                          Allow free basic lands during deckbuilding
+                        </span>
+                      </div>
+                      <SettingSwitch
+                        label="Unlimited basic lands"
+                        checked={rules.unlimitedBasicLands}
+                        onCheckedChange={(unlimitedBasicLands) =>
+                          onChange({ ...rules, unlimitedBasicLands })
+                        }
+                      />
+                    </div>
                   </div>
-                  <SettingSwitch
-                    label="Unlimited basic lands"
-                    checked={rules.unlimitedBasicLands}
-                    onCheckedChange={(unlimitedBasicLands) =>
-                      onChange({ ...rules, unlimitedBasicLands })
-                    }
-                  />
-                </div>
+                </section>
               </>
             ) : (
               <>
-                <div className={s.settingRow}>
-                  <div className={s.rowMeta}>
-                    <span className={s.rowLabel}>Pack collation</span>
-                    <span className={s.rowHint}>
-                      Seed specific card tags into every booster pack
-                    </span>
+                <div className={s.ledger}>
+                  <div className={s.choiceRow}>
+                    <div className={s.rowMeta}>
+                      <span className={s.rowLabel}>Pack collation</span>
+                      <span className={s.rowHint}>
+                        Seed specific card tags into every booster pack
+                      </span>
+                    </div>
+                    <RadioGroup
+                      treatment="segmented"
+                      segmentSize="compact"
+                      label="Pack collation"
+                      value={rules.collationMode}
+                      options={[
+                        { value: "random", label: "Random" },
+                        { value: "tagged_slots", label: "Tagged slots" },
+                      ]}
+                      onValueChange={(mode) => {
+                        if (mode === "random") {
+                          onChange({
+                            ...rules,
+                            collationMode: "random",
+                            collationSlots: null,
+                          });
+                        } else {
+                          const firstTag = availableTags[0] ?? null;
+                          const seeded: CollationSlot[] =
+                            rules.collationSlots &&
+                            rules.collationSlots.length > 0
+                              ? [...rules.collationSlots]
+                              : firstTag
+                                ? [
+                                    { tag: firstTag, count: 1 },
+                                    {
+                                      tag: null,
+                                      count: Math.max(1, rules.packSize - 1),
+                                    },
+                                  ]
+                                : [{ tag: null, count: rules.packSize }];
+                          onChange({
+                            ...rules,
+                            collationMode: "tagged_slots",
+                            collationSlots: seeded,
+                          });
+                        }
+                      }}
+                    />
                   </div>
-                  <RadioGroup
-                    treatment="segmented"
-                    segmentSize="compact"
-                    label="Pack collation"
-                    value={rules.collationMode}
-                    options={[
-                      { value: "random", label: "Random" },
-                      { value: "tagged_slots", label: "Tagged slots" },
-                    ]}
-                    onValueChange={(mode) => {
-                      if (mode === "random") {
-                        onChange({
-                          ...rules,
-                          collationMode: "random",
-                          collationSlots: null,
-                        });
-                      } else {
-                        const firstTag = availableTags[0] ?? null;
-                        const seeded: CollationSlot[] =
-                          rules.collationSlots &&
-                          rules.collationSlots.length > 0
-                            ? [...rules.collationSlots]
-                            : firstTag
-                              ? [
-                                  { tag: firstTag, count: 1 },
-                                  {
-                                    tag: null,
-                                    count: Math.max(1, rules.packSize - 1),
-                                  },
-                                ]
-                              : [{ tag: null, count: rules.packSize }];
-                        onChange({
-                          ...rules,
-                          collationMode: "tagged_slots",
-                          collationSlots: seeded,
-                        });
-                      }
-                    }}
-                  />
                 </div>
 
                 {rules.collationMode === "tagged_slots" && (
-                  <div className={s.slotsSection}>
+                  <div className={s.section}>
                     <div
                       className={s.slotsStatusBar}
                       data-mismatch={slotDelta !== 0 ? "true" : undefined}
@@ -485,7 +492,7 @@ export function CubeDraftRulesDialog({
                       </span>
                     </div>
 
-                    <div className={s.slotList}>
+                    <div className={s.ledger}>
                       {slots.map((slot, index) => {
                         const currentKey = slot.tag ?? WILDCARD_TAG;
                         const rowOptions = tagOptions.filter(

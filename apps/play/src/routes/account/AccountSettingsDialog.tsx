@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ReactElement,
@@ -179,7 +180,8 @@ function DeletionRequestedPane({
       <div className={s.subViewFooter}>
         <ActionButton
           ref={closeRef}
-          treatment="compact-form"
+          className={s.footerAction}
+          treatment="form"
           data-autofocus=""
           onClick={onClose}
         >
@@ -233,6 +235,15 @@ function AvatarFrameCarousel({
   };
 
   const hasOverflow = canScrollLeft || canScrollRight;
+  // Open on the frame in use, which may sit past the end of the rail. The
+  // arrows narrow the rail when they appear, so this waits for them.
+  useLayoutEffect(() => {
+    const rail = railRef.current;
+    const chosen = rail?.querySelector<HTMLElement>('[aria-checked="true"]');
+    if (!rail || !chosen) return;
+    rail.scrollLeft =
+      chosen.offsetLeft - (rail.clientWidth - chosen.offsetWidth) / 2;
+  }, [hasOverflow]);
 
   return (
     <div className={s.carouselWrap}>
@@ -246,8 +257,8 @@ function AvatarFrameCarousel({
         >
           <ChevronLeft
             aria-hidden="true"
-            size={22}
-            strokeWidth={2}
+            size={24}
+            strokeWidth={1.8}
             className={s.carouselNavIconPrev}
           />
         </button>
@@ -256,6 +267,15 @@ function AvatarFrameCarousel({
       <div
         ref={railRef}
         className={s.frameCarousel}
+        data-more={
+          canScrollLeft && canScrollRight
+            ? "both"
+            : canScrollLeft
+              ? "start"
+              : canScrollRight
+                ? "end"
+                : undefined
+        }
         role="radiogroup"
         aria-labelledby="account-frame-label"
         onScroll={updateScroll}
@@ -293,7 +313,7 @@ function AvatarFrameCarousel({
                 <Portrait
                   portrait={displayPortrait}
                   sealId={option.sealId}
-                  diameter={144}
+                  diameter={128}
                   interactive3D="preview"
                 />
                 {isSelected && (
@@ -318,8 +338,8 @@ function AvatarFrameCarousel({
         >
           <ChevronRight
             aria-hidden="true"
-            size={22}
-            strokeWidth={2}
+            size={24}
+            strokeWidth={1.8}
             className={s.carouselNavIconNext}
           />
         </button>
@@ -449,6 +469,7 @@ function OverviewPane({
             </div>
             <ActionButton
               className={s.rowActionButton}
+              treatment="compact-form"
               disabled={patreonAction === null}
               pending={patreonCommand.isBusy || patreon.isLinking}
               onClick={runPatreon}
@@ -456,7 +477,6 @@ function OverviewPane({
               {isPatreonLinked ? "Manage" : "Connect"}
             </ActionButton>
           </div>
-
           <div className={s.staticRow}>
             <div className={s.rowLeft}>
               <span className={s.rowIcon} aria-hidden="true">
@@ -475,27 +495,6 @@ function OverviewPane({
               <ArrowUpRight aria-hidden="true" size={16} strokeWidth={1.9} />
             </button>
           </div>
-
-          <button type="button" className={s.interactiveRow} onClick={onOpenAudio}>
-            <span className={s.rowLeft}>
-              <span className={s.rowIcon} aria-hidden="true">
-                <Volume2 size={20} strokeWidth={1.7} />
-              </span>
-              <span className={s.rowTitle}>Audio</span>
-            </span>
-            <ChevronRight aria-hidden="true" size={18} strokeWidth={1.8} className={s.chevronIcon} />
-          </button>
-
-          <button type="button" className={s.interactiveRow} onClick={onOpenControls}>
-            <span className={s.rowLeft}>
-              <span className={s.rowIcon} aria-hidden="true">
-                <Settings size={20} strokeWidth={1.7} />
-              </span>
-              <span className={s.rowTitle}>Controls</span>
-            </span>
-            <ChevronRight aria-hidden="true" size={18} strokeWidth={1.8} className={s.chevronIcon} />
-          </button>
-
           <button
             type="button"
             className={s.interactiveRow}
@@ -514,7 +513,44 @@ function OverviewPane({
               className={s.chevronIcon}
             />
           </button>
+        </div>
 
+        <div className={s.rowList}>
+          <button type="button" className={s.interactiveRow} onClick={onOpenAudio}>
+            <span className={s.rowLeft}>
+              <span className={s.rowIcon} aria-hidden="true">
+                <Volume2 size={20} strokeWidth={1.7} />
+              </span>
+              <span className={s.rowTitle}>Audio</span>
+            </span>
+            <ChevronRight aria-hidden="true" size={18} strokeWidth={1.8} className={s.chevronIcon} />
+          </button>
+          <button type="button" className={s.interactiveRow} onClick={onOpenControls}>
+            <span className={s.rowLeft}>
+              <span className={s.rowIcon} aria-hidden="true">
+                <Settings size={20} strokeWidth={1.7} />
+              </span>
+              <span className={s.rowTitle}>Controls</span>
+            </span>
+            <ChevronRight aria-hidden="true" size={18} strokeWidth={1.8} className={s.chevronIcon} />
+          </button>
+        </div>
+
+        <div className={s.rowList}>
+          {onSignOut && (
+            <button
+              type="button"
+              className={s.interactiveRow}
+              onClick={onSignOut}
+            >
+              <span className={s.rowLeft}>
+                <span className={s.rowIcon} aria-hidden="true">
+                  <LogOut size={20} strokeWidth={1.7} />
+                </span>
+                <span className={s.rowTitle}>Sign out</span>
+              </span>
+            </button>
+          )}
           <button
             type="button"
             className={`${s.interactiveRow} ${s.dangerRow}`}
@@ -538,21 +574,6 @@ function OverviewPane({
               className={s.chevronIcon}
             />
           </button>
-
-          {onSignOut && (
-            <button
-              type="button"
-              className={s.interactiveRow}
-              onClick={onSignOut}
-            >
-              <span className={s.rowLeft}>
-                <span className={s.rowIcon} aria-hidden="true">
-                  <LogOut size={20} strokeWidth={1.7} />
-                </span>
-                <span className={s.rowTitle}>Sign out</span>
-              </span>
-            </button>
-          )}
         </div>
       </div>
     </>
@@ -560,7 +581,7 @@ function OverviewPane({
 }
 
 /**
- * Account modal: atmospheric split player card on the left, live 3D avatar
+ * Account modal: the player in their own chamber on the left, live 3D avatar
  * frame carousel (None, Rank, plus each unlocked Patreon tier) and in-place
  * right-pane sub-views for artwork, purchases, and danger zone. Never stacks
  * child popups.
@@ -748,12 +769,16 @@ export function AccountSettingsDialog({
   } else if (activeView === "audio") {
     rightContent = (
       <>
-        <header className={s.viewHeader}>
-          <button type="button" className={s.backButton} aria-label="Back to account"
-            onClick={() => setIsAudioOpen(false)}>
-            <ChevronLeft aria-hidden="true" size={18} strokeWidth={1.8} />
+        <header className={s.subViewHeader}>
+          <button
+            type="button"
+            className={s.backButton}
+            aria-label="Back to account"
+            onClick={() => setIsAudioOpen(false)}
+          >
+            <ChevronLeft aria-hidden="true" size={22} strokeWidth={1.8} />
           </button>
-          <h3 className={s.viewTitle}>Audio</h3>
+          <h3 className={s.subViewTitle}>Audio</h3>
         </header>
         <AudioPreferencesPane />
       </>
@@ -761,14 +786,20 @@ export function AccountSettingsDialog({
   } else if (activeView === "controls") {
     rightContent = (
       <>
-        <header className={s.viewHeader}>
-          <button type="button" className={s.backButton} aria-label="Back to account"
-            onClick={() => setIsControlsOpen(false)}>
-            <ChevronLeft aria-hidden="true" size={18} strokeWidth={1.8} />
+        <header className={s.subViewHeader}>
+          <button
+            type="button"
+            className={s.backButton}
+            aria-label="Back to account"
+            onClick={() => setIsControlsOpen(false)}
+          >
+            <ChevronLeft aria-hidden="true" size={22} strokeWidth={1.8} />
           </button>
-          <h3 className={s.viewTitle}>Controls</h3>
+          <h3 className={s.subViewTitle}>Controls</h3>
         </header>
-        <MatchControlsPanel active standalone />
+        <div className={s.controlsGroup}>
+          <MatchControlsPanel active standalone />
+        </div>
       </>
     );
   } else if (activeView === "purchases") {
@@ -826,7 +857,7 @@ export function AccountSettingsDialog({
       title="Account"
       chrome="bare"
       size="wide"
-      className={s.modalShell}
+      className={`${s.modalShell} ${s.splitShell}`}
       busy={isDialogBusy}
       onClose={onClose}
       {...(returnFocusRef ? { returnFocusRef } : {})}
@@ -834,6 +865,7 @@ export function AccountSettingsDialog({
       <div className={s.splitRoot} data-account-settings={activeView}>
         <aside className={s.heroPane} aria-label="Player card">
           <SplitStageBackdrop artUrl={displayPortrait?.artUrl ?? null} />
+          <span className={s.heroGlow} aria-hidden="true" />
 
           <div className={s.heroContent}>
             {ready ? (
@@ -847,12 +879,20 @@ export function AccountSettingsDialog({
                     label="Your profile frame"
                   />
                 </div>
-                <h2 className={s.heroUsername}>{ready.username}</h2>
+                <div className={s.heroIdentity}>
+                  <h2 className={s.heroUsername}>{ready.username}</h2>
+                  {ready.tradeRestricted && (
+                    <p className={s.heroDetail}>
+                      Trade restricted · New account
+                    </p>
+                  )}
+                </div>
                 {!isDeleting && (
                   <div className={s.heroActionSlot}>
                     {activeView !== "artwork" && (
                       <ActionButton
                         className={s.heroAction}
+                        treatment="form"
                         disabled={!canEditPicture}
                         onClick={openArtwork}
                       >
@@ -863,27 +903,20 @@ export function AccountSettingsDialog({
                 )}
               </>
             ) : source.status === "loading" ? (
-              <>
+              <div className={s.heroLoading}>
                 <LoadingShape shape="portrait" width="180px" height="180px" />
                 <LoadingShape width="150px" height="28px" />
-              </>
+              </div>
             ) : (
-              <Portrait
-                portrait={null}
-                sealId={DEFAULT_UNBADGED_SEAL_ID}
-                diameter={200}
-              />
+              <div className={s.heroLoading}>
+                <Portrait
+                  portrait={null}
+                  sealId={DEFAULT_UNBADGED_SEAL_ID}
+                  diameter={200}
+                />
+              </div>
             )}
           </div>
-          {ready?.tradeRestricted && (
-            <div className={s.restrictionFooter}>
-              <div className={s.restrictionBadge}>
-                <span>Trade Restricted</span>
-                <span className={s.restrictionDot} aria-hidden="true" />
-                <span>New account</span>
-              </div>
-            </div>
-          )}
         </aside>
 
         <section className={s.rightPane} aria-label="Account settings">

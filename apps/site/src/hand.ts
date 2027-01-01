@@ -1,10 +1,31 @@
+import {
+  CardInteractionController,
+  resolveCardCursor,
+} from "@spellwake/game-scene/physical-card/card-input";
 import type { CardDrag, ModelPose } from "./models";
 
 const fan = document.querySelector<HTMLElement>("#fan")!;
 const cards = Array.from(fan.querySelectorAll<HTMLButtonElement>(".card"));
+const controller = new CardInteractionController();
 let selected: HTMLButtonElement | null = null;
 let draw: ((pose: ModelPose, drag: CardDrag | null) => void) | undefined;
 let invalidate: () => void;
+
+function cardVisualId(card: HTMLButtonElement, index: number): string {
+  return card.dataset.face || `landing-card-${index}`;
+}
+
+function syncCardCursors() {
+  const activeDrag = controller.getActiveDrag();
+  for (const [index, card] of cards.entries()) {
+    const id = cardVisualId(card, index);
+    const held = Boolean(activeDrag?.held && activeDrag.visualId === id);
+    card.dataset.cardCursor = resolveCardCursor({
+      targetKind: "card",
+      held,
+    });
+  }
+}
 
 // Fetch the binaries after opening setup. Match Three's request modes
 // so the loaders consume the same responses. Portable builds embed the files.
@@ -21,6 +42,7 @@ function preloadAsset(href: string) {
 
 export function preloadModels(redraw: () => void) {
   invalidate = redraw;
+  syncCardCursors();
   const lifetime = new AbortController();
   addEventListener("pagehide", (event) => {
     if (!event.persisted) lifetime.abort();
@@ -49,63 +71,106 @@ function inspect(card: HTMLButtonElement | null) {
   selected?.setAttribute("aria-pressed", "false");
   selected = card;
   selected?.setAttribute("aria-pressed", "true");
+  const idx = card ? cards.indexOf(card) : -1;
+  controller.setInspectedCard(card && idx >= 0 ? cardVisualId(card, idx) : null);
+  syncCardCursors();
   invalidate();
 }
-// Capture on press, but leave a short, stationary click to the inspector.
-let press: (CardDrag & { pointerId: number; timer: number; held: boolean }) | null = null;
-let suppressClick: HTMLButtonElement | null = null;
 
-function pickup() {
-  if (!press || press.held) return;
-  press.held = true;
-  press.button.toggleAttribute("data-held", true);
-  inspect(null);
-  invalidate();
+// Capture on press via shared CardInteractionController, leaving short clicks to inspect.
+let press: (CardDrag & { pointerId: number; timer: number; visualId: string; lastMoveMs: number }) | null = null;
+
+function promotePickup() {
+  if (!press) return;
+  const rect = press.button.getBoundingClientRect();
+  const now = performance.now();
+  const res = controller.handlePointerMove({
+    pointerId: press.pointerId,
+    clientX: press.x,
+    clientY: press.y,
+    dtSec: Math.max(0.001, (now - press.lastMoveMs) * 0.001),
+    cardHalfWidthPx: Math.max(1, rect.width * 0.5),
+    nowMs: now,
+  });
+  press.lastMoveMs = now;
+  if (res?.promotedToDrag || controller.getActiveDrag()?.held) {
+    press.button.toggleAttribute("data-held", true);
+    inspect(null);
+    syncCardCursors();
+    invalidate();
+  }
 }
 
 function release(event?: PointerEvent) {
   if (!press || (event && event.pointerId !== press.pointerId)) return;
-  const { button, pointerId, timer, held } = press;
+  const { button, pointerId, timer } = press;
   press = null;
   clearTimeout(timer);
-  if (held || event?.type !== "pointerup") suppressClick = button;
+  controller.endPointer(pointerId, event?.type !== "pointerup");
   button.removeAttribute("data-held");
   if (button.hasPointerCapture(pointerId)) button.releasePointerCapture(pointerId);
+  syncCardCursors();
   invalidate();
 }
 
-for (const card of cards) {
+for (const [index, card] of cards.entries()) {
+  const visualId = cardVisualId(card, index);
   card.addEventListener("pointerdown", (event) => {
     if (!event.isPrimary || event.button !== 0 || press) return;
-    suppressClick = null;
-    const { clientX: x, clientY: y, pointerId } = event;
+    const { clientX: x, clientY: y, pointerId, pointerType } = event;
+    const now = performance.now();
     card.setPointerCapture(pointerId);
+    controller.beginPointerDown({
+      targetKind: "card",
+      visualId,
+      pointerId,
+      pointerType,
+      clientX: x,
+      clientY: y,
+      nowMs: now,
+      thresholdPx: pointerType === "touch" ? 8 : 5,
+      holdDelayMs: 180,
+    });
     press = {
       button: card,
       pointerId,
+      visualId,
       startX: x,
       startY: y,
       x,
       y,
-      timer: window.setTimeout(pickup, 180),
-      held: false,
+      lastMoveMs: now,
+      timer: window.setTimeout(promotePickup, 180),
     };
   });
   card.addEventListener("pointermove", (event) => {
     if (!press || press.pointerId !== event.pointerId) return;
     press.x = event.clientX;
     press.y = event.clientY;
-    const threshold = event.pointerType === "touch" ? 8 : 5;
-    if (!press.held && Math.hypot(press.x - press.startX, press.y - press.startY) >= threshold) pickup();
-    if (press.held) invalidate();
+    const now = performance.now();
+    const rect = card.getBoundingClientRect();
+    const res = controller.handlePointerMove({
+      pointerId: event.pointerId,
+      clientX: press.x,
+      clientY: press.y,
+      dtSec: Math.max(0.001, (now - press.lastMoveMs) * 0.001),
+      cardHalfWidthPx: Math.max(1, rect.width * 0.5),
+      nowMs: now,
+    });
+    press.lastMoveMs = now;
+    if (res?.promotedToDrag) {
+      card.toggleAttribute("data-held", true);
+      inspect(null);
+      syncCardCursors();
+    }
+    if (res?.held) invalidate();
   });
   card.addEventListener("pointerup", release);
   card.addEventListener("pointercancel", release);
   card.addEventListener("lostpointercapture", release);
   card.addEventListener("click", (event) => {
     // A pointerup following a drag can still dispatch a click. Keyboard clicks have detail 0.
-    if (event.detail && suppressClick === card) {
-      suppressClick = null;
+    if (!controller.shouldAcceptCardClick(visualId, event.detail === 0)) {
       return;
     }
     inspect(selected === card ? null : card);
@@ -133,5 +198,5 @@ export function renderModels(pose: ModelPose | null) {
     release();
     inspect(null);
   }
-  if (pose) draw?.(pose, press?.held ? press : null);
+  if (pose) draw?.(pose, controller.getActiveDrag()?.held && press ? press : null);
 }

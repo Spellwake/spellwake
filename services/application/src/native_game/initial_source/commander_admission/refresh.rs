@@ -1,7 +1,7 @@
 //! Dynamically compiled successors keep the approved format, profile, printing
 //! and legality bindings. No pilot grants or historical roots are rewritten.
 use super::*;
-use crate::backend::BackendClient;
+use crate::native_game::dynamic_boot::DynamicBoot;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -13,7 +13,7 @@ struct Addition {
 impl CommanderRelease {
     pub(in crate::native_game) fn refresh_dynamic(
         &mut self,
-        backend: &BackendClient,
+        backend: &DynamicBoot<'_>,
         source: &NativeProgramSource,
     ) -> Result<(), &'static str> {
         if source.pool != NativeProgramPool::DynamicCatalog {
@@ -115,7 +115,7 @@ impl CommanderRelease {
         let pin = digest(&bytes);
         let verified = Self::verified(&bytes, pin.as_str()).map_err(|_| "invalid_manifest")?;
         let result: String = backend
-            .rpc_diagnostic(
+            .register(
                 "register_dynamic_commander_release",
                 &json!({
                     "p_parent": parent,

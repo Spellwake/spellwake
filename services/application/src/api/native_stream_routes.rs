@@ -260,102 +260,116 @@ fn prepare(
             }
             Previous::Requested(Some(_)) => {
                 // Non-RAM SQL cursor requires SQL cursor validation.
-                let _ = runtime.flush_live_game(&repository, scope.game_id);
+                runtime
+                    .flush_live_game(&repository, scope.game_id)
+                    .map_err(|error| Box::new(delivery::source_error(&error)))?;
                 None
             }
             Previous::Requested(None) | Previous::Yielded(_) => None,
         };
-        if (!matches!(&prior, Previous::Requested(Some(_))) || ram_reconnect_cursor.is_some())
-            && let Ok(Some(ram)) = runtime.ram_human_view(
+        if !matches!(&prior, Previous::Requested(Some(_))) || ram_reconnect_cursor.is_some() {
+            match runtime.ram_human_view(
                 &repository,
                 config.native_host_owner.as_ref(),
                 &actor,
                 scope.game_id,
                 scope.context_id,
                 update,
-            )
-        {
-            let cursor = IssuedNativeCursor::from_ram(
-                ram.snapshot.basis.clone(),
-                ram.viewer_seat_id,
-                ram.through_event_sequence.clone(),
-            );
-            let public = cursor.cursor();
-            if let Some(requested) = &ram_reconnect_cursor {
-                let expected = IssuedNativeCursor::from_ram(
-                    requested.basis.clone(),
-                    ram.viewer_seat_id,
-                    requested.through_event_sequence.clone(),
-                )
-                .cursor();
-                if expected.token != requested.token
-                    || requested.basis.game_id != public.basis.game_id
-                    || requested.basis.context_id != public.basis.context_id
-                    || requested.basis.epoch != public.basis.epoch
-                    || public.validate_progress_from(requested).is_err()
-                {
-                    return Err(cursor_failure());
-                }
-            } else if let Previous::Yielded(prev) = &prior {
-                public
-                    .validate_progress_from(&prev.cursor())
-                    .map_err(|_| cursor_failure())?;
-            }
-            let appearance = match read_cache.get_match_presentation(ram.match_id, &ram.roster) {
-                Some(cached) => cached,
-                None => {
-                    let access = match repository
-                        .human_access(&actor, scope.game_id, scope.context_id)
-                        .map_err(|_| unavailable_failure())?
-                    {
-                        NativeHumanAccessOutcome::Granted(access) => access,
-                        NativeHumanAccessOutcome::Unauthorized => {
-                            return Err(Box::new(actor_error(ActorError::Unauthorized)));
+            ) {
+                Ok(Some(ram)) => {
+                    let cursor = IssuedNativeCursor::from_ram(
+                        ram.snapshot.basis.clone(),
+                        ram.viewer_seat_id,
+                        ram.through_event_sequence.clone(),
+                    );
+                    let public = cursor.cursor();
+                    if let Some(requested) = &ram_reconnect_cursor {
+                        let expected = IssuedNativeCursor::from_ram(
+                            requested.basis.clone(),
+                            ram.viewer_seat_id,
+                            requested.through_event_sequence.clone(),
+                        )
+                        .cursor();
+                        if expected.token != requested.token
+                            || requested.basis.game_id != public.basis.game_id
+                            || requested.basis.context_id != public.basis.context_id
+                            || requested.basis.epoch != public.basis.epoch
+                            || public.validate_progress_from(requested).is_err()
+                        {
+                            return Err(cursor_failure());
                         }
-                        NativeHumanAccessOutcome::Unavailable => {
-                            return Err(Box::new(fail(
-                                StatusCode::NOT_FOUND,
-                                "game",
-                                "unavailable",
-                            )));
+                    } else if let Previous::Yielded(prev) = &prior {
+                        public
+                            .validate_progress_from(&prev.cursor())
+                            .map_err(|_| cursor_failure())?;
+                    }
+                    let appearance = match read_cache
+                        .get_match_presentation(ram.match_id, &ram.roster)
+                    {
+                        Some(cached) => cached,
+                        None => {
+                            let access = match repository
+                                .human_access(&actor, scope.game_id, scope.context_id)
+                                .map_err(|_| unavailable_failure())?
+                            {
+                                NativeHumanAccessOutcome::Granted(access) => access,
+                                NativeHumanAccessOutcome::Unauthorized => {
+                                    return Err(Box::new(actor_error(ActorError::Unauthorized)));
+                                }
+                                NativeHumanAccessOutcome::Unavailable => {
+                                    return Err(Box::new(fail(
+                                        StatusCode::NOT_FOUND,
+                                        "game",
+                                        "unavailable",
+                                    )));
+                                }
+                            };
+                            let fresh = presentation(
+                                &repository,
+                                &actor,
+                                &access,
+                                &ram.roster,
+                                &free(config),
+                            )?;
+                            read_cache.put_match_presentation(
+                                ram.match_id,
+                                ram.roster.clone(),
+                                fresh.clone(),
+                            );
+                            fresh
                         }
                     };
-                    let fresh =
-                        presentation(&repository, &actor, &access, &ram.roster, &free(config))?;
-                    read_cache.put_match_presentation(
-                        ram.match_id,
-                        ram.roster.clone(),
-                        fresh.clone(),
-                    );
-                    fresh
+                    let mut frame = PlayerStreamFrame::Snapshot {
+                        snapshot: Box::new(native_view_routes::participant_snapshot(ram.snapshot)),
+                        cursor: public,
+                        presentation: appearance,
+                    };
+                    if encode(&frame).is_err() {
+                        if let PlayerStreamFrame::Snapshot { snapshot, .. } = &mut frame {
+                            snapshot.movements =
+                                Some(crate::native_game::movements::reset_movement_batch(
+                                    snapshot.through_event_sequence.clone(),
+                                    crate::player_wire::PlayerMovementContinuityMode::SnapshotReset,
+                                ));
+                        }
+                        encode(&frame)?;
+                    }
+                    actor
+                        .ensure_unexpired()
+                        .map_err(|e| Box::new(actor_error(e)))?;
+                    return Ok(Prepared {
+                        frame,
+                        access: None,
+                        match_id: ram.match_id,
+                        seat_id: ram.viewer_seat_id,
+                        roster: ram.roster,
+                        cursor,
+                        actor,
+                    });
                 }
-            };
-            let mut frame = PlayerStreamFrame::Snapshot {
-                snapshot: Box::new(native_view_routes::participant_snapshot(ram.snapshot)),
-                cursor: public,
-                presentation: appearance,
-            };
-            if encode(&frame).is_err() {
-                if let PlayerStreamFrame::Snapshot { snapshot, .. } = &mut frame {
-                    snapshot.movements = Some(crate::native_game::movements::reset_movement_batch(
-                        snapshot.through_event_sequence.clone(),
-                        crate::player_wire::PlayerMovementContinuityMode::SnapshotReset,
-                    ));
-                }
-                encode(&frame)?;
+                Ok(None) => {}
+                Err(error) => return Err(Box::new(delivery::source_error(&error))),
             }
-            actor
-                .ensure_unexpired()
-                .map_err(|e| Box::new(actor_error(e)))?;
-            return Ok(Prepared {
-                frame,
-                access: None,
-                match_id: ram.match_id,
-                seat_id: ram.viewer_seat_id,
-                roster: ram.roster,
-                cursor,
-                actor,
-            });
         }
     }
     let result = runtime

@@ -1,20 +1,27 @@
 import { createVar, globalStyle, keyframes, style } from "@vanilla-extract/css";
 import {
   controlTokens as t,
+  dividerBottom,
   dividerTokens,
-  dividerTop,
+  splitStageTokens as tokens,
 } from "@spellwake/ui/tokens";
 import { standardMotion } from "@spellwake/ui/motion";
 import { TOUCH_TARGET, touch } from "../../components/shell/glass.css";
-import { shellTokens } from "../../components/shell/shell.css";
 import { cssEase, motionLanguage as m } from "../../lib/motion";
 
 /**
- * Shared styling for the unified Split Stage Cosmetics modal and the legacy
- * Deck Builder AppearanceDialog.
+ * The unified Cosmetics and Appearance dialog, on the Play dialog's two tones:
+ * the chosen item in a dark chamber, and the catalogue in the lighter pane.
  */
-const STACKED = "picker (inline-size < 46rem)";
+
+/** Where the chamber sits above the catalogue. A phone on its side fits both across. */
+export const stacked =
+  "(max-width: 600px), (max-width: 820px) and (min-height: 471px)";
+const short = "(max-height: 470px)";
 const arrive = cssEase(m.ease.arrive);
+const feedback = `${m.duration.feedback}s ${arrive}`;
+const tint = (color: string, amount: number) =>
+  `color-mix(in srgb, ${color} ${amount}%, transparent)`;
 const focus = {
   outline: `2px solid ${t.color.focus}`,
   outlineOffset: "2px",
@@ -23,20 +30,21 @@ const focus = {
 /** How an item is painted. Set per element, so one class draws every item. */
 export const look = createVar();
 
-/* Unified Titled Split-Stage Cosmetics Modal ------------------------------- */
+/* Shell ------------------------------------------------------------------- */
 
 export const modalShell = style({
-  background: "#191d27",
-  borderColor: "rgba(255, 255, 255, 0.11)",
   selectors: {
     "&&": {
+      background: tokens.shellBg,
+      borderColor: tokens.shellBorder,
       backdropFilter: "none",
       WebkitBackdropFilter: "none",
     },
-    '&&:not([data-presentation="drawer"])': {
-      width: "min(1060px, 92vw)",
-      minWidth: "min(760px, 92vw)",
-      height: "min(700px, calc(100dvh - 36PX))",
+    '&&[data-presentation="dialog"]': {
+      width: "min(1080px, 92vw)",
+      height: "min(760px, calc(100dvh - 36PX))",
+      borderRadius: tokens.shellRadius,
+      boxShadow: tokens.shellShadow,
     },
     '&&[data-presentation="drawer"]': {
       width: "100%",
@@ -49,16 +57,12 @@ globalStyle(`${modalShell} > [data-dialog-body]`, {
   display: "flex",
   flexDirection: "column",
   overflow: "hidden",
-  "@media": {
-    "(max-width: 820px)": {
-      overflowY: "auto",
-    },
-  },
+  "@media": { [stacked]: { display: "block", overflowY: "auto" } },
 });
 globalStyle(`${modalShell}[data-chrome="bare"] > header`, {
   insetBlockStart: "22px",
   insetInlineEnd: "24px",
-  zIndex: 4,
+  zIndex: 5,
 });
 globalStyle(
   `${modalShell}[data-presentation="drawer"][data-chrome="bare"] > header`,
@@ -67,51 +71,103 @@ globalStyle(
     insetInlineEnd: "16px",
   },
 );
+// On a phone the chamber reaches the drawer's top edge, under its handle.
+globalStyle(`${modalShell}[data-presentation="drawer"] > [data-dialog-body]`, {
+  borderRadius: "19px 19px 0 0",
+});
+globalStyle(`${modalShell}[data-presentation="drawer"] > span:first-child`, {
+  position: "absolute",
+  zIndex: 5,
+  top: 0,
+});
+
 export const modalBody = style({
   position: "relative",
   flex: 1,
   minHeight: 0,
   display: "grid",
-  gridTemplateColumns: "minmax(0, 41%) minmax(0, 59%)",
-  "@media": {
-    "(max-width: 820px)": {
-      gridTemplateColumns: "minmax(0, 1fr)",
-      height: "auto",
-      minHeight: 0,
-    },
-  },
+  gridTemplateColumns: "minmax(0, 40%) minmax(0, 60%)",
+  gridTemplateRows: "minmax(0, 1fr)",
+  "@media": { [stacked]: { display: "block" } },
 });
+
+/* The chosen item's chamber ------------------------------------------------ */
+
 export const showcaseChamber = style({
   position: "relative",
   isolation: "isolate",
-  display: "flex",
-  flexDirection: "column",
-  alignItems: "center",
-  justifyContent: "center",
-  backgroundColor: "#10131a",
-  background:
-    "radial-gradient(120% 85% at 50% 34%, rgba(28, 35, 50, 0.72) 0%, rgba(16, 19, 26, 0.96) 68%, rgba(11, 13, 19, 0.99) 100%)",
-  borderRight: "1px solid rgba(255, 255, 255, 0.08)",
+  minWidth: 0,
+  minHeight: 0,
+  backgroundColor: tokens.showcaseBg,
+  background: tokens.showcaseFallbackBg,
   overflow: "hidden",
   userSelect: "none",
   WebkitUserSelect: "none",
+  selectors: {
+    "&::after": {
+      content: '""',
+      position: "absolute",
+      top: "4px",
+      bottom: "4px",
+      right: 0,
+      width: "1px",
+      zIndex: 4,
+      background: dividerTokens.cutY,
+      pointerEvents: "none",
+    },
+  },
   "@media": {
-    "(max-width: 820px)": {
-      borderRight: 0,
-      borderBottom: "1px solid rgba(255, 255, 255, 0.08)",
-      paddingBlock: "8px",
+    // The item stays in view while the catalogue scrolls beneath it.
+    [stacked]: {
+      position: "sticky",
+      zIndex: 3,
+      top: 0,
+      height: "356px",
+      // Opaque, because the catalogue passes behind it.
+      background: `${tokens.showcaseFallbackBg}, ${tokens.showcaseBg}`,
+      selectors: {
+        "&::after": {
+          top: "auto",
+          bottom: 0,
+          left: "4px",
+          right: "4px",
+          width: "auto",
+          height: "1px",
+          background: dividerTokens.cutX,
+        },
+      },
     },
   },
 });
 export const showcaseGlow = style({
   position: "absolute",
   zIndex: 1,
-  width: "296px",
-  height: "356px",
-  borderRadius: "50%",
-  background:
-    "radial-gradient(ellipse at center, rgba(215, 183, 124, 0.14) 0%, rgba(168, 86, 62, 0.06) 42%, rgba(168, 86, 62, 0.015) 66%, transparent 82%)",
+  inset: "0 0 18%",
+  background: `radial-gradient(ellipse 60% 50% at 50% 50%, ${tint(t.ink.gold, 17)}, ${tint(t.ink.gold, 5)} 52%, transparent)`,
   pointerEvents: "none",
+});
+export const splitShowcase = style({
+  position: "relative",
+  zIndex: 2,
+  width: "100%",
+  height: "100%",
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
+});
+/** The room above the caption. Live canvases may draw past it, never over it. */
+export const splitPreviewFrame = style({
+  position: "relative",
+  flex: "1 1 0",
+  minHeight: 0,
+  width: "100%",
+  cursor: "grab",
+  selectors: { "&:active": { cursor: "grabbing" } },
+  "@media": {
+    // Clear of the drawer's handle.
+    [stacked]: { marginTop: "26px" },
+    [short]: { marginTop: "14px" },
+  },
 });
 export const stageTiltInner = style({
   width: "100%",
@@ -119,379 +175,259 @@ export const stageTiltInner = style({
   display: "grid",
   placeItems: "center",
   transition: "transform 160ms cubic-bezier(0.22, 1, 0.36, 1)",
-  selectors: {
-    "&:hover": { willChange: "transform" },
-  },
+  selectors: { "&:hover": { willChange: "transform" } },
 });
-export const catalogPane = style({
-  position: "relative",
-  height: "100%",
-  minHeight: 0,
-  minWidth: 0,
-  display: "flex",
-  flexDirection: "column",
-  gap: "14px",
-  padding: "24px 28px 18px",
-  boxSizing: "border-box",
-  backgroundColor: "#191d27",
-  "@media": {
-    "(max-width: 820px)": {
-      height: "auto",
-      padding: "18px 18px 20px",
-    },
-  },
-});
-export const catalogHeader = style({
-  display: "flex",
-  alignItems: "center",
-  gap: "12px",
-  minHeight: "42px",
-  paddingInlineEnd: "44px",
-  flexShrink: 0,
-});
-export const catalogTitle = style({
-  margin: 0,
-  font: `500 34px/1.12 ${shellTokens.serif}`,
-  letterSpacing: "-0.015em",
-  color: shellTokens.ink,
-  "@media": {
-    "(max-width: 820px)": {
-      fontSize: "28px",
-    },
-  },
-});
-
-/* Legacy Split Stage Appearance Dialog (Deck Builder) ---------------------- */
-
-export const splitShell = style({
-  selectors: {
-    '&&:not([data-presentation="drawer"])': {
-      width: "min(1040px, 92vw)",
-      minWidth: "740px",
-    },
-  },
-});
-globalStyle(`${splitShell} [data-dialog-body] > div`, {
-  gridTemplateColumns: "minmax(0, 41%) minmax(0, 59%)",
-  height: "620px",
-  minHeight: "620px",
-  "@media": {
-    "(max-width: 820px)": {
-      gridTemplateColumns: "minmax(0, 1fr)",
-      height: "auto",
-      minHeight: "auto",
-    },
-  },
-});
-export const splitShowcase = style({
-  position: "relative",
-  zIndex: 2,
-  width: "100%",
-  height: "100%",
-  boxSizing: "border-box",
-  display: "flex",
-  flexDirection: "column",
-  alignItems: "center",
-  justifyContent: "flex-end",
-  "@media": {
-    "(max-width: 820px)": {
-      height: "280px",
-    },
-  },
-});
-export const splitPreviewFrame = style({
-  position: "absolute",
-  inset: 0,
-  boxSizing: "border-box",
-  width: "100%",
-  height: "100%",
-  display: "grid",
-  placeItems: "center",
-  overflow: "hidden",
-  cursor: "grab",
-  selectors: {
-    "&:active": {
-      cursor: "grabbing",
-    },
-  },
-});
-export const stageBottomOverlay = style({
-  position: "relative",
-  zIndex: 3,
-  width: "100%",
-  padding: "20px 24px 22px",
-  boxSizing: "border-box",
-  display: "flex",
-  flexDirection: "column",
-  alignItems: "center",
-  gap: "12px",
-  pointerEvents: "none",
-  selectors: {
-    "&::before": {
-      content: '""',
-      position: "absolute",
-      inset: "6px -16px 0 -16px",
-      zIndex: -1,
-      pointerEvents: "none",
-      background:
-        /* token-allow: radial bottom scrim over live 3D canvas (no backdrop-filter blur to keep orbit drag smooth) */
-        "radial-gradient(78% 92% at 50% 82%, rgba(11, 14, 21, 0.82) 0%, rgba(11, 14, 21, 0.44) 56%, transparent 100%)",
-    },
-  },
-  "@media": {
-    "(max-width: 820px)": {
-      padding: "14px 16px 16px",
-      gap: "8px",
-    },
-  },
-});
-globalStyle(`${stageBottomOverlay} > *`, {
-  pointerEvents: "auto",
-});
-globalStyle(`${splitPreviewFrame} > div > span`, {
-  height: "100%",
-});
-globalStyle(`${splitPreviewFrame} > span`, {
-  height: "100%",
-});
-globalStyle(`${splitPreviewFrame} canvas`, {
-  cursor: "grab !important",
-});
+globalStyle(`${splitPreviewFrame} canvas`, { cursor: "grab !important" });
 globalStyle(`${splitPreviewFrame} canvas:active`, {
   cursor: "grabbing !important",
 });
+
+export const stageBottomOverlay = style({
+  position: "relative",
+  zIndex: 3,
+  flexShrink: 0,
+  width: "100%",
+  boxSizing: "border-box",
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
+  gap: "20px",
+  padding: "0 28px 30px",
+  pointerEvents: "none",
+  "@media": {
+    [stacked]: { padding: "0 22px 20px", gap: "14px" },
+    [short]: { padding: "0 20px 16px", gap: "10px" },
+  },
+});
+globalStyle(`${stageBottomOverlay} > *`, { pointerEvents: "auto" });
 export const splitCaption = style({
   display: "flex",
   flexDirection: "column",
   alignItems: "center",
   gap: "5px",
-  maxWidth: "320px",
+  maxWidth: "100%",
   textAlign: "center",
 });
 export const splitItemName = style({
   margin: 0,
-  minHeight: "26px",
-  font: `500 ${t.type.lg}/1.25 ${shellTokens.serif}`,
-  color: "#fff3d2",
+  color: t.ink.primary,
+  font: `500 ${t.type.display}/1.18 ${t.font.display}`,
+  letterSpacing: "-0.01em",
+  textShadow: `0 2px 18px ${tokens.showcaseBg}`,
+  textWrap: "balance",
+  overflowWrap: "anywhere",
+  display: "-webkit-box",
+  WebkitLineClamp: 2,
+  WebkitBoxOrient: "vertical",
+  overflow: "hidden",
+  "@media": {
+    [stacked]: { fontSize: t.type.xl, WebkitLineClamp: 1 },
+    [short]: { fontSize: t.type.xl, WebkitLineClamp: 1 },
+  },
 });
-export const splitItemSub = style({
+/** What kind of thing it is, under its name. */
+export const splitItemKind = style({
   margin: 0,
-  font: `400 ${t.type.sm}/1.4 ${shellTokens.sans}`,
-  color: "rgba(210, 206, 196, 0.68)",
+  color: t.ink.muted,
+  font: `400 ${t.type.sm}/1.35 ${t.font.face}`,
+  "@media": { [short]: { display: "none" } },
 });
+/** One height for every state, so choosing an item never moves its name. */
 export const stageActionRow = style({
   width: "100%",
-  marginTop: "2px",
+  minHeight: t.size.control,
   display: "flex",
-  justifyContent: "center",
-});
-const stagePillBase = {
-  boxSizing: "border-box" as const,
-  display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",
+});
+export const stageAction = style({
+  selectors: { "&&": { width: "100%", minWidth: 0, paddingInline: "14px" } },
+});
+/** A fact rather than an action, so it is not drawn as a button. */
+export const stageStatus = style({
+  display: "inline-flex",
+  alignItems: "center",
   gap: "8px",
-  minWidth: "184px",
-  height: t.size.compact,
-  padding: "0 22px",
-  borderRadius: "999px",
-  font: `500 ${t.type.md}/1 ${shellTokens.sans}`,
-} as const;
-export const stageActionButton = style({
-  ...stagePillBase,
-  appearance: "none",
-  border: "1px solid #efe9d8",
-  backgroundColor: "#efe9d8",
-  color: "#111113",
-  fontWeight: 600,
-  cursor: "pointer",
-  transition: "background-color 140ms ease, border-color 140ms ease, opacity 140ms ease",
-  selectors: {
-    "&:hover:not(:disabled)": {
-      backgroundColor: "#f7f2e6",
-      borderColor: "#f7f2e6",
-    },
-    "&:disabled": {
-      opacity: 0.72,
-      cursor: "default",
-    },
-    "&:focus-visible": focus,
-  },
+  color: t.ink.secondary,
+  font: `500 ${t.type.md}/1.2 ${t.font.face}`,
 });
-export const stageBuyButton = style({
-  selectors: {
-    "&&": {
-      minWidth: "184px",
-      minHeight: t.size.compact,
-      height: t.size.compact,
-      padding: "0 22px",
-      borderRadius: "999px",
-      fontSize: t.type.md,
-    },
-  },
-});
-export const defaultStatus = style({
-  ...stagePillBase,
-  border: "1px solid rgba(255, 255, 255, 0.14)",
-  background: "rgba(255, 255, 255, 0.035)",
-  color: "rgba(238, 231, 219, 0.82)",
-});
-globalStyle(`${defaultStatus} svg`, {
-  width: "18px",
-  height: "18px",
-  color: "#f2deb0",
+globalStyle(`${stageStatus} svg`, {
+  width: "20px",
+  height: "20px",
+  color: t.ink.goldBright,
   strokeWidth: 2.3,
 });
-export const stageStatusPill = style({
+
+/** Reroll for a wear or playmat effect, in the chamber's corner. */
+export const seedControls = style({
+  position: "absolute",
+  top: "20px",
+  left: "20px",
+  zIndex: 4,
+});
+export const seedButton = style({
+  appearance: "none",
   display: "inline-flex",
   alignItems: "center",
-  justifyContent: "center",
-  minHeight: t.size.compactAction,
-  padding: "0 18px",
-  borderRadius: "999px",
-  border: "1px solid rgba(242, 222, 176, 0.34)",
-  background: "rgba(38, 33, 24, 0.56)",
-  color: "#f2deb0",
-  font: `500 ${t.type.sm}/1 ${shellTokens.sans}`,
+  gap: "7px",
+  height: t.size.compactAction,
+  padding: "0 16px",
+  borderRadius: t.radius.pill,
+  border: `1px solid ${t.glass.border}`,
+  background: t.glass.control,
+  color: t.ink.secondary,
+  font: `500 ${t.type.xs}/1 ${t.font.face}`,
+  cursor: "pointer",
+  selectors: {
+    "&:hover": {
+      borderColor: t.chrome.selectedBorder,
+      background: t.glass.elevated,
+      color: t.ink.primary,
+    },
+    "&:focus-visible": focus,
+  },
+  "@media": {
+    [touch]: { minHeight: TOUCH_TARGET },
+    [standardMotion]: {
+      transition: `border-color ${feedback}, background-color ${feedback}, color ${feedback}`,
+    },
+  },
 });
-export const splitBadge = style({
-  display: "inline-flex",
-  alignItems: "center",
-  padding: "5px 12px",
-  borderRadius: "999px",
-  background: "rgba(16, 20, 29, 0.76)",
-  border: "1px solid rgba(242, 222, 176, 0.36)",
-  backdropFilter: "blur(8px)",
-  color: "#f2deb0",
-  font: `500 ${t.type.xs}/1 ${shellTokens.sans}`,
-  letterSpacing: "0.02em",
-});
-export const splitPane = style({
+globalStyle(`${seedButton} svg`, { width: "15px", height: "15px" });
+
+/* The catalogue ------------------------------------------------------------- */
+
+export const catalogPane = style({
   position: "relative",
-  height: "100%",
   minHeight: 0,
+  minWidth: 0,
   display: "flex",
   flexDirection: "column",
-  gap: "14px",
-  padding: "24px 26px 20px",
-  boxSizing: "border-box",
+  gap: "16px",
+  padding: "24px 30px 0",
+  backgroundColor: tokens.controlsBg,
+  "@media": {
+    [stacked]: { padding: "20px 22px 0" },
+    [short]: { padding: "22px 24px 0", gap: "12px" },
+  },
 });
-export const splitHeader = style({
-  flexShrink: 0,
-  paddingRight: "42px",
-  display: "flex",
-  flexDirection: "column",
-  gap: "4px",
-});
-export const splitHeading = style({
-  margin: 0,
-  font: `500 ${t.type.display}/1.15 ${shellTokens.serif}`,
-  color: "#f4eee2",
-});
-export const splitSubheading = style({
-  margin: 0,
-  font: `400 ${t.type.sm}/1.3 ${shellTokens.sans}`,
-  color: "rgba(210, 206, 196, 0.62)",
-});
-
-/* Unified Cosmetics Category + Filter Controls ----------------------------- */
-
-export const categoryRow = style({
-  flexShrink: 0,
+export const catalogHeader = style({
   display: "flex",
   alignItems: "center",
-  gap: "10px",
-  flexWrap: "wrap",
+  minHeight: "38px",
+  paddingInlineEnd: "44px",
+  flexShrink: 0,
+  "@media": { [stacked]: { minHeight: 0 } },
 });
+export const catalogTitle = style({
+  margin: 0,
+  color: t.ink.primary,
+  font: `500 ${t.type.xl}/1.2 ${t.font.display}`,
+  letterSpacing: "-0.01em",
+});
+
+/** Categories, underlined like the app's other tabs, over a tapered rule. */
+export const categoryRow = style([
+  dividerBottom,
+  {
+    flexShrink: 0,
+    minWidth: 0,
+    display: "flex",
+    alignItems: "stretch",
+    // The first label lines up with the title above it.
+    marginInline: "-12px",
+    overflowX: "auto",
+    scrollbarWidth: "none",
+    selectors: { "&::-webkit-scrollbar": { display: "none" } },
+  },
+]);
 export const categoryPills = style({
   display: "flex",
-  alignItems: "center",
-  gap: "8px",
-  flexWrap: "wrap",
+  alignItems: "stretch",
+  flexShrink: 0,
 });
-export const categoryPill = style({
+const categoryTab = {
   position: "relative",
   appearance: "none",
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",
-  minHeight: t.size.compactAction,
-  padding: "0 16px",
-  borderRadius: "999px",
-  border: "1px solid rgba(255, 255, 255, 0.11)",
-  background: "rgba(255, 255, 255, 0.03)",
-  color: "rgba(226, 224, 214, 0.8)",
-  font: `500 ${t.type.sm}/1 ${shellTokens.sans}`,
+  minHeight: t.size.compact,
+  padding: "0 12px",
+  border: 0,
+  borderRadius: `${t.radius.sm} ${t.radius.sm} 0 0`,
+  background: "transparent",
+  color: t.ink.muted,
+  // Room for descenders, which a truncated label would clip.
+  font: `500 ${t.type.sm}/1.3 ${t.font.face}`,
+  whiteSpace: "nowrap",
   cursor: "pointer",
-  transition: "color 150ms ease, background-color 150ms ease, border-color 150ms ease",
+  "@media": {
+    [touch]: { minHeight: `max(${t.size.compact}, ${TOUCH_TARGET})` },
+    [standardMotion]: {
+      transition: `color ${feedback}, background-color ${feedback}`,
+    },
+  },
+} as const;
+const categoryHover = {
+  color: t.ink.goldBright,
+  background: t.chrome.hover,
+} as const;
+export const categoryPill = style({
+  ...categoryTab,
+  flexShrink: 0,
   selectors: {
-    "&:hover:not([aria-selected='true'])": {
-      color: "#f2deb0",
-      borderColor: "rgba(242, 222, 176, 0.35)",
-      background: "rgba(242, 200, 117, 0.06)",
-    },
-    '&[aria-selected="true"]': {
-      color: "#fff3d2",
-      borderColor: "transparent",
-    },
-    "&:focus-visible": focus,
+    "&:hover:not([aria-selected='true'])": categoryHover,
+    '&[aria-selected="true"]': { color: t.ink.primary },
+    "&:focus-visible": { ...focus, outlineOffset: "-2px" },
   },
 });
 export const pillPlate = style({
   position: "absolute",
-  inset: -1,
-  zIndex: 0,
-  borderRadius: "999px",
-  background:
-    "linear-gradient(180deg, rgba(246, 233, 211, 0.18), rgba(214, 184, 124, 0.1))",
-  boxShadow: "inset 0 0 0 1px rgba(242, 222, 176, 0.56)",
+  insetInline: "8px",
+  bottom: 0,
+  height: "2px",
+  borderRadius: t.radius.pill,
+  background: `linear-gradient(90deg, ${tint(t.ink.gold, 35)}, ${t.ink.goldBright} 50%, ${tint(t.ink.gold, 35)})`,
+  boxShadow: `0 0 12px ${tint(t.ink.gold, 55)}`,
   pointerEvents: "none",
 });
 export const pillLabel = style({
   position: "relative",
-  zIndex: 1,
   display: "inline-flex",
   alignItems: "center",
   gap: "6px",
+  minWidth: 0,
+  maxWidth: "100%",
+  whiteSpace: "nowrap",
+});
+export const effectsLabel = style({
+  minWidth: 0,
+  overflow: "hidden",
+  textOverflow: "ellipsis",
 });
 export const categoryDivider = style({
+  alignSelf: "center",
   width: "1px",
-  height: "22px",
+  height: "20px",
+  marginInline: "6px",
   background: dividerTokens.cutY,
   flexShrink: 0,
 });
 export const effectsTrigger = style({
-  position: "relative",
-  appearance: "none",
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "6px",
-  minHeight: t.size.compactAction,
-  padding: "0 16px",
-  borderRadius: "999px",
-  border: "1px solid rgba(255, 255, 255, 0.11)",
-  background: "rgba(255, 255, 255, 0.03)",
-  color: "rgba(226, 224, 214, 0.82)",
-  font: `500 ${t.type.sm}/1 ${shellTokens.sans}`,
-  cursor: "pointer",
-  transition: "color 150ms ease, background-color 150ms ease, border-color 150ms ease",
+  ...categoryTab,
+  flex: "0 1 auto",
+  minWidth: 0,
   selectors: {
-    "&:hover": {
-      color: "#f2deb0",
-      borderColor: "rgba(242, 222, 176, 0.35)",
-      background: "rgba(242, 200, 117, 0.06)",
-    },
-    '&[data-active="true"]': {
-      color: "#fff3d2",
-      borderColor: "transparent",
-    },
-    "&:focus-visible": focus,
+    "&:hover": categoryHover,
+    '&[data-active="true"]': { color: t.ink.primary },
+    "&:focus-visible": { ...focus, outlineOffset: "-2px" },
   },
 });
 globalStyle(`${effectsTrigger} svg`, {
   width: "16px",
   height: "16px",
-  opacity: 0.78,
+  flexShrink: 0,
 });
 
 export const filterRow = style({
@@ -500,164 +436,122 @@ export const filterRow = style({
   alignItems: "center",
   justifyContent: "space-between",
   gap: "14px",
-  flexWrap: "wrap",
 });
 export const searchWrap = style({
   flex: "1 1 200px",
   maxWidth: "300px",
-  minWidth: "160px",
+  minWidth: 0,
 });
 
-export const splitTabs = style({
-  flexShrink: 0,
-  display: "flex",
-  flexWrap: "wrap",
-  gap: "6px",
-  paddingBottom: "14px",
-  borderBottom: "1px solid rgba(255, 255, 255, 0.08)",
-});
-export const splitTab = style({
-  position: "relative",
-  appearance: "none",
-  display: "inline-flex",
-  alignItems: "center",
-  minHeight: t.size.compactAction,
-  padding: "0 14px",
-  border: 0,
-  borderRadius: "8px",
-  background: "rgba(255, 255, 255, 0.035)",
-  color: "rgba(226, 224, 214, 0.72)",
-  font: `500 ${t.type.sm}/1 ${shellTokens.sans}`,
-  cursor: "pointer",
-  transition: "color 160ms ease, background-color 160ms ease",
-  selectors: {
-    "&:hover:not([aria-selected='true'])": {
-      color: "#f2deb0",
-      background: "rgba(242, 200, 117, 0.08)",
-    },
-    '&[aria-selected="true"]': {
-      color: "#fff3d2",
-    },
-    "&:focus-visible": focus,
-  },
-});
-export const splitTabPlate = style({
-  position: "absolute",
-  inset: 0,
-  borderRadius: "8px",
-  background:
-    "linear-gradient(180deg, rgba(246, 233, 211, 0.16), rgba(214, 184, 124, 0.09))",
-  boxShadow: "inset 0 0 0 1px rgba(242, 222, 176, 0.48)",
-  pointerEvents: "none",
-});
-export const splitTabInner = style({
-  position: "relative",
-  zIndex: 1,
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "7px",
-});
-globalStyle(`${splitTabInner} svg`, {
-  width: "15px",
-  height: "15px",
-  flexShrink: 0,
-});
 export const splitGallery = style({
   flex: "1 1 0",
   minHeight: 0,
   display: "flex",
   flexDirection: "column",
   overflow: "hidden",
-  "@media": {
-    "(max-width: 820px)": {
-      flex: "none",
-      overflow: "visible",
-    },
-  },
+  "@media": { [stacked]: { flex: "none", overflow: "visible" } },
 });
-export const splitFooter = style([
-  dividerTop,
-  {
-    flexShrink: 0,
-    display: "flex",
-    justifyContent: "flex-end",
-    paddingTop: "12px",
-  },
-]);
 
 /* Gallery */
 export const grid = style({
   flex: "1 1 0",
-  minHeight: "210px",
+  minHeight: 0,
   overflowY: "auto",
+  overscrollBehavior: "contain",
   display: "grid",
   gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
   alignContent: "start",
   gap: "12px",
-  padding: "2px 4px 10px 2px",
+  // The focus ring needs room inside the scroller's edge.
+  margin: "0 -10px 0 -4px",
+  padding: "4px 10px 24px 4px",
   scrollbarWidth: "thin",
-  scrollbarColor: "#8d8168 transparent",
+  scrollbarColor: `${t.chrome.scrollbar} transparent`,
   "@media": {
-    "(max-width: 820px)": {
+    [stacked]: {
       flex: "none",
-      minHeight: 0,
+      margin: 0,
+      padding: "0 0 24px",
       overflowY: "visible",
       gridTemplateColumns: "repeat(auto-fill, minmax(140px, 1fr))",
     },
   },
 });
+/** One recessed well per item, with the item standing straight in it. */
 export const cosmeticTile = style({
-  padding: "10px",
-  gap: "8px",
-  borderRadius: "12px",
-  height: "100%",
+  selectors: {
+    "&&": {
+      height: "100%",
+      padding: "12px 10px 14px",
+      gap: "10px",
+      borderRadius: t.radius.lg,
+      borderColor: tokens.paneDivider,
+      backgroundColor: t.glass.recessed,
+      backdropFilter: "none",
+      WebkitBackdropFilter: "none",
+      boxShadow: "none",
+      color: t.ink.primary,
+    },
+    '&&:hover:not([aria-pressed="true"])': {
+      borderColor: t.color.formEdge,
+      backgroundColor: t.chrome.hover,
+    },
+    '&&[aria-pressed="true"]': {
+      borderColor: tint(t.ink.gold, 46),
+      background: `radial-gradient(ellipse 84% 62% at 50% 42%, ${tint(t.ink.gold, 15)}, ${tint(t.ink.gold, 3)}), ${t.glass.recessed}`,
+    },
+  },
 });
 export const cosmeticTileArtBox = style({
-  aspectRatio: "4 / 4.2",
-  padding: "10px",
-  borderRadius: "9px",
+  selectors: {
+    "&&": {
+      aspectRatio: "4 / 4.2",
+      padding: "6px",
+      border: 0,
+      borderRadius: 0,
+      backgroundColor: "transparent",
+    },
+  },
 });
 export const tileBody = style({
   display: "flex",
   flexDirection: "column",
   alignItems: "center",
-  gap: "2px",
+  gap: "4px",
   width: "100%",
   textAlign: "center",
 });
 export const tileName = style({
   maxWidth: "100%",
-  fontSize: t.type.sm,
-  fontWeight: 500,
-  lineHeight: 1.25,
+  font: `500 ${t.type.sm}/1.25 ${t.font.face}`,
   display: "-webkit-box",
   WebkitLineClamp: 2,
   WebkitBoxOrient: "vertical",
   overflow: "hidden",
-  whiteSpace: "normal",
   overflowWrap: "break-word",
-  color: "#eee7db",
+  textWrap: "balance",
+  color: t.ink.primary,
 });
 export const tilePrice = style({
-  fontSize: t.type.xs,
-  color: "rgba(233, 220, 192, 0.74)",
+  color: t.ink.gold,
+  font: `500 ${t.type.xs}/1.2 ${t.font.face}`,
+  fontVariantNumeric: "tabular-nums",
 });
 /** The tick on the active deck default. */
 export const tick = style({
   position: "absolute",
-  top: "7px",
-  right: "7px",
+  top: 0,
+  right: 0,
   zIndex: 2,
   display: "grid",
   placeItems: "center",
-  width: "22px",
-  height: "22px",
-  borderRadius: "50%",
-  background: "#f2deb0",
-  color: "#1c1508",
-  boxShadow: "0 2px 6px #00000080",
+  width: "26px",
+  height: "26px",
+  borderRadius: t.radius.pill,
+  background: t.ink.goldBright,
+  color: t.ink.inverse,
 });
-globalStyle(`${tick} svg`, { width: "14px", height: "14px", strokeWidth: 2.8 });
+globalStyle(`${tick} svg`, { width: "15px", height: "15px", strokeWidth: 2.8 });
 export const empty = style({
   flex: 1,
   display: "flex",
@@ -665,18 +559,19 @@ export const empty = style({
   alignItems: "center",
   minHeight: "210px",
   margin: 0,
+  color: t.ink.muted,
   font: `400 ${t.type.sm}/1.35 ${t.font.face}`,
-  color: "rgba(216, 205, 185, 0.72)",
   selectors: {
-    "&::before": {
-      content: '""',
-      flex: "2 1 0",
-    },
-    "&::after": {
-      content: '""',
-      flex: "3 1 0",
-    },
+    "&::before": { content: '""', flex: "2 1 0" },
+    "&::after": { content: '""', flex: "3 1 0" },
   },
+});
+export const ownedFooter = style({
+  gridColumn: "1 / -1",
+  flexShrink: 0,
+  paddingBlock: "20px 8px",
+  display: "flex",
+  justifyContent: "center",
 });
 
 /* How each kind of item is drawn, in a tile and in the preview. */
@@ -733,9 +628,9 @@ export const blank = style({
   width: "100%",
   aspectRatio: "5 / 7",
   borderRadius: "7% / 5%",
-  border: "1px solid #ffffff2e",
-  background: "linear-gradient(160deg,#141c26,#0b1118)",
-  color: "#8f8a7c",
+  border: `1px dashed ${tint(t.ink.ivory, 26)}`,
+  background: tint(t.ink.ivory, 2),
+  color: t.ink.quiet,
 });
 globalStyle(`${blank} svg`, { width: "34%", height: "34%", strokeWidth: 1.1 });
 
@@ -775,11 +670,11 @@ export const renderFrame = style({
   display: "block",
   width: "100%",
   aspectRatio: "4 / 3",
-  borderRadius: "9px",
+  borderRadius: t.radius.md,
   overflow: "hidden",
-  border: "1px solid rgba(255, 255, 255, 0.16)",
+  border: `1px solid ${t.color.formEdge}`,
   background: "radial-gradient(circle at 50% 42%, #151d2a, #090d14 86%)",
-  boxShadow: "0 8px 22px rgba(0, 0, 0, 0.55)",
+  boxShadow: t.shadow.card,
   selectors: {
     '&[data-kind="playmat"]': {
       aspectRatio: "16 / 10",
@@ -788,9 +683,9 @@ export const renderFrame = style({
       width: "100%",
       height: "auto",
       maxHeight: "268px",
-      borderRadius: "12px",
-      borderColor: "rgba(242, 222, 176, 0.28)",
-      boxShadow: "0 14px 36px rgba(0, 0, 0, 0.68)",
+      borderRadius: t.radius.lg,
+      borderColor: tint(t.ink.gold, 28),
+      boxShadow: t.shadow.panel,
     },
   },
 });
@@ -810,11 +705,24 @@ export const renderStage = style({
 });
 
 export const sleeve3dStage = style({
+  position: "absolute",
+  top: "50%",
+  left: 0,
   width: "100%",
   height: "100%",
+  transform: "translateY(-50%)",
   display: "grid",
   placeItems: "center",
-  "@container": { [STACKED]: { height: "132px" } },
+  selectors: {
+    // A sleeve's camera stands well back. Drawing past the frame brings it up
+    // to size, and the chamber clips the transparent overhang.
+    '&[data-subject="sleeve"]': { height: "146%" },
+  },
+  "@media": {
+    // A wide, shallow frame already fills with the sleeve.
+    [stacked]: { selectors: { '&[data-subject="sleeve"]': { height: "112%" } } },
+    [short]: { selectors: { '&[data-subject="sleeve"]': { height: "112%" } } },
+  },
 });
 
 export const sleeveTileFrame = style({
@@ -846,7 +754,7 @@ globalStyle(
     height: "100%",
     width: "auto",
     aspectRatio: "5 / 7",
-    borderRadius: "7px",
+    borderRadius: t.radius.sm,
   },
 );
 globalStyle(`${cosmeticTileArtBox} ${diceTileFrame}`, {
@@ -859,13 +767,13 @@ globalStyle(`${cosmeticTileArtBox} ${playmatFrame}`, {
   height: "auto !important",
   aspectRatio: "16 / 10",
   margin: 0,
-  borderRadius: "5px",
+  borderRadius: t.radius.sm,
 });
 globalStyle(`${cosmeticTileArtBox} ${blank}[data-kind="playmat"]`, {
   width: "100% !important",
   height: "auto !important",
   aspectRatio: "16 / 10",
-  borderRadius: "5px",
+  borderRadius: t.radius.sm,
 });
 
 /* Preview stage */
@@ -876,7 +784,6 @@ export const stage = style({
   placeItems: "center",
   width: "100%",
   height: "100%",
-  "@container": { [STACKED]: { width: "150px", height: "132px" } },
 });
 /** The soft pool of light the previewed item stands in. */
 export const floor = style({
@@ -885,7 +792,7 @@ export const floor = style({
   bottom: "4%",
   height: "26%",
   borderRadius: "50%",
-  background: "radial-gradient(closest-side, #5d7fb226, transparent)",
+  background: `radial-gradient(closest-side, ${tint(t.ink.gold, 10)}, transparent)`,
   pointerEvents: "none",
 });
 export const shown = style({
@@ -919,118 +826,3 @@ export const fanned = style({
 export const single = style({ width: "42%" });
 export const bigDie = style({ width: "44%" });
 export const bigMat = style({ width: "88%" });
-
-/** A lettered action of the dialog footer (legacy AppearanceDialog). */
-export const action = style({
-  selectors: { "&&": { minHeight: "48px", padding: "0 28px" } },
-  "@media": {
-    [touch]: {
-      selectors: { "&&": { minHeight: `max(48px, ${TOUCH_TARGET})` } },
-    },
-  },
-});
-
-/** Discreet top-right reroll control over a wear or playmat effect preview. */
-export const seedControls = style({
-  position: "absolute",
-  top: "14px",
-  right: "14px",
-  zIndex: 4,
-});
-export const seedButton = style({
-  appearance: "none",
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "6px",
-  height: "34px",
-  padding: "0 12px",
-  borderRadius: "999px",
-  border: "1px solid rgba(255, 255, 255, 0.14)",
-  background: "rgba(14, 17, 24, 0.56)",
-  backdropFilter: "blur(8px)",
-  color: "rgba(246, 242, 232, 0.72)",
-  fontSize: t.type.xs,
-  fontWeight: 500,
-  cursor: "pointer",
-  transition: "border-color 140ms ease, background-color 140ms ease, color 140ms ease",
-  selectors: {
-    "&:hover": {
-      borderColor: "rgba(239, 233, 216, 0.38)",
-      background: "rgba(20, 24, 34, 0.78)",
-      color: "#f6f2e8",
-    },
-    "&:focus-visible": focus,
-  },
-});
-globalStyle(`${seedButton} svg`, { width: "14px", height: "14px", opacity: 0.85 });
-
-export const ownedFooter = style({
-  gridColumn: "1 / -1",
-  marginTop: "36px",
-  paddingBottom: "22px",
-  display: "flex",
-  justifyContent: "center",
-});
-export const browseAllButton = style({
-  position: "relative",
-  overflow: "hidden",
-  isolation: "isolate",
-  appearance: "none",
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  gap: "10px",
-  height: t.size.compact,
-  padding: "0 24px",
-  borderRadius: "999px",
-  border: "1px solid rgba(242, 222, 176, 0.36)",
-  background:
-    "linear-gradient(180deg, rgba(242, 222, 176, 0.12) 0%, rgba(212, 179, 106, 0.06) 100%)",
-  boxShadow:
-    "inset 0 1px 0 rgba(255, 246, 222, 0.2), 0 8px 22px rgba(0, 0, 0, 0.34), 0 0 18px rgba(212, 179, 106, 0.08)",
-  color: "#fff3d2",
-  font: `600 ${t.type.sm}/1 ${shellTokens.sans}`,
-  letterSpacing: "0.01em",
-  cursor: "pointer",
-  transition:
-    "transform 180ms cubic-bezier(0.22, 1, 0.36, 1), border-color 180ms ease, background 180ms ease, box-shadow 200ms ease, color 160ms ease",
-  selectors: {
-    "&::before": {
-      content: '""',
-      position: "absolute",
-      inset: 0,
-      zIndex: -1,
-      borderRadius: "inherit",
-      pointerEvents: "none",
-      opacity: 0,
-      background:
-        "radial-gradient(150px circle at var(--spot-x, 50%) var(--spot-y, 50%), rgba(248, 214, 128, 0.36), rgba(218, 176, 86, 0.12) 45%, transparent 74%)",
-      transition: "opacity 180ms ease",
-    },
-    "&:hover::before": {
-      opacity: 1,
-    },
-    "&:hover": {
-      borderColor: "rgba(247, 226, 174, 0.72)",
-      background:
-        "linear-gradient(180deg, rgba(245, 226, 182, 0.18) 0%, rgba(212, 179, 106, 0.1) 100%)",
-      boxShadow:
-        "inset 0 1px 0 rgba(255, 248, 228, 0.32), 0 12px 28px rgba(0, 0, 0, 0.42), 0 0 26px rgba(232, 194, 108, 0.24)",
-      color: "#fff8e6",
-    },
-    "&:active": {
-      transform: "scale(.98)",
-    },
-    "&:focus-visible": focus,
-  },
-});
-export const browseAllArrow = style({
-  width: "15px",
-  height: "15px",
-  color: "#f2deb0",
-  flexShrink: 0,
-  transition: "transform 200ms cubic-bezier(0.22, 1, 0.36, 1)",
-});
-globalStyle(`${browseAllButton}:hover ${browseAllArrow}`, {
-  transform: "translate3d(3px, 0, 0)",
-});

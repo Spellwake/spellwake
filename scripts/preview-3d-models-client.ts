@@ -3,6 +3,9 @@ import {
   SEALED_MODEL_CATALOG,
   buildSealedProductModel,
   configureProductStudioLights,
+  frameProduct,
+  productRestAngles,
+  openingMotion,
   renderSealedProductStill,
   type SealedProductModelKind,
   type SealedProductSkin,
@@ -345,24 +348,57 @@ const FOIL_SHOWCASES: readonly FoilShowcaseEntry[] = [
 ];
 
 const NEW_SEALED_KINDS = new Set<SealedProductModelKind>([
-  "vintage_deck_box",
-  "multiplayer_board_box",
-  "master_carton",
+  "secret_lair_bundle_box",
+  "modern_tournament_pack",
 ]);
 
-let selectedPreset: PalettePreset = PALETTE_PRESETS[0]!;
+let selectedPreset: PalettePreset = PALETTE_PRESETS[2]!;
 let selectedFinish: SealedSurfaceFinish = "satin";
 let selectedPackCount = 36;
 let selectedPackThickness: PackThickness = "standard";
 let selectedPackTier: PackTier = "play";
-let openProgress = 0.25;
+let openProgress = 0;
 let foilNeonColor: NeonInkColor = "pink";
 let foilPatternKind: PatternFoilKind = "mana_foil";
 let foilBorderColor: CardBorderColor = "black";
 let foilSquareCorners = false;
 let foilSerialNumber: string | null = null;
 let foilCardOverrideUrl: string | null = null;
-let active: ActiveSelection = { kind: "sealed", modelKind: "vintage_deck_box" };
+let active: ActiveSelection = { kind: "sealed", modelKind: "secret_lair_bundle_box" };
+let openAnim: {
+  from: number;
+  to: number;
+  startMs: number;
+  durationMs: number;
+} | null = null;
+
+function setHeroOpenProgress(next: number): void {
+  openProgress = Math.max(0, Math.min(1, next));
+  currentHeroModel?.setOpenProgress?.(openProgress);
+  const pct = document.getElementById("open-pct");
+  if (pct) pct.textContent = `${Math.round(openProgress * 100)}%`;
+  const slider = document.getElementById("open-slider") as HTMLInputElement | null;
+  if (slider) slider.value = String(Math.round(openProgress * 100));
+  if (currentHeroModel && active.kind === "sealed") {
+    frameProduct(currentHeroModel.group, heroCamera);
+    camDistance = heroCamera.position.z;
+  }
+}
+
+function playOpeningAnimation(from: number, to: number): void {
+  const kind = active.kind === "sealed" ? active.modelKind : "modern_deck_box";
+  const baseDuration =
+    kind !== "booster_pack" ? (openingMotion[kind]?.[0] ?? 1500) : 1300;
+  const durationMs = to < from ? Math.round(baseDuration * 0.55) : baseDuration;
+  setHeroOpenProgress(from);
+  openAnim = {
+    from,
+    to,
+    startMs: performance.now(),
+    durationMs,
+  };
+  renderHeroControls();
+}
 
 function currentSkin(override?: Partial<SealedProductSkin>): SealedProductSkin {
   return {
@@ -427,10 +463,17 @@ let currentFoilHandle: FoilCardHandle | null = null;
 let currentFoilWrap: HTMLDivElement | null = null;
 
 let yaw = -0.28;
-let pitch = 0.12;
+function startingPitch(selection: ActiveSelection): number {
+  if (selection.kind !== "sealed") return 0.12;
+  return productRestAngles(selection.modelKind)[0];
+}
+let pitch = startingPitch(active);
 let spinPhase = 0;
 let autoSpin = true;
 let dragging = false;
+let dragMoved = false;
+let downX = 0;
+let downY = 0;
 let lastX = 0;
 let lastY = 0;
 
@@ -448,7 +491,10 @@ function resizeHero() {
 heroHost.addEventListener("pointerdown", (e) => {
   if (active.kind === "foil") return;
   dragging = true;
+  dragMoved = false;
   autoSpin = false;
+  downX = e.clientX;
+  downY = e.clientY;
   lastX = e.clientX;
   lastY = e.clientY;
   heroHost.setPointerCapture(e.pointerId);
@@ -464,6 +510,7 @@ heroHost.addEventListener("pointermove", (e) => {
   if (!dragging) return;
   const dx = e.clientX - lastX;
   const dy = e.clientY - lastY;
+  if (Math.hypot(e.clientX - downX, e.clientY - downY) > 5) dragMoved = true;
   lastX = e.clientX;
   lastY = e.clientY;
   yaw += dx * 0.011;
@@ -478,6 +525,10 @@ heroHost.addEventListener("pointerup", (e) => {
   if (!dragging) return;
   dragging = false;
   heroHost.releasePointerCapture(e.pointerId);
+  if (!dragMoved && active.kind === "sealed") {
+    if (openProgress >= 0.95) playOpeningAnimation(openProgress, 0);
+    else playOpeningAnimation(0, 1);
+  }
 });
 heroHost.addEventListener(
   "wheel",
@@ -541,8 +592,9 @@ function mountHeroModel() {
   heroRenderer.domElement.style.display = "block";
   heroEyebrowEl.textContent = "Interactive 3D Inspector";
   heroHintEl.textContent =
-    "Drag horizontally or vertically to inspect all angles · Scroll wheel to zoom";
+    "Click model (or Play Opening) to watch the animation · Drag to orbit 360° · Scroll to zoom";
 
+  openAnim = null;
   const variant = active.variantId
     ? VARIANT_SHOWCASES.find((v) => v.id === active.variantId)
     : undefined;
@@ -561,6 +613,11 @@ function mountHeroModel() {
   model.setOpenProgress(openProgress);
   currentHeroModel = model;
   heroScene.add(model.group);
+  void model.ready.then(() => {
+    if (currentHeroModel !== model) return;
+    frameProduct(model.group, heroCamera);
+    camDistance = heroCamera.position.z;
+  });
   heroTitleEl.textContent = variant
     ? `${selectedPreset.title} · ${variant.label}`
     : `${selectedPreset.title} ${meta.label}`;
@@ -681,6 +738,26 @@ function renderHeroControls() {
     return;
   }
 
+  const playBtn = document.createElement("button");
+  playBtn.className = "pill active";
+  playBtn.textContent = openAnim
+    ? "Animating…"
+    : openProgress >= 0.95
+      ? "Replay Opening"
+      : "Play Opening";
+  playBtn.onclick = () => {
+    playOpeningAnimation(0, 1);
+  };
+  heroControlsEl.appendChild(playBtn);
+
+  const closeBtn = document.createElement("button");
+  closeBtn.className = "pill";
+  closeBtn.textContent = "Close";
+  closeBtn.onclick = () => {
+    playOpeningAnimation(openProgress, 0);
+  };
+  heroControlsEl.appendChild(closeBtn);
+
   const spinBtn = document.createElement("button");
   spinBtn.className = `pill ${autoSpin ? "active" : ""}`;
   spinBtn.textContent = autoSpin ? "Showcase Sway: On" : "Showcase Sway: Off";
@@ -695,7 +772,7 @@ function renderHeroControls() {
   resetBtn.textContent = "Reset View";
   resetBtn.onclick = () => {
     yaw = -0.28;
-    pitch = 0.12;
+    pitch = startingPitch(active);
     spinPhase = 0;
   };
   heroControlsEl.appendChild(resetBtn);
@@ -704,15 +781,14 @@ function renderHeroControls() {
   wrap.className = "slider-pill";
   wrap.innerHTML = `<span>Open / Reveal: <strong id="open-pct">${Math.round(openProgress * 100)}%</strong></span>`;
   const input = document.createElement("input");
+  input.id = "open-slider";
   input.type = "range";
   input.min = "0";
   input.max = "100";
   input.value = String(Math.round(openProgress * 100));
   input.oninput = () => {
-    openProgress = Number(input.value) / 100;
-    const pct = document.getElementById("open-pct");
-    if (pct) pct.textContent = `${input.value}%`;
-    currentHeroModel?.setOpenProgress?.(openProgress);
+    openAnim = null;
+    setHeroOpenProgress(Number(input.value) / 100);
   };
   wrap.appendChild(input);
   heroControlsEl.appendChild(wrap);
@@ -758,6 +834,16 @@ function renderHeroControls() {
 
 function animateHero() {
   if (active.kind !== "foil" && currentHeroModel) {
+    if (openAnim) {
+      const elapsed = performance.now() - openAnim.startMs;
+      const t = Math.min(1, elapsed / Math.max(1, openAnim.durationMs));
+      const eased = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+      setHeroOpenProgress(openAnim.from + (openAnim.to - openAnim.from) * eased);
+      if (t >= 1) {
+        openAnim = null;
+        renderHeroControls();
+      }
+    }
     if (autoSpin && !dragging) {
       spinPhase += 0.014;
       yaw = Math.sin(spinPhase) * 0.42;
@@ -791,11 +877,16 @@ function highlightActiveCard() {
   }
 }
 
-// --- Section 1: All 11 Canonical Sealed Magic Product Models ---
+// --- Section 1: All 23 Canonical Sealed Magic Product Models ---
 const sealedGrid = document.getElementById("sealed-grid") as HTMLElement;
 const sealedCanvases = new Map<SealedProductModelKind, HTMLCanvasElement>();
 
-for (const entry of SEALED_MODEL_CATALOG) {
+const ORDERED_SEALED_CATALOG = [
+  ...SEALED_MODEL_CATALOG.filter((entry) => NEW_SEALED_KINDS.has(entry.kind)),
+  ...SEALED_MODEL_CATALOG.filter((entry) => !NEW_SEALED_KINDS.has(entry.kind)),
+];
+
+for (const entry of ORDERED_SEALED_CATALOG) {
   const card = document.createElement("button");
   card.type = "button";
   card.className = "model-card";
@@ -812,6 +903,8 @@ for (const entry of SEALED_MODEL_CATALOG) {
   card.appendChild(meta);
   card.onclick = () => {
     active = { kind: "sealed", modelKind: entry.kind };
+    pitch = startingPitch(active);
+    openProgress = 0;
     mountHeroModel();
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
@@ -819,10 +912,10 @@ for (const entry of SEALED_MODEL_CATALOG) {
   cardRefs.set(`sealed:${entry.kind}`, card);
 }
 
-let sealedGridOpen = 0.25;
+let sealedGridOpen = 0;
 
 async function refreshSealedThumbnails() {
-  for (const entry of SEALED_MODEL_CATALOG) {
+  for (const entry of ORDERED_SEALED_CATALOG) {
     const canvas = sealedCanvases.get(entry.kind)!;
     const bmp = await renderSealedProductStill(
       entry.kind,
@@ -880,7 +973,7 @@ function renderSealedToolbar() {
     void refreshSealedThumbnails();
     void refreshVariantThumbnails();
     if (active.kind === "sealed") {
-      currentHeroModel?.setOpenProgress?.(openProgress);
+      setHeroOpenProgress(openProgress);
       renderHeroControls();
     }
   };
@@ -907,6 +1000,7 @@ for (const v of VARIANT_SHOWCASES) {
   card.appendChild(meta);
   card.onclick = () => {
     active = { kind: "sealed", modelKind: v.modelKind, variantId: v.id };
+    pitch = startingPitch(active);
     mountHeroModel();
     window.scrollTo({ top: 0, behavior: "smooth" });
   };

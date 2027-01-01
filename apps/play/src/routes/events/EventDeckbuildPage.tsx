@@ -78,6 +78,7 @@ import {
   type BasicSymbol,
 } from "./limited-mana-suggester";
 import * as s from "../builder/builder.css";
+import * as surfaces from "./event-surfaces.css";
 
 const BASIC_LANDS: readonly BasicLandSpec[] = [
   { id: "basic-plains", symbol: "W", name: "Plains" },
@@ -482,6 +483,11 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
   const [confirmDrop, setConfirmDrop] = useState(false);
 
   useToastFeedback(
+    quantityError
+      ? [{ id: "deck-quantity", tone: "error", text: quantityError }]
+      : [],
+  );
+  useToastFeedback(
     match?.failure
       ? [
           {
@@ -688,6 +694,19 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
             hideStepper: locked,
             artUrl: entry.artUrl,
             faceUrl: entry.faceUrl,
+            backUrl: entry.backUrl ?? entry.card?.backUrl ?? entry.printing?.backUrl ?? null,
+            finish: entry.printing?.finish ?? entry.card?.finish ?? null,
+            setCode: entry.printing?.setCode ?? entry.card?.setCode ?? null,
+            collectorNumber:
+              entry.printing?.collectorNumber ?? entry.card?.collectorNumber ?? null,
+            layout: entry.layout ?? entry.printing?.layout ?? entry.card?.layout ?? null,
+            promoTypes: entry.printing?.promoTypes ?? entry.card?.promoTypes ?? null,
+            serialNumber: entry.card?.serialNumber ?? null,
+            borderColor:
+              entry.printing?.borderColor ?? entry.card?.borderColor ?? null,
+            squareCorners:
+              entry.printing?.squareCorners === true ||
+              entry.card?.squareCorners === true,
             subLabel: entry.typeLine,
             cost: entry.cost,
             manaValue: entry.manaValue,
@@ -1351,471 +1370,464 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
           : "Limited Deckbuild";
 
   return (
-    <BuilderShell
-      kind="deck"
-      isNew={false}
-      {...(match
-        ? { backLabel: "Result", onBack: match.close }
-        : isBetweenRounds
-          ? { backLabel: "Event" }
-          : {})}
-      hideAppearance={!!match || isBetweenRounds}
-      shelfPath={eventId ? `/events/${eventId}/hub` : tablesPath}
-      name={pageTitle}
-      isDirty={isBetweenRoundsDirty}
-      isEmpty={totalMainboard === 0 && sideboard.length === 0}
-      isSaving={isSubmitting || !!match?.pending}
-      saveLabel={
-        match
-          ? match.retryStart ? "Retry start" : "Submit deck"
+    <div className={surfaces.surface}>
+      <BuilderShell
+        kind="deck"
+        isNew={false}
+        {...(match
+          ? { backLabel: "Result", onBack: match.close }
           : isBetweenRounds
-            ? "Save Deck"
-            : "Submit"
-      }
-      canSave={isLegalCount && (!isBetweenRounds || (!!editing && !locked))}
-      paneLabels={{
-        deck: "Deck",
-        search: match ? (section === "main" ? "Sideboard" : "Main") : "Basic lands",
-        inspector: "Card",
-      }}
-      onSave={handleSubmit}
-      headerPills={
-        <>
-          {match?.clock}
-          {match && (match.retryStart ? (
-            <ActionButton treatment="compact-form" onClick={match.edit} disabled={match.pending}>
-              Edit sideboard
-            </ActionButton>
-          ) : (
-            <ActionButton treatment="compact-form" disabled={locked} onClick={() => {
-              setMainboard(match.main);
-              setSideboard(match.side);
-              setSelection(null);
-              setQuantityDraft(null);
-              setQuantityError(null);
-            }}>Reset</ActionButton>
-          ))}
-          <Tooltip
-            text={
-              match ? `Keep ${match.fixedSize ? "exactly" : "at least"} ${minDeckSize} cards in Main.` :
-              isLegalCount
-                ? `${spellCount} spells and ${totalLands} lands (${totalBasics} basic).`
-                : `Add ${minDeckSize - totalMainboard} more card(s) to reach ${minDeckSize}.`
-            }
-            placement="bottom"
-            className={s.pointsPill}
-            data-over={isLegalCount ? "false" : "true"}
-            aria-label={`Deck size ${totalMainboard} of ${minDeckSize} ${match?.fixedSize ? "required" : "minimum"}`}
-          >
-            <span>
-              {totalMainboard} / {minDeckSize}
-            </span>
-          </Tooltip>
-          {secondsLeft !== null && (
+            ? { backLabel: "Event" }
+            : {})}
+        hideAppearance={!!match || isBetweenRounds}
+        shelfPath={eventId ? `/events/${eventId}/hub` : tablesPath}
+        name={pageTitle}
+        isDirty={isBetweenRoundsDirty}
+        isEmpty={totalMainboard === 0 && sideboard.length === 0}
+        isSaving={isSubmitting || !!match?.pending}
+        saveLabel={
+          match
+            ? match.retryStart ? "Retry start" : "Submit deck"
+            : isBetweenRounds
+              ? "Save Deck"
+              : "Submit"
+        }
+        canSave={isLegalCount && (!isBetweenRounds || (!!editing && !locked))}
+        paneLabels={{
+          deck: "Deck",
+          search: match ? (section === "main" ? "Sideboard" : "Main") : "Basic lands",
+          inspector: "Card",
+        }}
+        onSave={handleSubmit}
+        headerPills={
+          <>
+            {match?.clock}
+            {match && (match.retryStart ? (
+              <ActionButton treatment="compact-form" onClick={match.edit} disabled={match.pending}>
+                Edit sideboard
+              </ActionButton>
+            ) : (
+              <ActionButton treatment="compact-form" disabled={locked} onClick={() => {
+                setMainboard(match.main);
+                setSideboard(match.side);
+                setSelection(null);
+                setQuantityDraft(null);
+                setQuantityError(null);
+              }}>Reset</ActionButton>
+            ))}
             <Tooltip
               text={
-                "Remaining deckbuilding time"
+                match ? `Keep ${match.fixedSize ? "exactly" : "at least"} ${minDeckSize} cards in Main.` :
+                isLegalCount
+                  ? `${spellCount} spells and ${totalLands} lands (${totalBasics} basic).`
+                  : `Add ${minDeckSize - totalMainboard} more card(s) to reach ${minDeckSize}.`
               }
               placement="bottom"
-              className={s.pointsPill}
-              data-over={secondsLeft <= 30 ? "true" : "false"}
-              aria-label={`Time remaining ${formatClock(secondsLeft)}`}
+              className={surfaces.statusPill}
+              data-over={isLegalCount ? "false" : "true"}
+              aria-label={`Deck size ${totalMainboard} of ${minDeckSize} ${match?.fixedSize ? "required" : "minimum"}`}
             >
-              <span>{formatClock(secondsLeft)}</span>
+              <span>
+                {totalMainboard} / {minDeckSize}
+              </span>
             </Tooltip>
-          )}
-          {!match && !isBetweenRounds && eventId && (
-            <ActionButton
-              treatment="compact-form"
-              disabled={isDropping || isSubmitting}
-              onClick={() => setConfirmDrop(true)}
-            >
-              {isDropping ? "Dropping…" : "Drop"}
-            </ActionButton>
-          )}
-        </>
-      }
-      extraDialogs={
-        <ConfirmationDialog
-          open={confirmDrop}
-          title="Drop from event?"
-          description="You will forfeit your seat and leave this event."
-          cancelLabel="Stay"
-          confirmLabel="Drop"
-          tone="danger"
-          onCancel={() => setConfirmDrop(false)}
-          onConfirm={() => {
-            setConfirmDrop(false);
-            void handleDropFromEvent();
-          }}
-        />
-      }
-      appearance={appearance}
-      appearanceOptions={match ? null : appearanceOptions}
-      onAppearanceChange={setAppearanceOverride}
-      showcaseCardFaceUrl={mainEntries[0]?.faceUrl ?? null}
-      {...(!match && { getExportText })}
-      pane={pane}
-      onPaneChange={setPane}
-      onModalOpenChange={setIsShellModalOpen}
-    >
-      <BuilderInspectorPane
-        ariaLabel="Selected card"
-        backdropUrl={inspectorBackdropUrl}
-        hasSelection={Boolean(selectedEntry || selectedBasicRow)}
-        preview={inspectorPreview}
-        fallbackName={selectedEntry?.name ?? selectedBasicRow?.name ?? null}
+            {secondsLeft !== null && (
+              <Tooltip
+                text={
+                  "Remaining deckbuilding time"
+                }
+                placement="bottom"
+                className={surfaces.statusPill}
+                data-over={secondsLeft <= 30 ? "true" : "false"}
+                aria-label={`Time remaining ${formatClock(secondsLeft)}`}
+              >
+                <span>{formatClock(secondsLeft)}</span>
+              </Tooltip>
+            )}
+            {!match && !isBetweenRounds && eventId && (
+              <ActionButton
+                treatment="compact-form"
+                disabled={isDropping || isSubmitting}
+                onClick={() => setConfirmDrop(true)}
+              >
+                {isDropping ? "Dropping…" : "Drop"}
+              </ActionButton>
+            )}
+          </>
+        }
+        extraDialogs={
+          <ConfirmationDialog
+            open={confirmDrop}
+            appearance="lobby"
+            title="Drop from event?"
+            description="You will forfeit your seat and leave this event."
+            cancelLabel="Stay"
+            confirmLabel="Drop"
+            tone="danger"
+            onCancel={() => setConfirmDrop(false)}
+            onConfirm={() => {
+              setConfirmDrop(false);
+              void handleDropFromEvent();
+            }}
+          />
+        }
+        appearance={appearance}
+        appearanceOptions={match ? null : appearanceOptions}
+        onAppearanceChange={setAppearanceOverride}
+        showcaseCardFaceUrl={mainEntries[0]?.faceUrl ?? null}
+        {...(!match && { getExportText })}
+        pane={pane}
+        onPaneChange={setPane}
+        onModalOpenChange={setIsShellModalOpen}
       >
-        {selectedEntry ? (
-          selectedEntry.isBasic && selectedEntry.basicSymbol ? (
-            <>
-              <QuantityControl
-                label={`${selectedEntry.name} in ${selectedEntry.section === "main" ? "Main" : "Sideboard"}`}
-                treatment="joined"
-                value={String(selectedEntry.quantity)}
-                canDecrease
-                canIncrease={selectedEntry.quantity < MAX_BASIC_COPIES}
-                removeOnDecrease={selectedEntry.quantity <= 1}
-                edit={{
-                  draft: quantityDraft ?? String(selectedEntry.quantity),
-                  onChange: (text) => {
-                    setQuantityDraft(text);
-                    setQuantityError(null);
-                  },
-                  onCommit: () =>
-                    commitBasicQuantity(
+        <BuilderInspectorPane
+          ariaLabel="Selected card"
+          backdropUrl={inspectorBackdropUrl}
+          hasSelection={Boolean(selectedEntry || selectedBasicRow)}
+          preview={inspectorPreview}
+          fallbackName={selectedEntry?.name ?? selectedBasicRow?.name ?? null}
+        >
+          {selectedEntry ? (
+            selectedEntry.isBasic && selectedEntry.basicSymbol ? (
+              <>
+                <QuantityControl
+                  label={`${selectedEntry.name} in ${selectedEntry.section === "main" ? "Main" : "Sideboard"}`}
+                  size="md"
+                  value={String(selectedEntry.quantity)}
+                  canDecrease
+                  canIncrease={selectedEntry.quantity < MAX_BASIC_COPIES}
+                  removeOnDecrease={selectedEntry.quantity <= 1}
+                  edit={{
+                    draft: quantityDraft ?? String(selectedEntry.quantity),
+                    onChange: (text) => {
+                      setQuantityDraft(text);
+                      setQuantityError(null);
+                    },
+                    onCommit: () =>
+                      commitBasicQuantity(
+                        selectedEntry.basicSymbol!,
+                        selectedEntry.section,
+                      ),
+                    onCancel: () => {
+                      setQuantityDraft(null);
+                      setQuantityError(null);
+                    },
+                    ...(quantityError ? { error: quantityError } : {}),
+                  }}
+                  onDecrease={() =>
+                    adjustBasic(
                       selectedEntry.basicSymbol!,
+                      -1,
+                      false,
                       selectedEntry.section,
-                    ),
-                  onCancel: () => {
-                    setQuantityDraft(null);
-                    setQuantityError(null);
-                  },
-                  ...(quantityError ? { error: quantityError } : {}),
-                }}
-                onDecrease={() =>
-                  adjustBasic(
-                    selectedEntry.basicSymbol!,
-                    -1,
-                    false,
-                    selectedEntry.section,
-                  )
-                }
-                onIncrease={() =>
-                  adjustBasic(
-                    selectedEntry.basicSymbol!,
-                    1,
-                    false,
-                    selectedEntry.section,
-                  )
-                }
-              />
-              {quantityError && (
-                <p className={s.fieldError} role="alert">
-                  {quantityError}
-                </p>
-              )}
-              {!isBetweenRounds && basicDefIds[selectedEntry.basicSymbol] && (
-                <PrintingPicker
-                  definitionId={basicDefIds[selectedEntry.basicSymbol]}
-                  selectedPrintingId={
-                    basicPrintings[selectedEntry.basicSymbol]?.printingId ?? null
+                    )
                   }
-                  currentFaceUrl={selectedEntry.faceUrl}
+                  onIncrease={() =>
+                    adjustBasic(
+                      selectedEntry.basicSymbol!,
+                      1,
+                      false,
+                      selectedEntry.section,
+                    )
+                  }
+                />
+                {!isBetweenRounds && basicDefIds[selectedEntry.basicSymbol] && (
+                  <PrintingPicker
+                    definitionId={basicDefIds[selectedEntry.basicSymbol]}
+                    selectedPrintingId={
+                      basicPrintings[selectedEntry.basicSymbol]?.printingId ?? null
+                    }
+                    currentFaceUrl={selectedEntry.faceUrl}
+                    mode={playMode}
+                    onSelect={(choice) =>
+                      setBasicPrintings((prev) => ({
+                        ...prev,
+                        [selectedEntry.basicSymbol!]: choice,
+                      }))
+                    }
+                  />
+                )}
+              </>
+            ) : (
+              (() => {
+                const oppositeSection: LimitedSection =
+                  selectedEntry.section === "main" ? "sideboard" : "main";
+                const destination = oppositeSection === "main" ? "Main" : "Sideboard";
+                const oppositeCount = (
+                  oppositeSection === "main" ? mainboard : sideboard
+                ).filter((c) => poolKey(c) === selectedEntry.poolKey).length;
+                return (
+                  <>
+                    <QuantityControl
+                      label={`${selectedEntry.name} in ${selectedEntry.section === "main" ? "Main" : "Sideboard"}`}
+                      size="md"
+                      value={String(selectedEntry.quantity)}
+                      canDecrease={!locked}
+                      canIncrease={!locked && oppositeCount > 0}
+                      removeOnDecrease={selectedEntry.quantity <= 1}
+                      edit={{
+                        draft: quantityDraft ?? String(selectedEntry.quantity),
+                        onChange: (text) => {
+                          setQuantityDraft(text);
+                          setQuantityError(null);
+                        },
+                        onCommit: () => commitDraftedQuantity(selectedEntry),
+                        onCancel: () => {
+                          setQuantityDraft(null);
+                          setQuantityError(null);
+                        },
+                        ...(quantityError ? { error: quantityError } : {}),
+                      }}
+                      onDecrease={() =>
+                        moveDraftedCopies(
+                          selectedEntry.poolKey,
+                          selectedEntry.section,
+                          1,
+                        )
+                      }
+                      onIncrease={() =>
+                        moveDraftedCopies(
+                          selectedEntry.poolKey,
+                          oppositeSection,
+                          1,
+                        )
+                      }
+                    />
+                    <div className={s.moves}>
+                      <ActionButton
+                        treatment="compact-form"
+                        aria-label={`Move every copy to ${destination}`}
+                        disabled={locked}
+                        onClick={() =>
+                          moveDraftedCopies(
+                            selectedEntry.poolKey,
+                            selectedEntry.section,
+                            "all",
+                          )
+                        }
+                      >
+                        {destination}
+                      </ActionButton>
+                    </div>
+                  </>
+                );
+              })()
+            )
+          ) : selectedBasicRow ? (
+            <>
+              <div className={s.moves}>
+                <ActionButton
+                  treatment="compact-form"
+                  disabled={basics[selectedBasicRow.spec.symbol] >= MAX_BASIC_COPIES}
+                  onClick={() =>
+                    adjustBasic(selectedBasicRow.spec.symbol, 1, false, "main")
+                  }
+                >
+                  Add to Main
+                </ActionButton>
+                <ActionButton
+                  treatment="compact-form"
+                  disabled={
+                    sideBasics[selectedBasicRow.spec.symbol] >= MAX_BASIC_COPIES
+                  }
+                  onClick={() =>
+                    adjustBasic(
+                      selectedBasicRow.spec.symbol,
+                      1,
+                      false,
+                      "sideboard",
+                    )
+                  }
+                >
+                  Add to Sideboard
+                </ActionButton>
+              </div>
+              {!isBetweenRounds && basicDefIds[selectedBasicRow.spec.symbol] && (
+                <PrintingPicker
+                  definitionId={basicDefIds[selectedBasicRow.spec.symbol]}
+                  selectedPrintingId={
+                    basicPrintings[selectedBasicRow.spec.symbol]?.printingId ??
+                    null
+                  }
+                  currentFaceUrl={selectedBasicRow.faceUrl}
                   mode={playMode}
                   onSelect={(choice) =>
                     setBasicPrintings((prev) => ({
                       ...prev,
-                      [selectedEntry.basicSymbol!]: choice,
+                      [selectedBasicRow.spec.symbol]: choice,
                     }))
                   }
                 />
               )}
             </>
-          ) : (
-            (() => {
-              const oppositeSection: LimitedSection =
-                selectedEntry.section === "main" ? "sideboard" : "main";
-              const destination = oppositeSection === "main" ? "Main" : "Sideboard";
-              const oppositeCount = (
-                oppositeSection === "main" ? mainboard : sideboard
-              ).filter((c) => poolKey(c) === selectedEntry.poolKey).length;
-              return (
-                <>
-                  <QuantityControl
-                    label={`${selectedEntry.name} in ${selectedEntry.section === "main" ? "Main" : "Sideboard"}`}
-                    treatment="joined"
-                    value={String(selectedEntry.quantity)}
-                    canDecrease={!locked}
-                    canIncrease={!locked && oppositeCount > 0}
-                    removeOnDecrease={selectedEntry.quantity <= 1}
-                    edit={{
-                      draft: quantityDraft ?? String(selectedEntry.quantity),
-                      onChange: (text) => {
-                        setQuantityDraft(text);
-                        setQuantityError(null);
-                      },
-                      onCommit: () => commitDraftedQuantity(selectedEntry),
-                      onCancel: () => {
-                        setQuantityDraft(null);
-                        setQuantityError(null);
-                      },
-                      ...(quantityError ? { error: quantityError } : {}),
-                    }}
-                    onDecrease={() =>
-                      moveDraftedCopies(
-                        selectedEntry.poolKey,
-                        selectedEntry.section,
-                        1,
-                      )
-                    }
-                    onIncrease={() =>
-                      moveDraftedCopies(
-                        selectedEntry.poolKey,
-                        oppositeSection,
-                        1,
-                      )
-                    }
-                  />
-                  {quantityError && (
-                    <p className={s.fieldError} role="alert">
-                      {quantityError}
-                    </p>
-                  )}
-                  <div className={s.moves}>
-                    <ActionButton
-                      treatment="compact-form"
-                      aria-label={`Move every copy to ${destination}`}
-                      disabled={locked}
-                      onClick={() =>
-                        moveDraftedCopies(
-                          selectedEntry.poolKey,
-                          selectedEntry.section,
-                          "all",
-                        )
-                      }
-                    >
-                      {destination}
-                    </ActionButton>
-                  </div>
-                </>
-              );
-            })()
-          )
-        ) : selectedBasicRow ? (
-          <>
-            <div className={s.moves}>
-              <ActionButton
-                treatment="compact-form"
-                disabled={basics[selectedBasicRow.spec.symbol] >= MAX_BASIC_COPIES}
-                onClick={() =>
-                  adjustBasic(selectedBasicRow.spec.symbol, 1, false, "main")
-                }
-              >
-                Add to Main
-              </ActionButton>
-              <ActionButton
-                treatment="compact-form"
-                disabled={
-                  sideBasics[selectedBasicRow.spec.symbol] >= MAX_BASIC_COPIES
-                }
-                onClick={() =>
-                  adjustBasic(
-                    selectedBasicRow.spec.symbol,
-                    1,
-                    false,
-                    "sideboard",
-                  )
-                }
-              >
-                Add to Sideboard
-              </ActionButton>
-            </div>
-            {!isBetweenRounds && basicDefIds[selectedBasicRow.spec.symbol] && (
-              <PrintingPicker
-                definitionId={basicDefIds[selectedBasicRow.spec.symbol]}
-                selectedPrintingId={
-                  basicPrintings[selectedBasicRow.spec.symbol]?.printingId ??
-                  null
-                }
-                currentFaceUrl={selectedBasicRow.faceUrl}
-                mode={playMode}
-                onSelect={(choice) =>
-                  setBasicPrintings((prev) => ({
-                    ...prev,
-                    [selectedBasicRow.spec.symbol]: choice,
-                  }))
-                }
-              />
-            )}
-          </>
-        ) : null}
-      </BuilderInspectorPane>
+          ) : null}
+        </BuilderInspectorPane>
 
-      <BuilderListPane<LimitedListRow>
-        paneAriaLabel="Limited deck"
-        tabsAriaLabel="Deck sections"
-        scrollAriaLabel="Deck cards"
-        layoutIdPrefix="limited-deck"
-        scrollRef={deckScrollRef}
-        sections={[
-          { id: "main", label: "Main", count: totalMainboard },
-          { id: "sideboard", label: "Sideboard", count: totalSideboard },
-        ]}
-        activeSection={section}
-        onSectionChange={(next) => {
-          const target = next as LimitedSection;
-          setSection(target);
-          if (match) {
-            setBasicQuery("");
-            const first = (target === "main" ? mainEntries : sideEntries)[0];
-            setSelection(first ? { origin: "deck", entryId: first.id } : null);
+        <BuilderListPane<LimitedListRow>
+          paneAriaLabel="Limited deck"
+          tabsAriaLabel="Deck sections"
+          scrollAriaLabel="Deck cards"
+          layoutIdPrefix="limited-deck"
+          scrollRef={deckScrollRef}
+          sections={[
+            { id: "main", label: "Main", count: totalMainboard },
+            { id: "sideboard", label: "Sideboard", count: totalSideboard },
+          ]}
+          activeSection={section}
+          onSectionChange={(next) => {
+            const target = next as LimitedSection;
+            setSection(target);
+            if (match) {
+              setBasicQuery("");
+              const first = (target === "main" ? mainEntries : sideEntries)[0];
+              setSelection(first ? { origin: "deck", entryId: first.id } : null);
+            }
+            setQuantityDraft(null);
+            setQuantityError(null);
+          }}
+          view={view}
+          onViewChange={setView}
+          groupBy={groupBy}
+          groupOptions={GROUP_OPTIONS}
+          onGroupByChange={(value) => setGroupBy(value as GroupBy)}
+          sortBy={sortBy}
+          sortOptions={SORT_OPTIONS}
+          onSortByChange={(value) => setSortBy(value as SortBy)}
+          groups={groupedEntries}
+          collapsed={collapsed}
+          onToggleGroup={(label) =>
+            setCollapsed((prev) =>
+              prev.includes(label)
+                ? prev.filter((item) => item !== label)
+                : [...prev, label],
+            )
           }
-          setQuantityDraft(null);
-          setQuantityError(null);
-        }}
-        view={view}
-        onViewChange={setView}
-        groupBy={groupBy}
-        groupOptions={GROUP_OPTIONS}
-        onGroupByChange={(value) => setGroupBy(value as GroupBy)}
-        sortBy={sortBy}
-        sortOptions={SORT_OPTIONS}
-        onSortByChange={(value) => setSortBy(value as SortBy)}
-        groups={groupedEntries}
-        collapsed={collapsed}
-        onToggleGroup={(label) =>
-          setCollapsed((prev) =>
-            prev.includes(label)
-              ? prev.filter((item) => item !== label)
-              : [...prev, label],
-          )
-        }
-        onExpandGroup={(label) =>
-          setCollapsed((prev) => prev.filter((item) => item !== label))
-        }
-        selectedEntryId={
-          selection?.origin === "deck" ? selection.entryId : null
-        }
-        onSelectEntry={(entry) => {
-          setQuantityDraft(null);
-          setQuantityError(null);
-          setSelection({ origin: "deck", entryId: entry.id });
-          setPane("inspector");
-        }}
-        onDecreaseEntry={(entry, modifiers) =>
-          handleEntryStep(
-            entry.raw,
-            "left",
-            modifiers ?? { shift: false, ctrlOrMeta: false },
-            false,
-          )
-        }
-        onIncreaseEntry={(entry, modifiers) =>
-          handleEntryStep(
-            entry.raw,
-            "right",
-            modifiers ?? { shift: false, ctrlOrMeta: false },
-            false,
-          )
-        }
-        emptyTitle={
-          section === "main" ? "No cards in Main" : "No cards in Sideboard"
-        }
-        defaultCurveExpanded
-      />
+          onExpandGroup={(label) =>
+            setCollapsed((prev) => prev.filter((item) => item !== label))
+          }
+          selectedEntryId={
+            selection?.origin === "deck" ? selection.entryId : null
+          }
+          onSelectEntry={(entry) => {
+            setQuantityDraft(null);
+            setQuantityError(null);
+            setSelection({ origin: "deck", entryId: entry.id });
+            setPane("inspector");
+          }}
+          onDecreaseEntry={(entry, modifiers) =>
+            handleEntryStep(
+              entry.raw,
+              "left",
+              modifiers ?? { shift: false, ctrlOrMeta: false },
+              false,
+            )
+          }
+          onIncreaseEntry={(entry, modifiers) =>
+            handleEntryStep(
+              entry.raw,
+              "right",
+              modifiers ?? { shift: false, ctrlOrMeta: false },
+              false,
+            )
+          }
+          emptyTitle={
+            section === "main" ? "No cards in Main" : "No cards in Sideboard"
+          }
+          defaultCurveExpanded
+        />
 
-      {match ? (
-        <CardSearchPane
-          ariaLabel={section === "main" ? "Sideboard" : "Main deck"}
-          emptyTitle={basicQuery ? "No matching cards" : section === "main" ? "No cards in Sideboard" : "No cards in Main"}
+        {match ? (
+          <CardSearchPane
+            ariaLabel={section === "main" ? "Sideboard" : "Main deck"}
+            emptyTitle={basicQuery ? "No matching cards" : section === "main" ? "No cards in Sideboard" : "No cards in Main"}
+            query={basicQuery}
+            onQueryChange={setBasicQuery}
+            filters={null}
+            state="ready"
+            results={oppositeSearchEntries.map((entry) => ({
+              ...entry,
+              type: `${entry.quantity} × ${entry.typeLine || entry.name}`,
+            }))}
+            selectedId={selection?.origin === "deck" ? selection.entryId : null}
+            searchWrapRef={searchWrapRef}
+            searchListRef={searchListRef}
+            addLabel={(entry) => `Move one ${entry.name} to ${section === "main" ? "Main" : "Sideboard"}`}
+            addBlock={(_entry, destination = section) => locked || destination !== section
+              ? "Unavailable" : null}
+            onSelect={(entry, source) => {
+              setQuantityDraft(null);
+              setQuantityError(null);
+              setSelection({ origin: "deck", entryId: entry.id });
+              if (source === "click") setPane("inspector");
+            }}
+            onAdd={(entry, destination = section) => {
+              if (destination === section) moveDraftedCopies(entry.poolKey, entry.section, 1);
+            }}
+          />
+        ) : (
+        <CardSearchPane<BasicSearchRow>
+          ariaLabel="Card search"
+          emptyTitle="No matching cards"
+          headerExtra={
+            <>
+              {mainboard.length > 0 && (
+                <ActionButton
+                  treatment="compact-form"
+                  onClick={() => {
+                    setSideboard((prev) => [...prev, ...mainboard]);
+                    setMainboard([]);
+                    setBasics({ W: 0, U: 0, B: 0, R: 0, G: 0 });
+                    toast("Moved all cards to Sideboard");
+                  }}
+                >
+                  Move all to sideboard
+                </ActionButton>
+              )}
+              <ActionButton
+                treatment="compact-form"
+                onClick={handleAutoFillBasics}
+              >
+                Auto-suggest lands
+              </ActionButton>
+            </>
+          }
           query={basicQuery}
           onQueryChange={setBasicQuery}
           filters={null}
           state="ready"
-          results={oppositeSearchEntries.map((entry) => ({
-            ...entry,
-            type: `${entry.quantity} × ${entry.typeLine || entry.name}`,
-          }))}
-          selectedId={selection?.origin === "deck" ? selection.entryId : null}
+          results={filteredBasicRows}
+          selectedId={
+            selection?.origin === "basic"
+              ? (BASIC_LANDS.find((l) => l.symbol === selection.symbol)?.id ??
+                null)
+              : null
+          }
           searchWrapRef={searchWrapRef}
           searchListRef={searchListRef}
-          addLabel={(entry) => `Move one ${entry.name} to ${section === "main" ? "Main" : "Sideboard"}`}
-          addBlock={(_entry, destination = section) => locked || destination !== section
-            ? "Unavailable" : null}
-          onSelect={(entry, source) => {
+          addLabel={(card) =>
+            `Add ${card.name} to ${section === "main" ? "Main" : "Sideboard"}`
+          }
+          addBlock={(card, destination = section) =>
+            (destination === "main"
+              ? basics[card.spec.symbol]
+              : sideBasics[card.spec.symbol]) >= MAX_BASIC_COPIES
+              ? `Maximum ${MAX_BASIC_COPIES} copies of ${card.name}.`
+              : null
+          }
+          onSelect={(card, source) => {
             setQuantityDraft(null);
             setQuantityError(null);
-            setSelection({ origin: "deck", entryId: entry.id });
+            setSelection({ origin: "basic", symbol: card.spec.symbol });
             if (source === "click") setPane("inspector");
           }}
-          onAdd={(entry, destination = section) => {
-            if (destination === section) moveDraftedCopies(entry.poolKey, entry.section, 1);
+          onAdd={(card, destination = section) => {
+            if (destination === "considering") return;
+            adjustBasic(card.spec.symbol, 1, false, destination);
           }}
         />
-      ) : (
-      <CardSearchPane<BasicSearchRow>
-        ariaLabel="Card search"
-        emptyTitle="No matching cards"
-        headerExtra={
-          <>
-            {mainboard.length > 0 && (
-              <ActionButton
-                treatment="compact-form"
-                onClick={() => {
-                  setSideboard((prev) => [...prev, ...mainboard]);
-                  setMainboard([]);
-                  setBasics({ W: 0, U: 0, B: 0, R: 0, G: 0 });
-                  toast("Moved all cards to Sideboard");
-                }}
-              >
-                Move all to sideboard
-              </ActionButton>
-            )}
-            <ActionButton
-              treatment="compact-form"
-              onClick={handleAutoFillBasics}
-            >
-              Auto-suggest lands
-            </ActionButton>
-          </>
-        }
-        query={basicQuery}
-        onQueryChange={setBasicQuery}
-        filters={null}
-        state="ready"
-        results={filteredBasicRows}
-        selectedId={
-          selection?.origin === "basic"
-            ? (BASIC_LANDS.find((l) => l.symbol === selection.symbol)?.id ??
-              null)
-            : null
-        }
-        searchWrapRef={searchWrapRef}
-        searchListRef={searchListRef}
-        addLabel={(card) =>
-          `Add ${card.name} to ${section === "main" ? "Main" : "Sideboard"}`
-        }
-        addBlock={(card, destination = section) =>
-          (destination === "main"
-            ? basics[card.spec.symbol]
-            : sideBasics[card.spec.symbol]) >= MAX_BASIC_COPIES
-            ? `Maximum ${MAX_BASIC_COPIES} copies of ${card.name}.`
-            : null
-        }
-        onSelect={(card, source) => {
-          setQuantityDraft(null);
-          setQuantityError(null);
-          setSelection({ origin: "basic", symbol: card.spec.symbol });
-          if (source === "click") setPane("inspector");
-        }}
-        onAdd={(card, destination = section) => {
-          if (destination === "considering") return;
-          adjustBasic(card.spec.symbol, 1, false, destination);
-        }}
-      />
-      )}
-      <EventMediaZoomOverlay zoom={zoom} />
-    </BuilderShell>
+        )}
+        <EventMediaZoomOverlay zoom={zoom} />
+      </BuilderShell>
+    </div>
   );
 }

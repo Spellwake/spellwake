@@ -15,6 +15,8 @@ import { usePageTitle } from "../../atoms/page-title";
 import { publicLineup } from "../../match/table-lineup";
 import { blocksReadiness } from "./lobby-countdown";
 import { MatchLoadingScreen } from "../match/MatchLoadingScreen";
+import { CardFace } from "../cards/CardFace";
+import { parseBorderColor } from "../../cosmetics/card-foils";
 import { LobbyLineup } from "./LobbyLineup";
 import { LobbyAllowance } from "./LobbyAllowance";
 import { canUseAdvanced, canUseBasic, hasIncomingMessage, teamIssue } from "./table-lineup";
@@ -67,6 +69,7 @@ import { TreatmentTagList } from "../../components/TreatmentTagList";
 import { formatPrintingTreatmentTags } from "../../cosmetics/card-foils";
 import { scryfallImage } from "../../data/scryfall-images";
 import { COIN_ICON_SRC } from "../../lib/coin-asset";
+import { useToastFeedback } from "../../lib/use-toast-feedback";
 import { toEventCardZoomCard } from "./event-card-inspection";
 import { EventMediaZoomOverlay, useOriginZoom } from "./EventMediaZoom";
 import {
@@ -96,6 +99,7 @@ import {
   type TableSummary,
 } from "./tables-types";
 import * as s from "./table-lobby.css";
+import * as v from "./table-lobby-view.css";
 
 const COUNTDOWN_TOTAL_MS = 5000;
 
@@ -142,8 +146,8 @@ function LobbyStartCountdownBar({
     ),
   );
   return (
-    <div className={s.countdownTrack} aria-hidden="true">
-      <div className={s.countdownFill} style={{ width: `${progressPct}%` }} />
+    <div className={c.countdownTrack} aria-hidden="true">
+      <div className={c.countdownFill} style={{ width: `${progressPct}%` }} />
     </div>
   );
 }
@@ -157,6 +161,7 @@ export interface LobbyDeckOption {
   showcaseArtUrl?: string | null;
   appearance?: BoxAppearance;
   hasIssues?: boolean;
+  issueMessage?: string | null;
   lentByHost?: boolean;
 }
 
@@ -230,8 +235,10 @@ export function TableLobbyView({
   busyAction,
   launchFailed = false,
   admissionIssue,
+  rejectedDeckIssues,
   preferredDeckId,
   findingDeck = false,
+  checkingDecks = false,
   sendingMessage,
   quota,
   checkingQuota,
@@ -262,8 +269,10 @@ export function TableLobbyView({
   busyAction: string | null;
   launchFailed?: boolean;
   admissionIssue?: string | null;
+  rejectedDeckIssues?: Readonly<Record<string, string>>;
   preferredDeckId?: string | null;
   findingDeck?: boolean;
+  checkingDecks?: boolean;
   sendingMessage: boolean;
   quota: AiQuotaStatus | null;
   checkingQuota: boolean;
@@ -386,11 +395,10 @@ export function TableLobbyView({
   const zoom = useOriginZoom({ resetKey: table.id });
 
   const renderPackTile = (pack: (typeof packBreakdown.guaranteed)[number]) => (
-    <div key={pack.key} className={s.lobbyPackCard}>
-      <span className={s.lobbyPackQtyCorner}>×{pack.quantity}</span>
+    <div key={pack.key} className={v.pack}>
       <button
         type="button"
-        className={s.packStillButton}
+        className={v.packButton}
         aria-label={`Inspect ${pack.title}`}
         onClick={(e) =>
           zoom.openSealed(
@@ -415,9 +423,10 @@ export function TableLobbyView({
           modelKind={pack.modelKind}
         />
       </button>
-      <span className={s.packMiniName} title={pack.title}>
+      <span className={v.packName} title={pack.title}>
         {pack.title}
       </span>
+      <span className={v.quantity}>×{pack.quantity}</span>
     </div>
   );
 
@@ -574,14 +583,20 @@ export function TableLobbyView({
     const lentForSelf = selfParticipant
       ? lentDecks
           .filter((ld) => ld.participantId === selfParticipant.id)
-          .map((ld): LobbyDeckOption => ({
-            id: ld.deckId,
-            revisionId: ld.deckRevisionId,
-            name: `${ld.deckName} (Lent by ${table.hostUsername})`,
-            formatId: table.formatId,
-            formatName,
-            lentByHost: true,
-          }))
+          .map((ld): LobbyDeckOption => {
+            const rejectedIssue = rejectedDeckIssues?.[ld.deckRevisionId] ?? null;
+            return {
+              id: ld.deckId,
+              revisionId: ld.deckRevisionId,
+              name: `${ld.deckName} (Lent by ${table.hostUsername})`,
+              formatId: table.formatId,
+              formatName,
+              lentByHost: true,
+              ...(rejectedIssue
+                ? { hasIssues: true, issueMessage: rejectedIssue }
+                : {}),
+            };
+          })
       : [];
     const seen = new Set(ownFiltered.map((d) => d.revisionId));
     return [
@@ -592,6 +607,7 @@ export function TableLobbyView({
     formatName,
     lentDecks,
     compatible,
+    rejectedDeckIssues,
     selfParticipant,
     table.formatId,
     table.hostUsername,
@@ -639,12 +655,14 @@ export function TableLobbyView({
       isConstructed &&
       !eligibility.pending &&
       !eligibility.error &&
+      !checkingDecks &&
       initialDeck
     ) {
       autoPickedTableRef.current = table.id;
       onSelectDeck(initialDeck.revisionId);
     }
   }, [
+    checkingDecks,
     eligibility.error,
     eligibility.pending,
     initialDeck,
@@ -690,23 +708,41 @@ export function TableLobbyView({
   const readinessBlocked = blocksReadiness(busyAction);
   const autoDeck =
     !selectedDeckRevId &&
+    !checkingDecks &&
     selfParticipant &&
     (autoPickedTableRef.current !== table.id || busyAction === "deck")
       ? initialDeck
       : null;
   const selectingDeck =
     !selectedDeckRevId &&
-    (findingDeck || eligibility.pending || Boolean(autoDeck));
+    (findingDeck || eligibility.pending || checkingDecks || Boolean(autoDeck));
   const selectedDeck =
     autoDeck ?? eligibleDecks.find((d) => d.revisionId === selectedDeckRevId);
   const canReadySelf = Boolean(
     !teamIssue(table.tableProfileKey, participants) &&
     selfParticipant &&
     (!isConstructed ||
-      (selectedDeckRevId &&
+      (!checkingDecks &&
+        selectedDeckRevId &&
         selectedDeck &&
         !selectedDeck.hasIssues &&
         !eligibility.error)),
+  );
+  const displayedAdmissionIssue =
+    admissionIssue ??
+    (isConstructed && !checkingDecks && selectedDeck?.hasIssues
+      ? (selectedDeck.issueMessage ?? null)
+      : null);
+  useToastFeedback(
+    displayedAdmissionIssue
+      ? [
+          {
+            id: `table-admission-${table.id}-${displayedAdmissionIssue}`,
+            tone: "error",
+            text: displayedAdmissionIssue,
+          },
+        ]
+      : [],
   );
   const startsMs = table.startsAt ? Date.parse(table.startsAt) : null;
   const expiresMs = lobbyExpiryMs(table);
@@ -1311,22 +1347,17 @@ export function TableLobbyView({
         />
       )}
       <div className={c.dock}>
-        {admissionIssue && (
-          <div className={c.admissionIssue} role="alert">
-            {admissionIssue}
-          </div>
-        )}
         {(table.hostIsSpectator && isHost) ||
         (!selfParticipant && isConstructed) ? (
-          <div className={s.loadoutLeft}>
-            <span className={s.loadoutLabel}>
+          <div className={c.chamber}>
+            <span className={c.spectating}>
               {table.hostIsSpectator && isHost
                 ? "Spectating as Host"
                 : "Spectating"}
             </span>
           </div>
         ) : isConstructed ? (
-          <div className={s.loadoutLeft}>
+          <div className={c.chamber}>
             <div
               className={c.deck}
               data-empty={!selectedDeck ? "true" : undefined}
@@ -1342,7 +1373,7 @@ export function TableLobbyView({
                   >
                     Retry deck check
                   </ActionButton>
-                ) : eligibility.pending ? (
+                ) : eligibility.pending || checkingDecks ? (
                   <span role="status">Checking decks…</span>
                 ) : (
                   <TableDeckPicker
@@ -1365,17 +1396,17 @@ export function TableLobbyView({
             </div>
           </div>
         ) : isCube ? (
-          <div className={s.loadoutLeft}>
+          <div className={c.chamber}>
             <CubeBoxStill
               faceArt={table.cubeFaceArtUrl ?? null}
               assetBaseUrl={import.meta.env.BASE_URL}
-              className={s.cubeDockStill}
+              className={c.cubeStill}
             />
-            <div className={s.limitedSummaryText}>
-              <span className={s.limitedTitle}>
+            <div className={c.summary}>
+              <span>
                 {table.cubeName ?? cardSourceLabel(table.cardSource)}
               </span>
-              <span className={s.limitedSub}>
+              <small>
                 {[
                   table.cubeCardCount ? `${table.cubeCardCount} cards` : null,
                   cubeTypeLabel,
@@ -1389,11 +1420,11 @@ export function TableLobbyView({
                 ]
                   .filter(Boolean)
                   .join(" · ")}
-              </span>
+              </small>
             </div>
           </div>
         ) : (
-          <div className={s.loadoutLeft}>
+          <div className={c.chamber}>
             {singlePack ? (
               <button
                 type="button"
@@ -1501,8 +1532,8 @@ export function TableLobbyView({
                     </span>
                   )}
                 </div>
-                <div className={s.limitedSummaryText}>
-                  <span className={s.limitedTitle}>
+                <div className={c.summary}>
+                  <span>
                     {packBreakdown.randomPool.length === 0
                       ? packBreakdown.guaranteed.length === 1
                         ? `${packBreakdown.guaranteed[0]!.quantity}× ${packBreakdown.guaranteed[0]!.title}`
@@ -1519,13 +1550,13 @@ export function TableLobbyView({
                             ? `${packBreakdown.guaranteed[0]!.quantity}× ${packBreakdown.guaranteed[0]!.setName} + ${packBreakdown.randomCountPerPlayer} random`
                             : `${packBreakdown.guaranteedCountPerPlayer} set + ${packBreakdown.randomCountPerPlayer} random`}
                   </span>
-                  <span className={s.limitedSub}>
+                  <small>
                     {packBreakdown.randomPool.length > 0
                       ? `Per player · ${packBreakdown.totalPodPacks}-pack pod pool`
                       : isSealedEvent
                         ? "Per player · Sealed pool"
                         : "Per player · Booster draft"}
-                  </span>
+                  </small>
                 </div>
               </>
             ) : (
@@ -1533,8 +1564,8 @@ export function TableLobbyView({
                 <span className={s.deckBoxSlot} aria-hidden="true">
                   <PacksIcon />
                 </span>
-                <div className={s.limitedSummaryText}>
-                  <span className={s.limitedTitle}>
+                <div className={c.summary}>
+                  <span>
                     {table.packMixLabel || cardSourceLabel(table.cardSource)}
                   </span>
                 </div>
@@ -1549,101 +1580,98 @@ export function TableLobbyView({
           (isCountingDown && countdownEndMs !== null) ||
           hostStartsBotDuel ||
           selfParticipant) && (
-          <>
-            <i className={c.divider} />
-            <div className={c.actions}>
-              {assigned || waitingForDraft ? (
-                <div className={c.waiting} role="status">
-                  <strong>
-                    {assigned
-                      ? "Draft starting"
-                      : openSeats
-                        ? "Waiting for " +
-                          openSeats +
-                          (openSeats === 1 ? " player" : " players")
-                        : "Starting soon"}
-                  </strong>
-                  <small>
-                    {assigned
-                      ? "Preparing pack 1"
-                      : draft
-                        ? "Pods assigned at start"
-                        : "Sealed pool"}
-                  </small>
-                </div>
-              ) : launching ? (
-                isHost ? (
-                  <>
-                    <ActionButton
-                      emphasis="primary"
-                      treatment="form"
-                      className={c.ready}
-                      pending={busyAction === "start"}
-                      disabled={Boolean(busyAction)}
-                      onClick={onStart}
-                    >
-                      {busyAction === "start"
-                        ? "Starting…"
-                        : launchFailed
-                          ? "Retry start"
-                          : "Resume start"}
-                    </ActionButton>
-                    {launchFailed &&
-                      table.state === "lobby" &&
-                      (selfParticipant || hostStartsBotDuel) && (
-                        <ActionButton
-                          treatment="form"
-                          className={c.stop}
-                          disabled={readinessBlocked}
-                          onClick={() => onToggleReady(false)}
-                        >
-                          <span className={c.stopIcon} aria-hidden="true" />
-                          Stop
-                        </ActionButton>
-                      )}
-                  </>
-                ) : (
-                  <span className={s.footerSummary} role="status">
-                    Waiting for host…
-                  </span>
-                )
-              ) : isCountingDown && countdownEndMs !== null ? (
+          <div className={c.actions}>
+            {assigned || waitingForDraft ? (
+              <div className={c.waiting} role="status">
+                <strong>
+                  {assigned
+                    ? "Draft starting"
+                    : openSeats
+                      ? "Waiting for " +
+                        openSeats +
+                        (openSeats === 1 ? " player" : " players")
+                      : "Starting soon"}
+                </strong>
+                <small>
+                  {assigned
+                    ? "Preparing pack 1"
+                    : draft
+                      ? "Pods assigned at start"
+                      : "Sealed pool"}
+                </small>
+              </div>
+            ) : launching ? (
+              isHost ? (
                 <>
-                  <LobbyStartCountdownLabel countdownEndMs={countdownEndMs} />
-                  {(selfParticipant || hostStartsBotDuel) && (
-                    <ActionButton
-                      treatment="form"
-                      className={c.stop}
-                      disabled={readinessBlocked}
-                      onClick={() => onToggleReady(false)}
-                    >
-                      <span className={c.stopIcon} aria-hidden="true" />
-                      Stop
-                    </ActionButton>
-                  )}
+                  <ActionButton
+                    emphasis="primary"
+                    treatment="form"
+                    className={c.ready}
+                    pending={busyAction === "start"}
+                    disabled={Boolean(busyAction)}
+                    onClick={onStart}
+                  >
+                    {busyAction === "start"
+                      ? "Starting…"
+                      : launchFailed
+                        ? "Retry start"
+                        : "Resume start"}
+                  </ActionButton>
+                  {launchFailed &&
+                    table.state === "lobby" &&
+                    (selfParticipant || hostStartsBotDuel) && (
+                      <ActionButton
+                        treatment="form"
+                        className={c.stop}
+                        disabled={readinessBlocked}
+                        onClick={() => onToggleReady(false)}
+                      >
+                        <span className={c.stopIcon} aria-hidden="true" />
+                        Stop
+                      </ActionButton>
+                    )}
                 </>
-              ) : hostStartsBotDuel ? (
-                <ActionButton
-                  treatment="form"
-                  className={c.ready}
-                  disabled={readinessBlocked || readyIntent !== null}
-                  onClick={() => onToggleReady(true)}
-                >
-                  Start game
-                </ActionButton>
-              ) : selfParticipant ? (
-                <ActionButton
-                  treatment="form"
-                  className={c.ready}
-                  emphasis={selfIsReady ? "neutral" : "primary"}
-                  disabled={readinessBlocked || (!canReadySelf && !selfIsReady)}
-                  onClick={() => onToggleReady(!selfIsReady)}
-                >
-                  {selfIsReady ? "Unready" : "Ready"}
-                </ActionButton>
-              ) : null}
-            </div>
-          </>
+              ) : (
+                <span className={s.footerSummary} role="status">
+                  Waiting for host…
+                </span>
+              )
+            ) : isCountingDown && countdownEndMs !== null ? (
+              <>
+                <LobbyStartCountdownLabel countdownEndMs={countdownEndMs} />
+                {(selfParticipant || hostStartsBotDuel) && (
+                  <ActionButton
+                    treatment="form"
+                    className={c.stop}
+                    disabled={readinessBlocked}
+                    onClick={() => onToggleReady(false)}
+                  >
+                    <span className={c.stopIcon} aria-hidden="true" />
+                    Stop
+                  </ActionButton>
+                )}
+              </>
+            ) : hostStartsBotDuel ? (
+              <ActionButton
+                treatment="form"
+                className={c.ready}
+                disabled={readinessBlocked || readyIntent !== null}
+                onClick={() => onToggleReady(true)}
+              >
+                Start game
+              </ActionButton>
+            ) : selfParticipant ? (
+              <ActionButton
+                treatment="form"
+                className={c.ready}
+                emphasis={selfIsReady ? "neutral" : "primary"}
+                disabled={readinessBlocked || (!canReadySelf && !selfIsReady)}
+                onClick={() => onToggleReady(!selfIsReady)}
+              >
+                {selfIsReady ? "Unready" : "Ready"}
+              </ActionButton>
+            ) : null}
+          </div>
         )}
 
         {!launching && isCountingDown && countdownEndMs !== null && (
@@ -1679,7 +1707,7 @@ export function TableLobbyView({
       {sideTab && (
         <aside
           className={c.panel}
-          data-short={sideTab === "rules" && (shortRules || simpleDraft)}
+          data-short={sideTab === "rules"}
           data-pack={sideTab === "pack"}
           aria-labelledby="table-panel-title"
         >
@@ -1734,7 +1762,7 @@ export function TableLobbyView({
                     trigger={
                       <button
                         type="button"
-                        style={{ width: "auto", padding: "0 12px" }}
+                        className={v.report}
                         aria-label="Report player from lobby chat"
                       >
                         Report
@@ -1864,16 +1892,7 @@ export function TableLobbyView({
                 }
                 footer={
                   isSpectatorViewer ? (
-                    <p
-                      style={{
-                        margin: 0,
-                        padding: "10px 14px",
-                        fontSize: "12.5px",
-                        color: "rgba(232, 224, 210, 0.56)",
-                        textAlign: "center",
-                        borderTop: "1px solid rgba(255, 255, 255, 0.07)",
-                      }}
-                    >
+                    <p className={v.readOnly}>
                       Only seated players can post in table chat.
                     </p>
                   ) : undefined
@@ -1881,8 +1900,8 @@ export function TableLobbyView({
               />
             </div>
           ) : simpleDraft && singlePack ? (
-            <div className={s.rulesBody}>
-              <dl className={s.rulesLedger}>
+            <div className={v.body}>
+              <dl className={v.ledger}>
                 {[
                   ["Format", cardSourceLabel(table.cardSource)],
                   ["Set", singlePack.setName],
@@ -1911,74 +1930,67 @@ export function TableLobbyView({
                           : "Assigned at start",
                   ],
                 ].map(([label, value]) => (
-                  <div key={label} className={s.rulesRow}>
-                    <dt className={s.rulesKey}>{label}</dt>
-                    <dd className={s.rulesVal}>{value}</dd>
+                  <div key={label} className={v.row}>
+                    <dt className={v.key}>{label}</dt>
+                    <dd className={v.value}>{value}</dd>
                   </div>
                 ))}
               </dl>
             </div>
           ) : (
-            <div className={s.rulesBody}>
+            <div className={v.body}>
               {packBreakdown.guaranteed.length > 0 && (
-                <div className={s.rulesSection}>
-                  <span className={s.rulesSectionTitle}>
+                <div className={v.section}>
+                  <h3 className={v.sectionTitle}>
                     {packBreakdown.randomPool.length > 0
                       ? "Guaranteed per player"
                       : isSealedEvent
-                        ? "Sealed Pool"
-                        : "Draft Packs"}
-                  </span>
-                  <div className={s.lobbyPackGrid}>
+                        ? "Sealed pool"
+                        : "Draft packs"}
+                  </h3>
+                  <div className={v.packs}>
                     {packBreakdown.guaranteed.map(renderPackTile)}
                   </div>
                 </div>
               )}
 
               {packBreakdown.randomPool.length > 0 && (
-                <div className={s.rulesSection}>
-                  <span className={s.rulesSectionTitle}>
-                    Shuffled pool · {packBreakdown.randomTotalPacks} packs
-                    {packBreakdown.randomCountPerPlayer > 0
-                      ? ` (${packBreakdown.randomCountPerPlayer} per player)`
-                      : ""}
-                  </span>
-                  <div className={s.lobbyPackGrid}>
+                <div className={v.section}>
+                  <div className={v.sectionHead}>
+                    <h3 className={v.sectionTitle}>Shuffled pool</h3>
+                    <span className={v.sectionNote}>
+                      {packBreakdown.randomTotalPacks} packs
+                      {packBreakdown.randomCountPerPlayer > 0
+                        ? `, ${packBreakdown.randomCountPerPlayer} per player`
+                        : ""}
+                    </span>
+                  </div>
+                  <div className={v.packs}>
                     {packBreakdown.randomPool.map(renderPackTile)}
                   </div>
                 </div>
               )}
 
               {isCube && table.cubeName && (
-                <div className={s.rulesSection}>
-                  <span className={s.rulesSectionTitle}>Cube</span>
-                  <div className={s.cubeShowcaseCard}>
-                    <CubeBoxStill
-                      faceArt={table.cubeFaceArtUrl ?? null}
-                      assetBaseUrl={import.meta.env.BASE_URL}
-                      className={s.cubeShowcaseStill}
-                    />
-                    <div className={s.cubeShowcaseInfo}>
-                      <span
-                        className={s.cubeShowcaseName}
-                        title={table.cubeName}
-                      >
-                        {table.cubeName}
-                      </span>
-                      <span className={s.limitedSub}>
-                        {[
-                          table.cubeCardCount
-                            ? `${table.cubeCardCount} cards`
-                            : null,
-                          cubeTypeLabel,
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </span>
-                      {cubeRulesSummary && (
-                        <span className={s.limitedSub}>{cubeRulesSummary}</span>
-                      )}
-                    </div>
+                <div className={v.cube}>
+                  <CubeBoxStill
+                    faceArt={table.cubeFaceArtUrl ?? null}
+                    assetBaseUrl={import.meta.env.BASE_URL}
+                    className={v.cubeStill}
+                  />
+                  <div className={v.cubeInfo}>
+                    <h3 className={v.cubeName}>{table.cubeName}</h3>
+                    <span>
+                      {[
+                        table.cubeCardCount
+                          ? `${table.cubeCardCount} cards`
+                          : null,
+                        cubeTypeLabel,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
+                    {cubeRulesSummary && <span>{cubeRulesSummary}</span>}
                   </div>
                 </div>
               )}
@@ -2021,20 +2033,20 @@ export function TableLobbyView({
                   );
 
                   return (
-                    <div className={s.rulesSection}>
-                      <div className={prizeCss.prizeHeader}>
-                        <span className={s.rulesSectionTitle}>Prizes</span>
+                    <div className={v.section}>
+                      <div className={v.sectionHead}>
+                        <h3 className={v.sectionTitle}>Prizes</h3>
                         {prizeHeaderMeta && (
                           <span className={prizeCss.prizeMeta}>
                             {prizeHeaderMeta}
                           </span>
                         )}
                       </div>
-                      <div className={s.lobbyPrizeList}>
+                      <div className={v.ledger}>
                         {sortedSlots.map((slot) => {
                           if (slot.assetKind === "coin") {
                             return (
-                              <div key={slot.id} className={s.lobbyPrizeRow}>
+                              <div key={slot.id} className={v.prizeRow}>
                                 <span
                                   className={prizeCss.prizeBadge}
                                   data-medal={medalForRank(slot.targetRank)}
@@ -2044,7 +2056,7 @@ export function TableLobbyView({
                                 <CoinAmount
                                   amount={slot.quantity}
                                   iconSrc={COIN_ICON_SRC}
-                                  className={s.lobbyPrizeCoinValue}
+                                  className={v.prizeCoins}
                                 />
                               </div>
                             );
@@ -2076,7 +2088,7 @@ export function TableLobbyView({
                               resolveSealedModelKind(sealedLine, slot.label))
                             : null;
                           return (
-                            <div key={slot.id} className={s.lobbyPrizeRow}>
+                            <div key={slot.id} className={v.prizeRow}>
                               <span
                                 className={prizeCss.prizeBadge}
                                 data-medal={medalForRank(slot.targetRank)}
@@ -2086,7 +2098,7 @@ export function TableLobbyView({
                               {slot.assetKind === "card" && faceUrl ? (
                                 <button
                                   type="button"
-                                  className={s.lobbyPrizeThumbBtn}
+                                  className={v.prizeThumb}
                                   aria-label={`Inspect ${slot.label}`}
                                   onClick={(e) => {
                                     zoom.openCard(
@@ -2115,11 +2127,21 @@ export function TableLobbyView({
                                     );
                                   }}
                                 >
-                                  <img
-                                    src={faceUrl}
-                                    alt=""
-                                    className={s.lobbyPrizeThumbImg}
-                                  />
+                                  <span className={v.prizeThumbImage}>
+                                    <CardFace
+                                      url={faceUrl}
+                                      name={slot.label}
+                                      finish={slot.finish}
+                                      setCode={slot.setCode}
+                                      collectorNumber={slot.collectorNumber ?? null}
+                                      layout={slot.layout ?? null}
+                                      promoTypes={slot.promoTypes ?? null}
+                                      serialNumber={slot.serialNumber ?? null}
+                                      borderColor={parseBorderColor(slot.borderColor) ?? null}
+                                      squareCorners={slot.squareCorners === true}
+                                      hideFinishTag
+                                    />
+                                  </span>
                                 </button>
                               ) : slot.assetKind === "sealed_product" &&
                                 sealedLine &&
@@ -2127,7 +2149,7 @@ export function TableLobbyView({
                                 slot.setCode ? (
                                 <button
                                   type="button"
-                                  className={s.lobbyPrizeThumbBtn}
+                                  className={v.prizeThumb}
                                   aria-label={`Inspect ${slot.label}`}
                                   onClick={(e) =>
                                     zoom.openSealed(
@@ -2159,9 +2181,9 @@ export function TableLobbyView({
                                   size="sm"
                                 />
                               ) : null}
-                              <div className={s.lobbyPrizeInfo}>
+                              <div className={v.prizeInfo}>
                                 <span
-                                  className={s.lobbyPrizeName}
+                                  className={v.prizeName}
                                   title={slot.label}
                                 >
                                   {slot.label}
@@ -2170,7 +2192,7 @@ export function TableLobbyView({
                                   <TreatmentTagList tags={tags} />
                                 )}
                               </div>
-                              <span className={s.lobbyPrizeQty}>
+                              <span className={v.quantity}>
                                 ×{slot.quantity}
                               </span>
                             </div>
@@ -2186,24 +2208,24 @@ export function TableLobbyView({
                   );
                 })()}
 
-              <div className={s.rulesSection}>
+              <div className={v.section}>
                 {!shortRules && (
-                  <span className={s.rulesSectionTitle}>Table Rules</span>
+                  <h3 className={v.sectionTitle}>Table rules</h3>
                 )}
-                <dl className={s.rulesLedger}>
-                  <div className={s.rulesRow}>
-                    <dt className={s.rulesKey}>Play Mode</dt>
-                    <dd className={s.rulesVal}>
+                <dl className={v.ledger}>
+                  <div className={v.row}>
+                    <dt className={v.key}>Play Mode</dt>
+                    <dd className={v.value}>
                       {table.playMode === "open"
                         ? "Open Play"
                         : "Collection Play"}
                     </dd>
                   </div>
-                  <div className={s.rulesRow}>
-                    <dt className={s.rulesKey}>
+                  <div className={v.row}>
+                    <dt className={v.key}>
                       {isConstructed ? "Format" : "Event"}
                     </dt>
-                    <dd className={s.rulesVal}>
+                    <dd className={v.value}>
                       {isConstructed
                         ? [
                             displayFormat ?? "Constructed",
@@ -2217,16 +2239,16 @@ export function TableLobbyView({
                     </dd>
                   </div>
                   {table.tableProfileKey && (
-                    <div className={s.rulesRow}>
-                      <dt className={s.rulesKey}>Game Mode</dt>
-                      <dd className={s.rulesVal}>
+                    <div className={v.row}>
+                      <dt className={v.key}>Game Mode</dt>
+                      <dd className={v.value}>
                         {tableProfileLabel(table.tableProfileKey)}
                       </dd>
                     </div>
                   )}
-                  <div className={s.rulesRow}>
-                    <dt className={s.rulesKey}>Structure</dt>
-                    <dd className={s.rulesVal}>
+                  <div className={v.row}>
+                    <dt className={v.key}>Structure</dt>
+                    <dd className={v.value}>
                       {structureLabel(
                         table.tournamentStructure,
                         table.totalRounds,
@@ -2236,9 +2258,9 @@ export function TableLobbyView({
                   {(table.planechaseEnabled ||
                     table.rangeOfInfluence !== null ||
                     table.hostIsSpectator) && (
-                    <div className={s.rulesRow}>
-                      <dt className={s.rulesKey}>Modifiers</dt>
-                      <dd className={s.rulesVal}>
+                    <div className={v.row}>
+                      <dt className={v.key}>Modifiers</dt>
+                      <dd className={v.value}>
                         {[
                           table.planechaseEnabled ? "Planechase" : null,
                           table.rangeOfInfluence !== null

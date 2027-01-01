@@ -1,5 +1,5 @@
 import { style } from "@vanilla-extract/css";
-import { controlTokens as t } from "@spellwake/ui/tokens";
+import { controlTokens as t, dividerBottom } from "@spellwake/ui/tokens";
 
 export const stack = style({
   display: "flex",
@@ -284,19 +284,21 @@ export const actionRow = style({
   gap: "8px",
 });
 
-export const noticeBar = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  flexWrap: "wrap",
-  gap: "12px",
-  padding: "8px 18px",
-  borderBottom: `1px solid ${t.status.warningBorder}`,
-  backgroundColor: t.status.warningFill,
-  color: t.status.warningInk,
-  fontFamily: t.font.face,
-  fontSize: t.type.xs,
-});
+export const noticeBar = style([
+  dividerBottom,
+  {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    flexWrap: "wrap",
+    gap: "12px",
+    padding: "8px 18px",
+    backgroundColor: t.status.warningFill,
+    color: t.status.warningInk,
+    fontFamily: t.font.face,
+    fontSize: t.type.xs,
+  },
+]);
 
 export const noticeText = style({
   fontWeight: 500,

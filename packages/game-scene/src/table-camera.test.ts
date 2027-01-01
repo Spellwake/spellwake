@@ -120,6 +120,25 @@ describe("fixed-compass tabletop camera", () => {
     }
   });
 
+  test("planar and scheme discard recesses align with their shared deck base", () => {
+    const pose = frame(2, "0");
+    const project = projection(pose);
+    const halfDepth = 1.1;
+    const rows = [
+      { seatId: "planar", kind: "exile" as const, face: { rowZ: 0, faceY: 0.151, halfDepth, offsetZ: 0 } },
+      { seatId: "planar", kind: "library" as const, face: { rowZ: 0, faceY: 0.62, halfDepth, offsetZ: 0 } },
+      { seatId: "planar", kind: "graveyard" as const, face: { rowZ: 0, faceY: 0.19, halfDepth, offsetZ: 0 } },
+    ];
+    alignPileBases(rows);
+    const baseZ = alignedRowDepth(pose, 0, 0.175, 0.62, halfDepth);
+    for (const row of rows) {
+      const z = alignedRowDepth(pose, row.face.rowZ, 0.175, row.face.faceY, row.face.halfDepth) + row.face.offsetZ;
+      expect(z).toBeCloseTo(baseZ, 6);
+      expect(project(0, z - halfDepth, 0.175).y).toBeCloseTo(project(0, baseZ - halfDepth, 0.175).y, 6);
+      expect(project(0, z + halfDepth, 0.175).y).toBeCloseTo(project(0, baseZ + halfDepth, 0.175).y, 6);
+    }
+  });
+
   test("the library and overlapping lands share a projected centerline", () => {
     for (const stage of [desktop, { width: 390, height: 844 }, { width: 844, height: 390 }]) {
       const seats = mats(2);

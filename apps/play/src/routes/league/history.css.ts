@@ -1,5 +1,11 @@
 import { globalStyle, keyframes, style } from "@vanilla-extract/css";
-import { controlTokens as t } from "@spellwake/ui/tokens";
+import {
+  controlTokens as t,
+  dividerBottom,
+  dividerBottomUnlessLast,
+  dividerRight,
+  splitStageTokens as stage,
+} from "@spellwake/ui/tokens";
 import { standardMotion } from "@spellwake/ui/motion";
 import { shellTokens } from "../../components/shell/shell.css";
 
@@ -10,7 +16,6 @@ const phone = ':root[data-device="phone"] &';
 
 const glassSurface = t.glass.panel;
 const glassEdge = t.glass.border;
-const rowDivider = t.glass.divider;
 const champagne = t.ink.gold;
 const muted = t.ink.muted;
 const brightInk = t.ink.primary;
@@ -118,19 +123,21 @@ export const ledgerStrip = style({
   overflow: "hidden",
 });
 
-export const ledgerCell = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "6px",
-  padding: "16px 24px",
-  borderRight: `1px solid ${rowDivider}`,
-  selectors: {
-    "&:last-child": { borderRight: "none" },
-    [phone]: {
-      padding: "12px",
+export const ledgerCell = style([
+  dividerRight,
+  {
+    display: "flex",
+    flexDirection: "column",
+    gap: "6px",
+    padding: "16px 24px",
+    selectors: {
+      "&:last-child::after": { display: "none" },
+      [phone]: {
+        padding: "12px",
+      },
     },
   },
-});
+]);
 
 export const ledgerLabel = style({
   font: `600 ${t.type.xs}/1.1 ${t.font.face}`,
@@ -162,6 +169,12 @@ export const ledgerQuietAccent = style({
   color: t.ink.quiet,
 });
 
+export const ledgerSubSlot = style({
+  height: "18px",
+  display: "flex",
+  alignItems: "center",
+});
+
 export const ledgerSub = style({
   font: `400 ${t.type.xs}/1.2 ${t.font.face}`,
   fontVariantNumeric: "tabular-nums",
@@ -175,7 +188,6 @@ export const winRateTrack = style({
   borderRadius: t.radius.pill,
   backgroundColor: "rgba(255, 255, 255, 0.1)",
   overflow: "hidden",
-  marginTop: "2px",
 });
 
 export const winRateFill = style({
@@ -195,29 +207,31 @@ const matchColumns =
 const compactMatchColumns =
   "88px minmax(0, 1fr) minmax(0, 1fr) 68px 116px";
 
-export const tableHead = style({
-  "@container": {
-    [narrow]: { position: "absolute", width: "1px", height: "1px", overflow: "hidden", clipPath: "inset(50%)" },
-  },
-  flexShrink: 0,
-  display: "grid",
-  gridTemplateColumns: matchColumns,
-  alignItems: "center",
-  gap: "12px",
-  padding: "12px 28px",
-  borderBottom: `1px solid ${rowDivider}`,
-  font: `600 ${t.type.xs}/1.2 ${t.font.face}`,
-  letterSpacing: "0.09em",
-  textTransform: "uppercase",
-  color: muted,
-  selectors: {
-    [compact]: {
-      gridTemplateColumns: compactMatchColumns,
-      padding: "10px 18px",
-      gap: "8px",
+export const tableHead = style([
+  dividerBottom,
+  {
+    "@container": {
+      [narrow]: { position: "absolute", width: "1px", height: "1px", overflow: "hidden", clipPath: "inset(50%)" },
+    },
+    flexShrink: 0,
+    display: "grid",
+    gridTemplateColumns: matchColumns,
+    alignItems: "center",
+    gap: "12px",
+    padding: "12px 28px",
+    font: `600 ${t.type.xs}/1.2 ${t.font.face}`,
+    letterSpacing: "0.09em",
+    textTransform: "uppercase",
+    color: muted,
+    selectors: {
+      [compact]: {
+        gridTemplateColumns: compactMatchColumns,
+        padding: "10px 18px",
+        gap: "8px",
+      },
     },
   },
-});
+]);
 
 export const tableBody = style({
   flex: 1,
@@ -233,42 +247,41 @@ export const tableBody = style({
   },
 });
 
-export const row = style({
-  "@container": {
-    [narrow]: {
-      selectors: {
-        [compact]: {
-          gridTemplateColumns: "minmax(0, 1fr) auto",
-          gridTemplateAreas: '"opponent result" "deck played" "deck replay"',
-          gap: "4px 12px",
-          padding: "14px 18px",
+export const row = style([
+  dividerBottomUnlessLast,
+  {
+    "@container": {
+      [narrow]: {
+        selectors: {
+          [compact]: {
+            gridTemplateColumns: "minmax(0, 1fr) auto",
+            gridTemplateAreas: '"opponent result" "deck played" "deck replay"',
+            gap: "4px 12px",
+            padding: "14px 18px",
+          },
         },
       },
     },
-  },
-  display: "grid",
-  gridTemplateColumns: matchColumns,
-  alignItems: "center",
-  gap: "12px",
-  minHeight: "80px",
-  flexShrink: 0,
-  padding: "10px 28px",
-  borderBottom: `1px solid ${rowDivider}`,
-  transition: "background-color 150ms ease",
-  selectors: {
-    "&:hover": {
-      backgroundColor: "rgba(255, 255, 255, 0.035)",
-    },
-    "&:last-child": {
-      borderBottom: "none",
-    },
-    [compact]: {
-      gridTemplateColumns: compactMatchColumns,
-      padding: "10px 18px",
-      gap: "8px",
+    display: "grid",
+    gridTemplateColumns: matchColumns,
+    alignItems: "center",
+    gap: "12px",
+    minHeight: "80px",
+    flexShrink: 0,
+    padding: "10px 28px",
+    transition: "background-color 150ms ease",
+    selectors: {
+      "&:hover": {
+        backgroundColor: "rgba(255, 255, 255, 0.035)",
+      },
+      [compact]: {
+        gridTemplateColumns: compactMatchColumns,
+        padding: "10px 18px",
+        gap: "8px",
+      },
     },
   },
-});
+]);
 
 export const resultCell = style({
   "@container": { [narrow]: { gridArea: "result", justifySelf: "end" } },
@@ -320,6 +333,23 @@ export const opponentButton = style({
     "&:hover:not(:disabled)": { color: champagne },
     "&:disabled": { cursor: "default" },
     "&:focus-visible": focus,
+  },
+});
+
+export const opponentStack = style({
+  display: "inline-flex",
+  alignItems: "center",
+  flexShrink: 0,
+});
+
+export const opponentStackItem = style({
+  display: "inline-flex",
+  borderRadius: "50%",
+  boxShadow: "0 0 0 2px rgba(13, 15, 22, 0.92)",
+  selectors: {
+    "& + &": {
+      marginLeft: "-12px",
+    },
   },
 });
 
@@ -432,41 +462,165 @@ export const detailsButton = style({
   },
 });
 
+/* -------------------------------------------------------------------------- */
+/* Match details dialog                                                       */
+/* -------------------------------------------------------------------------- */
+
+const tint = (color: string, amount: number) =>
+  `color-mix(in srgb, ${color} ${amount}%, transparent)`;
+
+export const detailsDialog = style({});
+globalStyle(`${detailsDialog} > [data-dialog-body]`, { padding: 0 });
+
+/** The result, over the same dark chamber the Play dialog opens with. */
+export const detailHero = style([
+  dividerBottom,
+  {
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    gap: "14px",
+    padding: "30px 28px 28px",
+    textAlign: "center",
+    backgroundColor: stage.showcaseBg,
+    background: `radial-gradient(ellipse 62% 78% at 50% 30%, ${tint(t.ink.gold, 15)}, ${tint(t.ink.gold, 4)} 54%, transparent), ${stage.showcaseFallbackBg}`,
+  },
+]);
+export const detailResult = style({
+  display: "flex",
+  alignItems: "baseline",
+  justifyContent: "center",
+  gap: "14px",
+  font: `500 ${t.type.hero}/1.1 ${t.font.display}`,
+  letterSpacing: "-0.015em",
+  color: brightInk,
+  selectors: {
+    '&[data-outcome="won"]': { color: t.status.successInk },
+    '&[data-outcome="lost"]': { color: t.status.dangerInk },
+  },
+});
+export const detailScore = style({
+  color: brightInk,
+  fontVariantNumeric: "lining-nums tabular-nums",
+});
+export const detailOpponents = style({
+  display: "flex",
+  flexWrap: "wrap",
+  justifyContent: "center",
+  gap: "8px",
+});
+export const detailSoloRow = style({
+  display: "inline-flex",
+  flexWrap: "wrap",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: "10px",
+  maxWidth: "100%",
+});
+export const detailVersus = style({
+  color: muted,
+  font: `400 ${t.type.sm}/1.35 ${t.font.face}`,
+});
+
+export const detailOpponentBtn = style({
+  appearance: "none",
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "8px",
+  maxWidth: "100%",
+  padding: "4px 12px 4px 4px",
+  borderRadius: t.radius.pill,
+  border: `1px solid ${glassEdge}`,
+  backgroundColor: t.chrome.hover,
+  color: brightInk,
+  font: `500 ${t.type.sm}/1.2 ${t.font.face}`,
+  overflowWrap: "anywhere",
+  cursor: "pointer",
+  transition: "border-color 140ms ease, color 140ms ease",
+  selectors: {
+    '&[data-solo="true"]': {
+      gap: "10px",
+      padding: "5px 16px 5px 5px",
+      font: `500 ${t.type.md}/1.2 ${t.font.face}`,
+    },
+    "&:hover:not(:disabled)": {
+      borderColor: tint(champagne, 45),
+      color: champagne,
+    },
+    "&:disabled": {
+      cursor: "default",
+    },
+    "&:focus-visible": focus,
+  },
+});
+
 export const details = style({
-  display: "grid",
-  gap: 16,
-  color: t.ink.primary,
-  font: `500 ${t.type.md}/1.35 ${t.font.face}`,
+  display: "flex",
+  flexDirection: "column",
+  gap: "24px",
+  padding: "22px 28px 28px",
+  color: brightInk,
+  font: `500 ${t.type.sm}/1.35 ${t.font.face}`,
   overflowWrap: "anywhere",
 });
-export const fact = style({
-  display: "flex",
-  justifyContent: "space-between",
-  alignItems: "center",
-  gap: 16,
-  selectors: { [`${details} > &:nth-child(2)`]: { color: t.ink.muted } },
+export const detailSection = style({ display: "grid", gap: "12px" });
+export const detailHeading = style({
+  margin: 0,
+  color: brightInk,
+  font: `500 ${t.type.lg}/1.25 ${t.font.display}`,
+  letterSpacing: "-0.005em",
 });
-globalStyle(`${fact} > :last-child`, { textAlign: "right" });
-globalStyle(`${fact} > :first-child`, { minWidth: 0 });
-export const checks = style({ display: "grid", gap: 14 });
+export const checks = style({ display: "grid", gap: "12px", color: muted });
+/** One game's checks as a recessed card. */
+export const checkCard = style({
+  padding: "2px 16px",
+  borderRadius: t.radius.lg,
+  border: `1px solid ${stage.paneDivider}`,
+  backgroundColor: t.glass.recessed,
+});
+export const checkRow = style([
+  dividerBottomUnlessLast,
+  {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: "16px",
+    minHeight: "46px",
+    padding: "9px 0",
+    color: muted,
+  },
+]);
+export const checkGame = style({ color: brightInk, fontWeight: 600 });
 export const verified = style({
   display: "inline-flex",
   flexShrink: 0,
-  gap: 6,
+  gap: "6px",
   alignItems: "center",
   color: t.status.successInk,
 });
 export const failedCheck = style({ color: t.status.dangerInk });
-export const commitment = style({
-  fontSize: t.type.sm,
-  color: t.ink.muted,
-});
+export const commitment = style({ padding: "12px 0", color: muted });
 globalStyle(`${commitment} summary`, {
-  cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 8,
+  cursor: "pointer",
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: "8px",
+  listStyle: "none",
+  borderRadius: t.radius.sm,
 });
+globalStyle(`${commitment} summary::-webkit-details-marker`, {
+  display: "none",
+});
+globalStyle(`${commitment} summary:hover`, { color: brightInk });
+globalStyle(`${commitment} summary:focus-visible`, focus);
 globalStyle(`${commitment}[open] svg`, { transform: "rotate(180deg)" });
 globalStyle(`${commitment} code`, {
-  display: "block", marginTop: 8, userSelect: "text", fontSize: t.type.xs,
+  display: "block",
+  marginTop: "10px",
+  color: t.ink.secondary,
+  userSelect: "text",
+  font: `400 ${t.type.xs}/1.5 ${t.font.mono}`,
 });
 
 export const quietState = style({

@@ -65,6 +65,7 @@ export function ActionButton({
 
   return (
     <button
+      data-ui-sound="select"
       {...buttonProps}
       type={type}
       disabled={disabled || isPending}

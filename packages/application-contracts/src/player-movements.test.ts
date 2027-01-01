@@ -378,3 +378,13 @@ describe("player movement continuity wire contract", () => {
     ).toBe(false);
   });
 });
+
+test("only moving forward can signal a die roll or coin flip", () => {
+  const batch = { fromEventSequence: "1", toEventSequence: "2", events: [],
+    continuityMode: "forward", coinFlipped: true, dieRolled: true };
+  expect(playerMovementBatchSchema.parse(batch)).toEqual(batch);
+  for (const patch of [{ continuityMode: "snapshot-reset" }, { continuityMode: "replay-seek" },
+    { toEventSequence: "1" }, { coinFlipped: "heads" }, { dieRolled: 6 }]) {
+    expect(playerMovementBatchSchema.safeParse({ ...batch, ...patch }).success).toBe(false);
+  }
+});

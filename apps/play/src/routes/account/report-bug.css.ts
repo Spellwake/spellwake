@@ -1,273 +1,340 @@
-import { keyframes, style } from "@vanilla-extract/css";
-import { controlTokens as t } from "@spellwake/ui/tokens";
+import { globalStyle, style } from "@vanilla-extract/css";
+import {
+  controlTokens as t,
+  dividerTokens,
+  dividerTop,
+  splitStageTokens as stage,
+} from "@spellwake/ui/tokens";
 import { standardMotion } from "@spellwake/ui/motion";
+import { cssEase, motionLanguage as m } from "../../lib/motion";
+import { shell } from "../../components/utility-dialog.css";
 
+const narrow = "(max-width: 600px)";
+const short = "(min-width: 601px) and (max-height: 470px)";
+const feedback = `${m.duration.feedback}s ${cssEase(m.ease.arrive)}`;
+const surfaceTransition = `border-color ${feedback}, background-color ${feedback}, color ${feedback}`;
+const tint = (color: string, amount: number) =>
+  `color-mix(in srgb, ${color} ${amount}%, transparent)`;
 const focus = {
   outline: `2px solid ${t.color.focus}`,
   outlineOffset: "2px",
 } as const;
 
-export const body = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "16px",
+export const dialog = style([
+  shell,
+  {
+    selectors: {
+      '&&&[data-presentation="dialog"]': { width: "min(840px, 92vw)" },
+      // Side by side, both panes run up to the drawer's top edge.
+      '&&&[data-presentation="drawer"]': {
+        "@media": {
+          "(min-width: 601px)": {
+            background: `linear-gradient(90deg, ${stage.showcaseBg} calc(500% / 11), ${stage.controlsBg} 0)`,
+          },
+        },
+      },
+    },
+  },
+]);
+globalStyle(`${dialog}${dialog} > [data-dialog-body]`, { padding: 0 });
+
+export const split = style({
+  display: "grid",
+  gridTemplateColumns: "minmax(0, 5fr) minmax(0, 6fr)",
+  minHeight: "520px",
+  "@media": {
+    [narrow]: { gridTemplateColumns: "minmax(0, 1fr)", minHeight: "auto" },
+    [short]: { minHeight: "auto" },
+  },
 });
 
-export const section = style({
+/** The evidence: what this report is, and the pictures that go with it. */
+export const evidence = style({
+  position: "relative",
+  isolation: "isolate",
   display: "flex",
   flexDirection: "column",
+  gap: "24px",
+  minWidth: 0,
+  padding: "30px 28px",
+  background: stage.showcaseFallbackBg,
+  selectors: {
+    "&::after": {
+      content: '""',
+      position: "absolute",
+      top: "4px",
+      bottom: "4px",
+      right: 0,
+      width: "1px",
+      background: dividerTokens.cutY,
+      pointerEvents: "none",
+    },
+  },
+  "@media": {
+    [short]: {
+      padding: "16px 20px",
+      gap: "14px",
+      background: stage.showcaseBg,
+    },
+    [narrow]: {
+      padding: "14px 22px 20px",
+      gap: "18px",
+      background: stage.showcaseBg,
+      selectors: {
+        "&::after": {
+          top: "auto",
+          bottom: 0,
+          left: "4px",
+          right: "4px",
+          width: "auto",
+          height: "1px",
+          background: dividerTokens.cutX,
+        },
+      },
+    },
+  },
+});
+export const heading = style({
+  display: "grid",
   gap: "8px",
+  // One column puts the close button over this corner.
+  "@media": { [narrow]: { paddingInlineEnd: "44PX" } },
 });
-
-export const label = style({
-  fontFamily: t.font.face,
-  fontSize: t.type.sm,
-  fontWeight: 600,
-  letterSpacing: "0.04em",
-  color: "rgba(246, 242, 232, 0.72)",
-});
-
-export const chips = style({
-  display: "flex",
-  flexWrap: "wrap",
-  gap: "10px",
-});
-
-export const chip = style({
-  appearance: "none",
-  height: "44px",
-  padding: "0 18px",
-  borderRadius: "999px",
-  border: "1px solid rgba(255, 255, 255, 0.12)",
-  backgroundColor: "rgba(255, 255, 255, 0.04)",
-  color: "rgba(246, 242, 232, 0.68)",
-  fontFamily: t.font.face,
-  fontSize: t.type.sm,
-  fontWeight: 500,
-  cursor: "pointer",
-  transition: "border-color 140ms ease, background-color 140ms ease, color 140ms ease",
-  selectors: {
-    "&:hover:not(:disabled):not([aria-pressed='true'])": {
-      borderColor: "rgba(255, 255, 255, 0.24)",
-      color: "#f6f2e8",
-    },
-    '&[aria-pressed="true"]': {
-      borderColor: "rgba(239, 233, 216, 0.62)",
-      backgroundColor: "rgba(239, 233, 216, 0.14)",
-      color: "#fbf7ed",
-      fontWeight: 600,
-    },
-    "&:focus-visible": focus,
-    "&:disabled": { opacity: 0.45, cursor: "default" },
+export const title = style({
+  color: t.ink.primary,
+  font: `500 ${t.type.display}/1.18 ${t.font.display}`,
+  letterSpacing: "-0.01em",
+  "@media": {
+    [narrow]: { fontSize: t.type.xl },
+    [short]: { fontSize: t.type.xl },
   },
 });
 
-export const textarea = style({
-  width: "100%",
-  minHeight: "148px",
-  padding: "14px 16px",
-  borderRadius: "10px",
-  border: "1px solid rgba(255, 255, 255, 0.12)",
-  backgroundColor: "rgba(10, 12, 18, 0.72)",
-  color: "#f6f2e8",
-  fontFamily: t.font.face,
-  fontSize: t.type.md,
-  lineHeight: 1.45,
-  resize: "vertical",
-  boxSizing: "border-box",
-  selectors: {
-    "&::placeholder": {
-      color: "rgba(246, 242, 232, 0.38)",
-    },
-    "&:focus-visible": focus,
-    "&:disabled": { opacity: 0.55 },
-  },
-});
-
-export const attachDrop = style({
-  appearance: "none",
-  width: "100%",
+export const images = style({
+  flex: 1,
   display: "flex",
-  alignItems: "center",
+  flexDirection: "column",
+  gap: "12px",
+  minWidth: 0,
+});
+export const imagesHead = style({
+  display: "flex",
+  alignItems: "baseline",
   justifyContent: "space-between",
   gap: "12px",
-  padding: "13px 16px",
-  borderRadius: "10px",
-  border: "1px dashed rgba(255, 255, 255, 0.18)",
-  backgroundColor: "rgba(255, 255, 255, 0.025)",
-  color: "rgba(246, 242, 232, 0.72)",
-  fontFamily: t.font.face,
-  fontSize: t.type.sm,
-  fontWeight: 500,
-  cursor: "pointer",
-  transition: "border-color 140ms ease, background-color 140ms ease, color 140ms ease",
-  selectors: {
-    "&:hover:not(:disabled)": {
-      borderColor: "rgba(239, 233, 216, 0.42)",
-      backgroundColor: "rgba(255, 255, 255, 0.05)",
-      color: "#f6f2e8",
+});
+export const count = style({
+  color: t.ink.muted,
+  font: `500 ${t.type.xs}/1.2 ${t.font.face}`,
+  fontVariantNumeric: "tabular-nums",
+});
+
+/** One large picture with the rest beneath it. One column lays them in a row. */
+export const gallery = style({
+  display: "grid",
+  gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+  gap: "10px",
+  selectors: { '&[data-empty="true"]': { flex: 1 } },
+  "@media": {
+    [narrow]: {
+      selectors: {
+        '&:not([data-empty="true"])': {
+          display: "flex",
+          overflowX: "auto",
+          // Room for focus rings inside the scroller.
+          margin: "-4px",
+          padding: "4px",
+          scrollbarWidth: "none",
+        },
+      },
     },
-    '&[data-dragging="true"]': {
-      borderColor: "rgba(239, 233, 216, 0.7)",
-      backgroundColor: "rgba(239, 233, 216, 0.08)",
-      color: "#fbf7ed",
-    },
-    "&:focus-visible": focus,
-    "&:disabled": { opacity: 0.45, cursor: "default" },
   },
 });
-
-export const attachLeft = style({
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "8px",
-});
-
-export const attachIcon = style({
-  width: "20px",
-  height: "20px",
-  flexShrink: 0,
-  opacity: 0.78,
-});
-
-export const attachHint = style({
-  fontSize: t.type.xs,
-  color: "rgba(246, 242, 232, 0.44)",
-});
-
-export const thumbs = style({
-  display: "flex",
-  flexWrap: "wrap",
-  gap: "8px",
-});
-
 export const thumb = style({
   position: "relative",
-  width: "84px",
-  height: "56px",
-  borderRadius: "8px",
+  aspectRatio: "16 / 10",
+  minWidth: 0,
   overflow: "hidden",
-  border: "1px solid rgba(255, 255, 255, 0.14)",
-  backgroundColor: "#0c0e14",
-  flexShrink: 0,
+  borderRadius: t.radius.sm,
+  border: `1px solid ${t.glass.border}`,
+  backgroundColor: t.glass.recessed,
+  selectors: {
+    "&:first-child": { gridColumn: "1 / -1", borderRadius: t.radius.md },
+  },
+  "@media": {
+    [narrow]: { flex: "0 0 128px" },
+    // No height to spare for a large picture.
+    [short]: { selectors: { "&:first-child": { gridColumn: "auto" } } },
+  },
 });
-
 export const thumbImg = style({
   display: "block",
   width: "100%",
   height: "100%",
   objectFit: "cover",
+  selectors: { [`${thumb}:first-child > &`]: { objectFit: "contain" } },
 });
-
 export const thumbRemove = style({
   appearance: "none",
   position: "absolute",
-  top: "3px",
-  right: "3px",
-  width: "20px",
-  height: "20px",
-  padding: 0,
-  borderRadius: "999px",
-  border: "1px solid rgba(255, 255, 255, 0.22)",
-  backgroundColor: "rgba(10, 12, 18, 0.86)",
-  color: "#f6f2e8",
+  top: "5px",
+  right: "5px",
   display: "grid",
   placeItems: "center",
-  cursor: "pointer",
-  selectors: {
-    "&:hover": {
-      backgroundColor: "rgba(183, 88, 74, 0.9)",
-      borderColor: "rgba(233, 138, 122, 0.8)",
-    },
-    "&:focus-visible": focus,
-  },
-});
-
-export const thumbRemoveIcon = style({
-  width: "11px",
-  height: "11px",
-});
-
-export const note = style({
-  margin: 0,
-  flex: "1 1 160px",
-  minWidth: 0,
-  fontFamily: t.font.face,
-  fontSize: t.type.xs,
-  lineHeight: 1.35,
-  color: "rgba(246, 242, 232, 0.46)",
-});
-
-export const footer = style({
-  width: "100%",
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "16px",
-});
-
-export const footerActions = style({
-  display: "flex",
-  alignItems: "center",
-  gap: "12px",
-  flexShrink: 0,
-});
-
-export const cancelBtn = style({
-  appearance: "none",
-  height: t.size.control,
-  padding: "0 22px",
-  borderRadius: "999px",
-  border: "1px solid rgba(255, 255, 255, 0.14)",
-  backgroundColor: "rgba(255, 255, 255, 0.04)",
-  color: "rgba(246, 242, 232, 0.82)",
-  fontFamily: t.font.face,
-  fontSize: t.type.md,
-  fontWeight: 500,
+  width: "28px",
+  height: "28px",
+  padding: 0,
+  borderRadius: t.radius.pill,
+  border: `1px solid ${t.color.formEdge}`,
+  backgroundColor: t.color.menu,
+  color: t.ink.primary,
   cursor: "pointer",
   selectors: {
     "&:hover:not(:disabled)": {
-      borderColor: "rgba(255, 255, 255, 0.28)",
-      color: "#fbf7ed",
+      backgroundColor: stage.controlsBg,
+      borderColor: t.status.dangerBorder,
+      color: t.status.dangerInk,
     },
-    "&:focus-visible": focus,
+    "&:focus-visible": { ...focus, outlineOffset: "-2px" },
     "&:disabled": { opacity: 0.45, cursor: "default" },
   },
+  "@media": {
+    "(pointer: coarse)": { width: "36PX", height: "36PX" },
+    [standardMotion]: { transition: surfaceTransition },
+  },
 });
+export const thumbRemoveIcon = style({ width: "13px", height: "13px" });
 
-export const submitBtn = style({
+/** Fills the chamber until there is a picture, then becomes the next tile. */
+export const attach = style({
   appearance: "none",
-  display: "inline-flex",
+  display: "flex",
+  flexDirection: "column",
   alignItems: "center",
   justifyContent: "center",
-  gap: "10px",
-  height: t.size.control,
-  minWidth: "152px",
-  padding: "0 24px",
-  borderRadius: "999px",
-  border: "1px solid #efe9d8",
-  backgroundColor: "#efe9d8",
-  color: "#111113",
-  fontFamily: t.font.face,
-  fontSize: t.type.md,
-  fontWeight: 600,
+  gap: "12px",
+  minWidth: 0,
+  aspectRatio: "16 / 10",
+  padding: "8px",
+  borderRadius: t.radius.sm,
+  border: `1px dashed ${tint(t.ink.ivory, 26)}`,
+  backgroundColor: t.glass.recessed,
+  color: t.ink.secondary,
+  font: `500 ${t.type.sm}/1.3 ${t.font.face}`,
+  textAlign: "center",
   cursor: "pointer",
   selectors: {
+    [`${gallery}[data-empty="true"] > &`]: {
+      gridColumn: "1 / -1",
+      aspectRatio: "auto",
+      minHeight: "180px",
+      borderRadius: t.radius.md,
+    },
     "&:hover:not(:disabled)": {
-      backgroundColor: "#f7f2e6",
-      borderColor: "#f7f2e6",
+      borderColor: tint(t.ink.gold, 56),
+      color: t.ink.primary,
+    },
+    [`${evidence}[data-dragging="true"] &`]: {
+      borderColor: t.ink.gold,
+      backgroundColor: tint(t.ink.gold, 10),
+      color: t.ink.primary,
     },
     "&:focus-visible": focus,
     "&:disabled": { opacity: 0.45, cursor: "default" },
   },
-});
-
-const spin = keyframes({ to: { transform: "rotate(360deg)" } });
-
-export const spinner = style({
-  width: "16px",
-  height: "16px",
   "@media": {
-    [standardMotion]: { animation: `${spin} 0.9s linear infinite` },
+    [standardMotion]: { transition: surfaceTransition },
+    [narrow]: {
+      flex: "0 0 128px",
+      selectors: {
+        [`${gallery}[data-empty="true"] > &`]: {
+          flexDirection: "row",
+          minHeight: "64px",
+        },
+      },
+    },
+    [short]: {
+      selectors: {
+        [`${gallery}[data-empty="true"] > &`]: { minHeight: "96px" },
+      },
+    },
   },
 });
+export const attachIcon = style({
+  flexShrink: 0,
+  width: "22px",
+  height: "22px",
+  color: t.ink.gold,
+  selectors: {
+    [`${gallery}[data-empty="true"] &`]: { width: "28px", height: "28px" },
+  },
+});
+
+/** The report itself. */
+export const form = style({
+  display: "flex",
+  flexDirection: "column",
+  gap: "24px",
+  minWidth: 0,
+  padding: "30px 32px",
+  backgroundColor: stage.controlsBg,
+  "@media": {
+    [narrow]: { padding: "20px 22px 22px", gap: "20px" },
+    [short]: { padding: "16px 24px", gap: "16px" },
+  },
+});
+export const description = style({
+  flex: 1,
+  display: "flex",
+  flexDirection: "column",
+  gap: "9px",
+  minWidth: 0,
+});
+globalStyle(`${description} > textarea`, {
+  flex: "1 0 auto",
+  minHeight: "148px",
+  "@media": { [short]: { minHeight: "92px" } },
+});
+
+export const chips = style({ display: "flex", flexWrap: "wrap", gap: "8px" });
+export const chip = style({
+  appearance: "none",
+  height: t.size.compactAction,
+  padding: "0 16px",
+  borderRadius: t.radius.pill,
+  border: `1px solid ${t.glass.border}`,
+  backgroundColor: t.color.surface,
+  color: t.ink.secondary,
+  font: `500 ${t.type.sm}/1 ${t.font.face}`,
+  cursor: "pointer",
+  selectors: {
+    "&:hover:not(:disabled):not([aria-pressed='true'])": {
+      backgroundColor: t.color.hover,
+      color: t.ink.primary,
+    },
+    '&[aria-pressed="true"]': {
+      borderColor: t.ink.gold,
+      backgroundColor: tint(t.ink.gold, 14),
+      color: t.ink.goldBright,
+    },
+    "&:focus-visible": focus,
+    "&:disabled": { opacity: 0.45, cursor: "default" },
+  },
+  "@media": {
+    "(pointer: coarse)": { minHeight: "44PX" },
+    [standardMotion]: { transition: surfaceTransition },
+  },
+});
+
+export const actions = style([
+  dividerTop,
+  {
+    display: "flex",
+    gap: "10px",
+    paddingTop: "22px",
+    "@media": {
+      [narrow]: { paddingTop: "18px" },
+      [short]: { paddingTop: "14px" },
+    },
+  },
+]);

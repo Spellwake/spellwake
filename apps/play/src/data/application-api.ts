@@ -243,6 +243,16 @@ const unavailable = {
   code: "unavailable",
 } satisfies ApiResponse<never>;
 
+/** Only event-level rejections are terminal. A pack, deck or service may be unavailable too. */
+export function isTableUnavailable(response: ApiResponse<unknown>): boolean {
+  if (response.status === "success") return false;
+  if (response.status === "error") {
+    return response.code === "not_found" ||
+      /^(?:event|table)(?: lobby)? (?:not found|unavailable)\.?$/i.test(response.message.trim());
+  }
+  return /^(?:(?:event|table)(?: lobby)? )?(?:not[ _]found|unavailable)\.?$/i.test(response.data.event?.trim() ?? "");
+}
+
 /** Bound decoded response bytes, including when Content-Length is absent or misleading. */
 async function boundedJson(response: Response, limit = 1024 * 1024): Promise<unknown> {
   const reader = response.body?.getReader();
@@ -368,6 +378,15 @@ export class ApplicationApi {
         cache: "no-store",
         referrerPolicy: "no-referrer",
       });
+      // A missing table is definitive even if the 404 has no JSON envelope.
+      // Do not replay a join as an ambiguous transport failure.
+      if (response.status === 404 && (
+        /^\/v1\/events\/[a-f0-9-]+(?:\/join)?$/i.test(path) ||
+        (path === "/v1/social/event-invitations" &&
+          typeof input === "object" && input !== null && "kind" in input && input.kind === "preview")
+      )) {
+        return { status: "fail", data: { event: "not_found" } };
+      }
       const result = apiResponseSchema(schema).safeParse(
         await boundedJson(response, responseLimit),
       );
@@ -3976,6 +3995,9 @@ export class ApplicationApi {
     const send = () => this.request(path, bearer, schema, payload, signal);
     let result = await send();
     const firstReply = !pending && result.status !== "error";
+    if (path.endsWith("/join") && result.status === "error" && isTableUnavailable(result)) {
+      result = { status: "fail", data: { event: "not_found" } };
+    }
     if (result.status === "error" && !signal?.aborted) {
       // The database serializes this ID and returns any committed receipt.
       result = await send();

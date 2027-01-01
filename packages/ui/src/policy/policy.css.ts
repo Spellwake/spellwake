@@ -102,18 +102,38 @@ export const rail = style({
   padding: "28px 20px 24px",
   backgroundColor: stage.showcaseBg,
   background: stage.showcaseFallbackBg,
-  borderInlineEnd: `1px solid ${stage.paneDivider}`,
   overflowY: "auto",
   scrollbarWidth: "thin",
   scrollbarColor: "rgba(215, 183, 124, 0.24) transparent",
   userSelect: "none",
   WebkitUserSelect: "none",
+  selectors: {
+    "&::after": {
+      content: '""',
+      position: "absolute",
+      top: "4px",
+      bottom: "4px",
+      insetInlineEnd: 0,
+      width: "1px",
+      background: dividerTokens.cutY,
+      pointerEvents: "none",
+    },
+  },
   "@container": {
     [STACKED]: {
       padding: "18px 20px 14px",
-      borderInlineEnd: 0,
-      borderBottom: `1px solid ${stage.paneDivider}`,
       overflowY: "visible",
+      selectors: {
+        "&::after": {
+          top: "auto",
+          bottom: 0,
+          insetInlineStart: "4px",
+          insetInlineEnd: "4px",
+          width: "auto",
+          height: "1px",
+          background: dividerTokens.cutX,
+        },
+      },
     },
   },
 });

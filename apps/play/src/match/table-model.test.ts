@@ -5,7 +5,7 @@ import type {
   PlayerSnapshot,
 } from "@spellwake/application-contracts";
 import { previewSnapshot } from "./preview-table";
-import { CARD_RATIO, handHitSlots, layoutTable, seatBoard, tablePerspective, tableSeatOrder } from "./table-model";
+import { CARD_RATIO, handHitSlots, layoutTable, moveHandOrder, seatBoard, tablePerspective, tableSeatOrder } from "./table-model";
 import { cardInsertion, moved } from "./card-order";
 import { pulledSeat } from "./table-navigation";
 
@@ -336,6 +336,75 @@ describe("local hand continuity", () => {
     const layout = layoutTable(partial, view, stage, 0, undefined, previous);
     expect(layout.handOrder).toBeUndefined();
     expect(keys(layout).slice(0, -1)).toEqual(hand.objects.slice(1));
+  });
+
+  test("manual hand reorder preserves visualIds and newly drawn identical cards append instead of stealing departed slots", () => {
+    const [cardA, cardB] = viewer.hand;
+    const c1 = { ...cardA!, handle: "h1" };
+    const c2 = { ...cardB!, handle: "h2" };
+    const c3 = { ...cardA!, handle: "h3" };
+    const vis1 = new Map<string, string>([
+      ["h1", "vc.1"],
+      ["h2", "vc.2"],
+      ["h3", "vc.3"],
+    ]);
+    const initial = layoutTable(
+      withHand([c1, c2, c3]),
+      view,
+      stage,
+      0,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      (h) => vis1.get(h),
+    );
+    expect(keys(initial)).toEqual(["h1", "h2", "h3"]);
+
+    // Manual reorder: move slot 0 ("vc.1") after slot 2 -> [vc.2, vc.3, vc.1]
+    const reordered = moveHandOrder(initial.handOrder!, 0, 2);
+    const afterReorder = layoutTable(
+      withHand([
+        { ...cardA!, handle: "h1-rot" },
+        { ...cardB!, handle: "h2-rot" },
+        { ...cardA!, handle: "h3-rot" },
+      ]),
+      view,
+      stage,
+      0,
+      undefined,
+      reordered,
+      undefined,
+      undefined,
+      (h) =>
+        ({ "h1-rot": "vc.1", "h2-rot": "vc.2", "h3-rot": "vc.3" })[h],
+    );
+    expect(keys(afterReorder)).toEqual(["h2-rot", "h3-rot", "h1-rot"]);
+
+    // Card "vc.1" departs and an identically printed card "vc.4" is drawn ->
+    // "vc.4" must append at the right ([vc.2, vc.3, vc.4]), never steal a departed slot.
+    const c4 = { ...cardA!, handle: "h4-new" };
+    const vis2 = new Map<string, string>([
+      ["h4-new", "vc.4"],
+      ["h2-rot2", "vc.2"],
+      ["h3-rot2", "vc.3"],
+    ]);
+    const afterDraw = layoutTable(
+      withHand([
+        c4,
+        { ...cardB!, handle: "h2-rot2" },
+        { ...cardA!, handle: "h3-rot2" },
+      ]),
+      view,
+      stage,
+      0,
+      undefined,
+      afterReorder.handOrder,
+      undefined,
+      undefined,
+      (h) => vis2.get(h),
+    );
+    expect(keys(afterDraw)).toEqual(["h2-rot2", "h3-rot2", "h4-new"]);
   });
 });
 

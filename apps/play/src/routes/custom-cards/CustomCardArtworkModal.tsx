@@ -8,9 +8,16 @@ import {
   type ReactElement,
 } from "react";
 import { Upload } from "@spellwake/ui/icons";
-import { ActionButton, Dialog, RangeSlider, toast } from "@spellwake/ui";
+import {
+  ActionButton,
+  Dialog,
+  RangeSlider,
+  SplitStageBackdrop,
+  toast,
+} from "@spellwake/ui";
 import { processFaceArtFile } from "../../custom-cards/art-processor";
-import * as accountCss from "../account/account-modal.css";
+import * as stage from "../../components/stage-dialog.css";
+import * as s from "./custom-card-artwork.css";
 
 export interface SelectedCustomCardArt {
   dataUrl: string;
@@ -24,8 +31,8 @@ export interface SelectedCustomCardArt {
 /**
  * Custom Card artwork framing modal.
  * Opens immediately after choosing a local image file (or when reframing
- * existing card artwork), using the exact Account drag-to-pan stage and
- * `@spellwake/ui` `RangeSlider`.
+ * existing card artwork): the card's art window on a stage lit by the same
+ * picture, with zoom and the actions beside it.
  */
 export function CustomCardArtworkModal({
   open,
@@ -170,96 +177,95 @@ export function CustomCardArtworkModal({
   return (
     <Dialog
       open={open}
+      chrome="bare"
+      className={s.dialog}
       title="Frame artwork"
       busy={isApplying}
       onClose={onClose}
-      actions={
-        <>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/png,image/jpeg,image/webp"
-            hidden
-            onChange={handleFileChange}
-          />
-          <ActionButton
-            treatment="compact-form"
-            icon={<Upload />}
-            disabled={isApplying}
-            onClick={() => fileInputRef.current?.click()}
-          >
-            Choose another image
-          </ActionButton>
-          <ActionButton
-            treatment="compact-form"
-            emphasis="primary"
-            pending={isApplying}
-            onClick={() => void handleSave()}
-          >
-            {isApplying ? "Saving…" : "Save artwork"}
-          </ActionButton>
-        </>
-      }
     >
-      <div
-        style={{
-          display: "flex",
-          flexDirection: "column",
-          alignItems: "center",
-          gap: "16px",
-          padding: "8px 0 4px",
-        }}
-      >
-        <div
-          ref={stageRef}
-          role="application"
-          tabIndex={0}
-          aria-label="Drag to position artwork"
-          onPointerDown={onPointerDown}
-          onPointerMove={onPointerMove}
-          onPointerUp={onPointerUp}
-          onPointerCancel={onPointerUp}
-          onKeyDown={onKeyDown}
-          style={{
-            position: "relative",
-            width: "min(100%, 440px)",
-            aspectRatio: "894 / 654",
-            borderRadius: "10px",
-            overflow: "hidden",
-            border: "1px solid rgba(255, 255, 255, 0.16)",
-            background: "#0d1117",
-            cursor: isApplying ? "default" : "grab",
-            touchAction: "none",
-            userSelect: "none",
-          }}
-        >
-          <img
-            src={previewUrl}
-            alt="Card artwork preview"
-            draggable={false}
-            style={{
-              position: "absolute",
-              left: `${imgXPercent}%`,
-              top: `${imgYPercent}%`,
-              width: `${effectiveZoom * 100}%`,
-              height: `${effectiveZoom * 100}%`,
-              objectFit: "cover",
-              pointerEvents: "none",
-            }}
-          />
+      <div className={s.split}>
+        <div className={s.showcase}>
+          <SplitStageBackdrop artUrl={previewUrl} />
+          <div
+            ref={stageRef}
+            role="application"
+            tabIndex={0}
+            aria-label="Drag to position artwork"
+            className={s.frame}
+            data-applying={isApplying ? "true" : undefined}
+            data-vaul-no-drag=""
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={onPointerUp}
+            onPointerCancel={onPointerUp}
+            onKeyDown={onKeyDown}
+          >
+            <img
+              src={previewUrl}
+              alt="Card artwork preview"
+              draggable={false}
+              className={s.art}
+              style={{
+                left: `${imgXPercent}%`,
+                top: `${imgYPercent}%`,
+                width: `${effectiveZoom * 100}%`,
+                height: `${effectiveZoom * 100}%`,
+              }}
+            />
+          </div>
         </div>
-        <div className={accountCss.cropControls} data-vaul-no-drag="">
-          <RangeSlider
-            label="Zoom"
-            min={100}
-            max={240}
-            step={5}
-            value={zoomPercent}
-            valueText={`${zoomPercent}%`}
-            showStepButtons
-            disabled={isApplying}
-            onValueChange={(value) => setZoom(value / 100)}
-          />
+        <div className={stage.controls}>
+          <div className={s.heading}>
+            {/* The dialog already carries this name for assistive technology. */}
+            <div className={stage.title} aria-hidden="true">
+              Frame artwork
+            </div>
+            <div className={s.hint}>Drag to position</div>
+          </div>
+          <div className={s.zoom} data-vaul-no-drag="">
+            <div className={s.zoomHead} aria-hidden="true">
+              <span>Zoom</span>
+              <span className={s.zoomValue}>{zoomPercent}%</span>
+            </div>
+            <RangeSlider
+              label="Zoom"
+              min={100}
+              max={240}
+              step={5}
+              value={zoomPercent}
+              valueText={`${zoomPercent}%`}
+              showStepButtons
+              disabled={isApplying}
+              onValueChange={(value) => setZoom(value / 100)}
+            />
+          </div>
+          <div className={s.actions}>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              hidden
+              onChange={handleFileChange}
+            />
+            <ActionButton
+              treatment="form"
+              emphasis="primary"
+              className={s.action}
+              pending={isApplying}
+              onClick={() => void handleSave()}
+            >
+              {isApplying ? "Saving…" : "Save artwork"}
+            </ActionButton>
+            <ActionButton
+              treatment="form"
+              className={s.action}
+              icon={<Upload />}
+              disabled={isApplying}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              Choose another image
+            </ActionButton>
+          </div>
         </div>
       </div>
     </Dialog>

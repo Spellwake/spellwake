@@ -18,6 +18,7 @@
  * Usage: node apps/play/scripts/qualify-3d.ts
  */
 import type { BrowserContext, Page } from "@playwright/test";
+import { catalogueLabelsSchema } from "@spellwake/application-contracts";
 import { previewResponses, previewScene, previewSnapshot } from "../src/match/preview-table.ts";
 import {
   CORS_HEADERS,
@@ -56,7 +57,90 @@ const APPEARANCE = {
 };
 
 const SNAPSHOT = previewSnapshot();
-let currentView = SNAPSHOT;
+const QUALIFY_SET_ID = makeUuid(99001);
+const SYNTHETIC_CARD_PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+  "base64",
+);
+const SYNTHETIC_SET_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="#d4af37"/></svg>';
+const QUALIFY_PRINTINGS = (() => {
+  const cards: Array<{
+    id: string;
+    name: string;
+    oracleRef: string;
+    typeLine: string;
+  }> = [];
+  const printings: Array<{
+    id: string;
+    definitionId: string;
+    externalPrintingRef: string;
+    finish: string;
+    language: string;
+    promoTypes: string[];
+    borderColor: string;
+    squareCorners: boolean;
+    layout: string;
+    collectorNumber: string;
+    rarity: string;
+    set: { id: string; code: string; name: string };
+  }> = [];
+  const seen = new Set<string>();
+  let seq = 8000;
+  for (const obj of SNAPSHOT.visibleObjects) {
+    if (obj.identity.kind !== "known") continue;
+    const name = obj.identity.characteristics.name;
+    if (seen.has(name)) continue;
+    seen.add(name);
+    seq += 1;
+    const defId = obj.identity.definitionId ?? makeUuid(seq * 10 + 1);
+    const printId = obj.identity.printingId ?? makeUuid(seq * 10 + 2);
+    cards.push({
+      id: defId,
+      name,
+      oracleRef: makeUuid(seq * 10 + 4),
+      typeLine: obj.identity.characteristics.typeLine,
+    });
+    printings.push({
+      id: printId,
+      definitionId: defId,
+      externalPrintingRef: makeUuid(seq * 10 + 3),
+      finish: name === "Goblin Piledriver" ? "foil" : "nonfoil",
+      language: "en",
+      promoTypes: [],
+      borderColor: "black",
+      squareCorners: false,
+      layout: "normal",
+      collectorNumber: String(seq - 8000),
+      rarity: "rare",
+      set: { id: QUALIFY_SET_ID, code: "ONS", name: "Onslaught" },
+    });
+  }
+  return catalogueLabelsSchema.parse({ cards, printings });
+})();
+
+const SNAPSHOT_WITH_PRINTS = {
+  ...SNAPSHOT,
+  visibleObjects: SNAPSHOT.visibleObjects.map((obj) => {
+    if (obj.identity.kind !== "known") return obj;
+    const objName = obj.identity.characteristics.name;
+    const card = QUALIFY_PRINTINGS.cards.find((c) => c.name === objName);
+    const print = card
+      ? QUALIFY_PRINTINGS.printings.find((p) => p.definitionId === card.id)
+      : undefined;
+    if (!card || !print) return obj;
+    return {
+      ...obj,
+      identity: {
+        ...obj.identity,
+        definitionId: card.id,
+        printingId: print.id,
+      },
+    };
+  }),
+};
+
+let currentView = SNAPSHOT_WITH_PRINTS;
 const GAME_ID = SNAPSHOT.basis.gameId;
 const CONTEXT_ID = SNAPSHOT.basis.contextId;
 
@@ -175,7 +259,7 @@ const presentationPayload = {
 const answer = (
   method: string,
   url: URL,
-  _body: unknown,
+  body: unknown,
   bearer: string,
 ): ApiReply => {
   if (bearer !== OWNER_TOKEN) {
@@ -286,7 +370,26 @@ const answer = (
     return apiSuccess({ items: [], nextCursor: null });
   }
   if (method === "POST" && path === "/v1/catalogue/resolve") {
-    return apiSuccess({ cards: [], printings: [] });
+    const req =
+      body && typeof body === "object"
+        ? (body as { definitionIds?: unknown; printingIds?: unknown })
+        : {};
+    const requestedDefs = new Set(
+      Array.isArray(req.definitionIds)
+        ? req.definitionIds.filter((id): id is string => typeof id === "string")
+        : [],
+    );
+    const requestedPrints = new Set(
+      Array.isArray(req.printingIds)
+        ? req.printingIds.filter((id): id is string => typeof id === "string")
+        : [],
+    );
+    return apiSuccess({
+      cards: QUALIFY_PRINTINGS.cards.filter((card) => requestedDefs.has(card.id)),
+      printings: QUALIFY_PRINTINGS.printings.filter((printing) =>
+        requestedPrints.has(printing.id),
+      ),
+    });
   }
   return apiError(`Unhandled route: ${method} ${path}`, 404);
 };
@@ -324,6 +427,21 @@ await withPlayE2eRuntime(
       await context.addInitScript(WEBGL_INSTRUMENTATION_SCRIPT);
       // The shared harness blocks GLBs. This suite requires the actual room bundle.
       await context.route("**/*.glb*", (route) => route.continue());
+      // Serve deterministic local artwork for synthetic fixture printings without network calls.
+      await context.route("https://cards.scryfall.io/**", (route) =>
+        route.fulfill({
+          status: 200,
+          headers: { ...CORS_HEADERS, "content-type": "image/png" },
+          body: SYNTHETIC_CARD_PNG,
+        }),
+      );
+      await context.route("https://svgs.scryfall.io/**", (route) =>
+        route.fulfill({
+          status: 200,
+          headers: { ...CORS_HEADERS, "content-type": "image/svg+xml" },
+          body: SYNTHETIC_SET_SVG,
+        }),
+      );
       // A fulfilled route closes immediately. Keep the fixture stream live so
       // that the real disconnect guard doesn't disable selection on the table.
       await context.addInitScript(() => {
@@ -635,8 +753,11 @@ await withPlayE2eRuntime(
               : fromInspection ? "Cast from inspection joins an occupied stack without jumping"
               : "hand click inspects, drag casts with automatic land taps and a labeled source",
             async () => {
-              const table = fromInspection ? previewResponses(SNAPSHOT) : SNAPSHOT;
+              const table = fromInspection
+                ? previewResponses(SNAPSHOT_WITH_PRINTS)
+                : SNAPSHOT_WITH_PRINTS;
               const source = "obj-hand-6";
+              const rotatedStackSource = "obj-stack-piledriver-rotated";
               const paySources = ["obj-s1-mountain-0", "obj-s1-mountain-1"];
               currentView = {
                 ...table,
@@ -654,15 +775,49 @@ await withPlayE2eRuntime(
                   ...table,
                   basis: { ...table.basis, revision: "15" },
                   throughEventSequence: "15",
+                  movements: {
+                    fromEventSequence: table.throughEventSequence,
+                    toEventSequence: "15",
+                    continuityMode: "forward" as const,
+                    events: [
+                      {
+                        eventSequence: "15",
+                        batchId: "qualify-3d-cast-15",
+                        category: "stack" as const,
+                        reason: "cast-commit" as const,
+                        breaksContinuity: false,
+                        sources: [
+                          {
+                            handle: source,
+                            zone: "hand" as const,
+                            ownerSeatId: table.viewerSeatId,
+                            controllerSeatId: table.viewerSeatId,
+                            visibility: "known" as const,
+                          },
+                        ],
+                        destinations: [
+                          {
+                            handle: rotatedStackSource,
+                            stackHandle: "stack-creature",
+                            zone: "stack" as const,
+                            ownerSeatId: table.viewerSeatId,
+                            controllerSeatId: table.viewerSeatId,
+                            visibility: "known" as const,
+                          },
+                        ],
+                      },
+                    ],
+                    handleContinuity: [],
+                  },
                   visibleObjects: table.visibleObjects.map(o => o.handle === source
-                    ? { ...o, zone: "zone-stack" } : paySources.includes(o.handle) ? { ...o, tapped: true } : o),
+                    ? { ...o, handle: rotatedStackSource, zone: "zone-stack" } : paySources.includes(o.handle) ? { ...o, tapped: true } : o),
                   zones: table.zones.map(z => z.visibility === "hidden" ? z : {
-                    ...z, objects: z.zoneType === "stack" ? [...z.objects, source] : z.objects.filter(id => id !== source),
+                    ...z, objects: z.zoneType === "stack" ? [...z.objects, rotatedStackSource] : z.objects.filter(id => id !== source),
                   }),
                   players: table.players.map(p => p.seatId !== table.viewerSeatId ? p
                     : { ...p, handCount: String(Number(p.handCount) - 1) }),
                   stack: [...table.stack, { handle: "stack-creature", controllerSeatId: table.viewerSeatId,
-                    sourceObject: source, label: "Goblin Piledriver", targets: [], unavailableTargets: "0" }],
+                    sourceObject: rotatedStackSource, label: "Goblin Piledriver", targets: [], unavailableTargets: "0" }],
                 };
                 await route.fulfill({
                   headers: CORS_HEADERS,
@@ -769,7 +924,7 @@ await withPlayE2eRuntime(
               } finally {
                 finish();
                 await page.unroute(batchUrl);
-                currentView = SNAPSHOT;
+                currentView = SNAPSHOT_WITH_PRINTS;
               }
             },
           );
@@ -797,8 +952,9 @@ await withPlayE2eRuntime(
               await page.mouse.move(40, 190);
               const home = await card.boundingBox();
               if (!home) throw new Error("Attack source disappeared");
-              // The next stream snapshot publishes combat damage. No animation is
-              // triggered by the draft clicks or by re-reading the same revision.
+              // The next stream snapshot publishes combat damage with an
+              // authoritative forward movement batch so stationary handles
+              // keep their VisualCardId and the original actor/DOM anchor lunges.
               currentView = {
                 ...combat,
                 basis: { ...combat.basis, revision: "13" },
@@ -806,6 +962,13 @@ await withPlayE2eRuntime(
                 decisions: [],
                 turn: { ...combat.turn!, step: "combat-damage" },
                 combat: { attackers: [{ attacker, defender }] },
+                movements: {
+                  continuityMode: "forward",
+                  fromEventSequence: combat.throughEventSequence,
+                  toEventSequence: "13",
+                  events: [],
+                  handleContinuity: [],
+                },
               };
               await page.evaluate(
                 ({ detail, attacker, home }) =>
@@ -828,6 +991,11 @@ await withPlayE2eRuntime(
                     };
 
                     const sample = () => {
+                      if (!source.isConnected) {
+                        cleanup();
+                        reject(new Error("Attack source DOM anchor was unmounted during combat damage"));
+                        return true;
+                      }
                       const r = source.getBoundingClientRect();
                       const distance = Math.hypot(
                         r.x - home.x + (r.width - home.width) / 2,
@@ -873,7 +1041,7 @@ await withPlayE2eRuntime(
                 { detail: streamPayload(), attacker, home },
               );
             } finally {
-              currentView = SNAPSHOT;
+              currentView = SNAPSHOT_WITH_PRINTS;
             }
           },
         );

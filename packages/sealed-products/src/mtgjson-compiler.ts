@@ -456,9 +456,12 @@ export function classifyMtgjsonProductLine(
     return "sealed_case";
   }
 
-  // 2. Secret Lair Commander Decks are full 100-card Commander precons; all other Secret Lairs
-  //    (including Secret Lair Bundles, Festival in a Box, and Drop Decks) stay on secret_lair.
+  // 2. Secret Lair Commander Decks are full 100-card Commander precons; Festival in a Box
+  //    is a collector box set; all other Secret Lairs stay on secret_lair.
   if (sub.includes("secret_lair") || title.includes("secret lair")) {
+    if (title.includes("festival in a box")) {
+      return "box_set";
+    }
     if (sub.includes("commander") || title.includes("commander deck")) {
       return "commander_deck";
     }
@@ -468,6 +471,9 @@ export function classifyMtgjsonProductLine(
   // 3. Individual packs that happen to contain "box", "bundle", or "prerelease" in their name
   if (title.includes("booster battle pack")) {
     return "starter_kit";
+  }
+  if (title.includes("compleat edition booster")) {
+    return "collector_booster";
   }
   if (
     title.includes("3-booster") ||
@@ -490,6 +496,7 @@ export function classifyMtgjsonProductLine(
   }
   if (
     title.includes("land pack") ||
+    title.includes("play pack") ||
     title.includes("prerelease booster") ||
     title.includes("bundle booster") ||
     title.includes("booster kit")
@@ -515,6 +522,10 @@ export function classifyMtgjsonProductLine(
     (title.includes("display") && !isDeckDisplay)
   ) {
     return "booster_box";
+  }
+
+  if (cat === "tournament_pack" || title.includes("tournament pack")) {
+    return "tournament_pack";
   }
 
   // 5. Individual booster packs
@@ -550,27 +561,32 @@ export function classifyMtgjsonProductLine(
     if (sub.includes("promo") || sub.includes("buyabox") || title.includes("promo")) {
       return "promo_pack";
     }
-    if (sub.includes("tournament") || title.includes("tournament pack")) {
+    if (sub.includes("tournament")) {
       return "tournament_pack";
     }
     return "draft_booster";
   }
 
   // 6. Multiplayer / board-game / Draft Night boxes (must precede deck & anthology)
+  const isSingleThemeDeck =
+    title.includes("theme deck") &&
+    !title.includes("set of") &&
+    !title.includes("box set");
   if (
-    cat === "multiplayer" ||
-    sub.includes("planechase") ||
-    sub.includes("archenemy") ||
-    sub.includes("explorers") ||
-    sub.includes("game_night") ||
-    title.includes("beginner box") ||
-    title.includes("game night") ||
-    title.includes("planechase") ||
-    title.includes("archenemy") ||
-    title.includes("draft night") ||
-    title.includes("clue edition") ||
-    title.includes("explorers of ixalan") ||
-    title.includes("battle royale")
+    !isSingleThemeDeck &&
+    (cat === "multiplayer" ||
+      sub.includes("planechase") ||
+      sub.includes("archenemy") ||
+      sub.includes("explorers") ||
+      sub.includes("game_night") ||
+      title.includes("beginner box") ||
+      title.includes("game night") ||
+      title.includes("planechase") ||
+      title.includes("archenemy") ||
+      title.includes("draft night") ||
+      title.includes("clue edition") ||
+      title.includes("explorers of ixalan") ||
+      title.includes("battle royale"))
   ) {
     return "multiplayer_box";
   }
@@ -597,7 +613,6 @@ export function classifyMtgjsonProductLine(
   // 8. Classic 1993-2008 Starter Decks & Tournament Packs (must precede limited_aid_tool!)
   if (
     sub.includes("tournament") ||
-    title.includes("tournament pack") ||
     (title.includes("starter deck") && !title.includes("commander"))
   ) {
     return "tournament_pack";
@@ -612,6 +627,7 @@ export function classifyMtgjsonProductLine(
   if (
     title.includes("deck builder's toolkit") ||
     title.includes("deck builders toolkit") ||
+    title.includes("deck builder box") ||
     title.includes("toolkit")
   ) {
     return "bundle";
@@ -715,7 +731,11 @@ function inferPackCountFromContents(
     return 36;
   }
   if (productLine === "sealed_case") return 6;
-  if (productLine === "prerelease_pack") return 6;
+  if (productLine === "prerelease_pack") {
+    if (/\b(?:3[- ]booster|draft pack|blister pack)\b/.test(lower)) return 3;
+    if (lower.includes("multipack")) return Number(lower.match(/(\d+) pack/)?.[1]) || 3;
+    return 6;
+  }
   if (productLine === "bundle") return 9;
   if (productLine === "gift_bundle") return 10;
   return null;
@@ -1322,7 +1342,13 @@ export function compileMtgjsonSetToSealedProducts(
       releaseYear,
       era: releaseYear <= 1998 ? "Vintage" : releaseYear <= 2019 ? "Modern" : "Current",
       productLine,
-      physicalModelKind: resolveSealedModelKind(productLine, sealed.name, sealed.subtype),
+      physicalModelKind: resolveSealedModelKind(
+        productLine,
+        sealed.name,
+        sealed.subtype,
+        Number.parseInt(sealed.releaseDate ?? setInput.releaseDate ?? "", 10) || undefined,
+        setCode,
+      ),
       legalityScope,
       packCount,
       cardCount: sealed.cardCount ?? null,
@@ -1369,7 +1395,13 @@ export function compileMtgjsonSetListToIndex(
 
     for (const sp of set.sealedProduct ?? []) {
       const productLine = classifyMtgjsonProductLine(sp.category, sp.subtype, sp.name);
-      const physicalModelKind = resolveSealedModelKind(productLine, sp.name, sp.subtype);
+      const physicalModelKind = resolveSealedModelKind(
+        productLine,
+        sp.name,
+        sp.subtype,
+        Number.parseInt(sp.releaseDate ?? set.releaseDate ?? "", 10) || undefined,
+        setCode,
+      );
       const baseSku = `${setCode.toLowerCase()}_${slugifySkuSegment(sp.name) || "product"}`;
       let skuKey = baseSku;
       if (seenSkus.has(skuKey)) {

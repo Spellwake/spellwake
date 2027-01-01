@@ -70,6 +70,8 @@ export function SealedPreviewStage({
   const [isLifted, setIsLifted] = useState(false);
   const [readyModelKey, setReadyModelKey] = useState<string | null>(null);
   const [live3DKey, setLive3DKey] = useState<string | null>(null);
+  const [zoomSnapshot, setZoomSnapshot] = useState<string | null>(null);
+  const [isZoomModelReady, setIsZoomModelReady] = useState(false);
   const wantsLive3D = live3DKey === productKey;
   const isModelReady = readyModelKey === productKey;
   const [zoomOrigin, setZoomOrigin] = useState<CardZoomOrigin | null>(null);
@@ -83,10 +85,15 @@ export function SealedPreviewStage({
   const handleModelReady = useCallback(() => {
     setReadyModelKey(productKey);
   }, [productKey]);
+  const handleZoomModelReady = useCallback(() => {
+    setIsZoomModelReady(true);
+  }, []);
 
   useEffect(() => {
     setIsZoomed(false);
     setIsLifted(false);
+    setZoomSnapshot(null);
+    setIsZoomModelReady(false);
   }, [productKey]);
 
   const skin = isReady
@@ -107,6 +114,17 @@ export function SealedPreviewStage({
 
   const openZoom = (): void => {
     if (!canZoom || !hostRef.current) return;
+    let snapshot: string | null = null;
+    const liveCanvas = hostRef.current.querySelector("canvas");
+    if (liveCanvas && liveCanvas.width > 0 && liveCanvas.height > 0) {
+      try {
+        snapshot = liveCanvas.toDataURL();
+      } catch {
+        snapshot = null;
+      }
+    }
+    setZoomSnapshot(snapshot);
+    setIsZoomModelReady(false);
     setZoomOrigin(
       computeZoomOrigin(hostRef.current.getBoundingClientRect(), {
         aspectRatio: 1,
@@ -200,11 +218,16 @@ export function SealedPreviewStage({
         portal={zoomPortal}
         portalTarget={hostRef.current?.closest("dialog") ?? null}
         onClose={() => setIsZoomed(false)}
-        onExitComplete={() => setIsLifted(false)}
+        onExitComplete={() => {
+          setIsLifted(false);
+          setZoomSnapshot(null);
+          setIsZoomModelReady(false);
+        }}
       >
         {skin && (
           <div
             style={{
+              position: "relative",
               width: zoomSize,
               height: zoomSize,
               display: "flex",
@@ -212,12 +235,65 @@ export function SealedPreviewStage({
               justifyContent: "center",
             }}
           >
-            <SealedProduct3D
-              kind={modelKind}
-              skin={skin}
-              size={zoomSize}
-              interactive
-            />
+            {/* Keep the clicked frame or cached still visible while the high-res 3D zoom canvas initializes. */}
+            <div
+              aria-hidden="true"
+              style={{
+                position: "absolute",
+                inset: 0,
+                zIndex: 0,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                pointerEvents: "none",
+                opacity: isZoomModelReady ? 0 : 1,
+                transition: "opacity 120ms ease 160ms",
+              }}
+            >
+              {zoomSnapshot ? (
+                <img
+                  src={zoomSnapshot}
+                  alt=""
+                  draggable={false}
+                  style={{
+                    width: "100%",
+                    height: "100%",
+                    objectFit: "contain",
+                    display: "block",
+                  }}
+                />
+              ) : (
+                <SealedProductStill
+                  setCode={setCode ?? "MTG"}
+                  setName={setName}
+                  title={title}
+                  productLine={productLine ?? "play_booster"}
+                  modelKind={modelKind}
+                  artUrl={artUrl ?? null}
+                  packCount={packCount ?? null}
+                  eager
+                />
+              )}
+            </div>
+            <div
+              style={{
+                position: "relative",
+                zIndex: 1,
+                width: "100%",
+                height: "100%",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <SealedProduct3D
+                kind={modelKind}
+                skin={skin}
+                size={zoomSize}
+                interactive
+                onReady={handleZoomModelReady}
+              />
+            </div>
           </div>
         )}
       </StageZoomOverlay>

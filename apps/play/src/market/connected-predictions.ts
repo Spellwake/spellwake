@@ -21,7 +21,11 @@ import {
 import { usePredictionCommand } from "../data/prediction-commands";
 import type { PredictionJournal } from "../data/prediction-commands";
 import { scryfallImage } from "../data/scryfall-images";
-import { formatPrintingTreatment } from "../cosmetics/card-foils";
+import {
+  formatPrintingTreatment,
+  parseBorderColor,
+  resolveBackFaceUrl,
+} from "../cosmetics/card-foils";
 import { RARITIES, type Rarity } from "../collection/card-sources";
 import {
   usePageCardMetadata,
@@ -523,6 +527,16 @@ export function useConnectedPredictions(): PredictionsSource {
           }),
           layout: printing.layout ?? richMeta?.layout ?? null,
           ...(promoTypes ? { promoTypes } : {}),
+          backUrl: resolveBackFaceUrl({
+            backImageRef: printing.backImageRef,
+            externalPrintingRef: printing.externalPrintingRef,
+            layout: printing.layout ?? richMeta?.layout ?? null,
+            imageUrl:
+              richMeta?.imageUrl ??
+              scryfallImage(printing.externalPrintingRef, "normal"),
+          }),
+          borderColor: parseBorderColor(printing.borderColor) ?? null,
+          squareCorners: printing.squareCorners === true,
           faceUrl:
             richMeta?.imageUrl ??
             scryfallImage(printing.externalPrintingRef, "normal"),

@@ -10,11 +10,13 @@ import {
   CoinAmount,
   Dialog,
   EmptyState,
+  SplitStageBackdrop,
 } from "@spellwake/ui";
 import { InspectorStage } from "../../components/stage";
 import type { Portrait as PortraitData } from "../../account/account-sources";
 import { Portrait } from "../../account/Portrait";
 import { StageEmpty } from "../../components/StageEmpty";
+import * as dialogStage from "../../components/stage-dialog.css";
 import { isLimitedFormat } from "../../data/formats";
 import {
   highestSeasonPayout,
@@ -165,8 +167,9 @@ function computeRemaining(targetMs: number): {
   hours: number;
   minutes: number;
   seconds: number;
-} {
-  const diff = Math.max(0, Math.floor((targetMs - Date.now()) / 1000));
+} | null {
+  const diff = Math.floor((targetMs - Date.now()) / 1000);
+  if (diff <= 0) return null;
   const days = Math.floor(diff / 86_400);
   const hours = Math.floor((diff % 86_400) / 3_600);
   const minutes = Math.floor((diff % 3_600) / 60);
@@ -203,7 +206,7 @@ export function SeasonCountdown({ endAt }: { endAt: string }): ReactElement | nu
       className={s.countdownPill}
       aria-label={`Season ends in ${rem.days} days, ${rem.hours} hours, ${rem.minutes} minutes, ${rem.seconds} seconds`}
     >
-      <span className={s.countdownLabel}>Ends in</span>
+      <span>Ends in</span>
       <NumberFlowGroup>
         <span className={s.countdownUnits}>
           <span className={s.countdownUnit}>
@@ -310,9 +313,9 @@ function FormatCard({
   return (
     <button
       type="button"
-      className={s.formatCard}
+      className={`${s.formatCard} ${s.tierScope}`}
+      data-tier={tone}
       aria-pressed={isSelected}
-      data-unranked={unplayed || undefined}
       onClick={onSelect}
       onPointerEnter={(event) => {
         if (event.pointerType === "touch") return;
@@ -339,7 +342,7 @@ function FormatCard({
       onPointerLeave={resetHover}
       onPointerCancel={resetHover}
     >
-      <span className={s.formatCardStage} data-tier={tone}>
+      <span className={s.formatCardStage}>
         <span className={s.formatSealWrap}>
           <Portrait
             portrait={portrait}
@@ -354,7 +357,7 @@ function FormatCard({
       <span className={s.formatCardBody}>
         <span className={s.formatTitleRow}>
           <span className={s.formatCardName}>{row.format.name}</span>
-          <span className={s.tierPill} data-tier={tone}>
+          <span className={s.tierName}>
             {unplayed ? "Unranked" : tierLabelOf(row.rating, null, row.tier)}
           </span>
         </span>
@@ -364,14 +367,13 @@ function FormatCard({
             <span className={s.ladderTrack}>
               <span
                 className={s.ladderFill}
-                data-tier={tone}
                 style={{ width: `${step.percent}%` }}
               />
             </span>
             <span className={s.ladderMetaRow}>
               <span>
                 {step.highest
-                  ? "Mythic"
+                  ? ratingText(step.current)
                   : `${ratingText(step.current)} / ${ratingText(step.target)}`}
               </span>
               {step.nextLabel && <span>{step.nextLabel}</span>}
@@ -385,7 +387,9 @@ function FormatCard({
               ? isLimitedRow(row)
                 ? "Scheduled events"
                 : "No matches yet"
-              : recordShort(row.record)}
+              : row.record === null
+                ? "Reward"
+                : recordShort(row.record)}
           </span>
           {!unplayed && (
             <span
@@ -401,20 +405,38 @@ function FormatCard({
   );
 }
 
+/** The inspector stands beside the grid, or opens over it as a split dialog. */
+const INSPECTOR_LAYOUTS = {
+  pane: {
+    split: s.pane,
+    showcase: s.paneShowcase,
+    controls: s.paneControls,
+  },
+  dialog: {
+    split: dialogStage.split,
+    showcase: dialogStage.showcase,
+    controls: dialogStage.controls,
+  },
+} as const;
+
 function FormatInspector({
+  layout,
   row,
   portrait,
   isPeakFormat,
   peak,
   onOpenEvents,
 }: {
+  layout: keyof typeof INSPECTOR_LAYOUTS;
   row: FormatRank;
   portrait: PortraitData | null;
   isPeakFormat: boolean;
   peak: ReturnType<typeof highestSeasonPayout>;
   onOpenEvents?: (() => void) | undefined;
 }): ReactElement {
+  const look = INSPECTOR_LAYOUTS[layout];
   const unplayed = isUnplayed(row);
+  const isLimited = isLimitedRow(row);
   const tier = tierOf(row.rating, row.tier);
   const tone = tierToneOf(row, tier);
   const step = divisionStepProgress(row, tier);
@@ -422,196 +444,196 @@ function FormatInspector({
 
   const qualifiedReward = rewardOf(row.rating, row.record, row.tier);
   const displayCoins = qualifiedReward ?? tier.reward;
+  // Short of this tier's matches, a player can still qualify for a lower one.
+  const rewardTier =
+    TIERS.find((entry) => entry.reward === displayCoins) ?? tier;
   const earnedOnRankUp = Math.floor((displayCoins * 40) / 100);
   const seasonCloseCoins = displayCoins - earnedOnRankUp;
 
   const played = row.record ? playedOf(row.record) : null;
   const isQualified = played !== null && played >= tier.requiredMatches;
+  const matchesLeft = tier.requiredMatches - (played ?? 0);
+  const rewardNote = isPeakFormat
+    ? "Your highest payout"
+    : qualifiedReward !== null && peak
+      ? `Covered by ${peak.formatName}`
+      : null;
+  const eventsAction = isLimited && onOpenEvents && (
+    <ActionButton
+      treatment="form"
+      className={s.wideAction}
+      onClick={onOpenEvents}
+    >
+      View scheduled events
+    </ActionButton>
+  );
 
   return (
-    <div className={m.inspectorBody}>
-      <div className={s.inspectorSealStage} data-tier={tone}>
-        <Portrait
-          portrait={portrait}
-          sealId={sealForRow(row)}
-          diameter={288}
-          interactive3D
-          label={`${row.format.name} rank portrait`}
-        />
-      </div>
-
-      <header className={m.inspectorHeader}>
-        <h2 className={m.inspectorTitle}>{row.format.name}</h2>
-        <div className={s.inspectorBadgeRow}>
-          <span className={s.tierPill} data-tier={tone}>
-            {unplayed ? "Unranked" : tierLabelOf(row.rating, null, row.tier)}
-          </span>
-          {!unplayed && (
-            <span className={s.ratingBadge}>{ratingText(row.rating)}</span>
-          )}
-          {isLimitedRow(row) && (
-            <span className={s.formatBadge} data-tone="limited">
-              Limited
-            </span>
-          )}
-        </div>
-      </header>
-
-      {unplayed ? (
-        <div className={s.unplayedCard}>
-          <p className={s.unplayedCopy}>
-            {isLimitedRow(row)
-              ? `Rank up in scheduled ${row.format.name} events.`
-              : "No matches played this season."}
-          </p>
-          {isLimitedRow(row) && onOpenEvents && (
-            <ActionButton onClick={onOpenEvents}>
-              View scheduled events
-            </ActionButton>
-          )}
-        </div>
-      ) : (
+    <div className={`${look.split} ${s.tierScope}`} data-tier={tone}>
+      {layout === "pane" && (
         <>
-          <div className={m.bidAskCard}>
-            <div className={m.bidAskHead}>
-              <span className={m.bidAskLabel}>
-                {step.highest ? "Mythic" : `Next · ${step.nextLabel ?? ""}`}
-              </span>
-              <span className={s.journeyDelta}>
-                {step.highest
-                  ? ratingText(row.rating)
-                  : `${ratingText(step.current)} / ${ratingText(step.target)}`}
-              </span>
-            </div>
-
-            <div className={s.ladderTrack}>
-              <div
-                className={s.ladderFill}
-                data-tier={tone}
-                style={{ width: `${step.percent}%` }}
-              />
-            </div>
-
-            {division !== null && (
-              <div className={s.divisionSteps} aria-label="Division progress">
-                {DIVISION_NUMERALS.map((divStep) => {
-                  const state =
-                    divStep.div === division
-                      ? "current"
-                      : divStep.div > division
-                        ? "passed"
-                        : "upcoming";
-                  return (
-                    <span
-                      key={divStep.label}
-                      className={s.divisionStep}
-                      data-state={state}
-                    >
-                      {divStep.label}
-                    </span>
-                  );
-                })}
-              </div>
-            )}
-
-            <div className={s.ladderMetaStrip}>
-              <div className={s.ladderMetaCell}>
-                <span className={s.ladderMetaLabel}>Record</span>
-                <span
-                  className={s.ladderMetaStrong}
-                  data-muted={played === 0 ? "true" : undefined}
-                >
-                  {recordShort(row.record)}
-                </span>
-              </div>
-              <div className={s.ladderMetaCell}>
-                <span className={s.ladderMetaLabel}>Win Streak</span>
-                <span
-                  className={s.ladderMetaStrong}
-                  data-accent={tier.winStreakBonus ? "true" : undefined}
-                  data-muted={!tier.winStreakBonus ? "true" : undefined}
-                >
-                  {tier.winStreakBonus ? "2× bonus" : "Off"}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          <div
-            className={s.rewardCard}
-            data-qualified={isQualified ? "true" : undefined}
-          >
-            <div className={m.bidAskHead}>
-              <span className={m.bidAskLabel}>
-                {isQualified ? "Season Close Payout" : "Season Reward"}
-              </span>
-              {isPeakFormat ? (
-                <span className={s.formatBadge} data-tone="peak">
-                  Peak
-                </span>
-              ) : qualifiedReward !== null && peak ? (
-                <span className={s.formatBadge}>
-                  Covered · {peak.formatName}
-                </span>
-              ) : null}
-            </div>
-
-            <div className={s.rewardHeroRow}>
-              <CoinAmount
-                amount={isQualified ? seasonCloseCoins : displayCoins}
-                iconSrc={COIN}
-              />
-              {!isQualified && played !== null && (
-                <span className={s.rewardQualRatio}>
-                  {played} / {tier.requiredMatches}
-                </span>
-              )}
-            </div>
-
-            {isQualified ? (
-              <div className={s.nextMilestoneRow}>
-                <span>Earned on rank-up</span>
-                <span className={s.nextMilestoneRight}>
-                  <CoinAmount amount={earnedOnRankUp} iconSrc={COIN} />
-                </span>
-              </div>
-            ) : played !== null ? (
-              <div className={s.qualBlock}>
-                <div className={s.qualHead}>
-                  <span>Qualification</span>
-                  <span className={s.qualValue}>
-                    {tier.requiredMatches - played}{" "}
-                    {tier.requiredMatches - played === 1
-                      ? "match"
-                      : "matches"}{" "}
-                    left
-                  </span>
-                </div>
-                <div className={s.qualTrack}>
-                  <div
-                    className={s.qualFill}
-                    style={{
-                      width: `${Math.min(
-                        100,
-                        Math.round(
-                          (played / Math.max(1, tier.requiredMatches)) * 100,
-                        ),
-                      )}%`,
-                    }}
-                  />
-                </div>
-              </div>
-            ) : null}
-          </div>
-          {isLimitedRow(row) && onOpenEvents && (
-            <div className={s.inspectorActionRow}>
-              <ActionButton onClick={onOpenEvents}>
-                View scheduled events
-              </ActionButton>
-            </div>
-          )}
+          <SplitStageBackdrop artUrl={portrait?.artUrl ?? null} />
+          <span className={s.showcaseGlow} aria-hidden="true" />
         </>
       )}
+      <div className={look.showcase}>
+        {layout !== "pane" && (
+          <>
+            <SplitStageBackdrop artUrl={portrait?.artUrl ?? null} />
+            <span className={s.showcaseGlow} aria-hidden="true" />
+          </>
+        )}
+        <div className={s.showcaseSeal}>
+          <Portrait
+            portrait={portrait}
+            sealId={sealForRow(row)}
+            diameter={288}
+            interactive3D
+            label={`${row.format.name} rank portrait`}
+          />
+        </div>
+        <header className={s.identity}>
+          <h2 className={s.identityName}>{row.format.name}</h2>
+          <div className={s.identityDetail}>
+            <span className={s.tierName}>
+              {unplayed ? "Unranked" : tierLabelOf(row.rating, null, row.tier)}
+            </span>
+            {!unplayed && <span>{ratingText(row.rating)}</span>}
+            {isLimited && <span>Limited</span>}
+          </div>
+        </header>
+      </div>
+
+      <div className={look.controls}>
+        {unplayed ? (
+          <div className={s.unplayed}>
+            <p className={s.unplayedCopy}>
+              {isLimited
+                ? `Rank up in scheduled ${row.format.name} events.`
+                : "No matches played this season."}
+            </p>
+            {eventsAction}
+          </div>
+        ) : (
+          <>
+            <section className={s.section}>
+              <div className={s.sectionHead}>
+                <h3 className={s.sectionTitle}>
+                  {step.highest ? "Top of the ladder" : "Rank progress"}
+                </h3>
+                <span className={s.sectionNote}>
+                  {step.highest
+                    ? ratingText(row.rating)
+                    : `${ratingText(step.current)} / ${ratingText(step.target)}`}
+                </span>
+              </div>
+              <div className={s.ladderTrack}>
+                <div
+                  className={s.ladderFill}
+                  style={{ width: `${step.percent}%` }}
+                />
+              </div>
+              {division !== null && (
+                <div className={s.divisionSteps} aria-label="Division progress">
+                  {DIVISION_NUMERALS.map((divStep) => {
+                    const state =
+                      divStep.div === division
+                        ? "current"
+                        : divStep.div > division
+                          ? "passed"
+                          : "upcoming";
+                    return (
+                      <span
+                        key={divStep.label}
+                        className={s.divisionStep}
+                        data-state={state}
+                      >
+                        {divStep.label}
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
+              <dl className={s.ledger}>
+                {step.nextLabel && (
+                  <div className={s.ledgerRow}>
+                    <dt>Next rank</dt>
+                    <dd>{step.nextLabel}</dd>
+                  </div>
+                )}
+                <div className={s.ledgerRow}>
+                  <dt>Record</dt>
+                  <dd>{recordShort(row.record)}</dd>
+                </div>
+                <div className={s.ledgerRow}>
+                  <dt>Win streak</dt>
+                  <dd>{tier.winStreakBonus ? "2× bonus" : "Off"}</dd>
+                </div>
+              </dl>
+            </section>
+
+            <section className={s.section}>
+              <div className={s.sectionHead}>
+                <h3 className={s.sectionTitle}>Season reward</h3>
+                {rewardNote && (
+                  <span className={s.sectionNote}>{rewardNote}</span>
+                )}
+              </div>
+              <dl className={s.ledger}>
+                <div className={`${s.ledgerRow} ${s.ledgerLead}`}>
+                  <dt>
+                    {isQualified
+                      ? "Paid at season close"
+                      : `${rewardTier.name} reward`}
+                  </dt>
+                  <dd>
+                    <CoinAmount
+                      amount={isQualified ? seasonCloseCoins : displayCoins}
+                      iconSrc={COIN}
+                    />
+                  </dd>
+                </div>
+                {isQualified ? (
+                  <div className={s.ledgerRow}>
+                    <dt>Earned on rank-up</dt>
+                    <dd>
+                      <CoinAmount amount={earnedOnRankUp} iconSrc={COIN} />
+                    </dd>
+                  </div>
+                ) : (
+                  played !== null && (
+                    <div className={`${s.ledgerRow} ${s.qualification}`}>
+                      <dt className={s.qualificationHead}>
+                        <span>
+                          {tier.name}: {played} / {tier.requiredMatches} matches
+                        </span>
+                        <span className={s.qualificationLeft}>
+                          {matchesLeft} left
+                        </span>
+                      </dt>
+                      <dd className={s.qualificationTrack}>
+                        <span
+                          className={s.qualificationFill}
+                          style={{
+                            width: `${Math.min(
+                              100,
+                              Math.round(
+                                (played / Math.max(1, tier.requiredMatches)) *
+                                  100,
+                              ),
+                            )}%`,
+                          }}
+                        />
+                      </dd>
+                    </div>
+                  )
+                )}
+              </dl>
+            </section>
+            {eventsAction}
+          </>
+        )}
+      </div>
     </div>
   );
 }
@@ -621,18 +643,14 @@ function SkeletonCards(): ReactElement {
     <div className={s.formatGrid} aria-hidden="true">
       {[0, 1, 2, 3, 4, 5].map((index) => (
         <div key={index} className={s.formatCardSkeleton}>
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "center",
-              padding: "20px 0 8px",
-            }}
-          >
+          <div className={s.formatCardStage}>
             <span className={s.skeletonOrb} />
           </div>
-          <span className={s.skeleton} style={{ width: "60%" }} />
-          <span className={s.skeleton} style={{ width: "100%", height: 6 }} />
-          <span className={s.skeleton} style={{ width: "45%" }} />
+          <div className={s.formatCardBody}>
+            <span className={s.skeleton} data-length="title" />
+            <span className={s.skeleton} data-length="meter" />
+            <span className={s.skeleton} data-length="short" />
+          </div>
         </div>
       ))}
     </div>
@@ -642,7 +660,7 @@ function SkeletonCards(): ReactElement {
 /**
  * League · This season: 3-wide showcase grid of every competitive Constructed
  * and Limited format framed around the player's own 3D portrait seal, paired
- * with a live rolling season countdown and a frosted right-side inspector.
+ * with a live rolling season countdown and a two-tone inspector.
  */
 export function SeasonPage({
   source,
@@ -699,9 +717,7 @@ export function SeasonPage({
         <div className={s.headerRight}>
           {rows.length > 0 && peak && (
             <div className={s.seasonPeakPill}>
-              <span className={s.seasonPeakLabel}>
-                Peak · {peak.formatName}
-              </span>
+              <span>Highest payout: {peak.formatName}</span>
               <CoinAmount amount={peak.totalCoins} iconSrc={COIN} />
             </div>
           )}
@@ -739,17 +755,18 @@ export function SeasonPage({
               ))}
             </div>
           ) : (
-            <div style={{ minHeight: 220 }} />
+            <div className={s.emptyGrid} />
           )}
         </div>
 
         {showDesktopInspector && selected && (
           <InspectorStage
             label="Selected format"
-            backdropArtUrl={portrait?.artUrl ?? null}
+            className={s.inspector}
             selectionKey={selected.format.id}
           >
             <FormatInspector
+              layout="pane"
               row={selected}
               portrait={portrait}
               isPeakFormat={peak?.formatName === selected.format.name}
@@ -764,9 +781,12 @@ export function SeasonPage({
         <Dialog
           open={isInspecting}
           title={selected.format.name}
+          chrome="bare"
+          className={dialogStage.splitShell}
           onClose={() => setIsInspecting(false)}
         >
           <FormatInspector
+            layout="dialog"
             row={selected}
             portrait={portrait}
             isPeakFormat={peak?.formatName === selected.format.name}

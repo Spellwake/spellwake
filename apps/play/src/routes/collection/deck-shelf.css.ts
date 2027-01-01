@@ -10,7 +10,7 @@ const phoneLandscape =
   ':root[data-device="phone"][data-orientation="landscape"] &';
 
 /** Toolbar breakpoints, in design pixels as rem so they follow display density. */
-const TOOLBAR_TWO_ROWS = "shelf (inline-size < 61rem)";
+const TOOLBAR_TWO_ROWS = "shelf (inline-size < 64rem)";
 const TOOLBAR_THREE_ROWS = "shelf (inline-size < 35rem)";
 
 export const page = style({
@@ -38,17 +38,17 @@ export const toolbar = style({
   minHeight: "48px",
   display: "grid",
   gridTemplateColumns:
-    `minmax(0, 1fr) ${t.size.toolbarSelectSm} max-content max-content`,
+    `minmax(0, 1fr) ${t.size.toolbarSelectMd} minmax(${t.size.toolbarAction}, max-content) minmax(${t.size.toolbarAction}, max-content)`,
   alignItems: "center",
-  gap: "18px",
+  gap: "10px",
   "@container": {
     [TOOLBAR_TWO_ROWS]: {
-      gridTemplateColumns: "minmax(0,1fr) max-content max-content",
-      gap: "14px 16px",
+      gridTemplateColumns: `minmax(0,1fr) minmax(${t.size.toolbarAction}, max-content) minmax(${t.size.toolbarAction}, max-content)`,
+      gap: "12px 10px",
     },
     [TOOLBAR_THREE_ROWS]: {
       gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr)",
-      gap: "12px",
+      gap: "10px",
     },
   },
 });

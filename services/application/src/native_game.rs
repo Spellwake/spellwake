@@ -21,6 +21,7 @@ mod cast_batch;
 pub use cast_batch::{NativeCastBatchError, PreparedNativeCastBatch};
 mod checkpoint;
 mod clocks;
+mod dynamic_boot;
 mod events;
 mod evidence;
 pub use clocks::NativeClockIntent;

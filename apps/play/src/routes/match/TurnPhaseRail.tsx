@@ -3,8 +3,7 @@ import {
   Burst,
   CardsBlankOne,
   CardsBlankTwo,
-  Flag,
-  FlagCheckered,
+  HourglassHalf,
   MoonStars,
   Shield,
   SkipForward,
@@ -35,11 +34,11 @@ const NORMAL_PHASES: readonly TrackStep[] = [
 ];
 
 const COMBAT_STEPS: readonly TrackStep[] = [
-  { id: "beginning-combat", label: "Begin Combat", icon: Flag },
+  { id: "beginning-combat", label: "Begin Combat", icon: Swords },
   { id: "declare-attackers", label: "Declare Attackers", icon: Sword },
   { id: "declare-blockers", label: "Declare Blockers", icon: Shield },
   { id: "combat-damage", label: "Combat Damage", icon: Burst },
-  { id: "end-combat", label: "End Combat", icon: FlagCheckered },
+  { id: "end-combat", label: "End Combat", icon: HourglassHalf },
 ];
 
 /** Read-only phase indicator uses the same track and iconography as the action rail. */
@@ -120,7 +119,7 @@ export function TurnPhaseRail({
   const trackSteps = inCombat ? COMBAT_STEPS : NORMAL_PHASES;
   const activeKey = inCombat
     ? (step ?? "beginning-combat")
-    : (phase ?? "beginning");
+    : phase;
 
   const skipLabel = skipActive ? "Cancel pass through turn" : "Pass through turn";
   const skipHint = skipShortcut ? `${skipLabel} (${skipShortcut})` : skipLabel;
@@ -139,54 +138,53 @@ export function TurnPhaseRail({
         </span>
       )}
       <div className={s.bottomHudDock}>
-        {controls ?? <ol
-          className={s.phaseTrack}
-          aria-label={inCombat ? "Combat steps" : "Turn phases"}
-        >
-          {trackSteps.map(({ id, label, icon: Icon }) => {
-            const isActive = activeKey === id;
-            const isCombatPhaseNode = !inCombat && id === "combat";
-            const stopToggleKey = isCombatPhaseNode ? "beginning-combat" : id;
-            const hasStop = stops.has(stopToggleKey);
-            return (
-              <li key={id} className={s.phaseStepItem}>
-                <button
-                  type="button"
-                  className={s.phaseStepBtn}
-                  data-active={isActive ? "true" : undefined}
-                  data-stop={hasStop ? "true" : undefined}
-                  aria-label={
-                    hasStop ? `${label} (stop set)` : `Set stop on ${label}`
-                  }
-                  aria-current={isActive ? "step" : undefined}
-                  aria-pressed={hasStop}
-                  disabled={watching}
-                  onClick={() => onToggleStop(stopToggleKey)}
-                >
-                  <Icon size={20} aria-hidden="true" />
-                  <span className={s.phaseStepTooltip} aria-hidden="true">
-                    {label}
-                    {hasStop ? " · Stop" : ""}
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-        </ol>}
+        {controls ?? (
+          <ol
+            className={s.phaseTrack}
+            aria-label={inCombat ? "Combat steps" : "Turn phases"}
+          >
+            {trackSteps.map(({ id, label, icon: Icon }) => {
+              const isActive = activeKey === id;
+              const isCombatPhaseNode = !inCombat && id === "combat";
+              const stopToggleKey = isCombatPhaseNode ? "beginning-combat" : id;
+              const hasStop = stops.has(stopToggleKey);
+              return (
+                <li key={id} className={s.phaseStepItem}>
+                  <button
+                    type="button"
+                    className={s.phaseStepBtn}
+                    data-active={isActive ? "true" : undefined}
+                    data-stop={hasStop ? "true" : undefined}
+                    aria-label={
+                      hasStop ? `${label} (stop set)` : `Set stop on ${label}`
+                    }
+                    aria-current={isActive ? "step" : undefined}
+                    aria-pressed={hasStop}
+                    disabled={watching}
+                    onClick={() => onToggleStop(stopToggleKey)}
+                  >
+                    <Icon size={20} aria-hidden="true" />
+                    <span className={s.phaseStepTooltip} aria-hidden="true">
+                      {label}
+                      {hasStop ? " · Stop" : ""}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+        )}
 
         <div className={s.actionRow}>
           {watching ? (
-            onLeave ? (
-              <button
-                type="button"
-                className={s.primaryActionBtn}
-                onClick={onLeave}
-              >
-                Leave table
-              </button>
-            ) : (
-              <span className={s.waitActionLabel}>Watching</span>
-            )
+            <button
+              type="button"
+              className={s.primaryActionBtn}
+              disabled={!onLeave}
+              onClick={onLeave}
+            >
+              {onLeave ? "Leave table" : "Watching"}
+            </button>
           ) : action ? (
             <button
               type="button"
@@ -198,9 +196,15 @@ export function TurnPhaseRail({
               {action.label}
             </button>
           ) : message ? (
-            <span className={s.waitActionLabel} role="status">
+            <button
+              type="button"
+              className={s.primaryActionBtn}
+              data-waiting="true"
+              disabled
+              role="status"
+            >
               {message}
-            </span>
+            </button>
           ) : null}
 
           {!watching && side ? (

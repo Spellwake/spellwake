@@ -31,6 +31,7 @@ export function OpeningStage({
   areaRef,
   slots,
   finishRef,
+  onOpeningStart,
   onLanded,
   onUnavailable,
 }: {
@@ -47,14 +48,15 @@ export function OpeningStage({
   slots: readonly Rect[] | null;
   /** Receives a function that lands every card at once. */
   finishRef: RefObject<(() => void) | null>;
+  onOpeningStart: () => void;
   onLanded: () => void;
   onUnavailable: () => void;
 }): ReactElement {
   const host = useRef<HTMLDivElement>(null);
   const stage = useRef<PackStage | null>(null);
   const ready = useRef<(() => void) | null>(null);
-  const latest = useRef({ onLanded, onUnavailable, slots });
-  latest.current = { onLanded, onUnavailable, slots };
+  const latest = useRef({ onOpeningStart, onLanded, onUnavailable, slots });
+  latest.current = { onOpeningStart, onLanded, onUnavailable, slots };
 
   // Skip must also work while the GPU maps, print and shader are loading.
   useEffect(() => {
@@ -110,6 +112,7 @@ export function OpeningStage({
       cardBackUrl: start.current.cardBackUrl,
       from: origin && toCanvas(origin, element),
       signal: controller.signal,
+      onOpeningStart: () => latest.current.onOpeningStart(),
     })
       .then((mounted) => {
         if (controller.signal.aborted) {

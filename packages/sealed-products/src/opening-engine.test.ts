@@ -12,7 +12,7 @@ import {
   computeSurgeWindowStarting,
   generateCatalogSqlSeed,
   openSealedProduct,
-  productLineToModelKind,
+  resolveSealedModelKind,
   quoteSmoothV2SealedProduct,
   resolveMtgjsonCardFinish,
   windowUnitPriceCoins,
@@ -25,7 +25,7 @@ const TEST_SEED_B =
   "ffeeddccbbaa99887766554433221100908f7e6d5c4b3a291807f6e5d4c3b2a1";
 
 describe("universal MTG sealed product catalog & mint-on-open engine", () => {
-  test("covers every single one of the 22 product lines and all 16 3D models across curated and imported products", () => {
+  test("covers every single one of the 22 product lines and all registered 3D models across curated and imported products", () => {
     const linesPresent = new Set(
       UNIVERSAL_SEALED_CATALOG_LIST.map((item) => item.productLine),
     );
@@ -33,8 +33,15 @@ describe("universal MTG sealed product catalog & mint-on-open engine", () => {
       code: "TST",
       name: "Test Expansion",
       sealedProduct: [
+        { name: "Welcome Deck", category: "deck" },
+        { name: "3-Booster Draft Pack", category: "limited_aid_tool" },
+        { name: "Retail Tin", category: "box_set" },
+        { name: "Starter Collection", category: "box_set" },
+        { name: "Commander Deck Display", category: "deck_box" },
         { name: "Planeswalker Deck", category: "deck", subtype: "planeswalker" },
         { name: "Middle-earth Scene Box", category: "box_set" },
+        { name: "Secret Lair Bundle Spring Superdrop", category: "box_set" },
+        { name: "Tournament Pack", category: "limited_aid_tool", releaseDate: "2003-10-01" },
       ],
     });
     const modelsPresent = new Set(
@@ -418,14 +425,14 @@ describe("universal MTG sealed product catalog & mint-on-open engine", () => {
   test("routes classic Starter Decks, Secret Lair Bundles, Commander/Precon Decks, Toolkits, and Draft Nights accurately with title-only input", () => {
     const cases: readonly [string, string, string][] = [
       ["Alpha Starter Deck", "tournament_pack", "vintage_deck_box"],
-      ["Ravnica Tournament Pack", "tournament_pack", "vintage_deck_box"],
-      ["Secret Lair Bundle April Superdrop Full of Foils", "secret_lair", "secret_lair_sleeve"],
+      ["Ravnica Tournament Pack", "tournament_pack", "modern_tournament_pack"],
+      ["Secret Lair Bundle April Superdrop Full of Foils", "secret_lair", "secret_lair_bundle_box"],
       ["Secret Lair Drop Dandân Deck", "secret_lair", "secret_lair_sleeve"],
       ["Secret Lair Commander Deck Angels They're Just Like Us", "commander_deck", "commander_precon_box"],
       ["Warhammer 40,000 Commander Deck Forces of the Imperium", "commander_deck", "commander_precon_box"],
-      ["Tenth Edition Theme Deck Arcanis's Guile", "precon_deck", "vintage_deck_box"],
+      ["Tenth Edition Theme Deck Arcanis's Guile", "precon_deck", "modern_deck_box"],
       ["Duel Decks: Elves vs. Goblins", "duel_deck", "starter_kit_box"],
-      ["Amonkhet Deck Builder's Toolkit", "bundle", "bundle_box"],
+      ["Amonkhet Deck Builder's Toolkit", "bundle", "toolkit_box"],
       ["Foundations Gift Bundle", "gift_bundle", "bundle_box"],
       ["Lorwyn Eclipsed Draft Night", "multiplayer_box", "multiplayer_board_box"],
       ["Planechase Anthology", "multiplayer_box", "multiplayer_board_box"],
@@ -438,7 +445,7 @@ describe("universal MTG sealed product catalog & mint-on-open engine", () => {
     for (const [title, expectedLine, expectedModel] of cases) {
       const line = classifyMtgjsonProductLine(undefined, undefined, title);
       expect(line, `productLine for "${title}"`).toBe(expectedLine);
-      expect(productLineToModelKind(line), `modelKind for "${title}"`).toBe(expectedModel);
+      expect(resolveSealedModelKind(line, title), `modelKind for "${title}"`).toBe(expectedModel);
     }
   });
 });

@@ -7,7 +7,7 @@ import {
   type ReactElement,
 } from "react";
 import { Upload } from "@spellwake/ui/icons";
-import { ActionButton, Dialog, toast } from "@spellwake/ui";
+import { ActionButton, Dialog, SplitStageBackdrop, toast } from "@spellwake/ui";
 import type {
   CustomCardBorderColor,
   CustomCardCompileResult,
@@ -27,6 +27,7 @@ import {
   processFaceArtFile,
 } from "../../custom-cards/art-processor";
 import type { StudioDraftFace } from "../../custom-cards/studio-draft";
+import * as stage from "../../components/stage-dialog.css";
 import * as s from "../import/import.css";
 
 export interface ImportedStudioCardPayload {
@@ -111,7 +112,9 @@ function fileToDraftPayload(
       const comma = art ? art.dataUrl.indexOf(",") : -1;
       return {
         name: face.name,
-        ...(face.flavorName !== undefined ? { flavorName: face.flavorName } : {}),
+        ...(face.flavorName !== undefined
+          ? { flavorName: face.flavorName }
+          : {}),
         manaCost: face.manaCost,
         typeLine: face.typeLine,
         oracleText: face.oracleText,
@@ -151,8 +154,8 @@ function fileToDraftPayload(
 }
 
 /**
- * Import card: uses the exact shared `import.css` shell, dropzone, typography,
- * and footer actions as `ImportDeckDialog` and `ImportCubeDialog`.
+ * Import card: the same shell, drop chamber and footer as Import deck and
+ * Import cube. Once a card is chosen its own image lights the chamber.
  */
 export function ImportCardModal({
   open,
@@ -162,7 +165,9 @@ export function ImportCardModal({
 }: ImportCardModalProps): ReactElement | null {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [dragging, setDragging] = useState(false);
-  const [phase, setPhase] = useState<"idle" | "reading-vision" | "ready" | "error">("idle");
+  const [phase, setPhase] = useState<
+    "idle" | "reading-vision" | "ready" | "error"
+  >("idle");
   const [fileName, setFileName] = useState<string | null>(null);
   const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
   const [staged, setStaged] = useState<ImportedStudioCardPayload | null>(null);
@@ -314,6 +319,8 @@ export function ImportCardModal({
   };
 
   const isBusy = phase === "reading-vision";
+  const isReady = phase === "ready" && staged !== null;
+  const stagedImageUrl = isBusy || isReady ? previewImageUrl : null;
 
   return (
     <Dialog
@@ -325,14 +332,16 @@ export function ImportCardModal({
       actions={
         <>
           <ActionButton
-            className={s.action}
+            treatment="form"
+            className={stage.footerAction}
             disabled={isBusy}
             onClick={onClose}
           >
             Cancel
           </ActionButton>
           <ActionButton
-            className={s.action}
+            treatment="form"
+            className={stage.footerAction}
             emphasis="primary"
             pending={isBusy}
             disabled={phase !== "ready" || !staged}
@@ -345,78 +354,76 @@ export function ImportCardModal({
         </>
       }
     >
-      <div className={s.body}>
-        <div className={s.panel}>
-          <input
-            ref={inputRef}
-            type="file"
-            accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp"
-            className={s.hiddenInput}
-            onChange={handleFileChange}
-          />
-          <div
-            role="button"
-            tabIndex={isBusy ? -1 : 0}
-            aria-disabled={isBusy || undefined}
-            aria-label="Upload card file here"
-            className={s.dropClickable}
-            data-over={dragging ? "true" : undefined}
-            data-scanning={phase === "reading-vision" ? "true" : undefined}
-            aria-invalid={phase === "error" || undefined}
-            onClick={() => {
-              if (!isBusy) inputRef.current?.click();
-            }}
-            onKeyDown={(event) => {
-              if (!isBusy && (event.key === "Enter" || event.key === " ")) {
-                event.preventDefault();
-                inputRef.current?.click();
-              }
-            }}
-            onDragOver={(event) => {
+      <div className={s.cardPanel}>
+        <input
+          ref={inputRef}
+          type="file"
+          accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp"
+          className={s.hiddenInput}
+          onChange={handleFileChange}
+        />
+        <div
+          role="button"
+          tabIndex={isBusy ? -1 : 0}
+          aria-disabled={isBusy || undefined}
+          aria-label="Upload card file here"
+          className={s.dropClickable}
+          data-over={dragging ? "true" : undefined}
+          data-scanning={isBusy ? "true" : undefined}
+          data-staged={stagedImageUrl ? "true" : undefined}
+          aria-invalid={phase === "error" || undefined}
+          onClick={() => {
+            if (!isBusy) inputRef.current?.click();
+          }}
+          onKeyDown={(event) => {
+            if (!isBusy && (event.key === "Enter" || event.key === " ")) {
               event.preventDefault();
-              if (!isBusy) setDragging(true);
-            }}
-            onDragLeave={() => setDragging(false)}
-            onDrop={handleDrop}
-          >
-            {phase === "reading-vision" || (phase === "ready" && previewImageUrl) ? (
-              <div className={s.scanFrameWrap} aria-hidden="true">
-                {phase === "reading-vision" && <span className={s.scanReticle} />}
-                <div className={s.scanFrame}>
-                  {previewImageUrl && (
-                    <img
-                      src={previewImageUrl}
-                      alt=""
-                      className={s.scanThumb}
-                      data-scanning={phase === "reading-vision" ? "true" : undefined}
-                    />
-                  )}
-                  {phase === "reading-vision" && <span className={s.scanBeam} />}
-                </div>
+              inputRef.current?.click();
+            }
+          }}
+          onDragOver={(event) => {
+            event.preventDefault();
+            if (!isBusy) setDragging(true);
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={handleDrop}
+        >
+          {stagedImageUrl && <SplitStageBackdrop artUrl={stagedImageUrl} />}
+          {isBusy || stagedImageUrl ? (
+            <div className={s.scanFrameWrap} aria-hidden="true">
+              {isBusy && <span className={s.scanReticle} />}
+              <div className={s.scanFrame}>
+                {stagedImageUrl && (
+                  <img
+                    src={stagedImageUrl}
+                    alt=""
+                    className={s.scanThumb}
+                    data-scanning={isBusy ? "true" : undefined}
+                  />
+                )}
+                {isBusy && <span className={s.scanBeam} />}
               </div>
-            ) : (
-              <Upload
-                size={38}
-                strokeWidth={1.5}
-                className={s.dropIcon}
-                aria-hidden="true"
-              />
-            )}
-            <p className={s.dropTitle}>
-              {phase === "reading-vision"
-                ? "Reading card…"
-                : phase === "ready" && staged
-                  ? staged.faces.map((f) => f.name).join(" // ")
-                  : "Upload card file here"}
-            </p>
-            <p className={s.dropTypes}>
-              {phase === "reading-vision"
-                ? "Extracting rules & artwork"
-                : phase === "ready" && fileName
-                  ? `${fileName} · ${staged?.sourceLabel ?? ""}`
-                  : ".png, .jpg, .webp"}
-            </p>
-          </div>
+            </div>
+          ) : (
+            <span className={s.medallion} aria-hidden="true">
+              <Upload />
+            </span>
+          )}
+          <p className={s.dropTitle}>
+            {isBusy
+              ? "Reading card…"
+              : isReady
+                ? staged.faces.map((f) => f.name).join(" // ")
+                : "Upload card file here"}
+          </p>
+          {isReady && <p className={s.dropSource}>{staged.sourceLabel}</p>}
+          <p className={s.dropTypes}>
+            {isBusy
+              ? "Extracting rules & artwork"
+              : isReady && fileName
+                ? fileName
+                : ".png, .jpg, .webp"}
+          </p>
         </div>
       </div>
     </Dialog>

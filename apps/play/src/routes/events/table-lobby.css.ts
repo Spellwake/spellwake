@@ -2,6 +2,7 @@ import { globalStyle, style } from "@vanilla-extract/css";
 import {
   controlTokens as t,
   dividerTokens,
+  dividerTop,
   splitStageTokens as stage,
 } from "@spellwake/ui/tokens";
 import { standardMotion } from "@spellwake/ui/motion";
@@ -18,13 +19,6 @@ const focus = {
 /* Host Table Creation Modal                                                  */
 /* -------------------------------------------------------------------------- */
 
-export const hostModalBody = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "16px",
-  paddingTop: "4px",
-});
-
 export const modalFormGrid = style({
   display: "grid",
   gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
@@ -40,15 +34,13 @@ export const modalFormGrid = style({
 export const modalField = style({
   display: "flex",
   flexDirection: "column",
-  gap: "6px",
+  gap: "8px",
   minWidth: 0,
 });
 
 export const modalFieldLabel = style({
-  font: `600 ${t.type.xs}/1.15 ${t.font.face}`,
-  letterSpacing: "0.08em",
-  textTransform: "uppercase",
-  color: t.ink.muted,
+  font: `500 ${t.type.sm}/1.2 ${t.font.face}`,
+  color: t.ink.secondary,
 });
 
 export const switchLabel = style({
@@ -56,22 +48,16 @@ export const switchLabel = style({
   color: t.ink.secondary,
 });
 
-export const hostModalActions = style({
-  width: "100%",
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "12px",
-});
-
-export const modalFooter = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "12px",
-  paddingTop: "14px",
-  borderTop: `1px solid ${t.glass.divider}`,
-});
+export const modalFooter = style([
+  dividerTop,
+  {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: "12px",
+    paddingTop: "14px",
+  },
+]);
 
 export const modalHint = style({
   font: `400 ${t.type.xs}/1.3 ${t.font.face}`,
@@ -450,7 +436,7 @@ export const dockPackMoreBadge = style({
 export const dockPackDivider = style({
   width: "1px",
   height: "28px",
-  backgroundColor: t.glass.divider,
+  background: dividerTokens.cutY,
   flexShrink: 0,
 });
 
@@ -528,24 +514,6 @@ export const rulesVal = style({
   gap: "6px",
 });
 
-export const hostModalDialog = style({
-  selectors: {
-    "&&": {
-      backgroundColor: stage.shellBg,
-      background: stage.shellBg,
-      backdropFilter: "none",
-      WebkitBackdropFilter: "none",
-      border: `1px solid ${stage.shellBorder}`,
-      borderRadius: stage.shellRadius,
-      boxShadow: stage.shellShadow,
-    },
-    "&&::backdrop": {
-      background: t.glass.recessed,
-      backdropFilter: t.glass.blurControl,
-    },
-  },
-});
-
 export const coinFieldIcon = style({
   width: "24px",
   height: "24px",
@@ -595,8 +563,8 @@ export const packCostSummary = style({
   alignItems: "center",
   justifyContent: "space-between",
   gap: "12px",
-  paddingTop: "12px",
-  font: `500 ${t.type.xs}/1 ${t.font.face}`,
+  paddingTop: "16px",
+  font: `500 ${t.type.sm}/1.2 ${t.font.face}`,
   color: t.ink.secondary,
   selectors: {
     "&::before": {
@@ -619,46 +587,33 @@ export const entryFeePlus = style({
   flexShrink: 0,
 });
 
-export const sectionCard = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "12px",
-  padding: "14px 16px",
-  borderRadius: t.radius.md,
-  border: `1px solid ${stage.paneDivider}`,
-  backgroundColor: t.glass.recessed,
-});
+/** A fold of the form, cut from the one above it by a tapered hairline. */
+export const sectionCard = style([
+  dividerTop,
+  {
+    display: "flex",
+    flexDirection: "column",
+    gap: "8px",
+    paddingTop: "12px",
+  },
+]);
 
 export const sectionHeaderBtn = style({
-  position: "relative",
   width: "100%",
+  minHeight: "44px",
   display: "flex",
   alignItems: "center",
   justifyContent: "space-between",
   gap: "10px",
   padding: 0,
   border: "none",
+  borderRadius: t.radius.sm,
   backgroundColor: "transparent",
-  color: t.ink.secondary,
+  color: t.ink.primary,
   cursor: "pointer",
   textAlign: "left",
   selectors: {
-    '&[data-open="true"]': {
-      paddingBottom: "10px",
-    },
-    '&[data-open="true"]::after': {
-      content: '""',
-      position: "absolute",
-      left: 0,
-      right: 0,
-      bottom: 0,
-      height: "1px",
-      background: dividerTokens.cutX,
-      pointerEvents: "none",
-    },
-    "&:hover": {
-      color: t.ink.primary,
-    },
+    "&:hover": { color: t.ink.goldBright },
     "&:focus-visible": focus,
   },
 });
@@ -688,7 +643,8 @@ export const collapsibleBody = style({
 export const collapsibleInner = style({
   display: "flex",
   flexDirection: "column",
-  gap: "12px",
+  gap: "16px",
+  paddingBottom: "4px",
 });
 
 export const nameVisibilityRow = style({
@@ -703,16 +659,14 @@ export const nameVisibilityRow = style({
 });
 
 export const sectionTitle = style({
-  font: `600 ${t.type.xs}/1 ${t.font.face}`,
-  letterSpacing: "0.08em",
-  textTransform: "uppercase",
-  color: t.ink.secondary,
+  font: `500 ${t.type.lg}/1.25 ${t.font.display}`,
+  letterSpacing: "-0.005em",
 });
 
 export const bottomMiscGroup = style({
   display: "flex",
   flexDirection: "column",
-  borderRadius: t.radius.md,
+  borderRadius: t.radius.lg,
   border: `1px solid ${stage.paneDivider}`,
   backgroundColor: t.glass.recessed,
 });
@@ -723,7 +677,7 @@ export const bottomMiscRow = style({
   alignItems: "center",
   justifyContent: "space-between",
   gap: "12px",
-  padding: "10px 14px",
+  padding: "12px 16px",
   selectors: {
     "& + &::before": {
       content: '""',
@@ -743,9 +697,9 @@ export const lockedEntryField = style({
   alignItems: "center",
   justifyContent: "space-between",
   gap: "10px",
-  minHeight: "38px",
-  padding: "8px 12px",
-  borderRadius: t.radius.sm,
+  minHeight: "44px",
+  padding: "8px 14px",
+  borderRadius: t.radius.md,
   border: `1px dashed ${t.glass.border}`,
   backgroundColor: stage.shellBg,
   color: t.ink.muted,
@@ -935,13 +889,11 @@ export const prizeSortBtn = style({
 export const packTrayWell = style({
   display: "flex",
   flexDirection: "column",
-  gap: "10px",
-  padding: "12px",
-  borderRadius: t.radius.md,
-  border: `1px solid ${t.glass.divider}`,
-  backgroundColor: t.glass.elevated,
-  boxShadow:
-    "inset 0 2px 6px rgba(0, 0, 0, 0.34)" /* token-allow: recessed imprinted tray shadow */,
+  gap: "12px",
+  padding: "14px 16px 16px",
+  borderRadius: t.radius.lg,
+  border: `1px solid ${stage.paneDivider}`,
+  backgroundColor: t.glass.recessed,
 });
 
 export const packTrayHeader = style({
@@ -952,7 +904,7 @@ export const packTrayHeader = style({
 });
 
 export const packTrayTitle = style({
-  font: `600 ${t.type.xs}/1.2 ${t.font.face}`,
+  font: `600 ${t.type.sm}/1.2 ${t.font.face}`,
   color: t.ink.primary,
 });
 
@@ -962,13 +914,13 @@ export const packTrayMuted = style({
 });
 
 export const packTrayQuota = style({
-  font: `600 ${t.type.xs}/1.2 ${t.font.face}`,
+  font: `600 ${t.type.sm}/1.2 ${t.font.face}`,
   fontVariantNumeric: "tabular-nums",
   color: t.ink.primary,
 });
 
 export const packTrayQuotaDone = style({
-  font: `600 ${t.type.xs}/1.2 ${t.font.face}`,
+  font: `600 ${t.type.sm}/1.2 ${t.font.face}`,
   fontVariantNumeric: "tabular-nums",
   color: t.status.successInk,
 });
@@ -1068,10 +1020,10 @@ export const packMiniCard = style({
   flexDirection: "column",
   alignItems: "center",
   gap: "6px",
-  padding: "26px 8px 8px",
-  borderRadius: t.radius.sm,
+  padding: "28px 8px 10px",
+  borderRadius: t.radius.md,
   border: `1px solid ${stage.paneDivider}`,
-  backgroundColor: stage.shellBg,
+  backgroundColor: t.chrome.hover,
   textAlign: "center",
   minWidth: 0,
   userSelect: "none",

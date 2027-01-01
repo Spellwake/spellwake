@@ -1,39 +1,55 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { manaSectors, manaWheelPosition } from "./mana-wheel";
 
-test("a dual land reads left to right without exchanging its ability handles", () => {
-  const red = { handle: "first", symbol: "R" };
-  const blue = { handle: "second", symbol: "U" };
-  const [left, right] = manaSectors([red, blue]);
-  expect(left?.option).toBe(blue);
-  expect(right?.option).toBe(red);
-  expect(left?.left).toBe("21%");
-  expect(right?.left).toBe("79%");
-});
+describe("mana wheel geometry", () => {
+  test("sorts sectors in canonical WUBRGC order with non-empty SVG arc paths", () => {
+    const sectors = manaSectors([
+      { symbol: "G", handle: "g" },
+      { symbol: "U", handle: "u" },
+      { symbol: "W", handle: "w" },
+      { symbol: "R", handle: "r" },
+      { symbol: "B", handle: "b" },
+    ]);
+    expect(sectors.map((s) => s.option.symbol)).toEqual(["W", "U", "B", "R", "G"]);
+    for (const sector of sectors) {
+      expect(sector.path).toContain("A 94 94");
+      expect(sector.path).toContain("A 30 30");
+      expect(sector.iconX).toBeGreaterThan(20);
+      expect(sector.iconX).toBeLessThan(180);
+      expect(sector.iconY).toBeGreaterThan(20);
+      expect(sector.iconY).toBeLessThan(180);
+    }
+    // White sits at 12 o'clock, Blue sits in upper-right quadrant
+    expect(sectors[0]!.iconX).toBe(100);
+    expect(sectors[0]!.iconY).toBeLessThan(60);
+    expect(sectors[1]!.iconX).toBeGreaterThan(140);
+    expect(sectors[1]!.iconY).toBeLessThan(100);
+  });
 
-test("white leads at noon and blue follows clockwise", () => {
-  const sectors = manaSectors([..."GBURW"].map((symbol) => ({ symbol })));
-  expect(sectors.map(({ option }) => option.symbol).join("")).toBe("WUBRG");
-  expect(sectors[0]).toMatchObject({ left: "50%", top: "17%" });
-  expect(parseFloat(sectors[1]!.left)).toBeGreaterThan(50);
-  expect(parseFloat(sectors[1]!.top)).toBeLessThan(50);
-});
+  test("splits two colors cleanly left and right", () => {
+    const sectors = manaSectors([
+      { symbol: "U", handle: "u" },
+      { symbol: "W", handle: "w" },
+    ]);
+    expect(sectors.map((s) => s.option.symbol)).toEqual(["W", "U"]);
+    expect(sectors[0]!.iconX).toBeLessThan(80);
+    expect(sectors[1]!.iconX).toBeGreaterThan(120);
+    expect(sectors[0]!.iconY).toBe(100);
+    expect(sectors[1]!.iconY).toBe(100);
+  });
 
-test("a phone wheel can stay beside the source without covering either row", () => {
-  const source = { left: 100, top: 380, width: 42, height: 58 };
-  const wheel = manaWheelPosition(source, 390, 844);
-  expect(wheel.left - wheel.width / 2).toBeGreaterThan(source.left + source.width);
-  expect(wheel.top).toBe(409);
-});
-
-test("a wheel stays above its source or flips below near the upper edge", () => {
-  const source = { left: 1380, top: 480, width: 60, height: 140 };
-  const desktop = manaWheelPosition(source, 1440, 810);
-  expect(desktop.width).toBeLessThan(145);
-  expect(desktop.left + desktop.width / 2).toBeLessThan(1440);
-  expect(desktop.top).toBeLessThan(source.top);
-  const phone = manaWheelPosition({ ...source, left: 0, top: 40 }, 390, 844);
-  expect(phone.width).toBeGreaterThan(desktop.width);
-  expect(phone.top).toBeGreaterThan(40 + source.height);
-  expect(phone.left - phone.width / 2).toBeGreaterThan(0);
+  test("positions above source and flips below when near top edge", () => {
+    const above = manaWheelPosition(
+      { left: 600, top: 450, width: 90, height: 120 },
+      1440,
+      900,
+    );
+    expect(above.top).toBeLessThan(450);
+    const below = manaWheelPosition(
+      { left: 600, top: 40, width: 90, height: 120 },
+      1440,
+      900,
+    );
+    expect(below.top).toBeGreaterThan(160);
+  });
 });

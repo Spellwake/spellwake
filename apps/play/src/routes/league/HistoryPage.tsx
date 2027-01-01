@@ -65,37 +65,84 @@ function downloadTextFile(
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+const OpponentAvatar = memo(function OpponentAvatar({
+  playerId,
+  sealId,
+  diameter,
+}: {
+  playerId: string | null;
+  sealId: import("@spellwake/rank-emblem/spec").PortraitSealId;
+  diameter: number;
+}): ReactElement {
+  const identity = usePublicPlayerIdentity(playerId);
+  return (
+    <Portrait
+      portrait={identity.portrait}
+      sealId={sealId ?? identity.sealId ?? DEFAULT_UNBADGED_SEAL_ID}
+      diameter={diameter}
+      seed={playerId}
+    />
+  );
+});
+
 const OpponentCell = memo(function OpponentCell({
   match,
   onProfile,
+  onDetails,
 }: {
   match: HistoryMatch;
   onProfile: (playerId: string) => void;
+  onDetails: (match: HistoryMatch) => void;
 }): ReactElement {
-  const primary = match.opponentDetails?.[0] ?? null;
-  const identity = usePublicPlayerIdentity(primary?.playerId ?? null);
+  const details = match.opponentDetails ?? [];
+  const primary = details[0] ?? null;
   const label = opponentsLine(match.opponents);
-  const sealId = primary?.sealId ?? identity.sealId ?? DEFAULT_UNBADGED_SEAL_ID;
-  const canOpenProfile = Boolean(primary?.playerId);
+  const isMultiplayer = match.opponents.length > 1;
+  const canOpenProfile = !isMultiplayer && Boolean(primary?.playerId);
+  const shownAvatars = details.slice(0, 3);
 
   return (
     <span className={h.opponentCell} role="cell">
       <button
         type="button"
         className={h.opponentButton}
-        disabled={!canOpenProfile}
-        aria-label={canOpenProfile ? `${label}’s profile` : label}
-        aria-haspopup={canOpenProfile ? "dialog" : undefined}
+        disabled={!isMultiplayer && !canOpenProfile}
+        title={isMultiplayer ? match.opponents.join(", ") : undefined}
+        aria-label={
+          isMultiplayer
+            ? `Match details against ${match.opponents.join(", ")}`
+            : canOpenProfile
+              ? `${label}’s profile`
+              : label
+        }
+        aria-haspopup={isMultiplayer || canOpenProfile ? "dialog" : undefined}
         onClick={() => {
-          if (primary?.playerId) onProfile(primary.playerId);
+          if (isMultiplayer) {
+            onDetails(match);
+          } else if (primary?.playerId) {
+            onProfile(primary.playerId);
+          }
         }}
       >
-        <Portrait
-          portrait={identity.portrait}
-          sealId={sealId}
-          diameter={40}
-          seed={primary?.playerId}
-        />
+        {isMultiplayer && shownAvatars.length > 1 ? (
+          <span className={h.opponentStack} aria-hidden="true">
+            {shownAvatars.map((opp, idx) => (
+              <span key={opp.playerId ?? `${opp.username}-${idx}`} className={h.opponentStackItem}>
+                <OpponentAvatar
+                  playerId={opp.playerId}
+                  sealId={opp.sealId}
+                  diameter={34}
+                />
+              </span>
+            ))}
+          </span>
+        ) : (
+          <OpponentAvatar
+            playerId={primary?.playerId ?? null}
+            sealId={primary?.sealId ?? DEFAULT_UNBADGED_SEAL_ID}
+            diameter={40}
+          />
+        )}
         <span className={h.opponentName}>{label}</span>
       </button>
     </span>
@@ -144,7 +191,7 @@ const MatchRow = memo(function MatchRow({
         )}
       </span>
 
-      <OpponentCell match={match} onProfile={onProfile} />
+      <OpponentCell match={match} onProfile={onProfile} onDetails={onDetails} />
 
       <span className={h.formatDeckCell} role="cell">
         {match.deckName && (
@@ -190,7 +237,8 @@ const MatchRow = memo(function MatchRow({
         >
           <Info size={20} aria-hidden />
         </Tooltip>
-        {onOpen && (
+        {onOpen &&
+          !(match.outcome === "no-result" && (match.durationSec == null || match.durationSec < 5)) && (
           <ActionButton
             treatment="compact-form"
             aria-label={`Replay: ${OUTCOME_LABEL[match.outcome]} against ${opponentsLine(match.opponents)}, ${match.formatName}, ${played}`}
@@ -456,8 +504,7 @@ export function HistoryPage({
     button?.scrollIntoView({ block: "nearest" });
   };
 
-  const hasActiveFilter =
-    selectedFormat !== "all" ||
+  const hasTopFilters =
     selectedSeason !== "all" ||
     queueFilter !== "all" ||
     outcomeFilter !== "all" ||
@@ -490,14 +537,13 @@ export function HistoryPage({
     content = (
       <StageEmpty>
         <EmptyState
-          title="No matching matches"
+          title={hasTopFilters ? "No matching matches" : "No matches yet"}
           illustration="ranked"
           action={
-            hasActiveFilter ? (
+            hasTopFilters ? (
               <ActionButton
                 treatment="compact-form"
                 onClick={() => {
-                  setSelectedFormat("all");
                   setSelectedSeason("all");
                   setQueueFilter("all");
                   setOutcomeFilter("all");
@@ -730,13 +776,15 @@ export function HistoryPage({
                   <span className={h.ledgerQuietAccent}>—</span>
                 )}
               </span>
-              {summary.totalMatches > 0 && (
-                <span className={h.ledgerSub}>
-                  {summary.totalMatches === 1
-                    ? "1 match"
-                    : `${summary.totalMatches} matches`}
-                </span>
-              )}
+              <div className={h.ledgerSubSlot}>
+                {summary.totalMatches > 0 ? (
+                  <span className={h.ledgerSub}>
+                    {summary.totalMatches === 1
+                      ? "1 match"
+                      : `${summary.totalMatches} matches`}
+                  </span>
+                ) : null}
+              </div>
             </div>
 
             <div className={h.ledgerCell}>
@@ -748,14 +796,16 @@ export function HistoryPage({
                   <span className={h.ledgerQuietAccent}>—</span>
                 )}
               </span>
-              {summary.winRatePct !== null && (
-                <div className={h.winRateTrack} aria-hidden="true">
-                  <div
-                    className={h.winRateFill}
-                    style={{ width: `${summary.winRatePct}%` }}
-                  />
-                </div>
-              )}
+              <div className={h.ledgerSubSlot} aria-hidden="true">
+                {summary.winRatePct !== null ? (
+                  <div className={h.winRateTrack}>
+                    <div
+                      className={h.winRateFill}
+                      style={{ width: `${summary.winRatePct}%` }}
+                    />
+                  </div>
+                ) : null}
+              </div>
             </div>
 
             <div className={h.ledgerCell}>
@@ -773,11 +823,13 @@ export function HistoryPage({
                   {streakLabel}
                 </span>
               </span>
-              {summary.bestWinStreak > 0 && (
-                <span className={h.ledgerSub}>
-                  {`Best: ${summary.bestWinStreak}W`}
-                </span>
-              )}
+              <div className={h.ledgerSubSlot}>
+                {summary.bestWinStreak > 0 ? (
+                  <span className={h.ledgerSub}>
+                    {`Best: ${summary.bestWinStreak}W`}
+                  </span>
+                ) : null}
+              </div>
             </div>
           </div>
 
@@ -806,7 +858,13 @@ export function HistoryPage({
           </div>
         </div>
       </div>
-      {details && <MatchDetails match={details} onClose={() => setDetails(null)} />}
+      {details && (
+        <MatchDetails
+          match={details}
+          onProfile={openProfile}
+          onClose={() => setDetails(null)}
+        />
+      )}
     </section>
   );
 }

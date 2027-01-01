@@ -26,7 +26,7 @@ import type { ReadyMatch } from "../../match/match-sources";
 import { useAnchors } from "./anchors";
 import { placeDamageControls } from "./damage-placement";
 import type { CardMark, CombatUi } from "./combat";
-import * as page from "./match.css";
+import type { CombatLine } from "../../match/combat-lines";
 import * as s from "./match-table.css";
 
 /** One target's amount and its two buttons, hung from the card or portrait. */
@@ -34,6 +34,8 @@ export interface DamagePill {
   key: string;
   /** `card:<handle>` or `seat:<seatId>`. */
   anchor: string;
+  /** Fallback seat anchor (`seat:<seatId>`) when a target card sits on an off-screen seat. */
+  seatAnchor?: string | undefined;
   /** Who or what receives it, for the buttons' names. */
   name: string;
   amount: number | string;
@@ -145,13 +147,21 @@ export function useDamage(
   for (const entry of domain.sources)
     marks.set(entry.source, entry === active ? "gold" : "eligible");
   const pills: DamagePill[] = [];
+  const lines: CombatLine[] = [];
   if (active) {
     const amounts = amountsOf(draft, active);
     active.targets.forEach((target, index) => {
       if (target.kind === "stack") return;
       const seat = target.kind === "seat";
+      const anchor = seat ? `seat:${target.seatId}` : `card:${target.handle}`;
       if (seat) seatMarks.set(target.seatId, "marked");
       else marks.set(target.handle, "gold");
+      lines.push({
+        from: `card:${active.source}`,
+        to: anchor,
+        tone: "gold",
+        directional: seat,
+      });
       const name = seat
         ? (seatNames.get(target.seatId) ?? "")
         : describe(target.handle).name;
@@ -159,9 +169,14 @@ export function useDamage(
         edit((current) =>
           adjustDamage(current, domain, active.source, index, delta),
         );
+      const obj = !seat
+        ? source.snapshot.visibleObjects.find((o) => o.handle === target.handle)
+        : undefined;
+      const ownerSeat = obj ? (obj.controllerSeatId ?? obj.ownerSeatId) : undefined;
       pills.push({
         key: `${active.source}>${targetKey(target)}`,
-        anchor: seat ? `seat:${target.seatId}` : `card:${target.handle}`,
+        anchor,
+        ...(ownerSeat ? { seatAnchor: `seat:${ownerSeat}` } : {}),
         name,
         amount: String(amounts[index] ?? 0n),
         ...(active.total.length > 2 && !active.singleRecipientOnly && !sending ? {
@@ -177,7 +192,7 @@ export function useDamage(
   return {
     marks,
     seatMarks,
-    lines: [],
+    lines,
     pills,
     sources: domain.sources.map((entry) => ({
       source: entry.source,
@@ -226,10 +241,17 @@ export function useDamage(
 
 /** Keep labels and numeric controls together when the board is too small
  * or a target is outside the current camera view. */
-function DamageControl({ pill }: { pill: DamagePill }): ReactElement {
+function DamageControl({
+  pill,
+  size = "xs",
+}: {
+  pill: DamagePill;
+  size?: "xs" | "sm";
+}): ReactElement {
   return (
     <QuantityControl
-      treatment="joined"
+      size={size}
+      surface="glass"
       label={`Damage to ${pill.name}`}
       value={pill.amount}
       {...(pill.setAmount ? { edit: { draft: String(pill.amount), onChange: pill.setAmount } } : {})}
@@ -255,23 +277,38 @@ export function DamagePills({
   const root = useRef<HTMLDivElement>(null);
   const anchors = pills.length
     ? [
-        ...pills.flatMap(({ anchor }) =>
-          anchor.startsWith("seat:") ? [anchor, "seat-crest:" + anchor.slice(5)] : [anchor],
-        ),
+        ...pills.flatMap(({ anchor, seatAnchor }) => [
+          ...(anchor.startsWith("seat:")
+            ? [anchor, "seat-crest:" + anchor.slice(5)]
+            : [anchor]),
+          ...(seatAnchor ? [seatAnchor] : []),
+        ]),
         "frame:hud-side",
         "frame:hud-players",
       ]
     : [];
+  const fallbackSeats = new Map<string, string>();
+  for (const pill of pills) {
+    if (pill.seatAnchor) fallbackSeats.set(pill.anchor, pill.seatAnchor);
+  }
   const measured = useAnchors(root, anchors, follow);
   const { placed, unplaced, list } = placeDamageControls(
-    pills.map(pill => pill.anchor), measured, clearBottom,
+    pills.map(pill => pill.anchor), measured, clearBottom, fallbackSeats,
   );
   return (
     <div ref={root} className={s.pillLayer}>
       {pills.map(pill => {
         const point = placed.get(pill.anchor);
         return point && (
-          <div key={pill.key} className={s.pill} style={{ left: point.x, top: point.y }}>
+          <div
+            key={pill.key}
+            className={s.pill}
+            data-seat-fallback={point.seatFallback ? "true" : undefined}
+            style={{ left: point.x, top: point.y }}
+          >
+            {point.seatFallback && (
+              <span className={s.pillLabel}>{pill.name}</span>
+            )}
             <DamageControl pill={pill} />
           </div>
         );
@@ -281,72 +318,11 @@ export function DamagePills({
           {pills.filter(pill => !placed.has(pill.anchor)).map((pill) => (
             <div key={pill.key} className={fields.quantity}>
               <span>{pill.name}</span>
-              <DamageControl pill={pill} />
+              <DamageControl pill={pill} size="sm" />
             </div>
           ))}
         </div>
       )}
     </div>
-  );
-}
-
-const thumb = (face: string | undefined) =>
-  face ? { backgroundImage: `url("${face}")` } : undefined;
-
-/**
- * Beside the turn panel: a chip for each source when there are several, then
- * the active source with how much of its damage is assigned.
- */
-export function DamageSources({
-  sources,
-}: {
-  sources: readonly DamageSourceView[];
-}): ReactElement | null {
-  const active = sources.find((entry) => entry.active);
-  if (!active) return null;
-  return (
-    <>
-      {sources.length > 1 && (
-        <div
-          className={page.damageSources}
-          role="group"
-          aria-label="Damage sources"
-        >
-          {sources.map((entry) => (
-            <button
-              key={entry.source}
-              type="button"
-              className={page.damageChip}
-              aria-pressed={entry.active}
-              aria-label={`${entry.name}, ${entry.assigned} of ${entry.total} assigned`}
-              onClick={entry.select}
-            >
-              <span
-                className={page.damageThumb}
-                style={thumb(entry.face)}
-                aria-hidden="true"
-              />
-              <span className={page.damageName}>{entry.name}</span>
-              <span className={page.damageCount}>
-                {entry.assigned}/{entry.total}
-              </span>
-            </button>
-          ))}
-        </div>
-      )}
-      <div className={page.damageReadout} role="status">
-        <span
-          className={page.damageThumb}
-          style={thumb(active.face)}
-          aria-hidden="true"
-        />
-        <span className={page.damageName}>
-          {active.name} · {active.total} damage
-        </span>
-        <span className={page.damageCount}>
-          {active.assigned} / {active.total} assigned
-        </span>
-      </div>
-    </>
   );
 }

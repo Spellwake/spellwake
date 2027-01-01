@@ -8,7 +8,7 @@ import {
   type PointerEvent,
   type ReactElement,
 } from "react";
-import { ArrowLeft } from "@spellwake/ui/icons";
+import { ChevronLeft } from "@spellwake/ui/icons";
 import {
   ActionButton,
   LoadingShape,
@@ -485,13 +485,12 @@ export function ArtworkPane({
           <button
             type="button"
             className={s.backButton}
+            aria-label="Back to artwork"
             disabled={command.isBusy}
             onClick={() => setSelectedArt(null)}
           >
-            <ArrowLeft aria-hidden="true" size={16} strokeWidth={1.9} />
-            Back
+            <ChevronLeft aria-hidden="true" size={22} strokeWidth={1.8} />
           </button>
-          <span className={s.subViewDivider} aria-hidden="true" />
           <h3 className={s.subViewTitle}>{selectedArt.name}</h3>
         </header>
 
@@ -530,7 +529,8 @@ export function ArtworkPane({
 
           <div className={s.subViewFooter}>
             <ActionButton
-              treatment="compact-form"
+              className={s.footerAction}
+              treatment="form"
               emphasis="primary"
               pending={command.isBusy}
               onClick={handleSave}
@@ -546,11 +546,14 @@ export function ArtworkPane({
   return (
     <>
       <header className={s.subViewHeader}>
-        <button type="button" className={s.backButton} onClick={onBack}>
-          <ArrowLeft aria-hidden="true" size={16} strokeWidth={1.9} />
-          Account
+        <button
+          type="button"
+          className={s.backButton}
+          aria-label="Back to account"
+          onClick={onBack}
+        >
+          <ChevronLeft aria-hidden="true" size={22} strokeWidth={1.8} />
         </button>
-        <span className={s.subViewDivider} aria-hidden="true" />
         <h3 className={s.subViewTitle}>Change artwork</h3>
       </header>
 

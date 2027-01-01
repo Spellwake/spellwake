@@ -1,23 +1,14 @@
 import { useLayoutEffect, useRef, type ReactElement } from "react";
 import { useSeatPreview } from "./use-seat-preview";
 import { AnimatePresence, motion } from "motion/react";
-import { CardIcon } from "../../components/CardIcon";
-import { CommanderDamageIcon } from "./CommanderDamageIcon";
 import { Tooltip, useAllowsControlMotion } from "@spellwake/ui";
 import { controlMotion } from "@spellwake/ui/motion";
 import {
-  Bolt,
-  CircleDot,
-  Crown,
   Eye,
-  Gauge,
-  Hourglass,
   Lock,
   MoonStars,
-  Skull,
   Sparkles,
   Sun,
-  Ticket,
 } from "@spellwake/ui/icons";
 import type { PlayerSnapshot } from "@spellwake/application-contracts";
 import { revealedPiles, type BrowsedPile } from "../../match/browsed-pile";
@@ -26,11 +17,11 @@ import {
   collectSeatResources,
   publicSeatRole,
   type SeatResources,
-  type DisplaySeatCounter,
 } from "../../match/seat-counters";
 import type { TableView } from "../../match/table-model";
 import type { SeatMark } from "./combat";
 import type { MatchSeatBadge } from "./MatchLoadingScreen";
+import { SeatCounterIcon } from "./SeatCounterIcon";
 import { SeatPortrait } from "./SeatPortrait";
 import * as s from "./match-hud.css";
 
@@ -92,38 +83,6 @@ function OverviewGridIcon({ seatCount }: { seatCount: number }): ReactElement {
       ))}
     </svg>
   );
-}
-
-function SeatCounterIcon({
-  counter,
-}: {
-  counter: DisplaySeatCounter;
-}): ReactElement {
-  const size = 14;
-  switch (counter.key) {
-    case "monarch": return <Crown size={size} aria-hidden="true" />;
-    case "city-blessing": return <Sun size={size} aria-hidden="true" />;
-    case "speed": return <Gauge size={size} aria-hidden="true" />;
-    case "phased-out": return <Hourglass size={size} aria-hidden="true" />;
-  }
-  switch (counter.tone) {
-    case "poison":
-      return <Skull size={size} aria-hidden="true" />;
-    case "experience":
-      return <Sparkles size={size} aria-hidden="true" />;
-    case "energy":
-      return <Bolt size={size} aria-hidden="true" />;
-    case "rad":
-      return <CardIcon name="rad" size={size} />;
-    case "commander":
-    case "commander-danger":
-      return <CommanderDamageIcon direction={counter.direction} size={size} />;
-    default:
-      if (counter.key.includes("ticket")) {
-        return <Ticket size={size} aria-hidden="true" />;
-      }
-      return <CircleDot size={size} aria-hidden="true" />;
-  }
 }
 
 // Release the reveal mask once open. It would otherwise cut the glass to its
@@ -447,7 +406,7 @@ export function MatchSeatBar({
                   }
                   data-out={out ? "true" : undefined}
                   data-recipient={recipient}
-                  disabled={out && !isTargetCandidate && !isTargetLocked}
+                  disabled={!gameEnded && out && !isTargetCandidate && !isTargetLocked}
                   aria-label={
                     out
                       ? `${name || "Player"}${role ? ", " + role : ""}, eliminated`

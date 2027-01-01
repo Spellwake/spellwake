@@ -73,7 +73,7 @@ function useFieldFocus(signal: number, onArrival: boolean) {
   return card;
 }
 
-/** The card every entry screen shares: mark, heading, content, and a link under it. */
+/** The card every entry screen shares: mark, heading, content, and a closing link. */
 function EntryCard({
   title,
   lede,
@@ -144,8 +144,8 @@ function EntryCard({
           </h1>
           {lede && <p className={s.lede}>{lede}</p>}
           {children}
+          {below && <div className={s.cardFooter}>{below}</div>}
         </div>
-        {below}
       </div>
       {footer && <footer className={s.pageFooter}>{footer}</footer>}
     </section>
@@ -243,7 +243,7 @@ export function SignInScreen({
           pendingId={pendingProvider}
           onChoose={onProvider}
         />
-        <div className={s.or}>OR</div>
+        <div className={s.or}>or</div>
         <form
           noValidate
           className={s.form}

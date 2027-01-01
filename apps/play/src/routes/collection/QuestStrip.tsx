@@ -16,7 +16,7 @@ import {
 } from "@spellwake/ui/icons";
 import { AnimatePresence, motion } from "motion/react";
 import { sortMagicColors } from "@spellwake/application-contracts";
-import { toast, useAllowsControlMotion } from "@spellwake/ui";
+import { LoadingShape, LoadingState, toast, useAllowsControlMotion } from "@spellwake/ui";
 import { cardTypes, cardIcons } from "@spellwake/card-renderer/card-icons";
 import { CardIcon } from "../../components/CardIcon";
 import { AstrolabeMedallion } from "../../components/medallion/AstrolabeMedallion";
@@ -339,6 +339,32 @@ export function QuestStrip({
       : [],
   );
 
+  if (source.status === "loading") {
+    return (
+      <section
+        className={s.strip}
+        data-place={place}
+        aria-label="Collection Play daily quests"
+      >
+        <div className={s.header}>
+          <span className={s.headerRule} aria-hidden="true" />
+          <span className={s.heading}>Daily Quests</span>
+          <span className={s.headerRule} aria-hidden="true" />
+        </div>
+        <div className={s.railWrap}>
+          <LoadingState label="Loading daily quests">
+            <ul className={s.list}>
+              {[0, 1, 2].map((index) => (
+                <li key={index} className={s.medallion}>
+                  <LoadingShape shape="portrait" width="156px" height="156px" />
+                </li>
+              ))}
+            </ul>
+          </LoadingState>
+        </div>
+      </section>
+    );
+  }
   if (source.status !== "ready") return null;
   if (slots.length === 0) return null;
 

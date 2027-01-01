@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { SealedProductModelKind } from "./product-spec";
-import { frameProduct } from "./product-studio";
+import { frameProduct, productRestAngles } from "./product-studio";
 
 // The lid, hinge, sleeve and insert tracks already carry their own easing.
 // Give each move time to clear the next and look down into deeper containers.
@@ -20,6 +20,13 @@ export const openingMotion = {
   vintage_deck_box: [1500, 0.18],
   multiplayer_board_box: [1620, 0.24],
   master_carton: [1550, 0.65],
+  modern_deck_box: [1580, 0.22],
+  draft_multipack: [1690, 0.19],
+  collector_tin: [1820, 0.14],
+  toolkit_box: [1960, 0.54],
+  multi_deck_display: [1530, 0.31],
+  secret_lair_bundle_box: [2140, 0.49],
+  modern_tournament_pack: [1740, 0.24],
 } as const satisfies Record<
   Exclude<SealedProductModelKind, "booster_pack">,
   readonly [number, number]
@@ -29,9 +36,10 @@ export type BoxKind = keyof typeof openingMotion;
 
 function angle(pivot: THREE.Group, kind: BoxKind, t: number) {
   const lift = THREE.MathUtils.smoothstep(t, 0, 0.88);
+  const [pitch, yaw] = productRestAngles(kind);
   pivot.rotation.set(
-    THREE.MathUtils.lerp(0.08, openingMotion[kind][1], lift),
-    -0.32 + 0.18 * lift,
+    THREE.MathUtils.lerp(pitch, openingMotion[kind][1], lift),
+    yaw + 0.18 * lift,
     0,
   );
 }

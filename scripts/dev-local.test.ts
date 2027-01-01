@@ -12,6 +12,7 @@ import {
   buildApiEnvironment,
   configureLocalModeration,
   discoverNativeRuntimeAssets,
+  ensureLocalActiveSeason,
   ensureLocalAiDeckPool,
   LOCAL_API_BIND,
   LOCAL_DEV_RECONCILE_SECRET,
@@ -529,5 +530,51 @@ describe("dev-local TypeSafe Jev moderation auto-load", () => {
     const env: Record<string, string> = {};
     expect(configureLocalModeration(env, () => "unused")).toBe(false);
     expect(env["TYPESAFE_API_KEY"]).toBeUndefined();
+  });
+});
+
+describe("dev-local quarterly season rollover check", () => {
+  test("returns ready when current UTC quarter is active and no expired active season exists", async () => {
+    let swept = false;
+    const result = await ensureLocalActiveSeason({
+      supabaseUrl: LOCAL_SUPABASE_URL,
+      secretKey: SAMPLE_KEYS.secretKey,
+      now: new Date("2027-01-01T02:00:00Z"),
+      fetchImpl: (async (url: string | URL | Request) => {
+        const text = String(url);
+        if (text.includes("start_at=lte.")) {
+          return new Response(JSON.stringify([{ id: "season-27-q1" }]), { status: 200 });
+        }
+        return new Response(JSON.stringify([]), { status: 200 });
+      }) as typeof fetch,
+      runDbSweep: async () => {
+        swept = true;
+        return { ok: true };
+      },
+    });
+    expect(result).toEqual({ status: "ready" });
+    expect(swept).toBe(false);
+  });
+
+  test("runs rollover sweep when prior quarter is expired-active after UTC rollover", async () => {
+    let swept = false;
+    const result = await ensureLocalActiveSeason({
+      supabaseUrl: LOCAL_SUPABASE_URL,
+      secretKey: SAMPLE_KEYS.secretKey,
+      now: new Date("2027-01-01T02:00:00Z"),
+      fetchImpl: (async (url: string | URL | Request) => {
+        const text = String(url);
+        if (text.includes("start_at=lte.")) {
+          return new Response(JSON.stringify([]), { status: 200 });
+        }
+        return new Response(JSON.stringify([{ id: "season-26-q4" }]), { status: 200 });
+      }) as typeof fetch,
+      runDbSweep: async () => {
+        swept = true;
+        return { ok: true };
+      },
+    });
+    expect(result).toEqual({ status: "seeded" });
+    expect(swept).toBe(true);
   });
 });

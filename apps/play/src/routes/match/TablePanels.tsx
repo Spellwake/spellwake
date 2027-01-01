@@ -23,7 +23,6 @@ import {
   Music,
   Volume2,
   X,
-  Zap,
 } from "@spellwake/ui/icons";
 import {
   CAMERA_ANGLE_OPTIONS,
@@ -90,7 +89,6 @@ const AT_END = 24;
  */
 export function TableChat({
   open,
-  fastMode = false,
   matchId = null,
   humanOpponents = [],
   seatNames,
@@ -104,7 +102,6 @@ export function TableChat({
   onClose,
 }: {
   open: boolean;
-  fastMode?: boolean;
   matchId?: string | null;
   humanOpponents?: ReadonlyArray<{ accountId: string; username: string }> | undefined;
   seatNames?: ReadonlyMap<string, string> | undefined;
@@ -120,7 +117,7 @@ export function TableChat({
   onSeen: (id: string) => void;
   onClose: () => void;
 }): ReactElement {
-  const reduced = useReducedMotion() || fastMode;
+  const reduced = useReducedMotion();
   const log = useRef<HTMLDivElement>(null);
   const atEnd = useRef(true);
   const [sending, setSending] = useState(false);
@@ -508,19 +505,6 @@ export function MatchSettings({
                 />
               </div>
             )}
-            <div className={account.staticRow}>
-              <span className={account.rowLeft}>
-                <span className={account.rowIcon}>
-                  <Zap aria-hidden="true" size={20} strokeWidth={1.7} />
-                </span>
-                <span className={account.rowTitle}>Fast animations</span>
-              </span>
-              <SettingSwitch
-                label="Fast animations"
-                checked={preferences.spikeFastMode}
-                onCheckedChange={(spikeFastMode) => change({ spikeFastMode })}
-              />
-            </div>
           </div>
         )}
         {section === "controls" && (
@@ -675,6 +659,11 @@ export function ConcedeConfirmation({
   pending,
   failed,
   snapshot,
+  title: titleOverride,
+  description: descriptionOverride,
+  confirmLabel = "Concede",
+  cancelLabel = "Stay at table",
+  confirmDisabled = false,
   onCancel,
   onConfirm,
 }: {
@@ -682,6 +671,11 @@ export function ConcedeConfirmation({
   pending: boolean;
   failed: boolean;
   snapshot: PlayerSnapshot;
+  title?: string | undefined;
+  description?: string | undefined;
+  confirmLabel?: string | undefined;
+  cancelLabel?: string | undefined;
+  confirmDisabled?: boolean | undefined;
   onCancel: () => void;
   onConfirm: () => void;
 }): ReactElement | null {
@@ -701,7 +695,9 @@ export function ConcedeConfirmation({
   }, [open]);
 
   if (!open) return null;
-  const { title, description } = concessionPrompt(snapshot);
+  const prompt = concessionPrompt(snapshot);
+  const title = titleOverride ?? prompt.title;
+  const description = descriptionOverride ?? prompt.description;
 
   return (
     <dialog
@@ -726,15 +722,16 @@ export function ConcedeConfirmation({
         <p className={end.concedeBody}>{description}</p>
         <div className={end.concedeActions}>
           <ActionButton disabled={pending} onClick={onCancel}>
-            Return to table
+            {cancelLabel}
           </ActionButton>
           <ActionButton
             className={end.concedeDangerBtn}
+            disabled={confirmDisabled}
             pending={pending}
             pendingPlacement="center"
             onClick={onConfirm}
           >
-            Concede
+            {confirmLabel}
           </ActionButton>
         </div>
       </section>

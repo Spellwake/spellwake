@@ -50,7 +50,7 @@ function table() {
     getBoundingClientRect: () => ({ left: 0, top: 0, height: 1000, width: 1000 }),
   }) as unknown as HTMLCanvasElement;
   let changes = 0;
-  const sets = seatDice(parent, canvas, camera, () => changes++, () => true, () => false);
+  const sets = seatDice(parent, canvas, camera, () => changes++, () => true);
   const meshes = () => parent.getObjectByName("spellwake-seat-dice")!.children.filter(o => o instanceof T.Group);
   function click(mesh: T.Group, drag = false) {
     camera.position.copy(mesh.position);
@@ -74,7 +74,7 @@ test.each([mats, sixSeats].map(seats => ({ seats, count: seats.length })))(
     const { meshes, sets } = table();
     const roll = new OpeningRoll([{ seat: { seatId: "me" }, diceId: "cream", faces: [17] }]);
     roll.play(() => {});
-    roll.update(0, true, false);
+    roll.update(0, true);
     const die = roll.group.children.find(o => o instanceof T.Group)!;
     const origin = die.position.clone();
     const scale = die.scale.clone();

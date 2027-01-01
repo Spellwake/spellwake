@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import { Minus, Plus, Trash2 } from "@spellwake/ui/icons";
+import { QuantityControl } from "@spellwake/ui";
+import { controlTokens } from "@spellwake/ui/tokens";
 import { resolveCardDisplayName } from "../../data/card-display-name";
 import { useContentWarningBlurred } from "../../routes/cards/card-preview-policy";
 import { faceImageBlurred } from "../../routes/cards/cards.css";
@@ -25,50 +26,23 @@ export function BuilderListRowContent<T extends BuilderListItem>({
           <span className={s.quantity}>{entry.quantity}</span>
         ) : (
           <span className={s.inlineStepper} data-inline-stepper="">
-            <button
-              type="button"
-              className={s.inlineStepperBtn}
-              aria-label={
-                entry.removeOnDecrease
-                  ? `Remove ${entry.name}`
-                  : `Decrease ${entry.name}`
-              }
-              onClick={(event) => {
-                event.stopPropagation();
-                onDecreaseEntry(entry, {
-                  shift: event.shiftKey,
-                  ctrlOrMeta: event.ctrlKey || event.metaKey,
-                });
-              }}
-            >
-              {entry.removeOnDecrease ? (
-                <Trash2 aria-hidden="true" />
-              ) : (
-                <Minus aria-hidden="true" />
-              )}
-            </button>
-            <span className={s.inlineStepperCount}>{entry.quantity}</span>
-            <button
-              type="button"
-              className={s.inlineStepperBtn}
-              aria-label={`Increase ${entry.name}`}
-              disabled={entry.canIncrease === false}
-              onClick={(event) => {
-                event.stopPropagation();
-                onIncreaseEntry(entry, {
-                  shift: event.shiftKey,
-                  ctrlOrMeta: event.ctrlKey || event.metaKey,
-                });
-              }}
-            >
-              <Plus aria-hidden="true" />
-            </button>
+            <QuantityControl
+              label={entry.name}
+              value={entry.quantity}
+              size="xs"
+              stopPropagation
+              removeOnDecrease={Boolean(entry.removeOnDecrease)}
+              canDecrease
+              canIncrease={entry.canIncrease !== false}
+              onDecrease={(mods) => onDecreaseEntry(entry, mods)}
+              onIncrease={(mods) => onIncreaseEntry(entry, mods)}
+            />
           </span>
         ))}
       {entry.artUrl ? (
         <img
           className={isBlurred ? `${s.thumb} ${faceImageBlurred}` : s.thumb}
-          style={isBlurred ? { clipPath: "inset(0 round 5px)" } : undefined}
+          style={isBlurred ? { clipPath: `inset(0 round ${controlTokens.radius.sm})` } : undefined}
           src={entry.artUrl}
           alt=""
           loading="lazy"

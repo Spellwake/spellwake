@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactElement } from "react";
+import { useEffect, useId, useRef, type ReactElement } from "react";
 import { manaSymbolUrl } from "@spellwake/card-renderer/mana-symbols";
 import type { PlayerDecision } from "@spellwake/application-contracts";
 import { manaSymbols } from "../../match/seat-counters";
@@ -8,20 +8,41 @@ import * as s from "./permanent-actions.css";
 
 type Choice = { handle: string; label: string; symbol: string };
 
-/** Preserve option handles, including for restricted color choices. Unknown
- * labels stay in the normal decision UI instead of guessing a color. */
+const SLICE_FILLS: Record<string, [string, string]> = {
+  W: ["#f6eed2", "#dfd0a0"],
+  U: ["#c2e8fb", "#7caed6"],
+  B: ["#aba0ad", "#776b7c"],
+  R: ["#f8bda0", "#cf7b61"],
+  G: ["#98d0ae", "#5d9c78"],
+  C: ["#c8c9c7", "#95979a"],
+};
+
+/**
+ * Match ONLY mana-ability color choices so spells and permanent ETB color
+ * prompts (e.g. Hall of Triumph) stay on the Obsidian Glass card decision
+ * workspace instead of hijacking the floating permanent tap wheel.
+ */
 export function colorChoices(
   decision: PlayerDecision | undefined,
+  manaSource?: { handle: string; name?: string | null } | null,
 ): Choice[] | null {
   if (decision?.kind !== "mana-color" || decision.domain.kind !== "options")
     return null;
+  const label = decision.subjectLabel?.trim() ?? "";
+  const isSyntheticManaLabel = !label || /^mana ability$/i.test(label);
+  const matchesTappedSource =
+    Boolean(manaSource?.handle) &&
+    (!decision.castingSource || decision.castingSource === manaSource!.handle) &&
+    (isSyntheticManaLabel ||
+      (Boolean(manaSource?.name) && manaSource!.name === label));
+  if (!isSyntheticManaLabel && !matchesTappedSource) return null;
   const result: Choice[] = [];
-  for (const { label, handle } of decision.domain.options) {
+  for (const { label: optionLabel, handle } of decision.domain.options) {
     const mana = Object.values(manaSymbols).find(
-      (item) => item.label.toLowerCase() === label.toLowerCase() + " mana",
+      (item) => item.label.toLowerCase() === optionLabel.toLowerCase() + " mana",
     );
     if (!mana) return null;
-    result.push({ label, handle, symbol: mana.symbol });
+    result.push({ label: optionLabel, handle, symbol: mana.symbol });
   }
   return result.length && result.length <= 6 ? result : null;
 }
@@ -40,12 +61,17 @@ type PermanentActionsProps = {
   follow: string;
 };
 
-/** The engine has already accepted the ability and now requires a color. */
+/** Fast 1-click radial SVG mana wheel anchored directly above the tapped permanent. */
 export function PermanentActions({
-  source, origin, actions, pending, follow,
+  source,
+  origin,
+  actions,
+  pending,
+  follow,
 }: PermanentActionsProps): ReactElement {
   const { options } = actions;
   const root = useRef<HTMLDivElement>(null);
+  const gradPrefix = useId().replace(/:/g, "");
   const name = "card:" + source;
   const { rects, width, height } = useAnchors(
     root,
@@ -53,15 +79,19 @@ export function PermanentActions({
     follow,
   );
   const rect = rects.get(name) ?? origin;
+  const sectors = manaSectors(options);
+  const iconSize = sectors.length <= 2 ? 46 : sectors.length === 3 ? 44 : 40;
+
   useEffect(() => {
     const el = root.current;
     const previous = document.activeElement;
-    el?.querySelector("button")?.focus({ preventScroll: true });
+    el?.querySelector<SVGGElement>('[role="button"]')?.focus({ preventScroll: true });
     return () => {
       if (previous instanceof HTMLElement && previous.isConnected)
         previous.focus({ preventScroll: true });
     };
   }, [source]);
+
   return (
     <div
       ref={root}
@@ -70,13 +100,13 @@ export function PermanentActions({
       onKeyDown={(event) => {
         if (event.key !== "Tab") return;
         const buttons = Array.from(
-          event.currentTarget.querySelectorAll<HTMLButtonElement>(
-            "button:enabled",
+          event.currentTarget.querySelectorAll<HTMLElement>(
+            '[role="button"]:not([aria-disabled="true"])',
           ),
         );
         if (!buttons.length) return;
         event.preventDefault();
-        const i = buttons.indexOf(document.activeElement as HTMLButtonElement);
+        const i = buttons.indexOf(document.activeElement as HTMLElement);
         buttons[
           (i + (event.shiftKey ? -1 : 1) + buttons.length) % buttons.length
         ]?.focus();
@@ -92,45 +122,78 @@ export function PermanentActions({
           height || window.innerHeight,
         )}
       >
-        {manaSectors(options).map(({ option, clipPath, left, top }, index, list) => {
-          const splitHalf = list.length === 2;
-          return (
-            <button
-              type="button"
+        <svg viewBox="0 0 200 200" className={s.svg}>
+          <defs>
+            {Object.entries(SLICE_FILLS).map(([sym, [topColor, botColor]]) => (
+              <linearGradient
+                key={sym}
+                id={`${gradPrefix}-${sym}`}
+                x1="0%"
+                y1="0%"
+                x2="100%"
+                y2="100%"
+              >
+                <stop offset="0%" stopColor={topColor} />
+                <stop offset="100%" stopColor={botColor} />
+              </linearGradient>
+            ))}
+          </defs>
+
+          <circle cx="100" cy="100" r="95" className={s.outerRim} />
+
+          {sectors.map(({ option, path, iconX, iconY }) => (
+            <g
               key={option.handle}
-              disabled={pending}
+              role="button"
+              tabIndex={pending ? -1 : 0}
               aria-label={option.label}
-              className={s.color}
+              aria-disabled={pending ? "true" : undefined}
+              className={s.slice}
               data-symbol={option.symbol}
-              style={
-                splitHalf
-                  ? {
-                      clipPath: "none",
-                      left: index === 0 ? "0" : "50%",
-                      right: index === 0 ? "50%" : "0",
-                      width: "50%",
-                    }
-                  : { clipPath }
-              }
-              onClick={() => actions.choose(option.handle)}
-            >
-              <img
-                alt=""
-                src={`/mana-symbols/${option.symbol}.svg`}
-                style={
-                  splitHalf
-                    ? { left: index === 0 ? "42%" : "58%", top: "50%" }
-                    : { left, top }
+              onClick={() => {
+                if (!pending) actions.choose(option.handle);
+              }}
+              onKeyDown={(event) => {
+                if (pending) return;
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  actions.choose(option.handle);
                 }
+              }}
+            >
+              <path
+                d={path}
+                fill={`url(#${gradPrefix}-${option.symbol})`}
+                className={s.slicePath}
               />
-            </button>
-          );
-        })}
-        {options.length > 1 && (
-          <span aria-hidden="true" className={s.hub}>
-            {tap && <img alt="" src={tap} />}
-          </span>
-        )}
+              <image
+                href={`/mana-symbols/${option.symbol}.svg`}
+                x={iconX - iconSize / 2}
+                y={iconY - iconSize / 2}
+                width={iconSize}
+                height={iconSize}
+              />
+            </g>
+          ))}
+
+          <circle cx="100" cy="100" r="94" className={s.rim} />
+
+          {options.length > 1 && (
+            <>
+              <circle cx="100" cy="100" r="30" className={s.hubCircle} />
+              {tap && (
+                <image
+                  href={tap}
+                  x="81"
+                  y="81"
+                  width="38"
+                  height="38"
+                  className={s.hubIcon}
+                />
+              )}
+            </>
+          )}
+        </svg>
       </div>
     </div>
   );

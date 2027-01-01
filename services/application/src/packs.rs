@@ -179,6 +179,7 @@ pub struct PackOutcome {
     pub id: Uuid,
     #[serde(deserialize_with = "crate::identifiers::uuid")]
     pub inventory_asset_id: Uuid,
+    /// Opening source UUID. Native sealed draws use the SKU, legacy packs use the booster recipe.
     #[serde(deserialize_with = "crate::identifiers::uuid")]
     pub recipe_id: Uuid,
     #[serde(deserialize_with = "crate::identifiers::uuid")]

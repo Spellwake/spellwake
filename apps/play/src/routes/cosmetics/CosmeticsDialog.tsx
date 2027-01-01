@@ -5,6 +5,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type KeyboardEvent,
   type ReactElement,
   type RefObject,
 } from "react";
@@ -255,6 +256,24 @@ export function CosmeticsDialog({
     setKind(category);
   }
 
+  /** Arrow keys move between the tabs, which share one stop in the tab order. */
+  function moveCategory(event: KeyboardEvent<HTMLDivElement>): void {
+    const step =
+      event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+    const tabs = [
+      ...event.currentTarget.querySelectorAll<HTMLButtonElement>(
+        '[role="tab"]',
+      ),
+    ];
+    const from = tabs.indexOf(event.target as HTMLButtonElement);
+    if (step === 0 || from < 0) return;
+    event.preventDefault();
+    const to = (from + step + tabs.length) % tabs.length;
+    tabs[to]?.focus();
+    const next = tabletopCategories[to];
+    if (next) chooseCategory(next);
+  }
+
   const activeSelection = isAppearance
     ? (selection ?? null)
     : (ready?.defaults ?? null);
@@ -308,7 +327,13 @@ export function CosmeticsDialog({
     return [...filtered].sort(compareCosmetics);
   }, [inView, kind, query, isEffectKind]);
 
-  const showNoneTile = isOptionalKind && query.trim() === "";
+  const galleryState =
+    ready?.state ?? (source.status === "loading" ? "loading" : "failed");
+  // None is a choice among items, so it waits for them.
+  const showNoneTile =
+    isOptionalKind &&
+    query.trim() === "" &&
+    (ready?.state === "ready" || inView.length > 0);
 
   const tiles: Tile[] = useMemo(
     () => [
@@ -445,27 +470,29 @@ export function CosmeticsDialog({
       if (!activeSelection) return null;
       if (isCurrentDefault) {
         return (
-          <div className={s.defaultStatus} aria-live="polite">
+          <span className={s.stageStatus} aria-live="polite">
             <Check aria-hidden="true" />
-            <span>{isAppearance ? "Selected" : "Default"}</span>
-          </div>
+            {isAppearance ? "Selected" : "Default"}
+          </span>
         );
       }
       return (
-        <button
-          type="button"
-          className={s.stageActionButton}
+        <ActionButton
+          treatment="form"
+          emphasis="primary"
+          className={s.stageAction}
           onClick={handleSetDefault}
         >
-          <span>{isAppearance ? "Select" : "Set as default"}</span>
-        </button>
+          {isAppearance ? "Select" : "Set as default"}
+        </ActionButton>
       );
     }
     if (selected?.isSold && checkout) {
       const listing = selected.kofiListingId;
       return (
         <ActionButton
-          className={s.stageBuyButton}
+          treatment="form"
+          className={s.stageAction}
           emphasis="primary"
           pending={checkout.isBusy}
           onClick={() => {
@@ -483,7 +510,8 @@ export function CosmeticsDialog({
       const tierSuffix = selected.badge?.replace(/^Patreon\s+/i, "");
       return (
         <ActionButton
-          className={s.stageBuyButton}
+          treatment="form"
+          className={s.stageAction}
           emphasis="primary"
           onClick={() => {
             void openExternalUrl(patreonUrl);
@@ -494,10 +522,10 @@ export function CosmeticsDialog({
       );
     }
     if (selected?.badge) {
-      return <span className={s.stageStatusPill}>{selected.badge}</span>;
+      return <span className={s.stageStatus}>{selected.badge}</span>;
     }
     if (selected && !selected.isOwned) {
-      return <span className={s.stageStatusPill}>Unavailable</span>;
+      return <span className={s.stageStatus}>Unavailable</span>;
     }
     return null;
   })();
@@ -544,10 +572,11 @@ export function CosmeticsDialog({
                       : "None"
                     : ""}
                 </h3>
+                {activeTile && (
+                  <p className={s.splitItemKind}>{KIND_NOUN[kind]}</p>
+                )}
               </div>
-              {stageAction && (
-                <div className={s.stageActionRow}>{stageAction}</div>
-              )}
+              <div className={s.stageActionRow}>{stageAction}</div>
             </div>
           </div>
         </aside>
@@ -563,6 +592,7 @@ export function CosmeticsDialog({
               role="tablist"
               aria-label="Cosmetic categories"
               className={s.categoryPills}
+              onKeyDown={moveCategory}
             >
               {tabletopCategories.map((cat) => {
                 const isActive = kind === cat;
@@ -573,7 +603,12 @@ export function CosmeticsDialog({
                     role="tab"
                     aria-selected={isActive}
                     aria-controls={panelId}
-                    tabIndex={isActive ? 0 : -1}
+                    // With an effect open no tab is active, so the first takes the stop.
+                    tabIndex={
+                      isActive || (isEffectKind && cat === tabletopCategories[0])
+                        ? 0
+                        : -1
+                    }
                     className={s.categoryPill}
                     onClick={() => chooseCategory(cat)}
                   >
@@ -602,6 +637,7 @@ export function CosmeticsDialog({
                       type="button"
                       className={s.effectsTrigger}
                       data-active={isEffectKind ? "true" : undefined}
+                      title={isEffectKind ? PILL_LABEL[kind] : undefined}
                     >
                       {isEffectKind && (
                         <motion.span
@@ -611,7 +647,9 @@ export function CosmeticsDialog({
                         />
                       )}
                       <span className={s.pillLabel}>
-                        <span>{isEffectKind ? PILL_LABEL[kind] : "Effects"}</span>
+                        <span className={s.effectsLabel}>
+                          {isEffectKind ? PILL_LABEL[kind] : "Effects"}
+                        </span>
                         <ChevronDown aria-hidden="true" />
                       </span>
                     </button>
@@ -658,35 +696,19 @@ export function CosmeticsDialog({
               selectedId={selectedTileId}
               showTick={activeSelection !== null}
               checkedId={savedDefaultId}
-              state={ready?.state ?? "loading"}
+              state={galleryState}
               emptyText="No cosmetics found."
               onSelect={(itemId) => setInspectedId(itemId)}
               footer={
                 filter === "owned" && ready?.state === "ready" ? (
                   <div className={s.ownedFooter}>
-                    <button
-                      type="button"
-                      className={s.browseAllButton}
-                      onPointerMove={(event) => {
-                        const rect =
-                          event.currentTarget.getBoundingClientRect();
-                        event.currentTarget.style.setProperty(
-                          "--spot-x",
-                          `${event.clientX - rect.left}px`,
-                        );
-                        event.currentTarget.style.setProperty(
-                          "--spot-y",
-                          `${event.clientY - rect.top}px`,
-                        );
-                      }}
+                    <ActionButton
+                      treatment="form"
                       onClick={() => handleViewChange("all")}
                     >
-                      <span>Browse all</span>
-                      <ArrowRight
-                        className={s.browseAllArrow}
-                        aria-hidden="true"
-                      />
-                    </button>
+                      Browse all
+                      <ArrowRight size={18} aria-hidden="true" />
+                    </ActionButton>
                   </div>
                 ) : undefined
               }

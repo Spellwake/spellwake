@@ -1,5 +1,10 @@
-import { style } from "@vanilla-extract/css";
-import { controlTokens as t } from "@spellwake/ui/tokens";
+import { keyframes, style } from "@vanilla-extract/css";
+import {
+  controlTokens as t,
+  dividerRight,
+  dividerTokens,
+} from "@spellwake/ui/tokens";
+import { standardMotion } from "@spellwake/ui/motion";
 import { shellTokens } from "../../components/shell/shell.css";
 import { HAIRLINE_CUT_X } from "../../components/stage/split-stage.css";
 
@@ -28,14 +33,19 @@ export const page = style({
   display: "flex",
   flexDirection: "column",
   gap: "18px",
-  overflowY: "auto",
+  overflowY: "hidden",
   overscrollBehavior: "contain",
   scrollbarWidth: "thin",
   scrollbarColor: "#71674f transparent",
-  padding: `${shellTokens.stagePadTop} ${shellTokens.stagePadInline} 32px`,
+  padding: `${shellTokens.stagePadTop} ${shellTokens.stagePadInline} 28px`,
   selectors: {
-    [compact]: { paddingBottom: "130px" },
-    [phone]: { padding: "18px 16px 140px", gap: "14px" },
+    [compact]: { overflowY: "auto", paddingBottom: "130px" },
+    [phone]: { overflowY: "auto", padding: "18px 16px 140px", gap: "14px" },
+  },
+  "@container": {
+    [COMPACT_CAL]: {
+      overflowY: "auto",
+    },
   },
 });
 
@@ -125,17 +135,18 @@ export const bannerTrailCanvas = style({
   zIndex: 1,
 });
 
-export const bannerIconWrap = style({
-  position: "relative",
-  zIndex: 2,
-  display: "flex",
-  alignItems: "center",
-  paddingRight: "22px",
-  borderRight: `1px solid ${rule}`,
-  "@container": {
-    [NARROW]: { display: "none" },
+export const bannerIconWrap = style([
+  dividerRight,
+  {
+    zIndex: 2,
+    display: "flex",
+    alignItems: "center",
+    paddingRight: "22px",
+    "@container": {
+      [NARROW]: { display: "none" },
+    },
   },
-});
+]);
 
 export const bannerIconBadge = style({
   position: "relative",
@@ -212,6 +223,101 @@ export const bannerRight = style({
   alignItems: "center",
   gap: "10px",
   flexShrink: 0,
+});
+
+const skeletonBreathe = keyframes({
+  "0%, 100%": { opacity: 0.45 },
+  "50%": { opacity: 0.8 },
+});
+
+const skeletonBarBase = {
+  borderRadius: t.radius.sm,
+  "@media": {
+    [standardMotion]: {
+      animation: `${skeletonBreathe} 1.8s ease-in-out infinite`,
+    },
+  },
+} as const;
+
+export const bannerSkeletonIcon = style({
+  width: "50px",
+  height: "50px",
+  borderRadius: "999px",
+  backgroundColor: t.glass.recessed,
+  border: `1px solid ${t.glass.divider}`,
+  "@media": {
+    [standardMotion]: {
+      animation: `${skeletonBreathe} 1.8s ease-in-out infinite`,
+    },
+  },
+});
+
+export const bannerSkeletonTitle = style({
+  ...skeletonBarBase,
+  height: "24px",
+  width: "min(280px, 68%)",
+  backgroundColor: t.chrome.hover,
+});
+
+export const bannerSkeletonDetail = style({
+  ...skeletonBarBase,
+  height: "14px",
+  width: "min(360px, 84%)",
+  backgroundColor: t.glass.divider,
+});
+
+export const bannerSkeletonPill = style({
+  ...skeletonBarBase,
+  width: t.size.toolbarAction,
+  height: "48px",
+  borderRadius: t.radius.pill,
+  backgroundColor: t.glass.recessed,
+  border: `1px solid ${t.glass.divider}`,
+});
+
+export const calendarSkeletonCell = style({
+  display: "flex",
+  flexDirection: "column",
+  gap: "8px",
+  padding: "11px 12px",
+  borderRadius: t.radius.md,
+  border: `1px solid ${t.glass.divider}`,
+  backgroundColor: t.glass.recessed,
+  "@media": {
+    [standardMotion]: {
+      animation: `${skeletonBreathe} 1.8s ease-in-out infinite`,
+    },
+  },
+});
+
+export const calendarSkeletonTime = style({
+  height: "12px",
+  width: "44%",
+  borderRadius: t.radius.sm,
+  backgroundColor: t.glass.divider,
+});
+
+export const calendarSkeletonTitle = style({
+  height: "15px",
+  width: "82%",
+  borderRadius: t.radius.sm,
+  backgroundColor: t.chrome.hover,
+});
+
+export const calendarSkeletonMeta = style({
+  height: "12px",
+  width: "58%",
+  borderRadius: t.radius.sm,
+  backgroundColor: t.glass.divider,
+});
+
+export const srOnly = style({
+  position: "absolute",
+  width: "1px",
+  height: "1px",
+  overflow: "hidden",
+  clipPath: "inset(50%)",
+  whiteSpace: "nowrap",
 });
 
 export const countdownPill = style({
@@ -390,8 +496,8 @@ export const tzLabel = style({
  * -------------------------------------------------------------------------- */
 export const calendarShell = style({
   position: "relative",
-  flex: "1 0 auto",
-  minHeight: "420px",
+  flex: "1 1 0",
+  minHeight: "320px",
   display: "flex",
   flexDirection: "column",
   borderRadius: t.radius.xl,
@@ -403,6 +509,7 @@ export const calendarShell = style({
   overflow: "hidden",
   "@container": {
     [COMPACT_CAL]: {
+      flex: "0 0 auto",
       minHeight: "auto",
     },
   },
@@ -411,26 +518,41 @@ export const calendarShell = style({
 export const calendarGrid = style({
   flex: 1,
   width: "100%",
-  minHeight: "420px",
+  height: "100%",
+  minHeight: 0,
   display: "grid",
   gridTemplateColumns: "repeat(7, minmax(0, 1fr))",
   willChange: "transform, opacity",
   "@container": {
     [COMPACT_CAL]: {
       gridTemplateColumns: "minmax(0, 1fr)",
+      height: "auto",
       minHeight: "auto",
     },
   },
 });
 
 export const dayColumn = style({
+  position: "relative",
   display: "flex",
   flexDirection: "column",
   minWidth: 0,
-  borderRight: `1px solid ${rule}`,
+  minHeight: 0,
+  height: "100%",
+  overflow: "hidden",
   selectors: {
-    "&:last-child": {
-      borderRight: 0,
+    "&::after": {
+      content: '""',
+      position: "absolute",
+      top: "4px",
+      bottom: "4px",
+      right: 0,
+      width: "1px",
+      background: dividerTokens.cutY,
+      pointerEvents: "none",
+    },
+    "&:last-child::after": {
+      display: "none",
     },
     '&[data-today="true"]': {
       background:
@@ -439,11 +561,20 @@ export const dayColumn = style({
   },
   "@container": {
     [COMPACT_CAL]: {
-      borderRight: 0,
-      borderBottom: `1px solid ${rule}`,
+      height: "auto",
+      overflow: "visible",
       selectors: {
-        "&:last-child": {
-          borderBottom: 0,
+        "&::after": {
+          top: "auto",
+          bottom: 0,
+          left: "4px",
+          right: "4px",
+          width: "auto",
+          height: "1px",
+          background: dividerTokens.cutX,
+        },
+        "&:last-child::after": {
+          display: "none",
         },
       },
     },
@@ -452,6 +583,7 @@ export const dayColumn = style({
 
 export const dayHeader = style({
   position: "relative",
+  flexShrink: 0,
   display: "flex",
   alignItems: "baseline",
   justifyContent: "space-between",
@@ -502,6 +634,16 @@ export const dayEvents = style({
   gap: "10px",
   padding: "12px 10px 16px",
   flex: 1,
+  minHeight: 0,
+  overflowY: "auto",
+  overscrollBehavior: "contain",
+  scrollbarWidth: "thin",
+  scrollbarColor: "rgba(180, 165, 130, 0.32) transparent",
+  "@container": {
+    [COMPACT_CAL]: {
+      overflowY: "visible",
+    },
+  },
 });
 
 export const dayEmpty = style({
@@ -528,6 +670,7 @@ export const dayEmpty = style({
 
 export const eventCell = style({
   appearance: "none",
+  flexShrink: 0,
   width: "100%",
   minHeight: "124px",
   textAlign: "left",
@@ -634,10 +777,11 @@ export const eventTitle = style({
 
 export const eventMeta = style({
   marginTop: "auto",
-  display: "inline-flex",
+  display: "flex",
   alignItems: "center",
   gap: "5px",
   flexWrap: "wrap",
+  minWidth: 0,
   fontSize: t.type.sm,
   color: muted,
   selectors: {
@@ -650,6 +794,33 @@ export const eventMeta = style({
       fontWeight: 500,
     },
   },
+});
+
+export const eventMetaStack = style({
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "flex-start",
+  gap: "2px",
+  minWidth: 0,
+  width: "100%",
+});
+
+export const eventMetaOwnership = style({
+  fontSize: t.type.xs,
+  lineHeight: 1.25,
+  color: muted,
+  whiteSpace: "nowrap",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  maxWidth: "100%",
+});
+
+export const eventMetaCost = style({
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "4px",
+  whiteSpace: "nowrap",
+  lineHeight: 1.25,
 });
 
 /* --------------------------------------------------------------------------

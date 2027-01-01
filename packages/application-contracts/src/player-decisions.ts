@@ -189,6 +189,7 @@ const rawDomain = z.discriminatedUnion("kind", [
     maximum: z.number().int().min(0).max(255),
     distinctTargets: z.boolean(),
     allowRepeat: z.boolean().optional(),
+    optional: z.boolean().optional(),
     modes: z.array(z.strictObject({
       index: z.number().int().min(0).max(255),
       label: playerDisplayTextSchema(1024).refine(text => text.trim().length > 0).optional(),
@@ -206,7 +207,7 @@ const rawDomain = z.discriminatedUnion("kind", [
     permanentTargets:z.strictObject({minimum:z.number().int().min(0).max(65535),maximum:z.number().int().min(0).max(65535),targets,divisionTotal:divisionAmountSchema.optional()}).optional(),
     targetSlots:z.array(playerTargetSlotDomainSchema).max(PLAYER_ITEMS).optional(),
     modes:z.strictObject({entwineIndex:z.number().int().nonnegative().max(65535).optional(),entwinePrice:z.strictObject({xManaSymbols:z.number().int().min(0).max(255).optional(),generic:rulesCountSchema,required:z.array(playerManaSpendSchema).max(6).refine(xs=>uniquePlayerValues(xs,x=>x.color))}).optional(),minimum:z.number().int().min(0).max(255),maximum:z.number().int().min(0).max(255),allowRepeat:z.boolean(),
-      modes:z.array(z.strictObject({multiple:z.tuple([z.number().int().min(0),z.number().int().min(0)]).optional(),index:z.number().int().min(0).max(255),targetRequired:z.boolean(),targets})).max(PLAYER_ITEMS)}).refine(m=>(m.entwinePrice!==undefined)===(m.entwineIndex!==undefined)&&m.entwinePrice?.xManaSymbols===undefined).optional(),
+      modes:z.array(z.strictObject({label:playerDisplayTextSchema(1024).refine(text=>text.trim().length>0).optional(),multiple:z.tuple([z.number().int().min(0),z.number().int().min(0)]).optional(),index:z.number().int().min(0).max(255),targetRequired:z.boolean(),targets})).max(PLAYER_ITEMS)}).refine(m=>(m.entwinePrice!==undefined)===(m.entwineIndex!==undefined)&&m.entwinePrice?.xManaSymbols===undefined).optional(),
     required:z.array(playerManaSpendSchema).max(6).refine(xs=>uniquePlayerValues(xs,x=>x.color)),manaSpend:playerManaSpendPolicySchema.optional()}),
   z.strictObject({kind:z.enum(["suspended-cast","rebound-cast","cascade-cast"]),targetSlots:z.array(playerTargetSlotDomainSchema).max(PLAYER_ITEMS).optional(),allowsX:z.boolean().optional(),spell:playerHandleSchema,targetRequired:z.boolean(),targets}),
   z.strictObject({
@@ -222,6 +223,12 @@ const rawDomain = z.discriminatedUnion("kind", [
     }).optional(),
     sharedLandType: z.boolean().optional(),
     forestAndPlains: z.boolean().optional(),
+    distinctLandTypes: z
+      .tuple([
+        playerDisplayTextSchema(64).refine((text) => text.trim().length > 0),
+        playerDisplayTextSchema(64).refine((text) => text.trim().length > 0),
+      ])
+      .optional(),
     maximum: z.number().int().nonnegative().optional(),
     mode: z.enum(["single", "look-top", "explore", "divide-pile", "battlefield-then-hand", "battlefield-or-hand", "battlefield-timestamp-order", "hand-batch", "exile-batch", "hand-graveyard"]).optional(),
     entryColorOffers: z.array(z.strictObject({

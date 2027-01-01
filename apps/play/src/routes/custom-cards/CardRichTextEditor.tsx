@@ -138,6 +138,10 @@ const RULES_TEXT_PICKER_SYMBOLS: readonly SymbolPickerEntry[] = [
 
 const INVERT_ON_DARK_TOKENS = new Set(["{TK}", "{PW}", "{CHAOS}"]);
 
+/** Pressing a tool must not take the caret out of the text it formats. */
+const keepCaret = (event: PreventableEvent): void => event.preventDefault();
+type PreventableEvent = { preventDefault: () => void };
+
 function resolveManaSymbolUrl(token: string): string | null {
   return manaSymbolUrl(token);
 }
@@ -192,8 +196,11 @@ function SymbolPickerPopover({
     const updatePos = () => {
       const rect = triggerRef.current?.getBoundingClientRect();
       if (!rect) return;
-      const menuW = 248;
-      const menuMaxH = 340;
+      // The popover is sized in design pixels, so measure it at the live density.
+      const density =
+        parseFloat(getComputedStyle(document.documentElement).fontSize) / 16 || 1;
+      const menuW = 248 * density;
+      const menuMaxH = 340 * density;
       const rawLeft = align === "end" ? rect.right - menuW : rect.left;
       const left = Math.max(8, Math.min(rawLeft, window.innerWidth - menuW - 8));
       const spaceBelow = window.innerHeight - rect.bottom - 8;
@@ -266,10 +273,7 @@ function SymbolPickerPopover({
             aria-label={ariaLabel}
           >
             <div className={s.symbolSearchWrap}>
-              <Search
-                style={{ width: "12px", height: "12px", flexShrink: 0, opacity: 0.72 }}
-                aria-hidden="true"
-              />
+              <Search className={s.smallIcon} aria-hidden="true" />
               <input
                 ref={searchRef}
                 autoFocus
@@ -326,15 +330,8 @@ function SymbolPickerPopover({
                           <img
                             src={url}
                             alt=""
-                            style={{
-                              width: "18px",
-                              height: "18px",
-                              display: "block",
-                              flexShrink: 0,
-                              ...(item.invertOnDark
-                                ? { filter: "brightness(0) invert(0.9)" }
-                                : {}),
-                            }}
+                            className={s.symbolOptionIcon}
+                            data-invert-dark={item.invertOnDark ? "true" : undefined}
                           />
                         )}
                         <span>{item.label}</span>
@@ -441,6 +438,8 @@ export interface CardRichTextEditorProps {
   placeholder: string;
   defaultItalic?: boolean;
   compact?: boolean;
+  /** Give the text most of its pane's height, for a card's rules. */
+  tall?: boolean;
   /** Defer ProseMirror instantiation until user interaction or browser idle (great for below-the-fold editors). */
   deferMount?: boolean;
   toolbarRightExtra?: ReactNode;
@@ -503,10 +502,10 @@ export function CardRichTextEditor(
         >
           <div className={s.richToolbarGroup}>
             <button type="button" className={s.richToolBtn} aria-label="Bold" disabled>
-              <Bold size={16} strokeWidth={2.2} aria-hidden="true" />
+              <Bold className={s.richToolIcon} strokeWidth={2.2} aria-hidden="true" />
             </button>
             <button type="button" className={s.richToolBtn} aria-label="Italic" disabled>
-              <Italic size={16} strokeWidth={2.1} aria-hidden="true" />
+              <Italic className={s.richToolIcon} strokeWidth={2.1} aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -518,6 +517,7 @@ export function CardRichTextEditor(
           className={[
             s.richEditorContent,
             props.compact ? s.richEditorContentCompact : "",
+            props.tall ? s.richEditorContentTall : "",
             props.defaultItalic ? s.richEditorItalic : "",
           ]
             .filter(Boolean)
@@ -556,6 +556,7 @@ function CardRichTextEditorMounted({
   placeholder,
   defaultItalic = false,
   compact = false,
+  tall = false,
   autoFocusOnMount = false,
   onConsumeAutoFocus,
   toolbarRightExtra,
@@ -600,6 +601,7 @@ function CardRichTextEditorMounted({
         class: [
           s.richEditorContent,
           compact ? s.richEditorContentCompact : "",
+          tall ? s.richEditorContentTall : "",
           defaultItalic ? s.richEditorItalic : "",
         ]
           .filter(Boolean)
@@ -675,12 +677,12 @@ function CardRichTextEditorMounted({
             title="Bold (Ctrl+B)"
             aria-label="Bold"
             aria-pressed={editor?.isActive("bold") ?? false}
-            onMouseDown={(e) => {
-              e.preventDefault();
+            onMouseDown={keepCaret}
+            onClick={() => {
               editor?.chain().focus().toggleBold().run();
             }}
           >
-            <Bold size={16} strokeWidth={2.2} aria-hidden="true" />
+            <Bold className={s.richToolIcon} strokeWidth={2.2} aria-hidden="true" />
           </button>
           <button
             type="button"
@@ -689,12 +691,12 @@ function CardRichTextEditorMounted({
             title="Italic (Ctrl+I)"
             aria-label="Italic"
             aria-pressed={editor?.isActive("italic") ?? false}
-            onMouseDown={(e) => {
-              e.preventDefault();
+            onMouseDown={keepCaret}
+            onClick={() => {
               editor?.chain().focus().toggleItalic().run();
             }}
           >
-            <Italic size={16} strokeWidth={2.1} aria-hidden="true" />
+            <Italic className={s.richToolIcon} strokeWidth={2.1} aria-hidden="true" />
           </button>
           <button
             type="button"
@@ -703,26 +705,25 @@ function CardRichTextEditorMounted({
             title="Bulleted list"
             aria-label="Bulleted list"
             aria-pressed={editor?.isActive("bulletList") ?? false}
-            onMouseDown={(e) => {
-              e.preventDefault();
+            onMouseDown={keepCaret}
+            onClick={() => {
               editor?.chain().focus().toggleBulletList().run();
             }}
           >
-            <List style={{ width: "16px", height: "16px" }} aria-hidden="true" />
+            <List className={s.richToolIcon} aria-hidden="true" />
           </button>
           <button
             type="button"
             className={s.richToolBtn}
             title="Insert divider"
             aria-label="Insert divider"
-            onMouseDown={(e) => {
-              e.preventDefault();
+            onMouseDown={keepCaret}
+            onClick={() => {
               editor?.chain().focus().setHorizontalRule().run();
             }}
           >
             <svg
-              width="17"
-              height="16"
+              className={s.richToolIcon}
               viewBox="0 0 17 16"
               fill="none"
               aria-hidden="true"
@@ -748,10 +749,7 @@ function CardRichTextEditorMounted({
                 aria-haspopup="dialog"
                 onClick={onClick}
               >
-                <Plus
-                  style={{ width: "12px", height: "12px", flexShrink: 0, opacity: 0.78 }}
-                  aria-hidden="true"
-                />
+                <Plus className={s.smallIcon} aria-hidden="true" />
                 <span>Symbol</span>
               </button>
             )}
@@ -765,16 +763,13 @@ function CardRichTextEditorMounted({
                   type="button"
                   className={s.richSymbolTrigger}
                   title={item.title}
-                  onMouseDown={(e) => {
-                    e.preventDefault();
+                  onMouseDown={keepCaret}
+                  onClick={() => {
                     applyQuickInsert(item);
                   }}
                 >
                   {!/^[+\-\u22120-9]/.test(item.label) && (
-                    <Plus
-                      style={{ width: "12px", height: "12px", flexShrink: 0, opacity: 0.78 }}
-                      aria-hidden="true"
-                    />
+                    <Plus className={s.smallIcon} aria-hidden="true" />
                   )}
                   <span>{item.label}</span>
                 </button>
@@ -784,8 +779,8 @@ function CardRichTextEditorMounted({
                   type="button"
                   className={s.richSymbolTrigger}
                   title="Fill with a starter example for this layout"
-                  onMouseDown={(e) => {
-                    e.preventDefault();
+                  onMouseDown={keepCaret}
+                  onClick={() => {
                     onInsertTemplate();
                   }}
                 >
@@ -808,12 +803,12 @@ function CardRichTextEditorMounted({
             disabled={!editor?.can().undo()}
             title="Undo (Ctrl+Z)"
             aria-label="Undo"
-            onMouseDown={(e) => {
-              e.preventDefault();
+            onMouseDown={keepCaret}
+            onClick={() => {
               editor?.chain().focus().undo().run();
             }}
           >
-            <Undo2 size={15} strokeWidth={2} aria-hidden="true" />
+            <Undo2 className={s.richToolIcon} strokeWidth={2} aria-hidden="true" />
           </button>
           <button
             type="button"
@@ -821,12 +816,12 @@ function CardRichTextEditorMounted({
             disabled={!editor?.can().redo()}
             title="Redo (Ctrl+Shift+Z)"
             aria-label="Redo"
-            onMouseDown={(e) => {
-              e.preventDefault();
+            onMouseDown={keepCaret}
+            onClick={() => {
               editor?.chain().focus().redo().run();
             }}
           >
-            <Redo2 size={15} strokeWidth={2} aria-hidden="true" />
+            <Redo2 className={s.richToolIcon} strokeWidth={2} aria-hidden="true" />
           </button>
         </div>
       </div>
@@ -976,10 +971,7 @@ export function ManaCostEditor({
             aria-haspopup="dialog"
             onClick={onClick}
           >
-            <Plus
-              style={{ width: "12px", height: "12px", flexShrink: 0, opacity: 0.78 }}
-              aria-hidden="true"
-            />
+            <Plus className={s.smallIcon} aria-hidden="true" />
           </button>
         )}
       />

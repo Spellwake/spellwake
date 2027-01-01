@@ -11,7 +11,7 @@ import {
 } from "react";
 import { parseAsString, useQueryState } from "nuqs";
 import { DEFAULT_UNBADGED_SEAL_ID } from "@spellwake/rank-emblem/spec";
-import { ActionButton, EmptyState, SelectMenu } from "@spellwake/ui";
+import { EmptyState, SelectMenu } from "@spellwake/ui";
 import {
   playedOf,
   ratingText,
@@ -160,12 +160,10 @@ export function StandingsPage({
   source,
   format,
   onFormat,
-  onOpenEvents,
 }: {
   source: LeagueSource;
   format: string | null;
   onFormat: (formatId: string) => void;
-  onOpenEvents?: (() => void) | undefined;
 }): ReactElement {
   const [, setPlayer] = useQueryState("player", parseAsString);
   const body = useRef<HTMLDivElement>(null);
@@ -294,21 +292,11 @@ export function StandingsPage({
   ) {
     content = <div className={s.quietState}>Unable to load standings.</div>;
   } else if (standings.rows.length === 0) {
-    const isLimited =
-      standings.format.category === "limited" ||
-      (!standings.format.category && isLimitedFormat(activeFormatName));
     content = (
       <div className={s.quietState}>
         <EmptyState
           title="No ranked matches"
           illustration="ranked"
-          action={
-            isLimited && onOpenEvents ? (
-              <ActionButton onClick={onOpenEvents}>
-                View scheduled events
-              </ActionButton>
-            ) : undefined
-          }
         />
       </div>
     );

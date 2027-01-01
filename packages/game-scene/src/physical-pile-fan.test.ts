@@ -91,7 +91,7 @@ describe("physical-pile-fan layout, privacy, windowing & 50-cycle resource soak"
       faceUrl: "https://cards.scryfall.io/normal/front/secret.jpg",
       backFaceUrl: "https://cards.scryfall.io/normal/back/secret.jpg",
       fallback: { name: "Black Lotus", typeLine: "Artifact" },
-      print: { finish: "foil" },
+      print: { finish: "traditional" },
       playable: true,
     };
     const sanitized = sanitizePhysicalPileCard(rawConcealed);
@@ -108,7 +108,7 @@ describe("physical-pile-fan layout, privacy, windowing & 50-cycle resource soak"
       faceDown: false,
       faceUrl: "https://cards.scryfall.io/normal/front/brainstorm.jpg",
       fallback: { name: "Brainstorm", typeLine: "Instant" },
-      print: { finish: "foil" },
+      print: { finish: "traditional" },
       playable: true,
     };
     expect(sanitizePhysicalPileCard(revealedTop)).toBe(revealedTop);
