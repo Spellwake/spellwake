@@ -3478,10 +3478,6 @@ await withPlayE2eRuntime(
         const dragCastStackResolve = await (async () => {
           const paySources = ["obj-s1-mountain-0", "obj-s1-mountain-1"];
           const batchUrl = `${runtime.apiOrigin}/v1/games/${GAME_ID}/cast-batch`;
-          let finishCast!: () => void;
-          const holdCast = new Promise<void>((resolve) => {
-            finishCast = resolve;
-          });
 
           const handCardObj = BASE_SNAPSHOT.visibleObjects.find(
             (o) => o.handle === CAST_SOURCE_HANDLE,
@@ -3643,12 +3639,38 @@ await withPlayE2eRuntime(
             };
           };
 
+          // SwiftShader can take longer to settle the caption than gameCastBatch's
+          // 20s network deadline. Buffer the fixture's POST response immediately, then
+          // hold delivery to the client without keeping the request open.
+          const castGate = await page.evaluateHandle((url) => {
+            const original = window.fetch;
+            let release!: () => void;
+            const held = new Promise<void>((resolve) => {
+              release = resolve;
+            });
+            const gate = {
+              buffered: false,
+              release,
+              restore: () => {
+                window.fetch = original;
+                release();
+              },
+            };
+            const fetchCast = async (input: RequestInfo | URL, init?: RequestInit) => {
+              const response = await original(input, init);
+              if (response.url !== url || init?.method !== "POST") return response;
+              const body = await response.arrayBuffer();
+              gate.buffered = true;
+              await held;
+              return new Response(body, response);
+            };
+            Object.assign(window, { fetch: fetchCast });
+            return gate;
+          }, batchUrl);
+          const snapshot = buildStackSnapshot();
           await page.route(batchUrl, async (route) => {
             if (route.request().method() !== "POST") return route.fallback();
             const { requestId } = route.request().postDataJSON().commands.at(-1);
-            await holdCast;
-            const snapshot = buildStackSnapshot();
-            currentView = snapshot;
             await route.fulfill({
               headers: CORS_HEADERS,
               json: {
@@ -3675,32 +3697,8 @@ await withPlayE2eRuntime(
             const handActorInstanceId = handActor.actorInstanceId;
             const handActorMaterialId = handActor.materialInstanceId;
 
-            const cardBtn = page
-              .locator(
-                `[data-anchor="card:${CAST_SOURCE_HANDLE}"] > button[data-playable="true"]`,
-              )
-              .first();
-            const slot = await cardBtn.boundingBox();
-            assertCondition(slot !== null, "Missing hand card bounding box for cast");
-
-            await page.mouse.move(
-              slot.x + slot.width / 2,
-              Math.min(CI_VIEWPORT.height - 14, slot.y + slot.height - 10),
-            );
-            await page.mouse.down();
-            await page.mouse.move(
-              CI_VIEWPORT.width / 2,
-              CI_VIEWPORT.height * 0.42,
-              { steps: 8 },
-            );
-
-            await Promise.all([
-              page.waitForRequest(
-                (req) => req.method() === "POST" && req.url() === batchUrl,
-                { timeout: 20_000 },
-              ),
-              page.mouse.up(),
-            ]);
+            await dragHandCard(CAST_SOURCE_HANDLE);
+            await page.waitForFunction((gate) => gate.buffered, castGate, { timeout: 20_000 });
 
             const castEl = page
               .locator(
@@ -3731,7 +3729,7 @@ await withPlayE2eRuntime(
               duringCasting.scene!.actorsDisposed >
                 beforeCast.scene!.actorsDisposed;
 
-            // Prove input stays responsive (not frozen) while /cast-batch is still in flight.
+            // Prove input stays responsive while the cast response is held.
             let inputResponsiveWhileHeld = false;
             const heldHoverTarget = page
               .locator(`[data-anchor="card:${BF_HOVER_HANDLE}"] > button`)
@@ -3773,7 +3771,8 @@ await withPlayE2eRuntime(
             const castBox = await castHost.boundingBox();
 
             // Release cast-batch -> spell commits to stack with rotated handle.
-            finishCast();
+            currentView = snapshot;
+            await castGate.evaluate(({ release }) => release());
             const stackLocator = page
               .locator('[data-physical-stack="1"], [data-match-stack="1"]')
               .first();
@@ -3863,7 +3862,8 @@ await withPlayE2eRuntime(
                 beforeCast.scene!.actorsDisposed,
             };
           } finally {
-            finishCast();
+            await castGate.evaluate(({ restore }) => restore());
+            await castGate.dispose();
             await page.unroute(batchUrl);
           }
         })();
