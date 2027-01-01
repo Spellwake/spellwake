@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { sampleMidLift } from "./card-continuity-sampler";
 import {
   evaluateContinuityReport,
   isSoftwareRenderer,
@@ -673,6 +674,95 @@ describe("card-continuity-gates", () => {
     expect(failures()).toEqual([hoverGate]);
     scrub.worstMs = 3_501;
     expect(failures()).toEqual([hoverGate, scrubGate]);
+  });
+
+  it("allows a two-frame SwiftShader rapid sweep tail without accepting sustained stalls", () => {
+    const report = strictPassingReport();
+    const hover = report.handHoverSweep;
+    const rapid = { samples: 12, medianMs: 1286.5, p95Ms: 2493.6, worstMs: 2556.9 };
+    hover.rapidSweepInputToRenderLatencyMs = rapid;
+    const passes = () => evaluateContinuityReport(report, {
+      mode: "strict", phases: ["3"], soakCycles: 10,
+    }).find((gate) => gate.id === "strict.phase3.hand-hover-zero-rebuilds")?.pass;
+
+    report.isSoftwareRenderer = false;
+    expect(passes()).toBe(false);
+    report.isSoftwareRenderer = true;
+    hover.frameTimesMs = { samples: 87, medianMs: 1284.4, p95Ms: 1344.8, worstMs: 2556.4 };
+    hover.inputToRenderLatencyMs = { samples: 7, medianMs: 1317.6, p95Ms: 1398, worstMs: 1459.1 };
+    expect(passes()).toBe(true);
+    rapid.p95Ms = rapid.worstMs = 3_000;
+    expect(passes()).toBe(true);
+    rapid.worstMs = 3_001;
+    expect(passes()).toBe(false);
+    rapid.worstMs = 3_000;
+    rapid.medianMs = 2_001;
+    expect(passes()).toBe(false);
+    rapid.medianMs = 1286.5;
+    hover.frameTimesMs.p95Ms = 2_001;
+    expect(passes()).toBe(false);
+    hover.frameTimesMs.p95Ms = 1344.8;
+    hover.inputToRenderLatencyMs.p95Ms = hover.inputToRenderLatencyMs.worstMs = 2_001;
+    expect(passes()).toBe(false);
+  });
+
+  it("keeps the first inspection return even if the driver reads it several frames later", () => {
+    const frames: (() => void)[] = [];
+    const mid = {
+      actorInstanceId: 32, materialInstanceId: 32, visible: true, raised: false,
+      position: { x: 0, y: 0, z: 0 }, velocity: { x: 0, y: 1, z: 0 },
+      inspected: true, currentSpace: "foreground" as const, scale: 0.1342,
+    };
+    const returning = {
+      ...mid, inspected: false, inspectReturning: true, currentSpace: "camera" as const,
+      scale: 0.0953,
+    };
+    let actor: typeof mid | typeof returning = mid;
+    const sample = sampleMidLift(
+      { kind: "inspect", handle: "obj-hand-6" },
+      () => actor,
+      (watch) => frames.push(watch),
+    );
+    frames.shift()!(); // Still lifting while Escape is in flight.
+    expect(sample?.firstReverse).toBeUndefined();
+    actor = returning;
+    frames.shift()!();
+    actor = { ...returning, scale: 0.0839 };
+    expect(frames).toHaveLength(0);
+    expect(sample?.firstReverse).toEqual(returning);
+
+    const report = strictPassingReport();
+    const inspect = report.midLiftInterruption.foregroundInspect;
+    inspect.midAirScale = mid.scale;
+    inspect.settledScale = 0.0791;
+    const passes = (scale: number) => {
+      inspect.firstReverseScale = scale;
+      return evaluateContinuityReport(report, {
+        mode: "strict", phases: ["3"], soakCycles: 10,
+      }).find((gate) => gate.id === "strict.phase3.mid-lift-interruption")?.pass;
+    };
+    expect(passes(returning.scale)).toBe(true);
+    expect(passes(actor.scale)).toBe(false);
+    expect(passes(inspect.settledScale)).toBe(false);
+  });
+
+  it("records a hand snap on release instead of looking for a later passing frame", () => {
+    const target = { kind: "hand" as const, handle: "obj-hand-2", restY: -0.7009 };
+    const rest = {
+      actorInstanceId: 28, materialInstanceId: 28, visible: true, raised: false,
+      position: { x: 0, y: target.restY, z: 0 }, velocity: { x: 0, y: 0, z: 0 }, scale: 0.0791,
+    };
+    const lifted = {
+      ...rest, raised: true, position: { ...rest.position, y: -0.5079 },
+      velocity: { ...rest.velocity, y: 1 },
+    };
+    let actor = lifted;
+    const frames: (() => void)[] = [];
+    const sample = sampleMidLift(target, () => actor, (watch) => frames.push(watch));
+    actor = rest;
+    frames.shift()!();
+    expect(sample?.firstReverse).toEqual(rest);
+    expect(frames).toHaveLength(0);
   });
 
   it("summarizes timing distributions accurately", () => {
