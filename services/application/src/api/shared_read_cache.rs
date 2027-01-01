@@ -137,7 +137,49 @@ impl LobbyRead {
     }
 }
 
+// Only use the blocking side of this runtime. Each admitted read has a
+// reserved worker even when the general pool and its queue are saturated.
+// Like the HTTP connection pool, this is shared across catalog reloads.
+static LOBBY_POOL: std::sync::LazyLock<std::io::Result<tokio::runtime::Runtime>> =
+    std::sync::LazyLock::new(|| {
+        tokio::runtime::Builder::new_current_thread()
+            .max_blocking_threads(LOBBY_READ_MAX_CONCURRENT)
+            .thread_name("lobby-read")
+            .thread_stack_size(16 * 1024 * 1024)
+            .build()
+    });
+
 impl ApiState {
+    async fn blocking_lobby_value<T, F>(
+        &self,
+        permit: Option<tokio::sync::OwnedSemaphorePermit>,
+        work: F,
+    ) -> Result<T, ()>
+    where
+        T: Send + 'static,
+        F: FnOnce(&ApiConfig) -> T + Send + 'static,
+    {
+        // Cache-disabled routers do not acquire lobby slots.
+        let Some(permit) = permit else {
+            return self.blocking_value(work).await;
+        };
+        let pool = LOBBY_POOL.as_ref().map_err(|_| ())?;
+        self.run_admitted(pool.handle(), permit, work).await
+    }
+
+    pub(super) async fn blocking_lobby<F>(
+        &self,
+        permit: Option<tokio::sync::OwnedSemaphorePermit>,
+        work: F,
+    ) -> Response
+    where
+        F: FnOnce(&ApiConfig) -> Response + Send + 'static,
+    {
+        self.blocking_lobby_value(permit, work)
+            .await
+            .unwrap_or_else(|()| unavailable())
+    }
+
     /// Resolve cold bearers under the lobby budget, releasing the database
     /// slot before waiting for another caller's fill.
     pub(super) async fn lobby_account(&self, token: &str) -> Result<Option<Uuid>, ActorError> {
@@ -152,8 +194,7 @@ impl ApiState {
             .map_err(|()| ActorError::Unavailable)?;
         let token = token.to_owned();
         let actor = self
-            .blocking_value(move |config| {
-                let _permit = permit;
+            .blocking_lobby_value(permit, move |config| {
                 cache.resolve_actor_result(config, &token)
             })
             .await
@@ -191,8 +232,7 @@ impl ApiState {
             .acquire_lobby_read_permit()
             .await
             .map_err(|()| ActorError::Unavailable)?;
-        self.blocking_value(move |config| {
-            let _permit = permit;
+        self.blocking_lobby_value(permit, move |config| {
             let result = read.fetch(config, &token);
             if let Some((viewer, fill)) = fill
                 && let Ok(ApiResponse::Success { data }) = &result
@@ -338,6 +378,7 @@ pub(super) enum CrucibleManifestLookup {
 #[derive(Clone)]
 pub(super) struct SharedReadCache {
     enabled: bool,
+    pub(super) sessions: session_flights::SessionFlights,
     verified_tokens: Option<crate::actor::VerifiedActorCache>,
     supply_shop: Arc<Mutex<Option<SupplyShopEntry>>>,
     supply_shop_fill: Arc<Mutex<()>>,
@@ -372,6 +413,7 @@ impl SharedReadCache {
             NonZeroUsize::new(PRESENTATION_CACHE_CAPACITY).unwrap_or(NonZeroUsize::MIN);
         Self {
             enabled,
+            sessions: Default::default(),
             verified_tokens: if enabled {
                 Some(verified_tokens.unwrap_or_else(crate::actor::VerifiedActorCache::new))
             } else {
@@ -423,6 +465,10 @@ impl SharedReadCache {
     }
 
     pub(super) fn invalidate_token(&self, token: &str) {
+        self.sessions.invalidate(token, || self.forget_actor(token));
+    }
+
+    pub(super) fn forget_actor(&self, token: &str) {
         if let Some(cache) = &self.verified_tokens {
             cache.invalidate(token);
         }

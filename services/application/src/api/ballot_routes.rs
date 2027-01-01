@@ -41,9 +41,7 @@ pub(super) async fn replace(
             if actor.account().is_none() {
                 return fail(StatusCode::CONFLICT, "account", "unavailable");
             }
-            let backend = match BackendConfig::new(&config.base, &config.secret_key).and_then(|c| {
-                BackendClient::new(c, "spellwake-supply-ballot", Duration::from_secs(60))
-            }) {
+            let backend = match config.backend("spellwake-supply-ballot") {
                 Ok(b) => b,
                 Err(_) => return unavailable(),
             };

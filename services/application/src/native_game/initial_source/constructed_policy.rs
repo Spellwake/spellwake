@@ -91,6 +91,7 @@ impl NativeProgramSource {
         key: &str,
     ) -> Result<String, NativeInitialError> {
         self.constructed_room_reference_with_custom_plugin(room, key, None)
+            .map_err(|(_, error)| error)
     }
 
     pub(super) fn constructed_room_reference_with_custom_plugin(
@@ -98,12 +99,14 @@ impl NativeProgramSource {
         room: &NativeRoomSource,
         key: &str,
         set_plugin: Option<&spellwake_card_programs::custom_card::SetRulesPlugin>,
-    ) -> Result<String, NativeInitialError> {
+    ) -> Result<String, (&'static str, NativeInitialError)> {
         let t = room.terms();
-        let count =
-            Amount::from(u64::try_from(t.slots.len()).map_err(|_| NativeInitialError::Invalid)?);
+        let count = Amount::from(
+            u64::try_from(t.slots.len())
+                .map_err(|_| ("seat_count", NativeInitialError::Invalid))?,
+        );
         if count < t.profile.minimum_seats || count > t.profile.seat_capacity {
-            return Err(NativeInitialError::ForeignSource);
+            return Err(("lineup_mismatch", NativeInitialError::ForeignSource));
         }
         if !super::commander_admission::valid_event_lineup(
             &t.profile.key,
@@ -111,7 +114,7 @@ impl NativeProgramSource {
                 .iter()
                 .map(|slot| slot.team_ref.as_ref().map(|r| r.as_str())),
         ) {
-            return Err(NativeInitialError::ForeignSource);
+            return Err(("lineup_mismatch", NativeInitialError::ForeignSource));
         }
         let team_based = spellwake_engine::variants::TableVariant::from_profile_key(&t.profile.key)
             .is_team_based();
@@ -121,28 +124,38 @@ impl NativeProgramSource {
             .filter_map(|slot| slot.team_ref.as_ref().map(|r| r.as_str()))
             .collect();
         if team_based && distinct_teams.len() < 2 {
-            return Err(NativeInitialError::ForeignSource);
+            return Err(("lineup_mismatch", NativeInitialError::ForeignSource));
         }
         let mut seats = Vec::new();
         for slot in &t.slots {
             if (!team_based && slot.team_ref.is_some()) || (team_based && slot.team_ref.is_none()) {
-                return Err(NativeInitialError::ForeignSource);
+                return Err(("lineup_mismatch", NativeInitialError::ForeignSource));
             }
             let entries = slot
                 .entries
                 .as_deref()
-                .ok_or(NativeInitialError::ForeignSource)?;
+                .ok_or(("missing_deck", NativeInitialError::ForeignSource))?;
             let custom_entries = slot.custom_entries.as_deref().unwrap_or(&[]);
             let allow_custom =
                 t.room.allow_custom_cards && t.room.mode == PlayMode::Open && !t.room.competitive;
-            self.verify_constructed_release_content(&t.release, entries)?;
+            self.verify_constructed_release_content(&t.release, entries)
+                .map_err(|error| ("release_content_mismatch", error))?;
             self.inspect_selected_match_deck_with_custom_plugin(
                 key,
                 entries,
                 custom_entries,
                 allow_custom,
                 set_plugin,
-            )?;
+            )
+            .map_err(|error| {
+                (
+                    match slot.controller_kind {
+                        ControllerKind::Ai => "ai_deck_rejected",
+                        ControllerKind::Human => "human_deck_rejected",
+                    },
+                    error,
+                )
+            })?;
             seats.push(Seat {
                 index: &slot.seat_index,
                 controller: slot.controller_kind,
@@ -150,7 +163,7 @@ impl NativeProgramSource {
                 sponsor: slot.sponsor_id,
                 original_deck: slot
                     .selected_revision_id
-                    .ok_or(NativeInitialError::ForeignSource)?,
+                    .ok_or(("missing_deck", NativeInitialError::ForeignSource))?,
             });
         }
         Table {
@@ -164,6 +177,7 @@ impl NativeProgramSource {
             structure: t.room.structure,
         }
         .reference(key, seats)
+        .map_err(|error| ("qualification_reference", error))
     }
 }
 pub(super) fn verify_reserved_format(

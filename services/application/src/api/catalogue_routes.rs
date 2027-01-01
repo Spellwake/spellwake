@@ -65,8 +65,7 @@ pub(super) async fn cards(State(state): State<ApiState>, request: Request) -> Re
         Err(()) => return unavailable(),
     };
     state
-        .blocking(move |config| {
-            let _lobby_permit = lobby_permit;
+        .blocking_lobby(lobby_permit, move |config| {
             if let Some(cached) = cache.get_shared_json(&cache_key) {
                 if let Err(resp) = cache.verify_active_caller(config, &token) {
                     return resp;
@@ -156,8 +155,7 @@ pub(super) async fn printings(
         Err(()) => return unavailable(),
     };
     state
-        .blocking(move |config| {
-            let _lobby_permit = lobby_permit;
+        .blocking_lobby(lobby_permit, move |config| {
             if let Some(cached) = cache.get_shared_json(&cache_key) {
                 if let Err(resp) = cache.verify_active_caller(config, &token) {
                     return resp;
@@ -231,8 +229,7 @@ pub(super) async fn named_printings(State(state): State<ApiState>, request: Requ
         Err(()) => return unavailable(),
     };
     state
-        .blocking(move |config| {
-            let _lobby_permit = lobby_permit;
+        .blocking_lobby(lobby_permit, move |config| {
             if let Some(cached) = cache.get_shared_json(&cache_key) {
                 if let Err(resp) = cache.verify_active_caller(config, &token) {
                     return resp;
@@ -408,8 +405,7 @@ pub(super) async fn sets(State(state): State<ApiState>, request: Request) -> Res
         Err(()) => return super::command_routes::private(unavailable()),
     };
     state
-        .blocking(move |config| {
-            let _lobby_permit = lobby_permit;
+        .blocking_lobby(lobby_permit, move |config| {
             if let Some(cached) = cache.get_shared_json(&cache_key) {
                 if let Err(resp) = cache.verify_active_caller(config, &token) {
                     return super::command_routes::private(resp);

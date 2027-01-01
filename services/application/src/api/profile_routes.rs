@@ -40,10 +40,11 @@ async fn execute(state: ApiState, request: Request, operation: Operation) -> Res
     if input.validate().is_err() {
         return fail(StatusCode::BAD_REQUEST, "defaults", "invalid");
     }
+    let cache = state.read_cache.clone();
     state.blocking(move |config| {
         let actor = match config.actor().and_then(|client|client.resolve(&token)) { Ok(actor)=>actor,Err(error)=>return actor_error(error) };
         let Some(account) = actor.account() else { return fail(StatusCode::CONFLICT,"account","unavailable"); };
-        let backend = match BackendConfig::new(&config.base,&config.secret_key).and_then(|config| BackendClient::new(config,"spellwake-profile-defaults",Duration::from_secs(60))) {
+        let backend = match config.backend("spellwake-profile-defaults") {
             Ok(backend)=>backend,Err(_)=>return unavailable(),
         };
         let (function,parameters)=match operation {
@@ -54,6 +55,7 @@ async fn execute(state: ApiState, request: Request, operation: Operation) -> Res
         match response {
             Ok(ApiResponse::Success{data:CommandResponse::Ack(ack)})
                 if matches!(operation,Operation::Change) && !ack.resource_id.is_nil() => {
+                    cache.invalidate_token(&token);
                     EventChange::Player(account).publish();
                     (StatusCode::ACCEPTED,Json(ApiResponse::Success{data:ack})).into_response()
                 }

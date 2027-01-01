@@ -61,7 +61,7 @@ fn main() -> Result<(), &'static str> {
     // satisfy `card_programs::custom_card`'s stack depth invariant on every worker/blocking thread.
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
-        .max_blocking_threads(1024)
+        .max_blocking_threads(spellwake_application::api::API_BLOCKING_THREADS)
         .thread_keep_alive(std::time::Duration::from_secs(30))
         .thread_stack_size(16 * 1024 * 1024)
         .build()

@@ -197,7 +197,7 @@ async fn write(state: ApiState, match_id: Option<Uuid>, request: Request) -> Res
         {
             return fail(StatusCode::TOO_MANY_REQUESTS, "rate", "limited");
         }
-        let backend=match BackendConfig::new(&config.base,&config.secret_key).and_then(|c|BackendClient::new(c,"spellwake-chat-notifications",Duration::from_secs(60))){Ok(c)=>c,Err(_)=>return unavailable()};
+        let backend=match config.backend("spellwake-chat-notifications"){Ok(c)=>c,Err(_)=>return unavailable()};
         let chat=matches!(&input,Intent::Chat(_));
         let chat_payload_for_ai = match &input {
             Intent::Chat(i) => match_id.map(|mid| (mid, i.body.as_str().to_owned())),

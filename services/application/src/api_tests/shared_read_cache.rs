@@ -10,6 +10,147 @@ fn active_identity() -> (String, Value) {
     (token, session)
 }
 
+#[test]
+fn saturated_general_pool_skips_cancelled_queue_and_keeps_lobby_reads_running() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .max_blocking_threads(1)
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let (token, session) = active_identity();
+        let directory = json!({"status":"success","data":{"events":[]}});
+        let backend = Mock::new(vec![
+            caller_step("/rest/v1/rpc/read_current_session", &token, session),
+            caller_step(
+                "/rest/v1/rpc/read_tables_directory",
+                &token,
+                directory.clone(),
+            ),
+        ]);
+        let mut state = ApiState::new(config(&backend.base).with_read_cache(true));
+        state.permits = Arc::new(Semaphore::new(1));
+        let app = router_with_state(state.clone());
+        let (started, ready) = tokio::sync::oneshot::channel();
+        let (release, wait) = std::sync::mpsc::channel();
+        let busy = tokio::task::spawn_blocking(move || {
+            started.send(()).unwrap();
+            wait.recv_timeout(Duration::from_secs(10)).unwrap();
+        });
+        ready.await.unwrap();
+
+        // Fill both the sole blocking worker and the general admission slot.
+        let (ran, mut observed) = tokio::sync::oneshot::channel();
+        let mut queued = Box::pin(state.blocking_value(move |_| ran.send(())));
+        assert!(futures::poll!(&mut queued).is_pending());
+        assert_eq!(state.permits.available_permits(), 0);
+        let response =
+            tokio::time::timeout(Duration::from_secs(3), poll(&app, &token, "/v1/events"))
+                .await
+                .unwrap();
+        assert_eq!(body(response).await, directory);
+
+        drop(queued);
+        assert_eq!(state.permits.available_permits(), 1);
+        assert_eq!(
+            observed.try_recv(),
+            Err(tokio::sync::oneshot::error::TryRecvError::Closed)
+        );
+        release.send(()).unwrap();
+        busy.await.unwrap();
+        // Drain the queue behind the cancelled job and prove the slot is reusable.
+        assert_eq!(state.blocking_value(|_| 42).await, Ok(42));
+        assert_eq!(backend.finish().len(), 2);
+    });
+}
+
+#[tokio::test]
+async fn session_shares_only_in_flight_checks_and_revocation_evicts_verified_actor() {
+    let (token, session) = active_identity();
+    let denied = json!({"status":"fail","data":{"session":"unauthorized"}});
+    let path = "/rest/v1/rpc/read_current_session";
+    let backend = Mock::new(vec![
+        caller_step(path, &token, session.clone()),
+        caller_step(path, &token, denied.clone()),
+        caller_step(path, &token, denied.clone()),
+    ]);
+    let state = ApiState::new(config(&backend.base).with_read_cache(true));
+    let app = router_with_state(state.clone());
+    for (status, expected) in [
+        (StatusCode::OK, session),
+        (StatusCode::UNAUTHORIZED, denied),
+    ] {
+        // Poll all subscribers on this thread before letting the worker run.
+        let mut callers = (0..16)
+            .map(|_| Box::pin(poll(&app, &token, "/v1/session")))
+            .collect::<Vec<_>>();
+        for caller in &mut callers {
+            assert!(futures::poll!(caller).is_pending());
+        }
+        // The initial request can go away without abandoning its followers.
+        drop(callers.remove(0));
+        for response in futures::future::join_all(callers).await {
+            assert_eq!(response.status(), status);
+            assert_eq!(body(response).await, expected);
+        }
+        assert_eq!(
+            state.read_cache.cached_account_id(&token).is_some(),
+            status == StatusCode::OK
+        );
+    }
+    assert_eq!(
+        poll(&app, &token, "/v1/session").await.status(),
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        poll(&app, "invalid", "/v1/session").await.status(),
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(backend.finish().len(), 3);
+}
+
+#[tokio::test]
+async fn invalidation_fences_in_flight_session_and_does_not_overwrite_new_check() {
+    let (token, session) = active_identity();
+    let path = "/rest/v1/rpc/read_current_session";
+    let (entered, ready) = tokio::sync::oneshot::channel();
+    let entered = Mutex::new(Some(entered));
+    let (release, wait) = std::sync::mpsc::channel();
+    let mut step = caller_step(path, &token, session.clone());
+    step.reply = Some(Box::new(move |_| {
+        wait.recv_timeout(Duration::from_secs(5)).unwrap();
+        serde_json::to_vec(&session).unwrap()
+    }));
+    let backend = Mock::new_with_observer(
+        vec![
+            step,
+            caller_step(
+                path,
+                &token,
+                json!({"status":"fail","data":{"session":"unauthorized"}}),
+            ),
+        ],
+        move |_| {
+            if let Some(tx) = entered.lock().unwrap().take() {
+                let _ = tx.send(());
+            }
+        },
+    );
+    let state = ApiState::new(config(&backend.base).with_read_cache(true));
+    let app = router_with_state(state.clone());
+    let mut older = Box::pin(poll(&app, &token, "/v1/session"));
+    assert!(futures::poll!(&mut older).is_pending());
+    ready.await.unwrap();
+    state.read_cache.invalidate_token(&token);
+    let mut newer = Box::pin(poll(&app, &token, "/v1/session"));
+    assert!(futures::poll!(&mut newer).is_pending());
+    release.send(()).unwrap();
+    assert_eq!(older.await.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(newer.await.status(), StatusCode::UNAUTHORIZED);
+    assert!(state.read_cache.cached_account_id(&token).is_none());
+    assert_eq!(backend.finish().len(), 2);
+}
+
 #[tokio::test]
 async fn supply_shop_caches_across_active_callers_rejects_unauthorized_and_invalidates_on_buy() {
     let (token_a, session_a) = active_identity();
