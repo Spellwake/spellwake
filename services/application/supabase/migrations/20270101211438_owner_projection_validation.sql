@@ -1,5 +1,37 @@
 BEGIN;
 
+-- Deck faces and colours can change without a deck write. Advance a single
+-- transactional marker per catalogue statement, including bulk sync, so
+-- readers see the generation and its artwork in the same MVCC snapshot.
+CREATE TABLE app.catalogue_projection_generation (
+  singleton boolean PRIMARY KEY CHECK (singleton),
+  generation bigint NOT NULL
+);
+INSERT INTO app.catalogue_projection_generation VALUES (true, 0);
+ALTER TABLE app.catalogue_projection_generation ENABLE ROW LEVEL SECURITY;
+ALTER TABLE app.catalogue_projection_generation FORCE ROW LEVEL SECURITY;
+REVOKE ALL ON app.catalogue_projection_generation
+  FROM PUBLIC, anon, authenticated, service_role, supabase_auth_admin;
+
+CREATE FUNCTION app.advance_catalogue_projection_generation()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+BEGIN
+  UPDATE app.catalogue_projection_generation SET generation = generation + 1 WHERE singleton;
+  RETURN NULL;
+END $$;
+REVOKE ALL ON FUNCTION app.advance_catalogue_projection_generation()
+  FROM PUBLIC, anon, authenticated, service_role, supabase_auth_admin;
+
+CREATE TRIGGER deck_definition_generation
+  AFTER INSERT OR DELETE OR TRUNCATE OR UPDATE OF name, colors, color_identity ON app.card_definition
+  FOR EACH STATEMENT EXECUTE FUNCTION app.advance_catalogue_projection_generation();
+CREATE TRIGGER deck_printing_generation
+  AFTER INSERT OR DELETE OR TRUNCATE OR UPDATE OF definition_id, image_ref, external_printing_ref, language, finish ON app.printing
+  FOR EACH STATEMENT EXECUTE FUNCTION app.advance_catalogue_projection_generation();
+CREATE TRIGGER deck_format_generation
+  AFTER UPDATE OF key, name ON app.format
+  FOR EACH STATEMENT EXECUTE FUNCTION app.advance_catalogue_projection_generation();
+
 -- Only expose an opaque validator for the original bearer. Every machine can
 -- observe a committed write, including other participants' rewards, webhook
 -- processing and background jobs, without a second mutation/invalidation path.
@@ -23,6 +55,7 @@ BEGIN
       -- Sealed revisions, their entries and pool rules are immutable. Edits
       -- replace the deck's current revision. Include custom vault changes too.
       jsonb_build_array(
+        (SELECT generation FROM app.catalogue_projection_generation WHERE singleton),
         (SELECT jsonb_agg(jsonb_build_array(d.id,d.xmin::text) ORDER BY d.id)
          FROM app.deck d WHERE d.account_id = actor AND d.source_kind = 'account'),
         (SELECT jsonb_agg(jsonb_build_array(c.id,c.xmin::text) ORDER BY c.id)

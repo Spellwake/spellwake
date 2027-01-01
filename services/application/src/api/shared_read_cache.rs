@@ -5,6 +5,7 @@ use super::*;
 use crate::actor::OwnerRead;
 use crate::catalogue::{CardSummary, PrintingSummary};
 use axum::body::Bytes;
+use sha2::{Digest, Sha256};
 use std::num::NonZeroUsize;
 
 const SUPPLY_SHOP_FRESH_TTL: Duration = Duration::from_secs(60);
@@ -30,8 +31,9 @@ type JsonItemCache = Arc<Mutex<lru::LruCache<Uuid, (Instant, Value)>>>;
 type SharedJsonCache = Arc<Mutex<lru::LruCache<String, (Instant, Value)>>>;
 type AccountJsonCache = Arc<Mutex<lru::LruCache<(Uuid, String), AccountEntry>>>;
 type FillLocks = HashMap<(Uuid, String), std::sync::Weak<tokio::sync::Mutex<()>>>;
-type OwnerProof = Result<Option<(RequestActor, String)>, ActorError>;
-type PendingProofs = HashMap<([u8; 32], bool), std::sync::Weak<tokio::sync::OnceCell<OwnerProof>>>;
+type PendingChecks<K, V> =
+    Arc<Mutex<HashMap<K, std::sync::Weak<tokio::sync::OnceCell<Result<V, ActorError>>>>>>;
+type OwnerChecks = PendingChecks<([u8; 32], bool), Option<(RequestActor, String)>>;
 type EventChanges = tokio::sync::broadcast::Receiver<EventChange>;
 
 const PLAYER_SUMMARY_TTL: Duration = Duration::from_secs(20);
@@ -254,9 +256,8 @@ impl ApiState {
         })
     }
 
-    /// Only catalogue_source_visible labels are shared. A hit validates the
-    /// waiting caller's own bearer, never the leader's. Concurrent checks for
-    /// the same bearer share the existing canonical session flight.
+    /// Validate each caller before looking up or populating a public page.
+    /// Release the auth slot before waiting on the fill or acquiring a read slot.
     pub(super) async fn catalogue_read<T, F>(
         &self,
         token: String,
@@ -272,29 +273,44 @@ impl ApiState {
         let cache = self.read_cache.clone();
         let mut guard = None;
         if cache.is_enabled() {
-            let lookup = || cache.catalogue_pages.lock().ok()?.get(&key);
-            let mut hit = lookup();
-            if hit.is_none() {
-                let Ok(fill) = cache.acquire_fill(Uuid::nil(), &key).await else {
-                    return unavailable();
-                };
-                guard = Some(fill);
-                hit = lookup();
-            }
-            if let Some(data) = hit {
-                drop(guard.take());
-                match self.resolve_session(token.clone()).await {
-                    Ok(actor)
-                        if actor.state() == ActorState::Active && actor.account().is_some() =>
-                    {
+            let actor = match self
+                .batched_check(
+                    cache.catalogue_checks.clone(),
+                    Sha256::digest(token.as_bytes()).into(),
+                    &token,
+                    |config, bearer| {
+                        config
+                            .actor_with_timeout(INTERACTIVE_TIMEOUT)?
+                            .resolve(bearer)
+                    },
+                )
+                .await
+            {
+                Ok(actor) => actor,
+                Err(e) => return actor_error(e),
+            };
+            match actor.state() {
+                ActorState::Active if actor.account().is_some() => {
+                    let lookup = || cache.catalogue_pages.lock().ok()?.get(&key);
+                    let mut hit = lookup();
+                    if hit.is_none() {
+                        let Ok(fill) = cache.acquire_fill(Uuid::nil(), &key).await else {
+                            return unavailable();
+                        };
+                        guard = Some(fill);
+                        hit = lookup();
+                    }
+                    if let Err(e) = actor.ensure_unexpired() {
+                        return actor_error(e);
+                    }
+                    if let Some(data) = hit {
                         return catalogue_response(data);
                     }
-                    // Pending deletion remains readable under the original RLS,
-                    // but must neither consume nor populate a shared entry.
-                    Ok(actor) if actor.state() == ActorState::DeletionPending => {}
-                    Ok(_) => return fail(StatusCode::CONFLICT, "account", "unavailable"),
-                    Err(e) => return actor_error(e),
                 }
+                // Preserve caller RLS for pending deletion without consuming
+                // a shared entry or obtaining a fill guard to publish one.
+                ActorState::DeletionPending => {}
+                _ => return fail(StatusCode::CONFLICT, "account", "unavailable"),
             }
         }
         let Ok(permit) = cache.acquire_lobby_read_permit().await else {
@@ -321,13 +337,18 @@ impl ApiState {
     // Batch only requests already waiting when the check starts. Joining a
     // database snapshot in progress could hide a write or revocation that
     // committed before the later request arrived.
-    async fn owner_proof(&self, token: &str, read: OwnerRead) -> OwnerProof {
-        use sha2::{Digest, Sha256};
-        let key = (
-            Sha256::digest(token.as_bytes()).into(),
-            matches!(read, OwnerRead::Decks { .. }),
-        );
-        let pending = self.read_cache.pending_proofs.clone();
+    async fn batched_check<K, V, F>(
+        &self,
+        pending: PendingChecks<K, V>,
+        key: K,
+        token: &str,
+        check_caller: F,
+    ) -> Result<V, ActorError>
+    where
+        K: Copy + Eq + std::hash::Hash + Send + 'static,
+        V: Clone + Send + Sync + 'static,
+        F: FnOnce(&ApiConfig, &str) -> Result<V, ActorError> + Send + 'static,
+    {
         let check = {
             let mut checks = pending.lock().map_err(|_| ActorError::Unavailable)?;
             if let Some(check) = checks.get(&key).and_then(std::sync::Weak::upgrade) {
@@ -361,7 +382,7 @@ impl ApiState {
                             checks.remove(&key);
                         }
                     }
-                    config.actor()?.projection_version(&token, read)
+                    check_caller(config, &token)
                 })
                 .await
                 .map_err(|()| ActorError::Unavailable)?
@@ -388,7 +409,18 @@ impl ApiState {
             return self.uncached_owner_read(token, read).await;
         }
         // Release the validation slot before waiting for another fill.
-        let (actor, version) = match self.owner_proof(&token, read).await {
+        let (actor, version) = match self
+            .batched_check(
+                cache.pending_proofs.clone(),
+                (
+                    Sha256::digest(token.as_bytes()).into(),
+                    matches!(read, OwnerRead::Decks { .. }),
+                ),
+                &token,
+                move |config, bearer| config.actor()?.projection_version(bearer, read),
+            )
+            .await
+        {
             Ok(Some(context)) => context,
             Ok(None) => {
                 cache.invalidate_token(&token);
@@ -626,7 +658,8 @@ pub(super) struct SharedReadCache {
     account_json: AccountJsonCache,
     player_summaries: AccountJsonCache,
     fills: Arc<Mutex<FillLocks>>,
-    pending_proofs: Arc<Mutex<PendingProofs>>,
+    pending_proofs: OwnerChecks,
+    catalogue_checks: PendingChecks<[u8; 32], RequestActor>,
     event_changes: tokio::sync::broadcast::Sender<EventChange>,
     lobby_read_permits: Arc<tokio::sync::Semaphore>,
     presence_writes: PresenceDedupCache,
@@ -674,6 +707,7 @@ impl SharedReadCache {
             event_changes: EVENT_CHANGES.clone(),
             fills: Default::default(),
             pending_proofs: Default::default(),
+            catalogue_checks: Default::default(),
             lobby_read_permits: Arc::new(tokio::sync::Semaphore::new(LOBBY_READ_MAX_CONCURRENT)),
             presence_writes: Arc::new(Mutex::new(lru::LruCache::new(presence_cap))),
             presence_write_permits: Arc::new(tokio::sync::Semaphore::new(

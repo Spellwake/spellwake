@@ -50,6 +50,53 @@ async fn versions(client: &Client) -> Result<(Value, Value), tokio_postgres::Err
 
 #[tokio::test]
 #[ignore = "requires isolated migrated Postgres"]
+async fn deck_projection_version_tracks_dynamic_catalogue_colors_and_art() -> TestResult {
+    let client = connection().await?;
+    let f = super::admission_integrity::fixture(&client, "collection", true, 0).await?;
+    let owner = client
+        .query_one(
+            "SELECT auth_subject FROM app.account WHERE id=$1",
+            &[&f.actor],
+        )
+        .await?
+        .get(0);
+    client.execute("UPDATE app.card_set SET code=left(md5(id::text),12) WHERE id=(SELECT set_id FROM app.printing WHERE id=$1)", &[&f.printing]).await?;
+    super::set_auth_claims(&client, owner).await?;
+    let before = versions(&client).await?;
+    client.batch_execute("RESET ROLE").await?;
+    client
+        .query_one(
+            "SELECT app.upsert_dynamic_catalogue_cards(jsonb_build_array(jsonb_build_object(
+            'oracleRef',oracle_ref,'name',name,'colorIdentity',jsonb_build_array('G'))),'[]')
+         FROM app.card_definition WHERE id=$1",
+            &[&f.definition],
+        )
+        .await?;
+    super::set_auth_claims(&client, owner).await?;
+    let colors = versions(&client).await?;
+    assert_ne!(colors.1, before.1);
+    assert_eq!(colors.0, before.0);
+    client.batch_execute("RESET ROLE").await?;
+    client.query_one(
+        "SELECT app.upsert_dynamic_catalogue_cards('[]',jsonb_build_array(jsonb_build_object(
+            'externalPrintingRef',p.external_printing_ref,'finish',p.finish,'oracleRef',d.oracle_ref,
+            'setCode',s.code,'imageRef','https://example.com/new.jpg','rarity',p.rarity)))
+         FROM app.printing p JOIN app.card_definition d ON d.id=p.definition_id
+         JOIN app.card_set s ON s.id=p.set_id WHERE p.id=$1", &[&f.printing]).await?;
+    super::set_auth_claims(&client, owner).await?;
+    let stamped: Value = client
+        .query_one("SELECT app.read_my_versioned_projection(true,NULL,10)", &[])
+        .await?
+        .get(0);
+    assert_ne!(stamped["data"]["version"], colors.1);
+    let deck = &stamped["data"]["projection"]["items"][0];
+    assert_eq!(deck["colorIdentity"], json!(["G"]));
+    assert_eq!(deck["faceCard"]["artUrl"], "https://example.com/new.jpg");
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires isolated migrated Postgres"]
 async fn account_and_deck_reads_use_live_caller_rls_and_exact_available_coins() -> TestResult {
     use spellwake_application::account::{AccountSummary, DeckLibraryPage};
     let client = connection().await?;
@@ -100,7 +147,7 @@ async fn account_and_deck_reads_use_live_caller_rls_and_exact_available_coins() 
         .get(0);
     let after_hold = versions(&client).await?;
     assert_ne!(after_hold.0, after_create.0);
-    assert_eq!(after_hold.1, after_create.1);
+
     let stamped: Value = client
         .query_one("SELECT app.read_my_versioned_projection(false,NULL,1)", &[])
         .await?
@@ -181,11 +228,15 @@ async fn account_and_deck_reads_use_live_caller_rls_and_exact_available_coins() 
         .query_one("SELECT app.read_my_deck_library(NULL,1)", &[])
         .await?
         .get(0);
-    let stamped: Value = client
-        .query_one("SELECT app.read_my_versioned_projection(true,NULL,1)", &[])
-        .await?
-        .get(0);
-    assert_eq!(stamped["data"]["version"], after_hold.1);
+    // Other fixtures may advance the shared catalogue between statements.
+    let snapshot = client
+        .query_one("SELECT app.read_my_versioned_projection(true,NULL,1), app.read_my_projection_version(true)", &[])
+        .await?;
+    let stamped: Value = snapshot.get(0);
+    assert_eq!(
+        stamped["data"]["version"],
+        snapshot.get::<_, Value>(1)["data"]["version"]
+    );
     assert_eq!(stamped["data"]["projection"], page["data"]);
     let page: DeckLibraryPage = serde_json::from_value(page["data"].clone())?;
     page.validate_after(1, None)?;

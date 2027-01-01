@@ -286,10 +286,15 @@ fn public_rich_card(item: &Value) -> bool {
     let Some(fields) = item.as_object() else {
         return false;
     };
+    if !["oracleRef", "externalPrintingRef"].iter().all(|key| {
+        fields.get(*key).and_then(Value::as_str).is_some_and(|s| {
+            crate::catalogue::reference(s, 128) && !s.to_ascii_lowercase().starts_with("custom:")
+        })
+    }) {
+        return false;
+    }
     fields.iter().all(|(key, value)| match key.as_str() {
-        "oracleRef" | "externalPrintingRef" => {
-            value.as_str().is_some_and(|s| !s.starts_with("custom:"))
-        }
+        "oracleRef" | "externalPrintingRef" => true,
         "printingId" | "definitionId" | "name" | "flavorName" | "rarity" | "finish" | "layout"
         | "isUniversesBeyond" | "isGameChanger" | "imageUrl" | "setId" | "setName" | "setCode"
         | "rulesTextRef" => !value.is_array() && !value.is_object(),

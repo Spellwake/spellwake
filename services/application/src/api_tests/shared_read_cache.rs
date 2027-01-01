@@ -322,8 +322,8 @@ async fn per_card_metadata_and_catalogue_cache_reuses_overlapping_batches_and_sk
     let id3 = Uuid::from_u128(30);
     let custom_id = Uuid::from_u128(40);
 
-    let meta_12 = json!({"status":"success","data":{"printings":[],"definitions":[{"definitionId":id1,"name":"Lightning Bolt"},{"definitionId":id2,"name":"Mountain"}]}});
-    let meta_3 = json!({"status":"success","data":{"printings":[],"definitions":[{"definitionId":id3,"name":"Forest"}]}});
+    let meta_12 = json!({"status":"success","data":{"printings":[],"definitions":[{"definitionId":id1,"name":"Lightning Bolt","oracleRef":"oracle:one","externalPrintingRef":"printing:one"},{"definitionId":id2,"name":"Mountain","oracleRef":"oracle:one","externalPrintingRef":"printing:one"}]}});
+    let meta_3 = json!({"status":"success","data":{"printings":[],"definitions":[{"definitionId":id3,"name":"Forest","oracleRef":"oracle:one","externalPrintingRef":"printing:one"}]}});
 
     let cat_12 = json!({
         "status":"success",
@@ -863,7 +863,7 @@ async fn catalogue_search_and_printings_cache_across_callers_and_reject_unauth()
     let rich_page = json!({
         "status": "success",
         "data": {
-            "items": [{ "printingId": printing_id, "name": "Sol Ring" }],
+            "items": [{ "printingId": printing_id, "name": "Sol Ring", "oracleRef": "scryfall:oracle-sol-ring", "externalPrintingRef": "scryfall:sol-ring-1" }],
             "nextCursor": null
         }
     });
@@ -924,6 +924,11 @@ async fn catalogue_search_and_printings_cache_across_callers_and_reject_unauth()
 
     let backend = Mock::new(vec![
         // 1. Caller A misses search_cards_rich -> populates shared cache
+        caller_step(
+            "/rest/v1/rpc/read_current_session",
+            &token_a,
+            session_a.clone(),
+        ),
         caller_step("/rest/v1/rpc/search_cards_rich", &token_a, rich_page),
         // 2. Caller B hits search_cards_rich -> verifies session once, 0 search RPCs
         caller_step(
@@ -939,6 +944,11 @@ async fn catalogue_search_and_printings_cache_across_callers_and_reject_unauth()
         ),
         // 4. Caller A misses /v1/cards/:id/printings -> populates shared cache
         caller_step(
+            "/rest/v1/rpc/read_current_session",
+            &token_a,
+            session_a.clone(),
+        ),
+        caller_step(
             "/rest/v1/rpc/read_my_printings",
             &token_a,
             standard_printings,
@@ -950,9 +960,19 @@ async fn catalogue_search_and_printings_cache_across_callers_and_reject_unauth()
         ),
         // 5 & 6. Custom printing is never cached globally (hits backend twice)
         caller_step(
+            "/rest/v1/rpc/read_current_session",
+            &token_a,
+            session_a.clone(),
+        ),
+        caller_step(
             "/rest/v1/rpc/read_my_printings",
             &token_a,
             custom_printings.clone(),
+        ),
+        caller_step(
+            "/rest/v1/rpc/read_current_session",
+            &token_a,
+            session_a.clone(),
         ),
         caller_step("/rest/v1/rpc/read_my_printings", &token_a, custom_printings),
         // 7. Caller A session check when Caller A hits cached /v1/cards/:id/printings
@@ -962,11 +982,21 @@ async fn catalogue_search_and_printings_cache_across_callers_and_reject_unauth()
             session_a.clone(),
         ),
         // Validate the bearer on each hit, even after a prior active session.
+        caller_step(
+            "/rest/v1/rpc/read_current_session",
+            &token_a,
+            session_a.clone(),
+        ),
         caller_step("/rest/v1/rpc/read_my_sets", &token_a, sets_page),
         caller_step(
             "/rest/v1/rpc/read_current_session",
             &token_b,
             session_b.clone(),
+        ),
+        caller_step(
+            "/rest/v1/rpc/read_current_session",
+            &token_a,
+            session_a.clone(),
         ),
         caller_step("/rest/v1/rpc/read_my_cards", &token_a, cards_page),
         caller_step("/rest/v1/rpc/read_current_session", &token_b, session_b),
@@ -1116,7 +1146,7 @@ async fn catalogue_search_and_printings_cache_across_callers_and_reject_unauth()
         assert_eq!(body(c).await["data"]["items"][0]["name"], json!("Sol Ring"));
     }
 
-    assert_eq!(backend.finish().len(), 12);
+    assert_eq!(backend.finish().len(), 18);
 }
 
 #[tokio::test]
@@ -1375,22 +1405,177 @@ async fn pending_deletion_bypasses_even_a_warm_owner_page() {
 }
 
 #[tokio::test]
+async fn catalogue_hit_after_remote_revocation_cannot_join_a_dispatched_check() {
+    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+    let (token, session) = active_identity();
+    let checks = Arc::new(AtomicUsize::new(0));
+    let snapshot = Arc::new(tokio::sync::Notify::new());
+    let release = Arc::new(tokio::sync::Notify::new());
+    let handler = {
+        let checks = checks.clone();
+        let snapshot = snapshot.clone();
+        let release = release.clone();
+        move |Path(rpc): Path<String>| {
+            let checks = checks.clone();
+            let snapshot = snapshot.clone();
+            let release = release.clone();
+            let session = session.clone();
+            async move {
+                if rpc == "read_my_cards" {
+                    return Json(json!({"status":"success","data":{"items":[],"nextCursor":null}}));
+                }
+                assert_eq!(rpc, "read_current_session");
+                match checks.fetch_add(1, SeqCst) {
+                    0 => Json(session),
+                    1 => {
+                        // Freeze a successful snapshot while a different VM revokes it.
+                        snapshot.notify_one();
+                        release.notified().await;
+                        Json(session)
+                    }
+                    _ => Json(json!({"status":"fail","data":{"session":"unauthorized"}})),
+                }
+            }
+        }
+    };
+    let backend = Router::new().route("/rest/v1/rpc/{rpc}", post(handler));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move { axum::serve(listener, backend).await.unwrap() });
+    let app = router(config(&format!("http://{addr}")).with_read_cache(true));
+    let uri = "/v1/cards";
+    assert_eq!(poll(&app, &token, uri).await.status(), StatusCode::OK);
+    let mut earlier = Box::pin(poll(&app, &token, uri));
+    tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::select! {
+            _ = snapshot.notified() => {}
+            _ = &mut earlier => panic!("expected a delayed authority check"),
+        }
+        assert_eq!(
+            poll(&app, &token, uri).await.status(),
+            StatusCode::UNAUTHORIZED
+        );
+    })
+    .await
+    .unwrap();
+    release.notify_one();
+    assert_eq!(earlier.await.status(), StatusCode::OK);
+    assert_eq!(checks.load(SeqCst), 3);
+    server.abort();
+}
+
+#[tokio::test]
+async fn warm_catalogue_distinct_bearers_respect_remaining_lobby_budget() {
+    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+    let callers: Vec<_> = (0..32).map(|_| active_identity()).collect();
+    let in_flight = Arc::new(AtomicUsize::new(0));
+    let peak = Arc::new(AtomicUsize::new(0));
+    let reads = Arc::new(AtomicUsize::new(0));
+    let handler = {
+        let sessions = Arc::new(callers.iter().cloned().collect::<HashMap<_, _>>());
+        let peak = peak.clone();
+        let reads = reads.clone();
+        move |Path(rpc): Path<String>, headers: HeaderMap| {
+            let session = sessions[&bearer(&headers).unwrap()].clone();
+            let peak = peak.clone();
+            let in_flight = in_flight.clone();
+            let reads = reads.clone();
+            async move {
+                if rpc == "read_my_cards" {
+                    reads.fetch_add(1, SeqCst);
+                    return Json(json!({"status":"success","data":{"items":[],"nextCursor":null}}));
+                }
+                assert_eq!(rpc, "read_current_session");
+                peak.fetch_max(in_flight.fetch_add(1, SeqCst) + 1, SeqCst);
+                tokio::time::sleep(Duration::from_millis(10)).await;
+                in_flight.fetch_sub(1, SeqCst);
+                Json(session)
+            }
+        }
+    };
+    let backend = Router::new().route("/rest/v1/rpc/{rpc}", post(handler));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move { axum::serve(listener, backend).await.unwrap() });
+    let state = ApiState::new(config(&format!("http://{addr}")).with_read_cache(true));
+    let app = router_with_state(state.clone());
+    let uri = "/v1/cards";
+    assert_eq!(
+        poll(&app, &callers[0].0, uri).await.status(),
+        StatusCode::OK
+    );
+    let mut busy = Vec::new();
+    for _ in 0..22 {
+        busy.push(
+            state
+                .read_cache
+                .acquire_lobby_read_permit()
+                .await
+                .unwrap()
+                .unwrap(),
+        );
+    }
+    let requests = callers.iter().map(|(token, _)| poll(&app, token, uri));
+    for response in futures::future::join_all(requests).await {
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+    assert!(peak.load(SeqCst) <= 2);
+    assert_eq!(reads.load(SeqCst), 1);
+    server.abort();
+}
+
+#[tokio::test]
+async fn pending_deletion_neither_populates_nor_consumes_catalogue_pages() {
+    let (token, active) = active_identity();
+    let mut pending = active.clone();
+    pending["data"]["state"] = json!("deletion_pending");
+    let page = json!({"status":"success","data":{"items":[],"nextCursor":null}});
+    let check = "/rest/v1/rpc/read_current_session";
+    let read = "/rest/v1/rpc/read_my_cards";
+    let backend = Mock::new(vec![
+        caller_step(check, &token, pending.clone()),
+        caller_step(read, &token, page.clone()),
+        caller_step(check, &token, active.clone()),
+        caller_step(read, &token, page.clone()),
+        caller_step(check, &token, pending),
+        caller_step(read, &token, page),
+        caller_step(check, &token, active),
+    ]);
+    let app = router(config(&backend.base).with_read_cache(true));
+    for _ in 0..4 {
+        assert_eq!(
+            poll(&app, &token, "/v1/cards").await.status(),
+            StatusCode::OK
+        );
+    }
+    assert_eq!(backend.finish().len(), 7);
+}
+
+#[tokio::test]
 async fn rich_catalogue_never_shares_custom_or_unreviewed_fields() {
-    let (a, _) = active_identity();
-    let (b, _) = active_identity();
+    let (a, session_a) = active_identity();
+    let (b, session_b) = active_identity();
     for private in [
-        json!({"oracleRef":"custom:one"}),
-        json!({"externalPrintingRef":"custom:two"}),
-        json!({"accountId":Uuid::new_v4()}),
-        json!({"faces":[{"owner":Uuid::new_v4()}]}),
+        json!({"name":"Missing both"}),
+        json!({"oracleRef":"official"}),
+        json!({"externalPrintingRef":"official"}),
+        json!({"externalPrintingRef":"official","oracleRef":null}),
+        json!({"externalPrintingRef":"","oracleRef":"official"}),
+        json!({"externalPrintingRef":"official","oracleRef":" custom:one"}),
+        json!({"externalPrintingRef":"official","oracleRef":"custom:one"}),
+        json!({"externalPrintingRef":"custom:two","oracleRef":"official"}),
+        json!({"externalPrintingRef":"official","oracleRef":"official","accountId":Uuid::new_v4()}),
+        json!({"externalPrintingRef":"official","oracleRef":"official","faces":[{"owner":Uuid::new_v4()}]}),
     ] {
         let rpc = "/rest/v1/rpc/search_cards_rich";
         let backend = Mock::new(vec![
+            caller_step("/rest/v1/rpc/read_current_session", &a, session_a.clone()),
             caller_step(
                 rpc,
                 &a,
                 json!({"status":"success","data":{"items":[private],"nextCursor":null}}),
             ),
+            caller_step("/rest/v1/rpc/read_current_session", &b, session_b.clone()),
             caller_step(
                 rpc,
                 &b,
@@ -1407,7 +1592,7 @@ async fn rich_catalogue_never_shares_custom_or_unreviewed_fields() {
             body(poll(&app, &b, uri).await).await["data"]["items"],
             json!([])
         );
-        assert_eq!(backend.finish().len(), 2);
+        assert_eq!(backend.finish().len(), 4);
     }
 }
 
