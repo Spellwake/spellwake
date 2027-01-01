@@ -3753,7 +3753,8 @@ await withPlayE2eRuntime(
                     return diag?.scene?.actorsByKey[handle]?.raised === true;
                   },
                   BF_HOVER_HANDLE,
-                  { timeout: 3_000 },
+                  // Allow several software frames for pointer input and the raised pose.
+                  { timeout: softwareRenderer ? 12_000 : 3_000 },
                 )
                 .then(() => {
                   inputResponsiveWhileHeld = true;
