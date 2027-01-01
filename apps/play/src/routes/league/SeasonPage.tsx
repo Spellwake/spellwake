@@ -165,8 +165,9 @@ function computeRemaining(targetMs: number): {
   hours: number;
   minutes: number;
   seconds: number;
-} {
-  const diff = Math.max(0, Math.floor((targetMs - Date.now()) / 1000));
+} | null {
+  const diff = Math.floor((targetMs - Date.now()) / 1000);
+  if (diff <= 0) return null;
   const days = Math.floor(diff / 86_400);
   const hours = Math.floor((diff % 86_400) / 3_600);
   const minutes = Math.floor((diff % 3_600) / 60);

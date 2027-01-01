@@ -1,8 +1,7 @@
 import { useRef, useState, type ReactElement } from "react";
 import { RankedSearch, type QueuePlayer } from "./RankedSearch";
-import { DeckBoxStill } from "@spellwake/deck-box";
+import { PlayDeckBox } from "./PlayDeckBox";
 import type { PlayProps } from "./DeckShelfPage";
-import { DECK_BOX_MODEL_URL } from "../../lib/deck-box-model";
 import {
   DEFAULT_UNBADGED_SEAL_ID,
   portraitSealLabel,
@@ -89,18 +88,22 @@ export function PlayDialog({
   const seal = player?.formatRankSealId ?? DEFAULT_UNBADGED_SEAL_ID;
   const rank =
     seal === DEFAULT_UNBADGED_SEAL_ID ? "No rank yet" : portraitSealLabel(seal);
+  const seats =
+    activeSeatCount === 4 && deck.format.trim().toLowerCase() === "commander"
+      ? "4-player cEDH"
+      : activeSeatCount && activeSeatCount > 2
+        ? `${activeSeatCount}-player`
+        : null;
   const detail =
     find.unavailableReason ??
     (lengths === null
       ? "Checking availability…"
       : !canQueue
         ? `Unavailable for ${deck.format}`
-        : activeSeatCount === 4 &&
-            deck.format.trim().toLowerCase() === "commander"
-          ? "4-player cEDH"
-          : activeSeatCount && activeSeatCount > 2
-            ? `${activeSeatCount}-player`
-            : null);
+        : // With only one length on offer there is no control to name it.
+          [seats, hasBothLengths ? null : LENGTH_LABEL[length]]
+            .filter(Boolean)
+            .join(" · "));
 
   return (
     <Dialog
@@ -115,51 +118,46 @@ export function PlayDialog({
         <div className={s.showcase}>
           <SplitStageBackdrop artUrl={deck.appearance.faceArt} />
           <span className={s.showcaseGlow} aria-hidden="true" />
-          <DeckBoxStill
-            className={s.box}
-            appearance={deck.appearance}
-            modelUrl={DECK_BOX_MODEL_URL}
-            artworkUrl={import.meta.env.BASE_URL}
-          />
-        </div>
-        <div className={s.controls}>
-          <div className={s.heading}>
-            <div className={s.formatEyebrow}>{deck.format}</div>
+          <PlayDeckBox appearance={deck.appearance} resting={isStarting} />
+          <div className={s.identity}>
             <div className={s.title} title={deck.name}>
               {deck.name}
             </div>
+            <div className={s.format}>{deck.format}</div>
           </div>
-          <div className={s.rankCard}>
-            <Portrait
-              portrait={player?.portrait ?? null}
-              sealId={seal}
-              diameter={54}
-            />
+        </div>
+        <div className={s.controls}>
+          <div className={s.rank}>
+            <div className={s.seal}>
+              <Portrait
+                portrait={player?.portrait ?? null}
+                sealId={seal}
+                diameter={184}
+              />
+            </div>
             <div className={s.rankMeta}>
               <div className={s.rankName}>{rank}</div>
               {detail && <div className={s.rankDetail}>{detail}</div>}
             </div>
           </div>
           {hasBothLengths && (
-            <div className={s.lengthSection}>
-              <RadioGroup
-                treatment="segmented"
-                label="Match length"
-                disabled={isStarting}
-                value={length}
-                onValueChange={setChosenLength}
-                options={[
-                  { value: "single", label: LENGTH_LABEL.single },
-                  { value: "three", label: LENGTH_LABEL.three },
-                ]}
-              />
-            </div>
+            <RadioGroup
+              treatment="segmented"
+              label="Match length"
+              disabled={isStarting}
+              value={length}
+              onValueChange={setChosenLength}
+              options={[
+                { value: "single", label: LENGTH_LABEL.single },
+                { value: "three", label: LENGTH_LABEL.three },
+              ]}
+            />
           )}
           <div className={s.actions}>
             <ActionButton
               emphasis="primary"
               treatment="form"
-              className={s.primary}
+              className={s.action}
               pending={isStarting}
               disabled={!canQueue}
               onClick={() => {
@@ -174,14 +172,14 @@ export function PlayDialog({
               Play ranked
             </ActionButton>
             <ActionButton
-              treatment="compact-form"
-              className={s.secondary}
+              treatment="form"
+              icon={<Plus />}
+              className={s.action}
               disabled={isStarting}
               data-ui-sound="menu"
               onClick={onCreateTable}
             >
-              <Plus className={s.plus} aria-hidden="true" />
-              <span>Create table</span>
+              Create table
             </ActionButton>
           </div>
         </div>
