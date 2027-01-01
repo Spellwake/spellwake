@@ -962,6 +962,16 @@
     }
   },
   {
+    "relation": "catalogue_projection_generation",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [],
+      "service_role": [],
+      "supabase_auth_admin": []
+    }
+  },
+  {
     "relation": "coin_balance",
     "kind": "view",
     "reads": {

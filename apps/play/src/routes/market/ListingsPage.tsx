@@ -18,7 +18,7 @@ import {
   useQueryStates,
 } from "nuqs";
 import { AnimatePresence } from "motion/react";
-import { LoaderCircle, Plus, SlidersHorizontal } from "@spellwake/ui/icons";
+import { LoaderCircle, Plus } from "@spellwake/ui/icons";
 import { EmblemLoader } from "../../components/shell/EmblemLoader";
 import {
   ActionButton,
@@ -26,6 +26,7 @@ import {
   Dialog,
   EmptyState,
   FilterChip,
+  FiltersButton,
   QuantityStepper,
   TextField,
 } from "@spellwake/ui";
@@ -62,6 +63,7 @@ import {
   type ListingsSource,
 } from "../../market/listing-sources";
 import { SetBadge } from "../../components/SetBadge";
+import { manaSymbolUrl } from "../../data/builder-catalogue";
 import { SortSelector } from "../../components/SortSelector";
 import { StageEmpty } from "../../components/StageEmpty";
 import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
@@ -996,23 +998,17 @@ export function ListingsPage({
             value={query.search}
             onValueChange={(value) => update({ search: value })}
             hideLabel
-            treatment="compact-form"
+            treatment="toolbar"
           />
         </div>
 
-        <button
+        <FiltersButton
           ref={filtersButton}
-          type="button"
-          className={s.capsule}
-          aria-expanded={isFilterOpen}
-          aria-haspopup="dialog"
+          open={isFilterOpen}
+          count={count}
           disabled={!ready}
           onClick={() => setIsFilterOpen((open) => !open)}
-        >
-          <SlidersHorizontal className={s.chevronIcon} aria-hidden="true" />
-          Filters
-          {count > 0 && <span className={s.capsuleCount}>{count}</span>}
-        </button>
+        />
 
         <div className={s.toolbarSpacer} aria-hidden="true" />
 
@@ -1054,6 +1050,11 @@ export function ListingsPage({
               <FilterChip
                 key={chip.key}
                 label={chip.label}
+                visual={
+                  "manaSymbol" in chip && typeof chip.manaSymbol === "string" ? (
+                    <img src={manaSymbolUrl(chip.manaSymbol)} alt="" />
+                  ) : undefined
+                }
                 onRemove={chip.remove}
               />
             ))}

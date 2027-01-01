@@ -25,7 +25,6 @@ import {
   MoreVertical,
   Play,
   Plus,
-  SlidersHorizontal,
   Trash2,
   Upload,
 } from "@spellwake/ui/icons";
@@ -35,6 +34,7 @@ import {
   Dialog,
   EmptyState,
   FilterChip,
+  FiltersButton,
   SelectMenu,
   SplitStageBackdrop,
   TextField,
@@ -53,6 +53,7 @@ import {
 } from "../../components/stage";
 import { EmblemLoader } from "../../components/shell/EmblemLoader";
 import { SetBadge } from "../../components/SetBadge";
+import { manaSymbolUrl } from "../../data/builder-catalogue";
 import { SortSelector } from "../../components/SortSelector";
 import { StageEmpty } from "../../components/StageEmpty";
 import { TreatmentTagList } from "../../components/TreatmentTagList";
@@ -783,6 +784,7 @@ export function CustomCardsGalleryPage({
     ...query.colors.map((c) => ({
       key: `color-${c}`,
       label: COLOR_NAMES[c],
+      manaSymbol: c as (typeof CARD_COLORS)[number] | "C",
       remove: () =>
         update({ colors: query.colors.filter((item) => item !== c) }),
     })),
@@ -791,6 +793,7 @@ export function CustomCardsGalleryPage({
           {
             key: "colorless",
             label: "Colorless",
+            manaSymbol: "C" as const,
             remove: () => update({ colorless: false }),
           },
         ]
@@ -1315,23 +1318,15 @@ export function CustomCardsGalleryPage({
             value={query.search}
             onValueChange={(search) => update({ search })}
             hideLabel
-            treatment="compact-form"
+            treatment="toolbar"
           />
         </div>
-        <button
+        <FiltersButton
           ref={filtersButton}
-          type="button"
-          className={cardsCss.filtersButton}
-          aria-expanded={isFilterOpen}
-          aria-haspopup="dialog"
+          open={isFilterOpen}
+          count={filterCount}
           onClick={() => setIsFilterOpen((open) => !open)}
-        >
-          <SlidersHorizontal className={cardsCss.chevron} aria-hidden="true" />
-          <span>Filters</span>
-          {filterCount > 0 && (
-            <span className={cardsCss.filtersCount}>{filterCount}</span>
-          )}
-        </button>
+        />
         <div className={cardsCss.toolbarSpacer} />
         <div className={cardsCss.sortWrap}>
           <SortSelector
@@ -1363,6 +1358,11 @@ export function CustomCardsGalleryPage({
             <FilterChip
               key={chip.key}
               label={chip.label}
+              visual={
+                "manaSymbol" in chip && typeof chip.manaSymbol === "string" ? (
+                  <img src={manaSymbolUrl(chip.manaSymbol)} alt="" />
+                ) : undefined
+              }
               onRemove={chip.remove}
             />
           ))}

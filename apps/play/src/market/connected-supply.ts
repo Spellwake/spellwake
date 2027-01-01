@@ -497,6 +497,7 @@ export function useConnectedSupply(): SupplySource {
         targetTile.quote?.policyId,
     ),
     staleTime: 15_000,
+    placeholderData: keepPreviousData,
     retry: READ_ATTEMPTS - 1,
     queryFn: async ({ signal }) => {
       if (!session || !services || !target || !targetTile?.quote?.policyId) {
@@ -956,6 +957,11 @@ export function useConnectedSupply(): SupplySource {
   const dialogTerms = activeQuoteQuery.data
     ? termsOf(activeQuoteQuery.data.quote)
     : null;
+  const quoteMatchesTarget =
+    dialogTerms !== null &&
+    target !== null &&
+    dialogTerms.quantity === target.quantity &&
+    !activeQuoteQuery.isPlaceholderData;
   return {
     status: "ready",
     tiles,
@@ -975,7 +981,7 @@ export function useConnectedSupply(): SupplySource {
           ...target,
           state: activeQuoteQuery.isError
             ? "failed"
-            : dialogTerms
+            : quoteMatchesTarget
               ? "ready"
               : "loading",
           terms: dialogTerms,

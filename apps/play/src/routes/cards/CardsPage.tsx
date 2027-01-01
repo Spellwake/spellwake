@@ -18,7 +18,6 @@ import {
   useQueryStates,
 } from "nuqs";
 import { AnimatePresence, motion } from "motion/react";
-import { SlidersHorizontal } from "@spellwake/ui/icons";
 import { EmblemLoader } from "../../components/shell/EmblemLoader";
 import { SortSelector } from "../../components/SortSelector";
 import { StageEmpty } from "../../components/StageEmpty";
@@ -27,6 +26,7 @@ import {
   Dialog,
   EmptyState,
   FilterChip,
+  FiltersButton,
   NotificationDot,
   TextField,
 } from "@spellwake/ui";
@@ -55,6 +55,7 @@ import {
   type SortKey,
 } from "../../collection/card-sources";
 import { isFoilFinish } from "../../cosmetics/card-foils";
+import { manaSymbolUrl } from "../../data/builder-catalogue";
 import { useNewCollectionItems } from "../../collection/use-new-collection-items";
 import { useArrival } from "../../lib/arrival";
 import { useShellLayout } from "../../lib/display-scale";
@@ -240,7 +241,13 @@ const CollectionCardTile = memo(function CollectionCardTile({
             loading={index < 12 ? "eager" : "lazy"}
           />
           <span className={s.count} aria-hidden="true">
-            {card.isUnlimitedBasic ? "×∞" : `×${card.copies}`}
+            {card.isUnlimitedBasic ? (
+              <>
+                ×<span className={s.infinity}>∞</span>
+              </>
+            ) : (
+              `×${card.copies}`
+            )}
           </span>
         </span>
         <span className={s.caption} aria-hidden="true">
@@ -553,22 +560,16 @@ export function CardsPage({ source }: { source: CardsSource }): ReactElement {
             value={query.search}
             onValueChange={(value) => update({ search: value })}
             hideLabel
-            treatment="compact-form"
+            treatment="toolbar"
           />
         </div>
-        <button
+        <FiltersButton
           ref={filtersButton}
-          type="button"
-          className={s.filtersButton}
-          aria-expanded={isFilterOpen}
-          aria-haspopup="dialog"
+          open={isFilterOpen}
+          count={count}
           disabled={!ready}
           onClick={() => setIsFilterOpen((open) => !open)}
-        >
-          <SlidersHorizontal className={s.chevron} aria-hidden="true" />
-          <span>Filters</span>
-          {count > 0 && <span className={s.filtersCount}>{count}</span>}
-        </button>
+        />
         <div className={s.toolbarSpacer} />
         <div className={s.sortWrap}>
           <SortSelector
@@ -586,6 +587,11 @@ export function CardsPage({ source }: { source: CardsSource }): ReactElement {
               <FilterChip
                 key={chip.key}
                 label={chip.label}
+                visual={
+                  chip.manaSymbol ? (
+                    <img src={manaSymbolUrl(chip.manaSymbol)} alt="" />
+                  ) : undefined
+                }
                 onRemove={chip.remove}
               />
             ))}

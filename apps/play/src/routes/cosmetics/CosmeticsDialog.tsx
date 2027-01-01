@@ -684,13 +684,13 @@ export function CosmeticsDialog({
           </div>
 
           <div
-            ref={galleryRef}
             id={panelId}
             role="tabpanel"
             aria-label={KIND_NOUN[kind]}
             className={s.splitGallery}
           >
             <TileGrid
+              scrollRef={galleryRef}
               kind={kind}
               tiles={tiles}
               selectedId={selectedTileId}

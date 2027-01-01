@@ -2,7 +2,10 @@
 //! Every cache hit still enforces a recently verified active caller session;
 //! invalid, expired, or unregistered tokens are never served cached payloads.
 use super::*;
+use crate::actor::OwnerRead;
 use crate::catalogue::{CardSummary, PrintingSummary};
+use axum::body::Bytes;
+use sha2::{Digest, Sha256};
 use std::num::NonZeroUsize;
 
 const SUPPLY_SHOP_FRESH_TTL: Duration = Duration::from_secs(60);
@@ -27,11 +30,57 @@ const PRESENTATION_CACHE_TTL: Duration = Duration::from_secs(120);
 type JsonItemCache = Arc<Mutex<lru::LruCache<Uuid, (Instant, Value)>>>;
 type SharedJsonCache = Arc<Mutex<lru::LruCache<String, (Instant, Value)>>>;
 type AccountJsonCache = Arc<Mutex<lru::LruCache<(Uuid, String), AccountEntry>>>;
-type EventFillLocks = lru::LruCache<(Uuid, String), Arc<tokio::sync::Mutex<()>>>;
+type FillLocks = HashMap<(Uuid, String), std::sync::Weak<tokio::sync::Mutex<()>>>;
+type PendingChecks<K, V> =
+    Arc<Mutex<HashMap<K, std::sync::Weak<tokio::sync::OnceCell<Result<V, ActorError>>>>>>;
+type OwnerChecks = PendingChecks<([u8; 32], bool), Option<(RequestActor, String)>>;
 type EventChanges = tokio::sync::broadcast::Receiver<EventChange>;
 
 const PLAYER_SUMMARY_TTL: Duration = Duration::from_secs(20);
+const OWNER_TTL: Duration = Duration::from_secs(15);
+const CATALOGUE_TTL: Duration = Duration::from_secs(120);
 const DIRECTORY_TTL: Duration = Duration::from_secs(3);
+
+// Rich pages can be hundreds of KiB. Store the wire bytes once, so hits
+// neither clone an entire JSON tree under a mutex nor re-encode on Tokio.
+struct CataloguePages {
+    entries: lru::LruCache<String, (Instant, Bytes)>,
+    bytes: usize,
+}
+
+impl CataloguePages {
+    const MAX_BYTES: usize = 128 * 1024 * 1024;
+
+    fn insert(&mut self, key: String, page: Bytes) {
+        self.bytes += page.len();
+        if let Some((_, (_, old))) = self
+            .entries
+            .push(key, (Instant::now() + CATALOGUE_TTL, page))
+        {
+            self.bytes -= old.len();
+        }
+        while self.bytes > Self::MAX_BYTES {
+            let Some((_, (_, old))) = self.entries.pop_lru() else {
+                break;
+            };
+            self.bytes -= old.len();
+        }
+    }
+
+    fn get(&mut self, key: &str) -> Option<Bytes> {
+        let (expires, data) = self.entries.get(key)?;
+        if *expires > Instant::now() {
+            return Some(data.clone());
+        }
+        self.bytes -= data.len();
+        self.entries.pop(key);
+        None
+    }
+}
+
+fn catalogue_response(data: Bytes) -> Response {
+    ([(header::CONTENT_TYPE, "application/json")], data).into_response()
+}
 
 pub(super) enum LobbyRead {
     PlayerSummary(Uuid),
@@ -205,6 +254,222 @@ impl ApiState {
         } else {
             None
         })
+    }
+
+    /// Validate each caller before looking up or populating a public page.
+    /// Release the auth slot before waiting on the fill or acquiring a read slot.
+    pub(super) async fn catalogue_read<T, F>(
+        &self,
+        token: String,
+        key: String,
+        fetch: F,
+        public: fn(&T) -> bool,
+        render: fn(Result<ApiResponse<T>, ActorError>) -> Response,
+    ) -> Response
+    where
+        T: Serialize + 'static,
+        F: FnOnce(ActorClient, &str) -> Result<ApiResponse<T>, ActorError> + Send + 'static,
+    {
+        let cache = self.read_cache.clone();
+        let mut guard = None;
+        if cache.is_enabled() {
+            let actor = match self
+                .batched_check(
+                    cache.catalogue_checks.clone(),
+                    Sha256::digest(token.as_bytes()).into(),
+                    &token,
+                    |config, bearer| {
+                        config
+                            .actor_with_timeout(INTERACTIVE_TIMEOUT)?
+                            .resolve(bearer)
+                    },
+                )
+                .await
+            {
+                Ok(actor) => actor,
+                Err(e) => return actor_error(e),
+            };
+            match actor.state() {
+                ActorState::Active if actor.account().is_some() => {
+                    let lookup = || cache.catalogue_pages.lock().ok()?.get(&key);
+                    let mut hit = lookup();
+                    if hit.is_none() {
+                        let Ok(fill) = cache.acquire_fill(Uuid::nil(), &key).await else {
+                            return unavailable();
+                        };
+                        guard = Some(fill);
+                        hit = lookup();
+                    }
+                    if let Err(e) = actor.ensure_unexpired() {
+                        return actor_error(e);
+                    }
+                    if let Some(data) = hit {
+                        return catalogue_response(data);
+                    }
+                }
+                // Preserve caller RLS for pending deletion without consuming
+                // a shared entry or obtaining a fill guard to publish one.
+                ActorState::DeletionPending => {}
+                _ => return fail(StatusCode::CONFLICT, "account", "unavailable"),
+            }
+        }
+        let Ok(permit) = cache.acquire_lobby_read_permit().await else {
+            return unavailable();
+        };
+        self.blocking_lobby(permit, move |config| {
+            let result = config.actor().and_then(|client| fetch(client, &token));
+            if guard.is_some()
+                && let Ok(ApiResponse::Success { data }) = &result
+                && public(data)
+                && let Ok(encoded) = serde_json::to_vec(&ApiResponse::Success { data })
+            {
+                let page = Bytes::from(encoded);
+                if let Ok(mut pages) = cache.catalogue_pages.lock() {
+                    pages.insert(key, page.clone());
+                }
+                return catalogue_response(page);
+            }
+            render(result)
+        })
+        .await
+    }
+
+    // Batch only requests already waiting when the check starts. Joining a
+    // database snapshot in progress could hide a write or revocation that
+    // committed before the later request arrived.
+    async fn batched_check<K, V, F>(
+        &self,
+        pending: PendingChecks<K, V>,
+        key: K,
+        token: &str,
+        check_caller: F,
+    ) -> Result<V, ActorError>
+    where
+        K: Copy + Eq + std::hash::Hash + Send + 'static,
+        V: Clone + Send + Sync + 'static,
+        F: FnOnce(&ApiConfig, &str) -> Result<V, ActorError> + Send + 'static,
+    {
+        let check = {
+            let mut checks = pending.lock().map_err(|_| ActorError::Unavailable)?;
+            if let Some(check) = checks.get(&key).and_then(std::sync::Weak::upgrade) {
+                check
+            } else {
+                if checks.len() >= MAX_CONCURRENT_REQUESTS {
+                    checks.retain(|_, check| check.strong_count() != 0);
+                    if checks.len() >= MAX_CONCURRENT_REQUESTS {
+                        return Err(ActorError::Unavailable);
+                    }
+                }
+                let check = Arc::new(tokio::sync::OnceCell::new());
+                checks.insert(key, Arc::downgrade(&check));
+                check
+            }
+        };
+        check
+            .get_or_init(|| async {
+                tokio::task::yield_now().await;
+                let permit = self
+                    .read_cache
+                    .acquire_lobby_read_permit()
+                    .await
+                    .map_err(|()| ActorError::Unavailable)?;
+                let token = token.to_owned();
+                let current = Arc::downgrade(&check);
+                self.blocking_lobby_value(permit, move |config| {
+                    {
+                        let mut checks = pending.lock().map_err(|_| ActorError::Unavailable)?;
+                        if checks.get(&key).is_some_and(|entry| entry.ptr_eq(&current)) {
+                            checks.remove(&key);
+                        }
+                    }
+                    check_caller(config, &token)
+                })
+                .await
+                .map_err(|()| ActorError::Unavailable)?
+            })
+            .await
+            .clone()
+    }
+
+    async fn uncached_owner_read(&self, token: String, read: OwnerRead) -> Response {
+        self.blocking(move |config| match read {
+            OwnerRead::Account => projection(config.actor().and_then(|c| c.account(&token))),
+            OwnerRead::Decks { after, limit } => projection(
+                config
+                    .actor()
+                    .and_then(|c| c.deck_library(&token, after, limit)),
+            ),
+        })
+        .await
+    }
+
+    pub(super) async fn owner_read(&self, token: String, read: OwnerRead) -> Response {
+        let cache = self.read_cache.clone();
+        if !cache.is_enabled() {
+            return self.uncached_owner_read(token, read).await;
+        }
+        // Release the validation slot before waiting for another fill.
+        let (actor, version) = match self
+            .batched_check(
+                cache.pending_proofs.clone(),
+                (
+                    Sha256::digest(token.as_bytes()).into(),
+                    matches!(read, OwnerRead::Decks { .. }),
+                ),
+                &token,
+                move |config, bearer| config.actor()?.projection_version(bearer, read),
+            )
+            .await
+        {
+            Ok(Some(context)) => context,
+            Ok(None) => {
+                cache.invalidate_token(&token);
+                return fail(StatusCode::CONFLICT, "account", "unavailable");
+            }
+            Err(e) => return actor_error(e),
+        };
+        if actor.state() != ActorState::Active {
+            cache.invalidate_token(&token);
+            return self.uncached_owner_read(token, read).await;
+        }
+        let Some(account) = actor.account() else {
+            return unavailable();
+        };
+        let key = read.key(&version);
+        if let Some(value) = cache.get_account_json(account, &key) {
+            return match actor.ensure_unexpired() {
+                Ok(()) => success(value),
+                Err(e) => actor_error(e),
+            };
+        }
+        let Ok(guard) = cache.acquire_fill(account, &key).await else {
+            return unavailable();
+        };
+        if let Err(e) = actor.ensure_unexpired() {
+            return actor_error(e);
+        }
+        if let Some(value) = cache.get_account_json(account, &key) {
+            return success(value);
+        }
+        let Ok(permit) = cache.acquire_lobby_read_permit().await else {
+            return unavailable();
+        };
+        self.blocking_lobby(permit, move |config| {
+            let _guard = guard;
+            match config
+                .actor()
+                .and_then(|c| c.versioned_projection(&token, read, &actor))
+            {
+                Ok((observed, value)) => {
+                    if observed == version {
+                        cache.put_account_json(account, key, value.clone(), OWNER_TTL);
+                    }
+                    success(value)
+                }
+                Err(e) => actor_error(e),
+            }
+        })
+        .await
     }
 
     pub(super) async fn lobby_rpc(
@@ -389,9 +654,12 @@ pub(super) struct SharedReadCache {
     catalogue_cards: CardSummaryCache,
     catalogue_printings: PrintingSummaryCache,
     shared_json: SharedJsonCache,
+    catalogue_pages: Arc<Mutex<CataloguePages>>,
     account_json: AccountJsonCache,
     player_summaries: AccountJsonCache,
-    event_fills: Arc<Mutex<EventFillLocks>>,
+    fills: Arc<Mutex<FillLocks>>,
+    pending_proofs: OwnerChecks,
+    catalogue_checks: PendingChecks<[u8; 32], RequestActor>,
     event_changes: tokio::sync::broadcast::Sender<EventChange>,
     lobby_read_permits: Arc<tokio::sync::Semaphore>,
     presence_writes: PresenceDedupCache,
@@ -428,12 +696,18 @@ impl SharedReadCache {
             catalogue_cards: Arc::new(Mutex::new(lru::LruCache::new(item_cap))),
             catalogue_printings: Arc::new(Mutex::new(lru::LruCache::new(item_cap))),
             shared_json: Arc::new(Mutex::new(lru::LruCache::new(json_cap))),
+            catalogue_pages: Arc::new(Mutex::new(CataloguePages {
+                entries: lru::LruCache::new(json_cap),
+                bytes: 0,
+            })),
             account_json: Arc::new(Mutex::new(lru::LruCache::new(account_json_cap))),
             player_summaries: Arc::new(Mutex::new(lru::LruCache::new(
                 NonZeroUsize::new(PLAYER_SUMMARY_CAPACITY).unwrap_or(NonZeroUsize::MIN),
             ))),
             event_changes: EVENT_CHANGES.clone(),
-            event_fills: Arc::new(Mutex::new(lru::LruCache::new(account_json_cap))),
+            fills: Default::default(),
+            pending_proofs: Default::default(),
+            catalogue_checks: Default::default(),
             lobby_read_permits: Arc::new(tokio::sync::Semaphore::new(LOBBY_READ_MAX_CONCURRENT)),
             presence_writes: Arc::new(Mutex::new(lru::LruCache::new(presence_cap))),
             presence_write_permits: Arc::new(tokio::sync::Semaphore::new(
@@ -834,9 +1108,12 @@ impl SharedReadCache {
             return;
         }
         let fresh_until = Instant::now() + ttl;
-        // Never extend a viewer's directory access or public profile visibility
-        // through the overload fallback used by less sensitive account reads.
-        let stale_until = if key.1.starts_with("events:") || key.1.starts_with("summary:") {
+        // Owner projections and visibility-sensitive reads must never use
+        // the overload fallback, even when every lobby slot is occupied.
+        let stale_until = if ["events:", "summary:", "account:", "decks:"]
+            .iter()
+            .any(|prefix| key.1.starts_with(prefix))
+        {
             fresh_until
         } else {
             fresh_until + ACCOUNT_JSON_STALE_GRACE
@@ -873,21 +1150,41 @@ impl SharedReadCache {
 
     /// Only the leader reserves database slots. Dropping a failed or canceled
     /// leader releases its waiter, including when blocking work outlives HTTP.
+    async fn acquire_fill(
+        &self,
+        account: Uuid,
+        key: &str,
+    ) -> Result<tokio::sync::OwnedMutexGuard<()>, ()> {
+        let key = (account, key.to_owned());
+        let lock = {
+            let mut fills = self.fills.lock().map_err(|_| ())?;
+            if let Some(lock) = fills.get(&key).and_then(std::sync::Weak::upgrade) {
+                lock
+            } else {
+                // Never evict a live leader under key churn or memory relief.
+                if fills.len() >= ACCOUNT_JSON_CAPACITY {
+                    fills.retain(|_, lock| lock.strong_count() != 0);
+                    if fills.len() >= ACCOUNT_JSON_CAPACITY {
+                        return Err(());
+                    }
+                }
+                let lock = Arc::new(tokio::sync::Mutex::new(()));
+                fills.insert(key, Arc::downgrade(&lock));
+                lock
+            }
+        };
+        tokio::time::timeout(LOBBY_READ_ACQUIRE_TIMEOUT, lock.lock_owned())
+            .await
+            .map_err(|_| ())
+    }
+
     pub(super) async fn acquire_event_fill(
         &self,
         account: Uuid,
         key: &str,
     ) -> Result<EventFill, ()> {
+        let guard = self.acquire_fill(account, key).await?;
         let key = (account, key.to_owned());
-        let lock = {
-            let mut fills = self.event_fills.lock().map_err(|_| ())?;
-            fills
-                .get_or_insert(key.clone(), || Arc::new(tokio::sync::Mutex::new(())))
-                .clone()
-        };
-        let guard = tokio::time::timeout(LOBBY_READ_ACQUIRE_TIMEOUT, lock.lock_owned())
-            .await
-            .map_err(|_| ())?;
         // Subscribe before the first database read. A write racing this fill
         // invalidates even a snapshot that has not been published yet.
         Ok(EventFill {
@@ -1038,6 +1335,19 @@ impl SharedReadCache {
         purge_expired_map(&self.metadata_definitions, now, |(exp, _)| *exp <= now);
         purge_expired_map(&self.catalogue_cards, now, |(exp, _)| *exp <= now);
         purge_expired_map(&self.catalogue_printings, now, |(exp, _)| *exp <= now);
+        if let Ok(mut pages) = self.catalogue_pages.lock() {
+            let expired: Vec<_> = pages
+                .entries
+                .iter()
+                .filter(|(_, (expires, _))| *expires <= now)
+                .map(|(key, _)| key.clone())
+                .collect();
+            for key in expired {
+                if let Some((_, data)) = pages.entries.pop(&key) {
+                    pages.bytes -= data.len();
+                }
+            }
+        }
         purge_expired_map(&self.shared_json, now, |(exp, _)| *exp <= now);
         purge_expired_map(&self.player_summaries, now, |entry| {
             entry.fresh_until <= now
@@ -1063,8 +1373,14 @@ impl SharedReadCache {
         clear_map(&self.metadata_definitions);
         clear_map(&self.catalogue_cards);
         clear_map(&self.catalogue_printings);
+        if let Ok(mut pages) = self.catalogue_pages.lock() {
+            pages.entries.clear();
+            pages.bytes = 0;
+        }
         clear_map(&self.shared_json);
-        clear_map(&self.event_fills);
+        if let Ok(mut fills) = self.fills.lock() {
+            fills.retain(|_, lock| lock.strong_count() != 0);
+        }
         clear_map(&self.account_json);
         clear_map(&self.player_summaries);
         clear_map(&self.presence_writes);
@@ -1153,6 +1469,36 @@ mod tests {
     use chrono::Utc;
 
     #[test]
+    fn catalogue_pages_bound_storage_and_clear_with_the_router() {
+        let cache = SharedReadCache::new(true, None);
+        {
+            let mut pages = cache.catalogue_pages.lock().unwrap();
+            let page = Bytes::from(vec![0; 1024 * 1024]);
+            for i in 0..129 {
+                pages.insert(i.to_string(), page.clone());
+            }
+            assert!(pages.get("0").is_none());
+            assert_eq!(pages.bytes, CataloguePages::MAX_BYTES);
+            pages.insert("1".into(), Bytes::from_static(b"short"));
+            assert_eq!(pages.bytes, 127 * 1024 * 1024 + 5);
+            pages.entries.get_mut("1").unwrap().0 = Instant::now();
+            assert!(pages.get("1").is_none());
+        }
+        assert!(
+            SharedReadCache::new(true, None)
+                .catalogue_pages
+                .lock()
+                .unwrap()
+                .get("128")
+                .is_none()
+        );
+        cache.shed_under_pressure();
+        let pages = cache.catalogue_pages.lock().unwrap();
+        assert!(pages.entries.is_empty());
+        assert_eq!(pages.bytes, 0);
+    }
+
+    #[test]
     fn event_change_overflow_forces_refresh_even_for_stale_fallback() {
         let cache = SharedReadCache::new(true, None);
         let account = Uuid::new_v4();
@@ -1211,17 +1557,23 @@ mod tests {
             .acquire_lobby_read_slots(LOBBY_READ_MAX_CONCURRENT as u32)
             .await
             .unwrap();
-        for key in ["events:open:lobby:50", "summary:public"] {
+        let keys = [
+            "events:open:lobby:50",
+            "summary:public",
+            "account:v1",
+            "decks:None:50:v1",
+        ];
+        for key in keys {
             cache.put_account_json(viewer, key.to_owned(), json!({}), Duration::from_millis(1));
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
-        for key in ["events:open:lobby:50", "summary:public"] {
+        for key in keys {
             assert!(cache.get_account_json_any(viewer, key).is_none());
         }
     }
 
     #[tokio::test]
-    async fn event_fills_serialize_only_the_same_view_and_release_on_cancel() {
+    async fn fills_serialize_only_the_same_view_and_release_on_cancel() {
         let cache = SharedReadCache::new(true, None);
         let (a, b) = (Uuid::new_v4(), Uuid::new_v4());
         let key = "event:one";

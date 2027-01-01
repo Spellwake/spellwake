@@ -43,15 +43,12 @@ globalStyle("html:root", {
     [t.glass.recessed]: through("#08090d", 42),
     [t.glass.blurPanel]: "blur(20px)",
     [t.glass.blurControl]: frost,
-    // Library control surfaces become smoked obsidian glass through the same switch.
-    [t.color.surface]:
-      `linear-gradient(180deg, ${through("#14151c", 56)} 0%, ${through("#0c0d12", 48)} 100%)`,
-    [t.color.field]: through("#0c0d12", 72),
-    [t.color.emphasis]: through("#3c301c", 54),
-    [t.color.hover]:
-      `linear-gradient(180deg, ${through("#22232c", 72)} 0%, ${through("#14151c", 64)} 100%)`,
-    [t.color.headerFill]:
-      `linear-gradient(180deg, ${through("#16171f", 72)} 0%, ${through("#0e0f14", 66)} 100%)`,
+    // Library control surfaces share the same smoked-obsidian tokens through `solid`.
+    [t.color.surface]: through("#0e0f14", 74),
+    [t.color.field]: through("#0e0f14", 74),
+    [t.color.emphasis]: through("#efe9d8", 14),
+    [t.color.hover]: through("#101117", 92),
+    [t.color.headerFill]: through("#0e0f14", 74),
     [t.color.headerField]: through("#0e0f14", 74),
     [t.effect.backdrop]: frost,
   },
