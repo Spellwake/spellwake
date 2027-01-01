@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import * as THREE from "three";
+import { strikeVoices } from "../combat-motion";
 import { MovementLifecycleBus } from "../physical-zone-travel";
 import { SceneVfxManager, type ImpactSeam, type SceneEffectEvent } from "../vfx";
 import {
@@ -62,6 +63,42 @@ function createRecordingSink(): {
 }
 
 describe("MovementLifecycleFxCoordinator", () => {
+  test("eight attackers keep all impacts but play three swish/hit pairs and one return", () => {
+    const bus = new MovementLifecycleBus();
+    const rec = createRecordingSink();
+    let clock = 0;
+    const fx = new MovementLifecycleFxCoordinator({
+      vfx: rec.sink,
+      onAudioCue: cue => rec.audioCues.push(cue),
+      nowMs: () => clock,
+    });
+    fx.attach(bus);
+    const powers = [1, 5, 2, 3, 1, 1, 1, 1];
+    const voices = strikeVoices(powers, false);
+    for (const phase of ["leave", "impact", "settle"] as const) {
+      powers.forEach((power, i) => {
+        clock += 60;
+        bus.emitQuick({
+          phase, reason: "combat-strike", visualId: "vc." + i, actorInstanceId: i + 1,
+          fromSpace: "world", toSpace: "world", category: "combat",
+          progress: phase === "leave" ? 0 : 1,
+          meta: {
+            batchIndex: i, batchSize: powers.length, power, accentDelaySec: 0.12,
+            strikeVoice: phase === "settle" ? (i === 7 ? 0 : null) : voices[i],
+            worldPos: { x: i, z: 2 },
+          },
+        });
+      });
+    }
+    expect(rec.vfxEvents.filter(event => event.kind === "combat-strike")).toHaveLength(8);
+    expect(rec.audioCues.map(cue => cue.kind)).toEqual([
+      "combat-swish", "combat-swish", "combat-swish",
+      "combat-strike", "combat-strike", "combat-strike", "combat-return",
+    ]);
+    expect(rec.audioCues.filter(cue => cue.kind === "combat-strike").map(cue => cue.power))
+      .toEqual([5, 3, 1]);
+  });
+
   test("maps all 9 movement lifecycle event categories to restrained VFX and realistic physical audio", () => {
     let clockMs = 1000;
     const bus = new MovementLifecycleBus();
@@ -264,8 +301,19 @@ describe("MovementLifecycleFxCoordinator", () => {
 
     // 6. Combat: declare attacker, declare blocker, lunge swish + exact contact seam impact + return.
     clockMs += 300;
+    const beforeSelection = rec.audioCues.length;
+    for (const reason of ["declare-attacker", "declare-blocker"]) {
+      for (let i = 0; i < 3; i++) {
+        clockMs += 250;
+        bus.emitQuick({
+          phase: "pickup", visualId: "rotated-" + i, actorInstanceId: 6, reason,
+          fromSpace: "world", toSpace: "world", progress: 0, category: "combat",
+        });
+      }
+    }
+    expect(rec.audioCues).toHaveLength(beforeSelection);
     bus.emitQuick({
-      phase: "pickup",
+      phase: "leave",
       visualId: "vc.6",
       actorInstanceId: 6,
       reason: "declare-attacker",
@@ -275,7 +323,7 @@ describe("MovementLifecycleFxCoordinator", () => {
       category: "combat",
     });
     bus.emitQuick({
-      phase: "pickup",
+      phase: "leave",
       visualId: "vc.7",
       actorInstanceId: 7,
       reason: "declare-blocker",

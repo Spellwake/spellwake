@@ -449,6 +449,8 @@ export function matchCueVoices(cue: MatchSoundCue, rand: () => number = Math.ran
           return [voice("untap", 0.62, 0.92)];
         case "reorder":
           return [voice("slide", 0.42, 1.07)];
+        case "discard":
+          return [voice("tuck", 0.6, 0.94)];
         case "withdraw":
           return [voice("slide", 0.52, 0.95)];
         case "copy-ceased":

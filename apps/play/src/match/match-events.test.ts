@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { PlayerObject, PlayerSnapshot } from "@spellwake/application-contracts";
-import { diffMatchFeedback, objectColorHex, permanentImpactTier, type MatchEventCursor } from "./match-events";
+import { diffMatchFeedback, liveResultArrived, objectColorHex, permanentImpactTier, type MatchEventCursor } from "./match-events";
 
 type SnapshotOverrides = {
   seq?: number;
@@ -573,4 +573,15 @@ describe("diffMatchFeedback (non-movement state cues only)", () => {
       ]);
     }
   });
+});
+
+test("a separate live result survives the terminal board reset exactly once", () => {
+  const live = diffMatchFeedback(null, makeSnapshot({ seq: 5 })).cursor;
+  const final = makeSnapshot({ seq: 6, continuityMode: "snapshot-reset" });
+  const end = diffMatchFeedback(live, final, { outcome: "victory" }).cursor;
+  expect(liveResultArrived(live, end, final)).toBe(true);
+  expect(liveResultArrived(end, end, final)).toBe(false);
+  expect(liveResultArrived(null, end, final)).toBe(false);
+  expect(liveResultArrived(live, end, makeSnapshot({ seq: 6, continuityMode: "replay-seek" }))).toBe(false);
+  expect(liveResultArrived(live, { ...end, sessionKey: "different" }, final)).toBe(false);
 });

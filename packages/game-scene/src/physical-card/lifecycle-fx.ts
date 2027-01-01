@@ -13,7 +13,7 @@ export type LifecycleAudioCue =
   | {
       readonly kind: "card-motion";
       readonly action: "flip" | "attach" | "detach" | "control-change" | "merge" | "separate"
-        | "reorder" | "withdraw" | "copy-ceased" | "reanimate" | "target";
+        | "reorder" | "discard" | "withdraw" | "copy-ceased" | "reanimate" | "target";
     }
   | { readonly kind: "dice-roll" | "coin-flip"; readonly settle: number }
   | {
@@ -744,24 +744,25 @@ export class MovementLifecycleFxCoordinator {
 
     // 8. Combat (`declare-attacker`, `declare-blocker`, `combat-strike`, `combat-damage`, `remove-from-combat`, `combat-return`)
     if (reason === "declare-attacker") {
-      if (phase === "pickup" && this.allowCooldown("attack-declare", 160, now)) {
+      if (phase === "leave" && this.allowCooldown("attack-declare", 160, now)) {
         this.emitAudio({ kind: "attack-declare" });
       }
       return;
     }
 
     if (reason === "declare-blocker") {
-      if (phase === "pickup" && this.allowCooldown("block-declare", 160, now)) {
+      if (phase === "leave" && this.allowCooldown("block-declare", 160, now)) {
         this.emitAudio({ kind: "block-declare" });
       }
       return;
     }
 
-    if (reason === "combat-strike") {
+    if (reason === "combat-strike" && phase !== "settle") {
       const power = Math.max(1, meta?.power ?? 2);
-      const index = Math.max(0, meta?.batchIndex ?? 0);
+      const index = Math.max(0, meta?.strikeVoice ?? meta?.batchIndex ?? 0);
+      const voiced = meta?.strikeVoice !== null && index < MAX_STRIKE_POLYPHONY;
       if (phase === "leave") {
-        if (index < MAX_STRIKE_POLYPHONY && meta?.accentDelaySec !== undefined) {
+        if (voiced && meta?.accentDelaySec !== undefined) {
           this.emitAudio({
             kind: "combat-swish",
             power,
@@ -780,7 +781,7 @@ export class MovementLifecycleFxCoordinator {
             amount: power,
           });
         }
-        if (index < MAX_STRIKE_POLYPHONY) {
+        if (voiced) {
           this.emitAudio({
             kind: "combat-strike",
             power,
@@ -793,8 +794,8 @@ export class MovementLifecycleFxCoordinator {
       return;
     }
 
-    if (reason === "combat-return" || reason === "remove-from-combat") {
-      if (phase === "settle" && this.allowCooldown("combat-return", 180, now)) {
+    if (reason === "combat-strike" || reason === "combat-return" || reason === "remove-from-combat") {
+      if (phase === "settle" && meta?.strikeVoice !== null && this.allowCooldown("combat-return", 180, now)) {
         this.emitAudio({ kind: "combat-return" });
       }
       return;
@@ -868,26 +869,10 @@ export class MovementLifecycleFxCoordinator {
       return;
     }
 
-    // Discard & Mill: quiet physical card glide without heavy destruction audio.
+    // A cleanup discard can coincide with the next player's draw. Use a
+    // single downward tuck for this movement instead of replaying the draw.
     if (reason === "discard" || reason === "mill") {
-      if (phase === "leave") {
-        const batchKey = batchId ? `disc:${batchId}` : "";
-        const slot = batchKey
-          ? (() => {
-              const t = this.getOrCreateBatch(batchKey, now);
-              if (t.audioVoices >= MAX_DRAW_POLYPHONY) return -1;
-              return t.audioVoices++;
-            })()
-          : this.claimBurstSlot(reason, 200, MAX_DRAW_POLYPHONY, now);
-        if (slot < 0) return;
-        this.emitAudio({
-          kind: "draw",
-          isViewer: false,
-          batchIndex: slot,
-          batchSize: Math.max(meta?.batchSize ?? 1, slot + 1),
-          delaySec: 0,
-        });
-      }
+      if (phase === "leave") this.cardMotion("discard", now);
       return;
     }
 

@@ -310,7 +310,7 @@ describe("movement to audible match cues", () => {
   const expected = {
     draw: ["draw"], "cast-announce": [], "cast-commit": ["spell-cast"],
     "resolve-permanent": ["stack-resolve", "play"], "resolve-spell": ["stack-resolve"],
-    counter: ["counterspell"], discard: ["draw"], mill: ["draw"],
+    counter: ["counterspell"], discard: ["discard"], mill: ["discard"],
     destroy: ["departure"], sacrifice: ["departure"], exile: ["departure"],
     "return-to-hand": ["departure"], reanimate: ["reanimate", "play"], search: ["withdraw"],
     "put-top": ["departure"], "put-bottom": ["departure"], tap: ["tap"], untap: ["untap"],
@@ -344,7 +344,7 @@ describe("movement to audible match cues", () => {
     fx.playCardInteraction("target");
     fx.playCardInteraction("target");
     expect(sounds).toEqual([
-      "play", "combat-swish", "combat-strike", "inspect-enter", "flip", "inspect-return",
+      "play", "combat-swish", "combat-strike", "combat-return", "inspect-enter", "flip", "inspect-return",
       "pile-expand", "pile-collapse", "target",
     ]);
   });

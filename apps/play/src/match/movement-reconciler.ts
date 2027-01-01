@@ -68,6 +68,23 @@ export type ReconciledMovementFrame = {
   readonly stackVisualIds: ReadonlyMap<string, VisualCardId>;
 };
 
+// React can batch a command response and its stream echo into one render.
+// Retain the original frame by reference so the scene processes it exactly
+// once, whether the first delivery rendered separately or not.
+export function movementFrameForDisplay(
+  previous: ReconciledMovementFrame | null,
+  next: ReconciledMovementFrame,
+): ReconciledMovementFrame {
+  if (!previous?.events.length || !next.deduplicated ||
+      next.toEventSequence !== previous.toEventSequence ||
+      next.continuityMode !== "forward" || previous.continuityMode !== "forward" ||
+      (next.delivery !== "command" && next.delivery !== "stream")) return next;
+  const unchanged = (a: ReadonlyMap<string, VisualCardId>, b: ReadonlyMap<string, VisualCardId>) =>
+    a.size === b.size && Array.from(a).every(([key, id]) => b.get(key) === id);
+  return unchanged(previous.objectVisualIds, next.objectVisualIds) &&
+    unchanged(previous.stackVisualIds, next.stackVisualIds) ? previous : next;
+}
+
 export type ReconcileOptions = {
   readonly delivery?: MovementDeliveryKind;
   /** Optional replay disclosure discriminator (e.g. `everyHand: true|false`) so toggling disclosure resets cleanly. */

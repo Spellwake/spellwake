@@ -330,6 +330,8 @@ export interface MovementLifecycleMetadata {
   readonly impactTier?: "subtle" | "standard" | "heavy" | "epic" | undefined;
   /** Combat power or damage magnitude when applicable. */
   readonly power?: number | undefined;
+  /** Shared swish/contact voice slot. Null keeps this strike visual only. */
+  readonly strikeVoice?: number | null | undefined;
   /** True when a combat strike targets a player seat directly. */
   readonly targetIsSeat?: boolean | undefined;
   /** Exact collision seam for physical combat strike contact VFX. */

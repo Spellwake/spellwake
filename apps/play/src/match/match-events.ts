@@ -180,6 +180,21 @@ function buildCursor(
   };
 }
 
+// The match record is delivered separately from movement history. An opponent
+// conceding can end a live game with a final snapshot reset and no forward events.
+export function liveResultArrived(
+  previous: MatchEventCursor | null,
+  current: MatchEventCursor,
+  snapshot: PlayerSnapshot,
+  frame?: ReconciledMovementFrame,
+): boolean {
+  return !!previous && previous.sessionKey === current.sessionKey &&
+    !previous.hasResult && current.hasResult && current.sequence >= previous.sequence &&
+    snapshot.movements?.continuityMode !== "replay-seek" &&
+    frame?.continuityMode !== "replay-seek" &&
+    frame?.delivery !== "replay" && frame?.delivery !== "reconnect";
+}
+
 /**
  * Derive deterministic non-movement game-state cues (turn-start, combat-damage
  * strike trigger, life gain, non-combat damage, Planechase planar roll, game-end)

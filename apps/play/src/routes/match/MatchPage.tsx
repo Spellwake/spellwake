@@ -1038,7 +1038,9 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
     objectsIn(zoneByType.viewerHand).length > 0;
   const hasOpeningHand = Boolean(openingHand || previewHand);
   const presentingHand = hasOpeningHand && tableView.kind === "seat" && tableView.seatId === snapshot.viewerSeatId;
-  const audible = source.connectionState === "live" && !watching &&
+  // Elimination can precede the result by a frame. Keep the result audible
+  // even though an eliminated player normally watches the table silently.
+  const audible = source.connectionState === "live" && (!watching || !!result) &&
     (tableReady || (dealing && !!deal && presentingHand));
   const shownOutcome = series?.next.kind === "over" ? series.next.outcome : result?.outcome;
   const feedbackOutcome = shownOutcome === "won" ? "victory" :

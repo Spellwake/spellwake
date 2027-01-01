@@ -11,6 +11,7 @@ import {
   strikeContactSeconds,
   strikePose,
   strikeSchedule,
+  strikeVoices,
   strikeTotalSeconds,
   thumpOffset,
   type StrikeProfile,
@@ -1142,6 +1143,7 @@ type CardActor = {
   decisionOriginKey?: string | null | undefined;
   /** Live combat strike. Times in ms on the frame clock; lengths in world units. */
   strike?: {
+    playReturn?: boolean;
     start: number;
     /** Frame-clock ms of the hit-stop contact. */
     contactAt?: number | undefined;
@@ -1599,9 +1601,6 @@ export function mountLiveMatchScene(
     decisionZonePanels.clear();
   }
 
-  let prevDeclaredAttackers = new Set<string>();
-  let prevDeclaredBlockers = new Map<string, string>();
-
   const roomContainer = new THREE.Group();
   roomContainer.name = "spellwake-room-container";
   roomContainer.scale.setScalar(ROOM_SCALE);
@@ -1846,6 +1845,7 @@ export function mountLiveMatchScene(
   const pendingImpacts: {
     at: number;
     strikeRef?: NonNullable<CardActor["strike"]> | undefined;
+    strikeVoice?: number | null | undefined;
     seam: ImpactSeam;
     thump: number;
     visualId?: string | undefined;
@@ -6653,6 +6653,7 @@ export function mountLiveMatchScene(
     const faceDownPileQuaternion = (zone: string): THREE.Quaternion =>
       cardTargetQuaternion("pile", true, zone === "graveyard" ? 90 : 0);
 
+    const resolvingCombatDamage = planned.journeys.some(journey => journey.reason === "combat-damage");
     for (const journey of planned.journeys) {
       const { kind, source, destination, reason, batchId, batchIndex, batchSize, category, delaySec } = journey;
 
@@ -6692,7 +6693,8 @@ export function mountLiveMatchScene(
         const phase: MovementLifecyclePhase =
           reason === "combat-damage"
             ? "impact"
-            : reason === "remove-from-combat"
+            // The strike itself owns the return when damage removes a creature.
+            : reason === "remove-from-combat" && !resolvingCombatDamage
               ? "settle"
               : "leave";
         lifecycleBus.emitQuick({
@@ -9115,7 +9117,11 @@ export function mountLiveMatchScene(
     if (!forceImmediateReconcile) {
       const actorsByVisual = new Map<string, string>();
       for (const [oldKey, actor] of actors) {
-        if (actor.visualId) actorsByVisual.set(actor.visualId, oldKey);
+        // The opponent can still see an exiled card under its new handle.
+        // Reserve its old mesh for the departure instead of rebinding it.
+        if (actor.visualId && !plannedBattlefieldDepartures.has(oldKey)) {
+          actorsByVisual.set(actor.visualId, oldKey);
+        }
       }
       const stagedVisualRebinds: Array<{ oldKey: string; newKey: string; actor: CardActor }> = [];
       const reboundOldKeys = new Set<string>();
@@ -9429,16 +9435,15 @@ export function mountLiveMatchScene(
       }
     }
 
-    // Emit unified combat posture lifecycle events on attacker/blocker selection changes.
-    const nextDeclaredAttackers = new Set<string>();
-    const nextDeclaredBlockers = new Map<string, string>();
+    // Selection previews only control posture. The authoritative combat journeys
+    // above own declaration sounds, including when a seat's card handles rotate.
     const combatBlockerTargetsByKey = new Map<string, string[]>();
     const combatAttackerTargetByKey = new Map<string, { seat?: string; card?: string }>();
     const combatAttackerSet = new Set<string>();
+    const declaringAttack = state.movementFrame?.events.some(event => event.reason === "declare-attacker");
     if (state.combat) {
       for (const entry of state.combat.attackers) {
         combatAttackerSet.add(entry.attacker);
-        nextDeclaredAttackers.add(entry.attacker);
         if (entry.targetObjectHandle || entry.targetSeatId) {
           combatAttackerTargetByKey.set(entry.attacker, {
             ...(entry.targetSeatId ? { seat: entry.targetSeatId } : {}),
@@ -9450,66 +9455,8 @@ export function mountLiveMatchScene(
         const list = combatBlockerTargetsByKey.get(entry.blocker) ?? [];
         list.push(entry.attacker);
         combatBlockerTargetsByKey.set(entry.blocker, list);
-        nextDeclaredBlockers.set(entry.blocker, list.join(","));
       }
     }
-    const newlyDeclaredAttackerKeys = new Set<string>();
-    if (!forceImmediateReconcile) {
-      for (const attacker of nextDeclaredAttackers) {
-        if (!prevDeclaredAttackers.has(attacker)) {
-          newlyDeclaredAttackerKeys.add(attacker);
-          const a = actors.get(attacker);
-          if (a) {
-            lifecycleBus.emitQuick({
-              phase: "pickup",
-              visualId: a.visualId ?? attacker,
-              actorInstanceId: a.actorInstanceId,
-              reason: "declare-attacker",
-              fromSpace: "world",
-              toSpace: "world",
-              progress: 0,
-              category: "combat",
-            });
-          }
-        }
-      }
-      for (const prevAtt of prevDeclaredAttackers) {
-        if (!nextDeclaredAttackers.has(prevAtt)) {
-          const a = actors.get(prevAtt);
-          if (a) {
-            lifecycleBus.emitQuick({
-              phase: "settle",
-              visualId: a.visualId ?? prevAtt,
-              actorInstanceId: a.actorInstanceId,
-              reason: "combat-return",
-              fromSpace: "world",
-              toSpace: "world",
-              progress: 1,
-              category: "combat",
-            });
-          }
-        }
-      }
-      for (const [blocker, targetAtt] of nextDeclaredBlockers) {
-        if (prevDeclaredBlockers.get(blocker) !== targetAtt) {
-          const b = actors.get(blocker);
-          if (b) {
-            lifecycleBus.emitQuick({
-              phase: "pickup",
-              visualId: b.visualId ?? blocker,
-              actorInstanceId: b.actorInstanceId,
-              reason: "declare-blocker",
-              fromSpace: "world",
-              toSpace: "world",
-              progress: 0,
-              category: "combat",
-            });
-          }
-        }
-      }
-    }
-    prevDeclaredAttackers = nextDeclaredAttackers;
-    prevDeclaredBlockers = nextDeclaredBlockers;
     const cardsByKeyForCombat = new Map<string, LiveSceneCard>();
     for (const card of state.cards) cardsByKeyForCombat.set(card.key, card);
     const frameTapEvents: Array<{
@@ -9937,7 +9884,7 @@ export function mountLiveMatchScene(
           if (
             prevTapped !== nextTapped &&
             !forceImmediateReconcile &&
-            !newlyDeclaredAttackerKeys.has(card.key)
+            !(nextTapped && combatAttackerSet.has(card.key) && declaringAttack)
           ) {
             const tapReason: "tap" | "untap" = nextTapped ? "tap" : "untap";
             actor.tappingReason = tapReason;
@@ -10842,6 +10789,7 @@ export function mountLiveMatchScene(
         meta: {
           impactSeam: pending.seam,
           power: pending.power,
+          strikeVoice: pending.strikeVoice,
           batchIndex: pending.batchIndex,
           batchSize: pending.batchSize,
           targetIsSeat: pending.targetIsSeat,
@@ -11275,6 +11223,7 @@ export function mountLiveMatchScene(
           actor.strike = undefined;
           lifecycleBus.emitQuick({
             phase: "settle",
+            meta: { strikeVoice: strike.playReturn ? 0 : null },
             visualId: actor.visualId ?? actor.key,
             actorInstanceId: actor.actorInstanceId,
             reason: "combat-strike",
@@ -12524,6 +12473,8 @@ export function mountLiveMatchScene(
     }[],
   ): void {
     if (lifetime.disposed || !strikes.length) return;
+    const powers = strikes.map(({ power }) => power ?? 2);
+    const voices = strikeVoices(powers, fastMode);
     if (reducedMotion) {
       // Under reducedMotion, suppress 3D lunge, impact light, and camera thump
       // while still emitting lifecycle `impact` hooks so contact audio plays.
@@ -12541,6 +12492,7 @@ export function mountLiveMatchScene(
           meta: {
             key: attacker,
             power: Math.max(1, rawPower ?? 2),
+            strikeVoice: voices[i],
             batchIndex: i,
             batchSize: strikes.length,
             targetIsSeat: !("card" in target),
@@ -12551,7 +12503,7 @@ export function mountLiveMatchScene(
     }
     const now = performance.now();
     const speed = fastMode ? 0.55 : 1;
-    const schedule = strikeSchedule(strikes.map(({ power }) => power ?? 2), speed);
+    const schedule = strikeSchedule(powers, speed);
     const touchedCombatActors = new Set<CardActor>();
     const activeStrikeByActor = new Map<
       CardActor,
@@ -12630,6 +12582,7 @@ export function mountLiveMatchScene(
         meta: {
           key: attacker,
           power,
+          strikeVoice: voices[i],
           batchIndex: i,
           batchSize: strikes.length,
           targetIsSeat,
@@ -12657,6 +12610,7 @@ export function mountLiveMatchScene(
         visualId: actor.visualId ?? attacker,
         actorInstanceId: actor.actorInstanceId,
         power,
+        strikeVoice: voices[i],
         batchIndex: i,
         batchSize: strikes.length,
         targetIsSeat,
@@ -12680,6 +12634,15 @@ export function mountLiveMatchScene(
         touchedCombatActors.add(struck);
       }
     }
+    // One landing for the wave, on the last returning card. A destroyed
+    // attacker has its own departure sound instead.
+    let lastReturn: { strike: NonNullable<CardActor["strike"]>; returnSec: number } | undefined;
+    for (const [actor, entry] of activeStrikeByActor) {
+      if (!departing.has(actor) && (!lastReturn || entry.returnSec > lastReturn.returnSec)) {
+        lastReturn = entry;
+      }
+    }
+    if (lastReturn) lastReturn.strike.playReturn = true;
     if (touchedCombatActors.size > 0 && heldDepartures.length > 0) {
       for (const held of heldDepartures) {
         if (!touchedCombatActors.has(held.actor)) continue;
@@ -12798,6 +12761,7 @@ export function mountLiveMatchScene(
         actor.strike = undefined;
         lifecycleBus.emitQuick({
           phase: "settle",
+          meta: { strikeVoice: strike.playReturn ? 0 : null },
           visualId: actor.visualId ?? actor.key,
           actorInstanceId: actor.actorInstanceId,
           reason: "combat-strike",
