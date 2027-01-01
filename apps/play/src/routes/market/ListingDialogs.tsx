@@ -14,6 +14,7 @@ import {
   toast,
 } from "@spellwake/ui";
 import { LoaderCircle } from "@spellwake/ui/icons";
+import { formatCoinText } from "../../lib/coin-text";
 import { friendlyErrorMessage } from "../../lib/friendly-errors";
 import { SealedPreviewStage } from "../../components/stage";
 import {
@@ -335,7 +336,9 @@ export function SellToBuyOrderDialog({
         onClose();
       } else {
         toast.error(
-          friendlyErrorMessage(res.message, "Couldn’t complete sale."),
+          formatCoinText(
+            friendlyErrorMessage(res.message, "Couldn’t complete sale."),
+          ),
         );
       }
     } finally {

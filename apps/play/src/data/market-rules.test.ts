@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   listingFilterCount,
+  listingName,
   matchListings,
   NEUTRAL_LISTING_QUERY,
   nextSelection,
@@ -8,8 +9,10 @@ import {
   termsProblems,
   type Listing,
   type ListingCard,
+  type ListingItem,
   type ListingQuery,
 } from "../market/listing-sources";
+import { compareListingItems } from "../routes/market/order-draft";
 
 const card = (name: string, extra: Partial<ListingCard> = {}): ListingCard => ({
   kind: "card",
@@ -214,5 +217,35 @@ describe("listing terms", () => {
     expect(termsProblems("1.5", "", 4).quantity).toBe(
       "Enter a whole number above 0.",
     );
+  });
+});
+
+describe("market picker ordering", () => {
+  test("groups single cards before sealed products and sorts alphabetically within each group", () => {
+    const items: ListingItem[] = [
+      {
+        kind: "pack",
+        product: "Aetherdrift Play Booster",
+        setName: "Aetherdrift",
+        setCode: "DFT",
+      },
+      card("Zurgo Bellstriker"),
+      pack,
+      card("Ajani's Pridemate"),
+      card("Lightning Bolt", { finish: "Foil" }),
+      card("Lightning Bolt", { finish: "Nonfoil" }),
+    ];
+
+    const sorted = [...items].sort(compareListingItems);
+    expect(sorted.map((item) => `${item.kind}:${listingName(item)}`)).toEqual([
+      "card:Ajani's Pridemate",
+      "card:Lightning Bolt",
+      "card:Lightning Bolt",
+      "card:Zurgo Bellstriker",
+      "pack:Aetherdrift Play Booster",
+      "pack:Foundations Play Booster",
+    ]);
+    expect((sorted[1] as ListingCard).finish).toBe("Foil");
+    expect((sorted[2] as ListingCard).finish).toBe("Nonfoil");
   });
 });

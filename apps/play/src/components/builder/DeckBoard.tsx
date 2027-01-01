@@ -7,6 +7,7 @@ import {
 } from "react";
 import { DeckGroupIcon } from "./DeckGroupIcon";
 import { createPortal } from "react-dom";
+import { AnimatePresence, motion } from "motion/react";
 import {
   ActionButton,
   ActionMenu,
@@ -589,39 +590,54 @@ export function DeckBoard<T extends BuilderListItem>({
                       {group.count}
                     </span>
                   </button>
-                  {open &&
-                    (fullList ? (
-                      group.entries.map((entry) =>
-                        renderCard(entry, true, group.label),
-                      )
-                    ) : spread ? (
-                      <div className={b.columns}>
-                        {Array.from({ length: count }, (_, i) => (
-                          <div key={i} className={list ? b.rows : b.stack}>
-                            {group.entries
-                              .slice(i * chunkSize, (i + 1) * chunkSize)
-                              .map((entry) =>
-                                renderCard(entry, row, group.label),
-                              )}
-                          </div>
-                        ))}
-                      </div>
-                    ) : (
-                      <div
-                        className={row ? b.rows : grid ? b.grid : b.stack}
-                        style={
-                          grid && !row
-                            ? {
-                                gridTemplateColumns: `repeat(${count},minmax(0,1fr))`,
-                              }
-                            : undefined
-                        }
+                  <AnimatePresence initial={false}>
+                    {open && (
+                      <motion.div
+                        key="deck-group-body"
+                        initial={{ height: 0, opacity: 0, overflow: "hidden" }}
+                        animate={{
+                          height: "auto",
+                          opacity: 1,
+                          transitionEnd: { overflow: "visible" },
+                        }}
+                        exit={{ height: 0, opacity: 0, overflow: "hidden" }}
+                        transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
                       >
-                        {group.entries.map((entry) =>
-                          renderCard(entry, row, group.label),
+                        {fullList ? (
+                          group.entries.map((entry) =>
+                            renderCard(entry, true, group.label),
+                          )
+                        ) : spread ? (
+                          <div className={b.columns}>
+                            {Array.from({ length: count }, (_, i) => (
+                              <div key={i} className={list ? b.rows : b.stack}>
+                                {group.entries
+                                  .slice(i * chunkSize, (i + 1) * chunkSize)
+                                  .map((entry) =>
+                                    renderCard(entry, row, group.label),
+                                  )}
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <div
+                            className={row ? b.rows : grid ? b.grid : b.stack}
+                            style={
+                              grid && !row
+                                ? {
+                                    gridTemplateColumns: `repeat(${count},minmax(0,1fr))`,
+                                  }
+                                : undefined
+                            }
+                          >
+                            {group.entries.map((entry) =>
+                              renderCard(entry, row, group.label),
+                            )}
+                          </div>
                         )}
-                      </div>
-                    ))}
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
                 </div>
               );
             })}

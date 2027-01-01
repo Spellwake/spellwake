@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import { Dialog } from "@spellwake/ui";
 import { ChevronDown, CircleCheck } from "@spellwake/ui/icons";
 import { DEFAULT_UNBADGED_SEAL_ID } from "@spellwake/rank-emblem/spec";
@@ -178,13 +180,7 @@ export function MatchDetails({
                               </span>
                             </div>
                           )}
-                          <details className={h.commitment}>
-                            <summary>
-                              Commitment hash{" "}
-                              <ChevronDown size={13} aria-hidden />
-                            </summary>
-                            <code>{check.commitment}</code>
-                          </details>
+                          <CommitmentHash hash={check.commitment} />
                         </>
                       )}
                     </div>
@@ -193,6 +189,42 @@ export function MatchDetails({
         </section>
       </div>
     </Dialog>
+  );
+}
+
+function CommitmentHash({ hash }: { hash: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className={h.commitment}>
+      <button
+        type="button"
+        className={h.commitmentTrigger}
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <span>Commitment hash</span>
+        <ChevronDown
+          size={13}
+          aria-hidden="true"
+          className={h.commitmentChevron}
+          data-open={open ? "true" : undefined}
+        />
+      </button>
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.div
+            key="commitment-hash-body"
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+            className={h.commitmentBody}
+          >
+            <code>{hash}</code>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
   );
 }
 

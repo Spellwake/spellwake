@@ -948,6 +948,42 @@ export const modalPickerSearch = style({
   width: "100%",
 });
 
+export const pickerGroupLabel = style({
+  display: "flex",
+  alignItems: "flex-end",
+  boxSizing: "border-box",
+  padding: "0 10px 6px",
+  color: t.ink.muted,
+  font: `600 ${t.type.xs}/1.2 ${t.font.face}`,
+  letterSpacing: "0.06em",
+  textTransform: "uppercase",
+  flexShrink: 0,
+});
+
+export const virtualPickerCanvas = style({
+  position: "relative",
+  width: "100%",
+  flexShrink: 0,
+});
+
+export const virtualPickerWindow = style({
+  position: "absolute",
+  top: 0,
+  left: 0,
+  right: 0,
+  display: "flex",
+  flexDirection: "column",
+  gap: "2px",
+  willChange: "transform",
+});
+
+export const virtualPickerSlot = style({
+  width: "100%",
+  flexShrink: 0,
+  display: "flex",
+  alignItems: "stretch",
+});
+
 export const modalPickerRow = style({
   appearance: "none",
   display: "grid",
@@ -956,6 +992,8 @@ export const modalPickerRow = style({
   gap: "14px",
   flexShrink: 0,
   width: "100%",
+  height: "100%",
+  boxSizing: "border-box",
   padding: "8px 12px 8px 8px",
   borderRadius: t.radius.md,
   border: "1px solid transparent",
