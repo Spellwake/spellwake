@@ -57,20 +57,6 @@ globalStyle(`${shell} > footer`, {
   "@media": { [short]: { paddingBlock: "12px 14px" } },
 });
 
-const eyebrowType = {
-  color: t.ink.gold,
-  font: `600 ${t.type.xs}/1.2 ${t.font.face}`,
-  letterSpacing: "0.08em",
-  textTransform: "uppercase",
-} as const;
-export const eyebrow = style(eyebrowType);
-/** Passed as a title badge, which the wrapping title row lifts above the title. */
-export const titleEyebrow = style({
-  ...eyebrowType,
-  order: -1,
-  flex: "1 0 100%",
-});
-
 /** Footer actions. The primary takes the room its alternatives leave. */
 export const primaryAction = style({ flex: "1 1 auto" });
 export const secondaryAction = style({ flex: "0 1 auto" });

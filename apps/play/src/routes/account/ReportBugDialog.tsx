@@ -227,7 +227,7 @@ export function ReportBugDialog({
 
           <div className={s.images}>
             <div className={s.imagesHead}>
-              <span className={u.eyebrow}>Images</span>
+              <span className={u.label}>Images</span>
               <span className={s.count}>
                 {`${attachments.length}/${MAX_ATTACHMENTS}`}
               </span>

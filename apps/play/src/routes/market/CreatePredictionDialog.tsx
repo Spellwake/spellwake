@@ -494,7 +494,7 @@ export function CreatePredictionDialog({
           <ItemShowcase item={activePickShowcase} />
 
           <div className={m.splitControls}>
-            <StepHeader eyebrow="Prediction" title="Select card" />
+            <StepHeader title="Select card" />
 
             <div className={m.modalPickerSearch}>
               <TextField
@@ -624,7 +624,6 @@ export function CreatePredictionDialog({
 
           <div className={m.splitControls}>
             <StepHeader
-              eyebrow="Prediction"
               title={liveQuestion}
               titleClassName={s.createQuestionTitle}
               backLabel="Change card"

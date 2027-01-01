@@ -497,7 +497,6 @@ export function CreateListingDialog({
           <ItemShowcase item={activeItem} />
           <div className={s.splitControls}>
             <StepHeader
-              eyebrow={effectiveMode === "sell" ? "Sell" : "Buy"}
               title="Select item"
               onBack={canBuyOrder ? () => setStage("intent") : undefined}
             />
@@ -663,7 +662,6 @@ export function CreateListingDialog({
 
           <div className={s.splitControls}>
             <StepHeader
-              eyebrow={effectiveMode === "sell" ? "Sell" : "Buy"}
               title={effectiveMode === "sell" ? "Set price" : "Place bid"}
               backDisabled={isFrozen}
               onBack={

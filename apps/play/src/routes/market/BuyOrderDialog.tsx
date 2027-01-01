@@ -89,7 +89,6 @@ export function ItemShowcase({
 
 /** What this step of a Market dialog is, with the way back where there is one. */
 export function StepHeader({
-  eyebrow,
   title,
   titleClassName,
   children,
@@ -97,7 +96,6 @@ export function StepHeader({
   backDisabled = false,
   onBack,
 }: {
-  eyebrow: string;
   title: string;
   titleClassName?: string;
   children?: ReactNode;
@@ -120,7 +118,6 @@ export function StepHeader({
         </button>
       )}
       <div className={s.splitHeader}>
-        <span className={s.splitEyebrow}>{eyebrow}</span>
         <h3
           className={
             titleClassName ? `${s.splitTitle} ${titleClassName}` : s.splitTitle
@@ -266,7 +263,7 @@ function BidDraft({
         <div className={s.splitStageGrid}>
           <ItemShowcase item={chosen?.item ?? null} />
           <div className={s.splitControls}>
-            <StepHeader eyebrow="Buy" title="Select item" />
+            <StepHeader title="Select item" />
 
             <div className={s.modalPickerSearch}>
               <TextField
@@ -323,7 +320,6 @@ function BidDraft({
 
           <div className={s.splitControls}>
             <StepHeader
-              eyebrow="Buy"
               title="Place bid"
               backDisabled={pending}
               onBack={fromPicker ? () => setStage("pick") : undefined}

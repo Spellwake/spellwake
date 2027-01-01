@@ -40,7 +40,7 @@ import { EventMediaZoomOverlay, useOriginZoom } from "./EventMediaZoom";
 import { useAccount } from "../../auth/AccountProvider";
 import { useTableBackdropArt } from "./table-backdrop";
 import { TableShowcase, type ShowcaseSeat } from "./TableShowcase";
-import { cardSourceLabel, tableProfileLabel } from "./tables-types";
+import { tableProfileLabel } from "./tables-types";
 import * as d from "./event-dialog.css";
 import * as s from "./table-lobby.css";
 
@@ -1454,12 +1454,6 @@ export function HostTableDialog({
       : undefined;
   const cardSource: EventCardSource =
     topMode === "constructed" ? "constructed" : limitedType;
-  const formatLabel =
-    topMode === "constructed"
-      ? ((mode === "open" ? poolName : null) ??
-        selectedFormat?.name ??
-        "Constructed")
-      : cardSourceLabel(cardSource);
   const backdropArt = useTableBackdropArt(
     open
       ? {
@@ -1517,14 +1511,6 @@ export function HostTableDialog({
       <div className={d.split}>
         <TableShowcase
           artUrl={showcaseCube?.faceArtUrl ?? backdropArt}
-          eyebrow={
-            // A table named for its format need not say so twice.
-            formatLabel === showcaseTitle
-              ? mode === "open"
-                ? "Open Play"
-                : "Collection Play"
-              : formatLabel
-          }
           title={showcaseTitle}
           detail={showcaseDetail}
           seats={showcaseSeats}

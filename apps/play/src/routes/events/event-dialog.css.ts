@@ -13,13 +13,6 @@ const short = "(min-width: 641px) and (max-height: 470px)";
 const tint = (color: string, amount: number) =>
   `color-mix(in srgb, ${color} ${amount}%, transparent)`;
 
-const eyebrowText = {
-  color: t.ink.gold,
-  font: `600 ${t.type.xs}/1.2 ${t.font.face}`,
-  letterSpacing: "0.08em",
-  textTransform: "uppercase",
-} as const;
-
 export const shell = style({
   selectors: {
     "&&": {
@@ -35,16 +28,6 @@ export const shell = style({
       boxShadow: stage.shellShadow,
     },
   },
-});
-
-// A titled dialog's subtitle reads as the gold eyebrow above its title.
-globalStyle(
-  `${shell}[data-chrome="titled"] > header > div:first-child:has(> p)`,
-  { display: "flex", flexDirection: "column-reverse", gap: "7px" },
-);
-globalStyle(`${shell}[data-chrome="titled"] > header p`, {
-  ...eyebrowText,
-  margin: 0,
 });
 
 /* ── Split stage ── */
@@ -268,11 +251,6 @@ export const identity = style({
   maxWidth: "100%",
   textAlign: "center",
   "@media": { [short]: { gap: "4px" } },
-});
-export const eyebrow = style({
-  ...eyebrowText,
-  maxWidth: "100%",
-  overflowWrap: "anywhere",
 });
 export const title = style({
   color: t.ink.primary,

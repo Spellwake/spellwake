@@ -500,9 +500,12 @@ export function VoteDialog({
               <CheckToSlot />
             </span>
           )}
-          {seasonLabel && <span className={v.eyebrow}>{seasonLabel}</span>}
           <h3 className={v.title}>
-            {isResults ? "Supply Drop" : "Supply Drop Vote"}
+            {seasonLabel
+              ? `${seasonLabel} ${isResults ? "Supply Drop" : "Supply Drop Vote"}`
+              : isResults
+                ? "Supply Drop"
+                : "Supply Drop Vote"}
           </h3>
           {scheduleText && <span className={v.detail}>{scheduleText}</span>}
         </div>

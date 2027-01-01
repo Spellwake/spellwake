@@ -23,7 +23,6 @@ import { CoinPayoutRowsView } from "./PrizeBreakdown";
 import { useTableBackdropArt } from "./table-backdrop";
 import { TableShowcase } from "./TableShowcase";
 import {
-  cardSourceLabel,
   computeCoinPayoutRows,
   effectivePrizePoolSeats,
   limitedOwnershipLabel,
@@ -304,11 +303,6 @@ export function JoinTableDialog({
       ? limitedOwnershipLabel(table.limitedOwnership)
       : null;
 
-  const kindLabel = table
-    ? isConstructed
-      ? (displayFormat ?? "Constructed")
-      : cardSourceLabel(table.cardSource)
-    : null;
   const showcaseDetail = table
     ? [
         table.commanderBracket !== null
@@ -449,11 +443,6 @@ export function JoinTableDialog({
         <div className={d.split}>
           <TableShowcase
             artUrl={table.cubeFaceArtUrl ?? backdropArt}
-            eyebrow={
-              kindLabel?.toLowerCase() === table.title.toLowerCase()
-                ? null
-                : kindLabel
-            }
             title={table.title || "Join Table"}
             detail={showcaseDetail}
             seats={table.participantsPreview}

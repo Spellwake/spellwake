@@ -131,7 +131,6 @@ function Claim({ token }: { token: string }) {
       title="Claim cosmetics"
       size="compact"
       className={u.shell}
-      titleBadge={<span className={u.titleEyebrow}>Ko-fi order</span>}
       busy={pending}
       onClose={close}
       actions={

@@ -85,7 +85,6 @@ export function MatchDetails({
       onClose={onClose}
     >
       <div className={h.detailHero}>
-        <div className={h.detailEyebrow}>{formatLine}</div>
         <div className={h.detailResult} data-outcome={match.outcome}>
           <span>{OUTCOME_LABEL[match.outcome]}</span>
           {match.games && (
@@ -120,6 +119,10 @@ export function MatchDetails({
       </div>
       <div className={h.details}>
         <dl className={d.ledger}>
+          <div className={d.ledgerRow}>
+            <dt>Format</dt>
+            <dd>{formatLine}</dd>
+          </div>
           {match.deckName && (
             <div className={d.ledgerRow}>
               <dt>Deck</dt>

@@ -22,7 +22,6 @@ import { useFormatName } from "../pools/pool-data";
 import { useTableBackdropArt } from "./table-backdrop";
 import { TableShowcase } from "./TableShowcase";
 import {
-  cardSourceLabel,
   type TableSummary,
   type TableParticipantPreview,
 } from "./tables-types";
@@ -164,7 +163,6 @@ export function TableInviteDialog({
       <div className={d.split}>
         <TableShowcase
           artUrl={table.cubeFaceArtUrl ?? backdropArt}
-          eyebrow={formatName ?? cardSourceLabel(table.cardSource)}
           title={table.title}
           detail={full ? "Table full" : `${filledSeats}/${table.targetSeats} seats`}
           seats={participants}

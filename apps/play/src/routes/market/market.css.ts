@@ -1663,7 +1663,7 @@ export const splitControls = style({
 /** Back, then what this step is. The end is kept clear for the close button. */
 export const splitHeaderRow = style({
   display: "flex",
-  alignItems: "flex-start",
+  alignItems: "center",
   gap: "14px",
   minWidth: 0,
 });
@@ -1675,7 +1675,6 @@ export const splitBackBtn = style({
   flexShrink: 0,
   width: "38px",
   height: "38px",
-  marginTop: "4px",
   padding: 0,
   borderRadius: t.radius.md,
   border: `1px solid ${t.glass.border}`,
@@ -1706,13 +1705,6 @@ export const splitHeader = style({
   minWidth: 0,
   flex: "0 1 auto",
   paddingRight: "36px",
-});
-
-export const splitEyebrow = style({
-  color: t.ink.gold,
-  font: `600 ${t.type.xs}/1.2 ${t.font.face}`,
-  letterSpacing: "0.08em",
-  textTransform: "uppercase",
 });
 
 export const splitTitle = style({

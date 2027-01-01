@@ -162,7 +162,7 @@ export function ReportPlayerDialog({
         }
       >
         <div className={s.receipt}>
-          <span className={u.eyebrow}>Reference</span>
+          <span className={u.label}>Reference</span>
           <span className={s.receiptCode}>{receipt.referenceCode}</span>
           {receipt.deduplicated && (
             <p className={u.note}>
@@ -180,9 +180,7 @@ export function ReportPlayerDialog({
       size="standard"
       className={u.shell}
       title={`Report ${reportedUsername}`}
-      titleBadge={
-        <span className={u.titleEyebrow}>{SURFACE_LABELS[sourceSurface]}</span>
-      }
+      subtitle={SURFACE_LABELS[sourceSurface]}
       busy={submitting}
       onClose={handleClose}
       actions={

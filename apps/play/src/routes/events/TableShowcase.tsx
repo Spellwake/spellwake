@@ -18,7 +18,6 @@ export type ShowcaseSeat = Pick<
  */
 export function TableShowcase({
   artUrl,
-  eyebrow,
   title,
   detail,
   seats,
@@ -27,7 +26,6 @@ export function TableShowcase({
   subject,
 }: {
   artUrl: string | null;
-  eyebrow?: string | null;
   title: string;
   detail?: ReactNode;
   seats: readonly ShowcaseSeat[];
@@ -82,7 +80,6 @@ export function TableShowcase({
         </div>
       </div>
       <div className={s.identity}>
-        {eyebrow && <div className={s.eyebrow}>{eyebrow}</div>}
         <div className={s.title} title={title}>
           {title}
         </div>

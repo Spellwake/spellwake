@@ -129,11 +129,6 @@ export function AccountRestrictionsNotice(): ReactElement | null {
         size="standard"
         className={u.shell}
         title="Account restrictions"
-        titleBadge={
-          <span className={u.titleEyebrow}>
-            {activeBans.length > 0 ? `${activeBans.length} active` : "Warning"}
-          </span>
-        }
         subtitle="Active restrictions expire automatically. You may submit an appeal for staff review."
         onClose={() => {
           setDialogOpen(false);

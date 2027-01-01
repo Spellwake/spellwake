@@ -105,11 +105,7 @@ export function ActiveSessionBar({
         dismissible={false}
         className={u.shell}
         title="Rejoin active match"
-        titleBadge={
-          <span className={u.titleEyebrow}>
-            {`${activeMatch.structure.toUpperCase()} · ${modeLabel}`}
-          </span>
-        }
+        subtitle={`${activeMatch.structure.toUpperCase()} · ${modeLabel}`}
         actions={
           <>
             <ActionButton

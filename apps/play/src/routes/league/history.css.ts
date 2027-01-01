@@ -486,15 +486,6 @@ export const detailHero = style([
     background: `radial-gradient(ellipse 62% 78% at 50% 30%, ${tint(t.ink.gold, 15)}, ${tint(t.ink.gold, 4)} 54%, transparent), ${stage.showcaseFallbackBg}`,
   },
 ]);
-export const detailEyebrow = style({
-  color: champagne,
-  font: `600 ${t.type.xs}/1.3 ${t.font.face}`,
-  letterSpacing: "0.08em",
-  textTransform: "uppercase",
-  // Clears the close button in the corner.
-  paddingInline: "32px",
-  overflowWrap: "anywhere",
-});
 export const detailResult = style({
   display: "flex",
   alignItems: "baseline",

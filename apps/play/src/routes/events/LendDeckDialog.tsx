@@ -32,7 +32,6 @@ export function LendDeckDialog({
     <Dialog
       open
       title={`Lend decks to ${username}`}
-      subtitle="Open Play"
       className={d.shell}
       busy={pending}
       onClose={onClose}

@@ -34,13 +34,9 @@ export function useMobileInstall() {
       <Dialog
         open={location.state?.installDrawer === id}
         title="Install Spellwake"
+        subtitle={platform === "iphone" ? "iPhone and iPad" : "Android"}
         size="compact"
         className={u.shell}
-        titleBadge={
-          <span className={u.titleEyebrow}>
-            {platform === "iphone" ? "iPhone and iPad" : "Android"}
-          </span>
-        }
         onClose={() => void navigate(-1)}
       >
         <div className={s.steps}>
