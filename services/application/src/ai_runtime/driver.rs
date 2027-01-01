@@ -232,7 +232,7 @@ impl AiRuntimeService {
             BackendClient::new(cfg, "spellwake-ai-driver", Duration::from_secs(60)).ok()
         });
         Self {
-            discovery: SupervisorLease::new("ai"),
+            discovery: SupervisorLease::new("ai_binding"),
             fallback: SupervisorLease::new("ai_fallback"),
             limited: SupervisorLease::new("ai_limited"),
             next_recovery: Mutex::default(),
@@ -977,7 +977,7 @@ impl AiRuntimeService {
             Ok((crate::native_game::NativeActingSeat::Unavailable, _)) | Err(_) => (None, None),
         };
 
-        // Stage 1 â€” Scheduler-before-probing + Zero-View-Upload fast-pass:
+        // Stage 1 — Scheduler-before-probing + Zero-View-Upload fast-pass:
         // project a lightweight in-memory snapshot (ZERO Storage View upload, ZERO
         // `publish_native_view_source` DB RPC) to handle bot-only concedes, model-granted
         // delegated passes, and sound zero-play fast-passes before ever publishing a View.
@@ -1084,7 +1084,7 @@ impl AiRuntimeService {
 
             // Check model-authored pass delegation BEFORE running `probe_legal_surface`!
             // `WakeCondition` inspects only turn/stack/board/hand/life/sequence on the
-            // lightweight snapshot â€” zero legal probing and zero View Storage writes needed.
+            // lightweight snapshot — zero legal probing and zero View Storage writes needed.
             if preview.decisions.is_empty() {
                 let decision = {
                     let mut map = match state_map.lock() {
@@ -1129,7 +1129,7 @@ impl AiRuntimeService {
                 }
             }
 
-            // Stage 2 â€” Waking the seat (or required decision): issue verified live View +
+            // Stage 2 — Waking the seat (or required decision): issue verified live View +
             // legal affordances using the exact same recovered cut (zero re-recovery).
             let view = match self.runtime.controller_view_for_step(
                 &repository,

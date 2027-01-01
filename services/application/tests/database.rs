@@ -14,7 +14,13 @@ const APPLICATION_VIEW_COUNT: i64 = 12;
 #[ignore = "requires isolated migrated Postgres"]
 async fn supervisor_lease_elects_one_of_five_and_fences_the_expired_worker() -> TestResult {
     let admin = connection().await?;
-    let domain = format!("clocks:{}", Uuid::new_v4());
+    let domain = "matchmaking";
+    admin
+        .execute(
+            "DELETE FROM app.supervisor_lease WHERE domain=$1",
+            &[&domain],
+        )
+        .await?;
     let claim = "SELECT app.claim_supervisor_lease($1,$2)";
     let mut clients = Vec::new();
     for _ in 0..5 {
@@ -41,11 +47,6 @@ async fn supervisor_lease_elects_one_of_five_and_fences_the_expired_worker() -> 
             .await?
             .get::<_, bool>(0)
     );
-    assert!(
-        c.query_one(claim, &[&format!("{domain}-peer"), other])
-            .await?
-            .get::<_, bool>(0)
-    );
     admin
         .execute(
             "UPDATE app.supervisor_lease SET expires_at=clock_timestamp() WHERE domain=$1",
@@ -62,16 +63,10 @@ async fn supervisor_lease_elects_one_of_five_and_fences_the_expired_worker() -> 
             .await?
             .get::<_, bool>(0)
     );
-    let padded = format!("clocks:  {worker}{}  ", "x".repeat(220));
-    assert!(
-        c.query_one(claim, &[&padded, worker])
-            .await?
-            .get::<_, bool>(0)
-    );
     for invalid in [
         ("unknown", *worker),
-        ("clocks:   ", *worker),
-        ("ai", Uuid::nil()),
+        ("clocks:owner", *worker),
+        ("ai_binding", Uuid::nil()),
     ] {
         assert_eq!(
             c.query_one(claim, &[&invalid.0, &invalid.1])
@@ -92,7 +87,7 @@ async fn supervisor_lease_secondary_loops_cannot_renew_stalled_primaries() -> Te
     let a = Uuid::new_v4();
     let b = Uuid::new_v4();
     let claim = "SELECT app.claim_supervisor_lease($1,$2)";
-    for (primary, secondary) in [("lifecycle", "scheduled"), ("ai", "ai_limited")] {
+    for (primary, secondary) in [("lifecycle", "scheduled"), ("ai_binding", "ai_limited")] {
         tx.execute(
             "DELETE FROM app.supervisor_lease WHERE domain IN ($1, $2)",
             &[&primary, &secondary],

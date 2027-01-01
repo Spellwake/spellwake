@@ -284,7 +284,6 @@ impl NativeLifecycleTickSummary {
 pub struct NativeLifecycleSupervisor {
     lifecycle: SupervisorLease,
     scheduled: SupervisorLease,
-    clocks: Option<SupervisorLease>,
     config: NativeLifecycleSupervisorConfig,
     pairing_retries: Mutex<Retries<PairingKey>>,
     opening_retries: Mutex<Retries<Uuid>>,
@@ -296,10 +295,6 @@ impl NativeLifecycleSupervisor {
         Self {
             lifecycle: SupervisorLease::new("lifecycle"),
             scheduled: SupervisorLease::new("scheduled"),
-            clocks: config
-                .host_owner
-                .as_ref()
-                .map(|owner| SupervisorLease::new(format!("clocks:{}", owner.as_str()))),
             config,
             pairing_retries: Mutex::default(),
             opening_retries: Mutex::default(),
@@ -323,26 +318,18 @@ impl NativeLifecycleSupervisor {
             return summary;
         };
 
-        // Clock queries filter by native owner. Distinct owners must each run,
-        // but replicas configured with the same owner share one poller.
-        if let (Some(runtime), Some(clocks)) = (&self.config.native_views, &self.clocks) {
-            runtime.flush_before_idle_sweep(backend.clone());
-            if clocks.allows(&backend) && crate::supervisor_lease::ram_handoff_ready(&backend) {
-                summary.response_clocks_expired = self.sweep_due_response_clocks(&backend);
-                summary.anti_rope_timeouts_applied = self.sweep_anti_rope_timeouts(&backend);
-            }
+        let leader = self.lifecycle.allows(&backend);
+        if leader {
+            summary.countdowns_started = self.sweep_due_countdowns(&backend);
+            summary.games_opened = self.sweep_pending_openings(&backend);
         }
-        if run_scheduled_sweep && self.scheduled.allows(&backend) {
-            summary.scheduled_swept = self.sweep_scheduled_events(&backend);
-            summary.stale_matches_retired = self.sweep_stale_active_matches(&backend);
+        // These sweeps consult and flush process-local RAM. Every replica must run them.
+        summary.response_clocks_expired = self.sweep_due_response_clocks(&backend);
+        summary.anti_rope_timeouts_applied = self.sweep_anti_rope_timeouts(&backend);
+        if leader {
+            summary.between_game_deadlines_swept = self.sweep_between_game_deadlines(&backend);
+            summary.handoffs_delivered = self.sweep_pending_handoffs(&backend);
         }
-        if !self.lifecycle.allows(&backend) {
-            return summary;
-        }
-        summary.countdowns_started = self.sweep_due_countdowns(&backend);
-        summary.games_opened = self.sweep_pending_openings(&backend);
-        summary.between_game_deadlines_swept = self.sweep_between_game_deadlines(&backend);
-        summary.handoffs_delivered = self.sweep_pending_handoffs(&backend);
         // Match lifecycle RPCs report counts, not event IDs. These transitions
         // can change active_match_id or the pairing's current/reserved game.
         if summary.games_opened > 0
@@ -351,11 +338,16 @@ impl NativeLifecycleSupervisor {
         {
             crate::api::EventChange::Running.publish();
         }
-        if !run_scheduled_sweep && summary.handoffs_delivered > 0 {
+        if run_scheduled_sweep {
+            if self.scheduled.allows(&backend) {
+                summary.scheduled_swept = self.sweep_scheduled_events(&backend);
+                summary.stale_matches_retired = self.sweep_stale_active_matches(&backend);
+            }
+        } else if summary.handoffs_delivered > 0 {
             let _ = backend.rpc::<Value>("sweep_tournament_lifecycle", &json!({}));
             crate::api::EventChange::Running.publish();
         }
-        if self.lifecycle.allows(&backend) {
+        if leader && self.lifecycle.allows(&backend) {
             summary.tournament_matches_launched = self.sweep_tournament_matches(&backend);
         }
         summary
@@ -1061,9 +1053,9 @@ mod tests {
         assert!(!supervisor.tick_once(false).has_activity());
         let requests = mock.finish();
         let claim: Value = serde_json::from_slice(&requests[0].2).unwrap();
-        assert_eq!(claim["p_domain"], "scheduled");
-        let claim: Value = serde_json::from_slice(&requests[1].2).unwrap();
         assert_eq!(claim["p_domain"], "lifecycle");
+        let claim: Value = serde_json::from_slice(&requests[1].2).unwrap();
+        assert_eq!(claim["p_domain"], "scheduled");
     }
 
     #[test]

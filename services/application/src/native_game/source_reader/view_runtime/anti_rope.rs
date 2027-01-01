@@ -191,13 +191,6 @@ pub(super) fn account_human_action_turn_clock_best_effort(
     }
 }
 
-impl NativeGameRuntime {
-    /// Dirty sessions are process-local even when several workers share a host owner.
-    pub(crate) fn flush_before_idle_sweep(&self, backend: BackendClient) {
-        self.flush_idle_live_games(&NativeSourceRepository::new(backend), IDLE_FLUSH_THRESHOLD);
-    }
-}
-
 /// Sweep idle active games owned by this host across all active releases, applying
 /// anti-rope priority auto-passes and auto-concedes deterministically.
 pub(crate) fn sweep_anti_rope_timeouts_with_runtime(
@@ -210,6 +203,7 @@ pub(crate) fn sweep_anti_rope_timeouts_with_runtime(
         return 0;
     }
     let repository = NativeSourceRepository::new(backend);
+    runtime.flush_idle_live_games(&repository, IDLE_FLUSH_THRESHOLD);
 
     let page: IdleGamePage = match repository.native_record(
         "read_idle_active_games",
@@ -382,21 +376,13 @@ fn process_idle_game(
                 // Record strike 1 + bank drain for a mandatory non-passable decision
                 // (e.g., mulligan, discard, blockers) so the seat gets one shorter warning
                 // window before strike 2 auto-concedes.
-                let warning: serde_json::Value = repository.native_record(
-                    "record_native_clock_warning",
-                    &json!({
-                        "p_game": row.game_id,
-                        "p_revision": checkpoint.basis().revision.get().to_string(),
-                        "p_seat": seat_clock.seat_id,
-                        "p_expected_revision": seat_clock.clock_revision.to_string(),
-                        "p_next_time_bank_ms": eval.next_time_bank_ms,
-                        "p_next_strikes": eval.next_strikes,
-                    }),
-                    None,
-                )?;
-                if warning["status"] != "success" {
-                    return Ok(false);
-                }
+                persist_turn_clock_tick(
+                    repository,
+                    seat_clock,
+                    eval.next_time_bank_ms,
+                    eval.next_strikes,
+                    "active",
+                );
                 tracing::info!(
                     game_id = %row.game_id,
                     seat_id = %stalling_seat,
