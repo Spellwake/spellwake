@@ -1,12 +1,5 @@
-/**
- * Match sound engine for Spellwake.
- *
- * The sound set combines processed card and magical effects with tabletop foley (Kenney CC0 1.0 packs: Casino
- * Audio, Impact Sounds and RPG Audio; Freesound CC0 1.0 paper-tear, match
- * and burning-paper recordings) plus three warm D-Dorian/E-Dorian acoustic
- * micro-stingers (`life-gain`, `victory`, `defeat`) drawn from Spellwake's
- * own harp-and-cello soundtrack so every sound sits inside one cohesive room.
- */
+/** Match cues share the table's audio bus and the player's effects setting. */
+import type { MatchOutcomeSound } from "./match-events";
 import {
   departureSchedule,
   strikeTier,
@@ -17,8 +10,6 @@ import {
   type VfxImpactTier,
 } from "@spellwake/game-scene";
 import { notifyMusicDuck } from "../audio/audio-ducking";
-import attackDeclareUrl from "./audio/attack-declare.wav";
-import bounceUrl from "./audio/card-bounce.wav";
 import burn1Url from "./audio/card-burn-1.wav";
 import burn2Url from "./audio/card-burn-2.wav";
 import rip1Url from "./audio/card-rip-1.wav";
@@ -31,19 +22,10 @@ import strikeLight2Url from "./audio/combat-strike-light-2.wav";
 import strikeMedium1Url from "./audio/combat-strike-medium-1.wav";
 import strikeMedium2Url from "./audio/combat-strike-medium-2.wav";
 import swishUrl from "./audio/combat-swish.wav";
-import counterspellUrl from "./audio/counterspell.wav";
 import damageHitUrl from "./audio/damage-hit.wav";
-import defeatUrl from "./audio/defeat.wav";
-import diceRollUrl from "./audio/dice-roll.wav";
 import drawWavUrl from "./audio/draw.wav";
-import lifeGainUrl from "./audio/life-gain.wav";
-import playWavUrl from "./audio/play.wav";
 import shuffleWavUrl from "./audio/shuffle.wav";
 import spellCastUrl from "./audio/spell-cast.wav";
-import stackResolveUrl from "./audio/stack-resolve.wav";
-import tapWavUrl from "./audio/tap.wav";
-import turnStartUrl from "./audio/turn-start.wav";
-import victoryUrl from "./audio/victory.wav";
 
 export type MatchSoundCue =
   | { kind: "shuffle"; delay?: number }
@@ -84,9 +66,14 @@ export type MatchSoundCue =
   | ({ kind: "card-tuck"; batchIndex?: number; batchSize?: number } & DepartureCueTiming)
   | ({ kind: "board-wipe"; variant: BoardWipeVariant; departureKind?: DepartureKind; batchIndex?: number; batchSize?: number } & DepartureCueTiming)
   | { kind: "turn-start"; isViewer: boolean; delay?: number }
-  | { kind: "dice-roll"; delay?: number }
-  | { kind: "coin-flip"; delay?: number }
-  | { kind: "game-end"; outcome: "victory" | "defeat"; delay?: number };
+  | {
+      kind: "dice-roll" | "coin-flip";
+      delay?: number;
+      /** Seconds after release, supplied by the animation when available. */
+      contact?: number;
+      settle?: number;
+    }
+  | { kind: "game-end"; outcome: MatchOutcomeSound; delay?: number };
 
 /**
  * Timing shared with the scene's departures. Pass the scene's own timeline
@@ -109,7 +96,7 @@ export interface MatchAudioEngine {
 export type MatchSampleId =
   | "draw"
   | "slide"
-  | "land"
+  | "untap"
   | "ability"
   | "play"
   | "tap"
@@ -134,19 +121,38 @@ export type MatchSampleId =
   | "damage-hit"
   | "life-gain"
   | "turn-start"
-  | "dice-roll"
+  | `${"dice" | "coin"}-${"release" | "contact" | "settle"}`
+  | "match-draw"
+  | "no-result"
   | "victory"
   | "defeat";
 
-const effectsRoot = (import.meta.env.BASE_URL ?? "/") + "effects/";
+const effectsRoot = (import.meta.env.BASE_URL ?? "/") + "effects/match/";
 
 export const MATCH_SAMPLE_URLS: Record<MatchSampleId, string> = {
-  draw: effectsRoot + "card-draw.wav",
-  land: effectsRoot + "land-play.wav",
+  "draw": effectsRoot + "card-draw.wav",
+  "play": effectsRoot + "card-place.wav",
+  "tap": effectsRoot + "tap.wav",
+  "untap": effectsRoot + "untap.wav",
+  "bounce": effectsRoot + "card-bounce.wav",
+  "spell-cast": effectsRoot + "spell-cast.wav",
+  "stack-resolve": effectsRoot + "stack-resolve.wav",
+  "counterspell": effectsRoot + "counterspell.wav",
+  "attack-declare": effectsRoot + "attack-declare.wav",
+  "life-gain": effectsRoot + "life-gain.wav",
+  "turn-start": effectsRoot + "turn-start.wav",
+  "victory": effectsRoot + "victory.wav",
+  "defeat": effectsRoot + "defeat.wav",
+  "match-draw": effectsRoot + "draw.wav",
+  "no-result": effectsRoot + "no-result.wav",
+  "dice-release": effectsRoot + "dice-release.wav",
+  "dice-contact": effectsRoot + "dice-contact.wav",
+  "dice-settle": effectsRoot + "dice-settle.wav",
+  "coin-release": effectsRoot + "coin-release.wav",
+  "coin-contact": effectsRoot + "coin-contact.wav",
+  "coin-settle": effectsRoot + "coin-settle.wav",
   slide: drawWavUrl,
   ability: spellCastUrl,
-  play: playWavUrl,
-  tap: tapWavUrl,
   shuffle: shuffleWavUrl,
   "strike-light-1": strikeLight1Url,
   "strike-light-2": strikeLight2Url,
@@ -159,27 +165,14 @@ export const MATCH_SAMPLE_URLS: Record<MatchSampleId, string> = {
   "rip-2": rip2Url,
   "burn-1": burn1Url,
   "burn-2": burn2Url,
-  bounce: bounceUrl,
   tuck: tuckUrl,
-  "spell-cast": effectsRoot + "spell-cast.wav",
-  "stack-resolve": stackResolveUrl,
-  counterspell: counterspellUrl,
-  "attack-declare": attackDeclareUrl,
   "damage-hit": damageHitUrl,
-  "life-gain": lifeGainUrl,
-  "turn-start": turnStartUrl,
-  "dice-roll": diceRollUrl,
-  victory: victoryUrl,
-  defeat: defeatUrl,
 };
 
-const SAMPLE_GAIN: Record<MatchSampleId, number> = {
-  draw: 0.6,
+// The match WAVs are pre-mixed. Only the legacy foley needs per-sample trim.
+const SAMPLE_GAIN: Partial<Record<MatchSampleId, number>> = {
   slide: 0.6,
-  land: 0.64,
   ability: 0.52,
-  play: 0.64,
-  tap: 0.5,
   shuffle: 0.56,
   "strike-light-1": 0.58,
   "strike-light-2": 0.58,
@@ -192,18 +185,8 @@ const SAMPLE_GAIN: Record<MatchSampleId, number> = {
   "rip-2": 0.54,
   "burn-1": 0.52,
   "burn-2": 0.52,
-  bounce: 0.48,
   tuck: 0.54,
-  "spell-cast": 0.52,
-  "stack-resolve": 0.44,
-  counterspell: 0.62,
-  "attack-declare": 0.48,
   "damage-hit": 0.6,
-  "life-gain": 0.52,
-  "turn-start": 0.42,
-  "dice-roll": 0.58,
-  victory: 0.86,
-  defeat: 0.82,
 };
 
 /** The swish file peaks this long after it starts, so it rushes into contact. */
@@ -262,6 +245,9 @@ const COOLDOWN_MS: Partial<Record<MatchSoundCue["kind"], number>> = {
  */
 export function lifecycleCueToMatchSoundCue(cue: LifecycleAudioCue): MatchSoundCue {
   switch (cue.kind) {
+    case "dice-roll":
+    case "coin-flip":
+      return cue;
     case "draw":
       return {
         kind: "draw",
@@ -438,57 +424,27 @@ export function matchCueVoices(cue: MatchSoundCue, rand: () => number = Math.ran
   const voice = (sample: MatchSampleId, gain = 1, rate = 1, at = delay): MatchVoice => ({
     sample,
     delay: Math.max(0, at),
-    gain: SAMPLE_GAIN[sample] * gain,
+    gain: (SAMPLE_GAIN[sample] ?? 1) * gain,
     rate,
   });
 
   switch (cue.kind) {
     case "shuffle":
       return [voice("shuffle", 0.92, jitter(0.015))];
-    case "draw": {
-      const idx = Math.max(0, Math.floor(cue.batchIndex ?? 0));
-      const size = Math.max(1, Math.floor(cue.batchSize ?? 1));
-      const groupAtten = size > 1 ? Math.min(1, 1.15 / Math.sqrt(size)) : 1;
-      const baseGain = (cue.quieter ? 0.52 : 0.88) * groupAtten * (1 - 0.06 * Math.min(idx, 3));
-      const rate = WAVE_DETUNE[idx % WAVE_DETUNE.length]! * jitter(0.025);
-      return [voice("draw", baseGain, rate)];
-    }
-    // The glide already includes its landing. Let the spell bloom once on
-    // commit so lifting or cancelling a card never adds a second impact.
+    // The draw contains the landing. Casting only sounds on commit.
     case "draw-settle":
     case "cast-release":
       return [];
-    case "play": {
-      // Softer physical tabletop contact: lands rest gently on felt, larger creatures land with warm weight (never harsh slams).
-      const idx = Math.max(0, Math.floor(cue.batchIndex ?? 0));
-      const size = Math.max(1, Math.floor(cue.batchSize ?? 1));
-      const groupAtten = size > 1 ? Math.min(1, 1.2 / Math.sqrt(size)) : 1;
-      const heavy = !cue.isLand && (cue.tier === "heavy" || cue.tier === "epic");
-      const baseGain = cue.isLand ? 0.68 : heavy ? 0.96 : 0.84;
-      const gain = baseGain * (cue.quieter ? 0.72 : 1) * groupAtten;
-      const rate =
-        (cue.isLand ? 1 : heavy ? 0.94 : 0.99) *
-        WAVE_DETUNE[idx % WAVE_DETUNE.length]! *
-        jitter(0.02);
-      return [voice(cue.isLand ? "land" : "play", gain, rate)];
-    }
-    case "tap": {
-      // Crisp short pivot sound with subtle pitch/gain variation and polyphony attenuation for 5+ land batches.
-      const idx = Math.max(0, Math.floor(cue.batchIndex ?? 0));
-      const size = Math.max(1, Math.floor(cue.batchSize ?? 1));
-      const groupAtten = size > 1 ? Math.min(1, 1.18 / Math.sqrt(Math.min(size, 6))) : 1;
-      const gain = (cue.quieter ? 0.52 : 0.92) * groupAtten * (1 - 0.08 * Math.min(idx, 3));
-      const rate = WAVE_DETUNE[idx % WAVE_DETUNE.length]! * jitter(0.025);
-      return [voice("tap", gain, rate)];
-    }
+    case "draw":
+    case "play":
+    case "tap":
     case "untap": {
-      // Lighter, brighter short pivot cue when untapping permanents.
       const idx = Math.max(0, Math.floor(cue.batchIndex ?? 0));
       const size = Math.max(1, Math.floor(cue.batchSize ?? 1));
-      const groupAtten = size > 1 ? Math.min(1, 1.12 / Math.sqrt(Math.min(size, 6))) : 1;
-      const gain = (cue.quieter ? 0.42 : 0.68) * groupAtten * (1 - 0.08 * Math.min(idx, 3));
-      const rate = 1.07 * WAVE_DETUNE[idx % WAVE_DETUNE.length]! * jitter(0.025);
-      return [voice("tap", gain, rate)];
+      const group = Math.min(1, 1.15 / Math.sqrt(size));
+      const gain = (cue.quieter ? 0.6 : 1) * group * (1 - 0.06 * Math.min(idx, 3));
+      const rate = size > 1 ? WAVE_DETUNE[idx % WAVE_DETUNE.length]! * jitter(0.015) : 1;
+      return [voice(cue.kind, gain, rate)];
     }
     case "combat-swish": {
       const power = Math.max(1, Number.isFinite(cue.power) ? cue.power! : 2);
@@ -534,13 +490,11 @@ export function matchCueVoices(cue: MatchSoundCue, rand: () => number = Math.ran
       // Whisper-soft tactile return tap when closing physical inspection.
       return [voice("play", 0.22, 1.12 * jitter(0.02))];
     case "spell-cast":
-      return [voice(cue.isAbility ? "ability" : "spell-cast", cue.isAbility ? 0.68 : 0.94, jitter(0.03))];
+      return [cue.isAbility ? voice("ability", 0.68, jitter(0.03)) : voice("spell-cast")];
     case "stack-resolve":
-      return [voice("stack-resolve", 0.92, jitter(0.03))];
     case "counterspell":
-      return [voice("counterspell", 0.96, jitter(0.02))];
     case "attack-declare":
-      return [voice("attack-declare", 0.9, jitter(0.03))];
+      return [voice(cue.kind)];
     case "damage-hit": {
       const amount = Math.max(1, Number.isFinite(cue.amount) ? cue.amount! : 2);
       const scale = Math.min(1.14, 0.84 + Math.min(amount, 8) * 0.036);
@@ -548,16 +502,22 @@ export function matchCueVoices(cue: MatchSoundCue, rand: () => number = Math.ran
       return [voice("damage-hit", scale, pitch)];
     }
     case "life-gain":
-      return [voice("life-gain", 0.96, jitter(0.015))];
+      return [voice("life-gain")];
     case "turn-start":
-      return [voice("turn-start", cue.isViewer ? 0.96 : 0.58, cue.isViewer ? jitter(0.02) : 0.94 * jitter(0.02))];
+      return [voice("turn-start", cue.isViewer ? 1 : 0.6)];
     case "dice-roll":
-      return [voice("dice-roll", 1, jitter(0.04))];
-    case "coin-flip":
-      // Reserved until coin-flip events are exposed on PlayerSnapshot.
-      return [];
+    case "coin-flip": {
+      const piece = cue.kind === "coin-flip" ? "coin" : "dice";
+      const settle = cue.settle ?? (piece === "coin" ? 0.9 : 0.84);
+      const contact = cue.contact ?? settle * 0.72;
+      return [
+        voice(`${piece}-release`),
+        voice(`${piece}-contact`, 1, 1, delay + contact),
+        voice(`${piece}-settle`, 1, 1, delay + settle),
+      ];
+    }
     case "game-end":
-      return [voice(cue.outcome === "victory" ? "victory" : "defeat", 1, 1)];
+      return [voice(cue.outcome === "draw" ? "match-draw" : cue.outcome)];
     case "card-destroy":
     case "card-exile":
     case "card-bounce":
@@ -593,7 +553,7 @@ export function matchCueVoices(cue: MatchSoundCue, rand: () => number = Math.ran
               : entry.kind === "hand"
                 ? "bounce"
                 : "tuck";
-        voices.push(voice(sample, level, rate, at));
+        voices.push(entry.kind === "hand" && total === 1 ? voice(sample, 1, 1, at) : voice(sample, level, rate, at));
         // Single-card multi-piece rip adds a subtle secondary tear as the cross-seam zips.
         if (total === 1 && entry.kind === "rip") {
           const secondTake = (take === 1 ? 2 : 1) as 1 | 2;
@@ -785,7 +745,7 @@ export function createMatchAudioEngine(): MatchAudioEngine {
           lastScheduled.set(cue.kind, scheduledAt);
         }
         // Give uncached first-time one-shots (e.g. Audio slider tick, opening roll) enough time to decode.
-        const maxLate = cue.kind === "tap" || cue.kind === "dice-roll" ? 0.45 : 0.05;
+        const maxLate = cue.kind === "tap" || cue.kind === "dice-roll" || cue.kind === "coin-flip" || cue.kind === "game-end" ? 0.45 : 0.05;
         for (const voice of voices) schedule(audioCtx, bus, voice, maxLate);
 
         const triggerDuck = (factor: number, holdMs: number, releaseSec: number, delaySec = 0) => {
@@ -803,7 +763,8 @@ export function createMatchAudioEngine(): MatchAudioEngine {
         // Gently duck background music beneath impactful cues at contact/accent time.
         switch (cue.kind) {
           case "game-end":
-            triggerDuck(0.24, 2800, 1.1);
+            if (cue.outcome === "no-result") triggerDuck(0.34, 1790, 0.85);
+            else triggerDuck(0.31, cue.outcome === "draw" ? 1730 : 2250, 0.7);
             break;
           case "board-wipe":
             triggerDuck(0.64, 720, 0.55);

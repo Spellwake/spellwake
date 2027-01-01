@@ -201,6 +201,18 @@ describe("MovementLifecycleFxCoordinator", () => {
       colorHex: 0xf2734f,
     });
 
+    clockMs += 300;
+    const beforePermanent = rec.audioCues.length;
+    for (const phase of ["leave", "impact", "settle"] as const) {
+      bus.emitQuick({
+        phase, visualId: "vc.permanent", actorInstanceId: 23, reason: "resolve-permanent",
+        fromSpace: "foreground", toSpace: "world", progress: phase === "leave" ? 0 : 1,
+        meta: { isLand: false, worldPos: { x: 3, z: 1 } },
+      });
+      clockMs += 180;
+    }
+    expect(rec.audioCues.slice(beforePermanent).map(cue => cue.kind)).toEqual(["stack-resolve", "play"]);
+
     // 5. Resolve / Counter / Exile at exact authoritative destination coordinates.
     clockMs += 300;
     bus.emitQuick({

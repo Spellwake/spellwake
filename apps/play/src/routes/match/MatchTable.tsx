@@ -78,7 +78,7 @@ import { useAccountSummary } from "../../data/account";
 import { wearTierOf } from "../../cosmetics/wear-effects";
 import { playmatEffectIdOf, usePlaymatEffectSeeds } from "../../cosmetics/playmat-effects";
 import { hasAnchorListeners, notifyAnchorsChanged } from "./anchors";
-import { objectColorHex, permanentImpactTier } from "../../match/match-events";
+import { objectColorHex, permanentImpactTier, type MatchOutcomeSound } from "../../match/match-events";
 import { useMatchFeedback } from "./use-match-feedback";
 import { useTableGestures } from "./use-table-gestures";
 import { BoardSeatCrest } from "./BoardSeatCrest";
@@ -496,7 +496,7 @@ export function MatchTable({
   /** Effective sound effects volume in [0, 1]. */
   effectsVolume?: number | undefined;
   /** Terminal outcome for match-end audio feedback. */
-  outcome?: "victory" | "defeat" | null | undefined;
+  outcome?: MatchOutcomeSound | null | undefined;
   /** Optional incremental cosmetics override (hot-swapped via `setCosmetics` with zero WebGL teardown). */
   cosmeticsOverride?: LiveMatchCosmeticsUpdate | null;
   roomRequest: RoomMountRequest;
@@ -1596,6 +1596,7 @@ export function MatchTable({
     active: feedbackActive,
     audible,
     volume: effectsVolume,
+    fastMode,
     outcome,
   });
 

@@ -569,7 +569,8 @@ export type LiveMatchSceneHandle = {
   /** Prepare equipped d20s, supply a callback to play, or pass null to clear.
    * A callback on clear runs after the camera reaches the gameplay layout. */
   setOpeningRoll(dice: readonly OpeningDie[] | null, onSettled?: () => void,
-    onReady?: (grip: OpeningGrip) => void, onDeal?: () => void): void;
+    onReady?: (grip: OpeningGrip) => void, onDeal?: () => void,
+    onToss?: (contact: number, settle: number) => void): void;
   openingGesture(gesture: OpeningGesture): boolean;
   /** Roll the real 3D polyhedral d20 seated beside the viewer's playmat. */
   rollDice(seedValue?: number): number;
@@ -13545,7 +13546,7 @@ export function mountLiveMatchScene(
       scheduleRender();
       return true;
     },
-    setOpeningRoll(dice, onSettled, onReady, onDeal) {
+    setOpeningRoll(dice, onSettled, onReady, onDeal, onToss) {
       if (lifetime.disposed) return;
       if (!dice?.length || !openingRoll?.matches(dice)) {
         if (!openingRoll && !dice?.length && !onSettled) return;
@@ -13575,7 +13576,7 @@ export function mountLiveMatchScene(
           }
         }
       }
-      if (onSettled) openingRoll?.play(onSettled, onReady);
+      if (onSettled) openingRoll?.play(onSettled, onReady, onToss);
       scheduleRender();
     },
     triggerEffect(event: SceneEffectEvent): boolean {
@@ -13627,6 +13628,7 @@ export function mountLiveMatchScene(
     },
     rollDice(seedValue?: number): number {
       const value = tabletopProps.rollD20(seedValue);
+      lifecycleFx.tabletopToss("dice-roll", fastMode ? 0.38 : 0.84);
       const pos = tabletopProps.getDiceWorldPosition();
       vfx.trigger({ kind: "card-play", at: pos, colorHex: 0xe7cf9f, impactTier: "subtle" });
       scheduleRender();
@@ -13634,6 +13636,7 @@ export function mountLiveMatchScene(
     },
     rollDie(sides: 4 | 6 | 8 | 10 | 12 | 20, seedValue?: number): number {
       const value = tabletopProps.rollDie(sides, seedValue);
+      lifecycleFx.tabletopToss("dice-roll", fastMode ? 0.38 : 0.84);
       const pos = tabletopProps.getDiceWorldPosition();
       vfx.trigger({ kind: "card-play", at: pos, colorHex: 0xe7cf9f, impactTier: "subtle" });
       scheduleRender();
@@ -13641,6 +13644,7 @@ export function mountLiveMatchScene(
     },
     flipCoin(forced?: "heads" | "tails"): "heads" | "tails" {
       const side = tabletopProps.flipCoin(forced);
+      lifecycleFx.tabletopToss("coin-flip", fastMode ? 0.42 : 0.9);
       const pos = tabletopProps.getCoinWorldPosition();
       vfx.trigger({ kind: "card-play", at: pos, colorHex: 0xf4cf72, impactTier: "subtle" });
       scheduleRender();

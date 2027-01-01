@@ -10,6 +10,7 @@ import type { MovementLifecycleEvent, MovementLifecycleListener } from "./motion
  * client audio engine play synchronized, polyphony-capped physical tabletop foley.
  */
 export type LifecycleAudioCue =
+  | { readonly kind: "dice-roll" | "coin-flip"; readonly settle: number }
   | {
       readonly kind: "draw";
       readonly isViewer: boolean;
@@ -328,6 +329,10 @@ export class MovementLifecycleFxCoordinator {
     return !this.disposed && !this.suppressed && this.audioEnabled && this.audioListeners.size > 0;
   }
 
+  tabletopToss(kind: "dice-roll" | "coin-flip", settle: number): void {
+    this.emitAudio({ kind, settle });
+  }
+
   private emitAudio(cue: LifecycleAudioCue): void {
     if (!this.canEmitAudio) return;
     for (const listener of this.audioListeners) {
@@ -620,6 +625,11 @@ export class MovementLifecycleFxCoordinator {
         reason === "zone-change") &&
       event.toSpace === "world"
     ) {
+      // Only an actual permanent resolution sounds on stack exit. All entries
+      // share the separate tabletop contact at impact.
+      if (reason === "resolve-permanent" && phase === "leave" && this.allowCooldown("stack-resolve", 110, now)) {
+        this.emitAudio({ kind: "stack-resolve", colorHex: meta?.colorHex });
+      }
       const impactKey = this.recordImpactKey(event);
       if (phase === "impact") {
         this.rememberImpact(impactKey);

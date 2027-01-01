@@ -27,6 +27,7 @@ export type DicePreviewInput = {
   } | null;
   /** Current pointer position in NDC (`[-1, 1]`) for hover cursor feedback. */
   hoverNdc: { x: number; y: number } | null;
+  onToss?: (piece: TablePiece, contact: number, settle: number) => void;
   onHoverChange?: (piece: TablePiece | null) => void;
 };
 
@@ -337,6 +338,8 @@ export async function createDicePreview(
             : pickPiece(req.ndcX, req.ndcY);
         if (target) {
           startToss(target);
+          const duration = target.toss!.duration;
+          input.onToss?.(target.key, reduced.matches ? 0.1 : duration, reduced.matches ? 0.18 : duration * 1.43);
           if (!reduced.matches) built.shake(SIDES_BY_PIECE[target.key]);
         }
       }

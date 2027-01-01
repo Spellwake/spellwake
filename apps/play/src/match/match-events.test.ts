@@ -291,6 +291,29 @@ describe("diffMatchFeedback (non-movement state cues only)", () => {
     expect(step1.events.some((e) => e.kind === "game-end" && e.outcome === "victory")).toBe(true);
   });
 
+  test("chance cues require a contiguous forward batch and fire once", () => {
+    const first = diffMatchFeedback(null, makeSnapshot({ seq: 10 }));
+    const next = makeSnapshot({ seq: 11 });
+    next.movements = { fromEventSequence: "10", toEventSequence: "11", continuityMode: "forward",
+      events: [], coinFlipped: true, dieRolled: true };
+    const step = diffMatchFeedback(first.cursor, next);
+    expect(step.events).toEqual([{ kind: "coin-flip" }, { kind: "dice-roll" }]);
+    expect(diffMatchFeedback(step.cursor, next).events).toEqual([]);
+    expect(diffMatchFeedback(null, next).events).toEqual([]);
+    next.movements.fromEventSequence = "9";
+    expect(diffMatchFeedback(first.cursor, next).events).toEqual([]);
+  });
+
+  test("terminal cues also work on an unchanged sequence without repeating", () => {
+    for (const outcome of ["victory", "defeat", "draw", "no-result"] as const) {
+      const snapshot = makeSnapshot({ seq: 9 });
+      const seed = diffMatchFeedback(null, snapshot);
+      const end = diffMatchFeedback(seed.cursor, snapshot, { outcome });
+      expect(end.events).toEqual([{ kind: "game-end", outcome }]);
+      expect(diffMatchFeedback(end.cursor, snapshot, { outcome }).events).toEqual([]);
+    }
+  });
+
   test("replay rewind, replay-seek, and snapshot-reset emit zero events (including game-end)", () => {
     const first = diffMatchFeedback(null, makeSnapshot({ seq: 15, lifeA: 12 }));
     expect(diffMatchFeedback(first.cursor, makeSnapshot({ seq: 8, lifeA: 20 }), { outcome: "victory" }).events).toEqual([]);

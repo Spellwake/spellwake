@@ -88,18 +88,18 @@ describe("matchCueVoices", () => {
     expect(seat.gain).toBeGreaterThan(creature.gain);
   });
 
-  test("draws, land plays and committed spells have one dedicated effect at the original gain", () => {
+  test("draws, placements and committed spells play the authored take once", () => {
     for (const [cue, sample, file, gain] of [
-      [{ kind: "draw" }, "draw", "card-draw", 0.528],
-      [{ kind: "play", isLand: true }, "land", "land-play", 0.4352],
-      [{ kind: "spell-cast" }, "spell-cast", "spell-cast", 0.4888],
+      [{ kind: "draw" }, "draw", "card-draw", 1],
+      [{ kind: "play", isLand: true }, "play", "card-place", 1],
+      [{ kind: "spell-cast" }, "spell-cast", "spell-cast", 1],
     ] as const) {
       const voices = matchCueVoices(cue, fixed);
       expect(voices).toHaveLength(1);
       expect(voices[0]!.sample).toBe(sample);
       expect(voices[0]!.gain).toBeCloseTo(gain);
       expect(voices[0]!.rate).toBe(1);
-      expect(MATCH_SAMPLE_URLS[sample]).toEndWith(`/effects/${file}.wav`);
+      expect(MATCH_SAMPLE_URLS[sample]).toEndWith(`/effects/match/${file}.wav`);
     }
     expect(matchCueVoices({ kind: "draw-settle" }, fixed)).toEqual([]);
     expect(matchCueVoices({ kind: "cast-release" }, fixed)).toEqual([]);
@@ -108,17 +108,17 @@ describe("matchCueVoices", () => {
     expect(matchCueVoices({ kind: "pile-expand" }, fixed)[0]!.sample).toBe("slide");
   });
 
-  test("preserves softer physical card feel for lands, untaps, pile fan, and inspection", () => {
+  test("shares placement and mana tap while keeping untap distinct and inspection subtle", () => {
     const [land] = matchCueVoices({ kind: "play", isLand: true, tier: "subtle" }, fixed);
     const [creature] = matchCueVoices({ kind: "play", isLand: false, tier: "standard" }, fixed);
     const [heavy] = matchCueVoices({ kind: "play", isLand: false, tier: "heavy" }, fixed);
-    expect(land!.gain).toBeLessThan(creature!.gain);
-    expect(creature!.gain).toBeLessThan(heavy!.gain);
+    expect(land).toEqual(creature);
+    expect(creature).toEqual(heavy);
 
     const [tap] = matchCueVoices({ kind: "tap", isMana: true }, fixed);
     const [untap] = matchCueVoices({ kind: "untap" }, fixed);
-    expect(untap!.gain).toBeLessThan(tap!.gain);
-    expect(untap!.rate).toBeGreaterThan(tap!.rate);
+    expect(tap).toEqual(matchCueVoices({ kind: "tap" })[0]!);
+    expect(untap).toMatchObject({ sample: "untap", gain: 1, rate: 1 });
 
     // Multi-land tap attenuates gain and varies pitch so 5+ lands never clip.
     const [singleTap] = matchCueVoices({ kind: "tap", isMana: true, batchIndex: 0, batchSize: 1 }, fixed);
@@ -148,8 +148,8 @@ describe("matchCueVoices", () => {
     expect(matchCueVoices({ kind: "damage-hit", amount: 6 }, fixed).map((v) => v.sample)).toEqual(["damage-hit"]);
     expect(matchCueVoices({ kind: "life-gain", amount: 3 }, fixed).map((v) => v.sample)).toEqual(["life-gain"]);
     expect(matchCueVoices({ kind: "turn-start", isViewer: true }, fixed).map((v) => v.sample)).toEqual(["turn-start"]);
-    expect(matchCueVoices({ kind: "dice-roll" }, fixed).map((v) => v.sample)).toEqual(["dice-roll"]);
-    expect(matchCueVoices({ kind: "coin-flip" }, fixed)).toEqual([]);
+    expect(matchCueVoices({ kind: "game-end", outcome: "draw" })[0]!.sample).toBe("match-draw");
+    expect(matchCueVoices({ kind: "game-end", outcome: "no-result" })[0]!.sample).toBe("no-result");
     expect(matchCueVoices({ kind: "game-end", outcome: "victory" }, fixed).map((v) => v.sample)).toEqual(["victory"]);
     expect(matchCueVoices({ kind: "game-end", outcome: "defeat" }, fixed).map((v) => v.sample)).toEqual(["defeat"]);
     expect(matchCueVoices({ kind: "play" }, fixed).map((v) => v.sample)).toEqual(["play"]);
@@ -161,6 +161,20 @@ describe("matchCueVoices", () => {
     const [spell] = matchCueVoices({ kind: "spell-cast", isAbility: false }, fixed);
     const [ability] = matchCueVoices({ kind: "spell-cast", isAbility: true }, fixed);
     expect(spell!.gain).toBeGreaterThan(ability!.gain);
+  });
+
+  test("dice and coins follow the toss, including fast mode and manual contact", () => {
+    for (const [kind, piece, settle] of [
+      ["dice-roll", "dice", 0.84], ["coin-flip", "coin", 0.9],
+      ["dice-roll", "dice", 0.38], ["coin-flip", "coin", 0.42],
+    ] as const) {
+      const voices = matchCueVoices(lifecycleCueToMatchSoundCue({ kind, settle }));
+      expect(voices.map(v => v.sample)).toEqual([`${piece}-release`, `${piece}-contact`, `${piece}-settle`]);
+      expect(voices.map(v => v.delay)).toEqual([0, settle * 0.72, settle]);
+      expect(voices.every(v => v.rate === 1 && v.gain === 1)).toBe(true);
+    }
+    const manual = matchCueVoices({ kind: "dice-roll", delay: 0.1, contact: 0.4, settle: 1.25 });
+    expect(manual.map(v => v.delay)).toEqual([0.1, 0.5, 1.35]);
   });
 
   test("departures play real foley takes, never placeholders", () => {

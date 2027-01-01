@@ -17,6 +17,7 @@ import {
 import {
   diffMatchFeedback,
   type MatchEventCursor,
+  type MatchOutcomeSound,
   type MatchEventTarget,
 } from "../../match/match-events";
 import type { ReconciledMovementFrame } from "../../match/movement-reconciler";
@@ -36,8 +37,9 @@ export interface MatchFeedbackOptions {
   audible?: boolean | undefined;
   /** Combined effects volume in [0, 1] (`master * effects / 10000`). */
   volume: number;
+  fastMode?: boolean;
   /** Terminal match outcome when the game finishes. */
-  outcome?: "victory" | "defeat" | null | undefined;
+  outcome?: MatchOutcomeSound | null | undefined;
 }
 
 function resolveTargetPoint(
@@ -73,6 +75,7 @@ export function useMatchFeedback({
   active = true,
   audible = true,
   volume,
+  fastMode = false,
   outcome = null,
 }: MatchFeedbackOptions): void {
   const audioRef = useRef<MatchAudioEngine | null>(null);
@@ -244,8 +247,10 @@ export function useMatchFeedback({
           break;
         }
 
+        case "coin-flip":
         case "dice-roll": {
-          audio?.play({ kind: "dice-roll" });
+          const coin = event.kind === "coin-flip";
+          audio?.play({ kind: event.kind, settle: coin ? (fastMode ? 0.42 : 0.9) : (fastMode ? 0.38 : 0.84) });
           break;
         }
 
@@ -255,5 +260,5 @@ export function useMatchFeedback({
         }
       }
     }
-  }, [snapshot, movementFrame, mountedScene, sceneRef, active, audible, volume, outcome]);
+  }, [snapshot, movementFrame, mountedScene, sceneRef, active, audible, volume, fastMode, outcome]);
 }

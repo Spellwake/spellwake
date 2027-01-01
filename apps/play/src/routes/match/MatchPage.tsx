@@ -1038,8 +1038,9 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
   const presentingHand = hasOpeningHand && tableView.kind === "seat" && tableView.seatId === snapshot.viewerSeatId;
   const audible = source.connectionState === "live" && !watching &&
     (tableReady || (dealing && !!deal && presentingHand));
-  const feedbackOutcome: "victory" | "defeat" | null =
-    result?.outcome === "won" ? "victory" : result?.outcome === "lost" ? "defeat" : null;
+  const shownOutcome = series?.next.kind === "over" ? series.next.outcome : result?.outcome;
+  const feedbackOutcome = shownOutcome === "won" ? "victory" :
+    shownOutcome === "lost" ? "defeat" : shownOutcome ?? null;
   const [physicalOpeningHand, setPhysicalOpeningHand] =
     useState<LivePhysicalOpeningHandState | null>(null);
   const [openingPeeking, setOpeningPeeking] = useState(false);

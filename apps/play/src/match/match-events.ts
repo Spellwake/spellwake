@@ -6,6 +6,8 @@ import type { VfxImpactTier } from "@spellwake/game-scene";
 import { combatStrikes, confirmedLines } from "./combat-lines";
 import type { ReconciledMovementFrame } from "./movement-reconciler";
 
+export type MatchOutcomeSound = "victory" | "defeat" | "draw" | "no-result";
+
 export type MatchEventTarget =
   | { kind: "card"; handle: string }
   | { kind: "seat"; seatId: string }
@@ -47,7 +49,8 @@ export type MatchFeedbackEvent =
       isViewer: boolean;
     }
   | { kind: "dice-roll" }
-  | { kind: "game-end"; outcome: "victory" | "defeat" };
+  | { kind: "coin-flip" }
+  | { kind: "game-end"; outcome: MatchOutcomeSound };
 
 type BattlefieldDamageRecord = {
   handle: string;
@@ -178,7 +181,7 @@ export function diffMatchFeedback(
   prev: MatchEventCursor | null,
   snapshot: PlayerSnapshot,
   options?: {
-    outcome?: "victory" | "defeat" | null | undefined;
+    outcome?: MatchOutcomeSound | null | undefined;
     movementFrame?: ReconciledMovementFrame | undefined;
   },
 ): { cursor: MatchEventCursor; events: MatchFeedbackEvent[] } {
@@ -257,10 +260,15 @@ export function diffMatchFeedback(
       });
     }
   }
-  if (
-    next.planarRolls > 0 &&
-    (next.planarRolls > prev.planarRolls || next.turnKey !== prev.turnKey)
-  ) {
+  // Chance flags contain no hidden values. Only consume the next contiguous batch.
+  const batch = snapshot.movements;
+  const forward = batch?.continuityMode === "forward" &&
+    batch.toEventSequence === snapshot.throughEventSequence &&
+    BigInt(batch.fromEventSequence) === prev.sequence;
+  if (forward && batch.coinFlipped) events.push({ kind: "coin-flip" });
+  const planar = next.planarRolls > 0 &&
+    (next.planarRolls > prev.planarRolls || next.turnKey !== prev.turnKey);
+  if (planar || (forward && batch.dieRolled)) {
     events.push({ kind: "dice-roll" });
   }
 
