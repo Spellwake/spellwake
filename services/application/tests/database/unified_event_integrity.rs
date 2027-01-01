@@ -694,3 +694,181 @@ async fn trade_restricted_host_rules_bot_eats_prize_and_retired_forfeit_payout()
     assert_eq!(ret_disp, "forfeited_retired");
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires isolated migrated Postgres"]
+async fn limited_duel_pairs_the_last_deck_repairs_missing_round_and_releases_drop() -> TestResult {
+    let c = connection().await?;
+    let f = super::admission_integrity::fixture(&c, "open", true, 0).await?;
+    c.execute(
+        "UPDATE app.match SET state='failed' WHERE id=$1",
+        &[&f.match_id],
+    )
+    .await?;
+    let subject: Uuid = c
+        .query_one(
+            "SELECT auth_subject FROM app.account WHERE id=$1",
+            &[&f.actor],
+        )
+        .await?
+        .get(0);
+    // Start at the end of the draft. Pack generation is independent of admission.
+    c.batch_execute("BEGIN").await?;
+    let cube: Uuid = c.query_one(
+        "WITH cube AS (INSERT INTO app.cube(account_id,name,mode) VALUES($1,'Duel','open') RETURNING id)
+         INSERT INTO app.cube_revision(cube_id,revision_number,list_sha256)
+         SELECT id,1,'sha256:'||repeat('0',64) FROM cube RETURNING id", &[&f.actor]).await?.get(0);
+    let event: Uuid = c.query_one(
+        "INSERT INTO app.event(origin,host_account_id,title,play_mode,card_source,tournament_structure,
+             table_profile_revision_id,target_seats,min_seats,state,cube_revision_id,allow_ai_bots)
+         VALUES('player',$1,'Duel','open','cube_draft','single_match',$2,2,2,'drafting',$3,true) RETURNING id",
+        &[&f.actor,&f.profile,&cube]).await?.get(0);
+    c.execute(
+        "INSERT INTO app.event_participant(event_id,account_id,sponsor_account_id,controller_kind,ai_tier,seat_index,pod_index)
+         VALUES($1,$2,NULL,'human',NULL,0,0),($1,NULL,$2,'ai','advanced',1,0)", &[&event,&f.actor]).await?;
+    c.execute(
+        "UPDATE app.event SET state='deckbuilding' WHERE id=$1",
+        &[&event],
+    )
+    .await?;
+    for seat in [0_i16, 1] {
+        c.execute("UPDATE app.event_participant SET deck_revision_id=$2 WHERE event_id=$1 AND seat_index=$3",
+            &[&event,&f.revision,&seat]).await?;
+        let row = c.query_one(
+            "SELECT state,current_round,(SELECT count(*) FROM app.event_pairing WHERE event_id=e.id)
+             FROM app.event e WHERE id=$1", &[&event]).await?;
+        assert_eq!(
+            row.get::<_, String>(0),
+            if seat == 0 { "deckbuilding" } else { "running" }
+        );
+        assert_eq!(row.get::<_, i64>(2), i64::from(seat));
+        if seat == 1 {
+            assert_eq!(row.get::<_, i16>(1), 1);
+        }
+    }
+    c.execute("DELETE FROM app.event_pairing WHERE event_id=$1", &[&event])
+        .await?;
+    c.batch_execute("SET ROLE service_role; SELECT app.sweep_tournament_lifecycle(); SELECT app.sweep_tournament_lifecycle();").await?;
+    let pairing: Uuid = c.query_one(
+        "SELECT id FROM app.event_pairing WHERE event_id=$1 AND round_number=1 AND state='pending'", &[&event]).await?.get(0);
+    let item: Value = c.query_one(
+        "SELECT item FROM jsonb_array_elements(app.read_pending_event_pairings_to_launch(64)->'items') item
+         WHERE (item->>'pairingId')::uuid=$1", &[&pairing]).await?.get(0);
+    assert_eq!(item["formatKey"], "draft");
+    assert_eq!(item["hasAi"], true);
+    // Background launch and host retry must bootstrap the same bot in one room.
+    let background: Value = c
+        .query_one(
+            "SELECT app.provision_event_pairing_room($1,$2,NULL,$3)",
+            &[&event, &pairing, &f.profile],
+        )
+        .await?
+        .get(0);
+    assert_eq!(background["data"]["phase"], "preparing", "{background}");
+    let host: Value = c
+        .query_one(
+            "SELECT app.provision_event_backing_room($1,$2)",
+            &[&event, &f.profile],
+        )
+        .await?
+        .get(0);
+    assert_eq!(host["data"]["phase"], "preparing", "{host}");
+    c.batch_execute("RESET ROLE").await?;
+    let binding: Uuid = c
+        .query_one(
+            "SELECT b.id FROM app.room r JOIN app.room_slot s ON s.room_id=r.id
+         JOIN app.ai_runner_binding b ON b.room_slot_id=s.id WHERE r.launch_event_id=$1",
+            &[&event],
+        )
+        .await?
+        .get(0);
+    // Exercise both the legacy state and a drop during bot provisioning.
+    for missing in [true, false] {
+        c.batch_execute("SAVEPOINT before_drop").await?;
+        if missing {
+            c.execute("DELETE FROM app.event_pairing WHERE event_id=$1", &[&event])
+                .await?;
+        }
+        set_auth_claims(&c, subject).await?;
+        let dropped: Value = c
+            .query_one("SELECT app.drop_from_event($1)", &[&event])
+            .await?
+            .get(0);
+        assert_eq!(dropped["status"], "success", "{dropped}");
+        c.batch_execute("RESET ROLE").await?;
+        c.query_one(
+            "SELECT e.id FROM app.event e JOIN app.event_participant p ON e.id=p.event_id
+             WHERE e.id=$1 AND e.state='canceled' AND p.account_id=$2 AND p.dropped
+               AND NOT EXISTS (SELECT FROM app.event_participant WHERE event_id=e.id AND active_commitment)
+               AND NOT EXISTS (SELECT FROM app.event_pairing WHERE event_id=e.id AND state <> 'canceled')
+               AND EXISTS (SELECT FROM app.ai_runner_binding WHERE id=$3 AND desired_state='stopped')",
+            &[&event, &f.actor, &binding],
+        ).await?;
+        c.batch_execute("ROLLBACK TO before_drop").await?;
+    }
+    c.batch_execute("ROLLBACK").await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires isolated migrated Postgres"]
+async fn limited_duel_reservation_links_the_single_room_and_pairing() -> TestResult {
+    use super::room_start_integrity::{room, start};
+    let c = connection().await?;
+    let mut f = room(&c, true).await?;
+    let event: Uuid = c.query_one(
+        "INSERT INTO app.event(origin,host_account_id,title,play_mode,card_source,tournament_structure,
+            table_profile_revision_id,target_seats,min_seats,state,format_id)
+         SELECT 'player',$1,'Sealed duel','collection','sealed_deck','single_match',$2,2,2,'deckbuilding',format_id
+         FROM app.room WHERE id=$3 RETURNING id", &[&f.source.actor,&f.source.profile,&f.id]).await?.get(0);
+    c.execute(
+        "INSERT INTO app.event_participant(event_id,account_id,controller_kind,seat_index)
+        VALUES($1,$2,'human',0),($1,$3,'human',1)",
+        &[&event, &f.source.actor, &f.other],
+    )
+    .await?;
+    c.execute("UPDATE app.event_participant SET deck_revision_id=CASE seat_index WHEN 0 THEN $2::uuid ELSE $3::uuid END WHERE event_id=$1",
+        &[&event,&f.source.revision,&f.other_revision]).await?;
+    let pairing: Uuid = c
+        .query_one(
+            "SELECT id FROM app.event_pairing WHERE event_id=$1",
+            &[&event],
+        )
+        .await?
+        .get(0);
+    let provisioned: Value = c
+        .query_one(
+            "SELECT app.provision_event_pairing_room($1,$2,NULL,$3)",
+            &[&event, &pairing, &f.source.profile],
+        )
+        .await?
+        .get(0);
+    assert_eq!(provisioned["data"]["phase"], "ready", "{provisioned}");
+    f.id = provisioned["data"]["roomId"].as_str().unwrap().parse()?;
+    let result = start(&c, &f, Uuid::new_v4()).await?;
+    assert_eq!(result["status"], "success", "{result}");
+    let row = c.query_one(
+        "SELECT m.id,m.reserved_game_id,s.id FROM app.match m
+         JOIN app.event_pairing p ON p.id=m.event_pairing_id
+         JOIN app.match_seat s ON s.match_id=m.id AND s.seat_index=0
+         WHERE p.id=$1 AND p.match_id=m.id AND p.backing_room_id=m.room_id AND p.state='active' AND m.event_id=$2",
+        &[&pairing,&event],
+    ).await?;
+    let (matched, game, winner) = (row.get(0), row.get(1), row.get(2));
+    use super::match_lifecycle_integrity::{complete, consume, open};
+    open(&c, matched, game).await?;
+    let outcome = complete(&c, matched, game, vec![winner]).await?;
+    assert_eq!(
+        consume(&c, matched, outcome).await?["data"]["phase"],
+        "terminal"
+    );
+    c.query_one(
+        "SELECT p.id FROM app.event_pairing p JOIN app.event e ON e.id=p.event_id
+         JOIN app.event_participant a ON a.id=p.participant_a_id
+         WHERE p.id=$1 AND e.state='completed' AND p.state='completed'
+           AND p.winner_participant_id=a.id AND a.matches_played=1 AND a.match_points=3",
+        &[&pairing],
+    )
+    .await?;
+    Ok(())
+}

@@ -26,6 +26,7 @@ import {
   apiFail,
   apiSuccess,
   assertCondition,
+  holdCastResponse,
   makeUuid,
   withPlayE2eRuntime,
   type ApiReply,
@@ -751,7 +752,7 @@ await withPlayE2eRuntime(
           await runtime.runCheck(
             quick ? "Fast acceptance continues the current cast flight"
               : fromInspection ? "Cast from inspection joins an occupied stack without jumping"
-              : "hand click inspects, drag casts with automatic land taps and a labeled source",
+              : "hand right-click inspects, drag casts with automatic land taps and a labeled source",
             async () => {
               const table = fromInspection
                 ? previewResponses(SNAPSHOT_WITH_PRINTS)
@@ -765,12 +766,10 @@ await withPlayE2eRuntime(
                   payment: { spend: [{ color: "red", amount: "2" }] } }],
               };
               const batchUrl = `${runtime.apiOrigin}/v1/games/${GAME_ID}/cast-batch`;
-              let finish!: () => void;
-              const hold = new Promise<void>(resolve => { finish = resolve; });
+              let castGate: Awaited<ReturnType<typeof holdCastResponse>> | undefined;
               await page.route(batchUrl, async route => {
                 if (route.request().method() !== "POST") return route.fallback();
                 const { requestId } = route.request().postDataJSON().commands.at(-1);
-                await hold;
                 const snapshot = {
                   ...table,
                   basis: { ...table.basis, revision: "15" },
@@ -830,6 +829,7 @@ await withPlayE2eRuntime(
                 await page.emulateMedia({ reducedMotion: "no-preference" });
                 await page.reload();
                 await waitForTabletopDraw(page);
+                castGate = await holdCastResponse(page, batchUrl);
                 // Interrupt each lift before it finishes. A stale projected top
                 // can otherwise leave a normal-height button above the fan.
                 const strips = await page.locator('button[data-zone="hand"]:enabled').evaluateAll(nodes =>
@@ -852,7 +852,7 @@ await withPlayE2eRuntime(
                 const inspect = page.locator(`[data-physical-inspect="${source}"]`).first();
                 assertCondition(await card.evaluate(el => getComputedStyle(el).cursor === "grab"),
                   "Hand card is missing the grab cursor");
-                await card.click({ timeout: 15_000 });
+                await card.click({ button: "right", timeout: 15_000 });
                 await inspect.waitFor({ timeout: 15_000 });
                 assertCondition(!await page.locator("[data-zoom-card]").count(),
                   "Tabletop inspection must use the physical 3D actor without mounting CardZoomOverlay");
@@ -888,6 +888,7 @@ await withPlayE2eRuntime(
                     : page.mouse.up(),
                 ]);
                 const actions = request.postDataJSON().commands.map((cmd: { action: { kind: string } }) => cmd.action.kind);
+                await page.waitForFunction(gate => gate.buffered, castGate, { timeout: 20_000 });
                 const cast = page.locator(`[data-physical-cast="${source}"]`).first();
                 await cast.getByText("Casting", { exact: true }).waitFor({ timeout: 15_000 });
                 assertCondition(!await page.locator("[data-cast-handle]").count(),
@@ -897,14 +898,16 @@ await withPlayE2eRuntime(
                 assertCondition(actions.join() === "activate-mana,activate-mana,cast-untargeted",
                   "Unexpected automatic payment sequence " + actions.join());
                 assertCondition(!await page.getByText("Cost", { exact: true }).count(), "Unexpected cost pause");
-                const castBox = await cast.boundingBox();
+                // The caption follows the actor from the drop point. Accept the
+                // quick cast as it enters the rail, but measure settled poses otherwise.
+                const castHost = await cast.elementHandle();
+                await page.waitForFunction(el => el.getBoundingClientRect().x > innerWidth * .6,
+                  castHost, { timeout: 15_000 });
+                if (!quick) await castHost.waitForElementState("stable", { timeout: 15_000 });
+                const castBox = await castHost.boundingBox();
                 assertCondition(!!castBox && castBox.x > page.viewportSize()!.width * .6,
                   "Physical casting anchor out of right rail " + JSON.stringify(castBox));
-                if (!quick) {
-                  await page.evaluate(() => new Promise<void>(resolve =>
-                    requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
-                }
-                finish();
+                await castGate.evaluate(({ release }) => release());
                 const selector = `[data-physical-stack="${table.stack.length + 1}"] [data-front]`;
                 const front = page.locator(selector).first();
                 await front.waitFor({ timeout: 15_000 });
@@ -922,8 +925,9 @@ await withPlayE2eRuntime(
                     JSON.stringify({ castBox, after }));
                 }
               } finally {
-                finish();
-                await page.unroute(batchUrl);
+                await castGate?.evaluate(({ restore }) => restore());
+                await castGate?.dispose();
+                await page.unrouteAll({ behavior: "wait" });
                 currentView = SNAPSHOT_WITH_PRINTS;
               }
             },

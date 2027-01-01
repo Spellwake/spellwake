@@ -30,6 +30,13 @@ export function teamIssue(key: string | null | undefined, seats: readonly { team
   return null;
 }
 
+/** Pod assignments survive deckbuilding. Only the draft phase is waiting on packs. */
+export function startingDraft(table: TableSummary, participants: readonly TableParticipantPreview[]) {
+  return table.state === "drafting" &&
+    (table.cardSource === "booster_draft" || table.cardSource === "cube_draft") &&
+    (participants.some((p) => p.podIndex != null) || Boolean(table.ownPodSeats?.length));
+}
+
 /** Open Play constructed single games receive an explicit bot deck check. */
 export function seatReady(table: TableSummary, player: TableParticipantPreview): boolean {
   if (player.controllerKind !== "ai") {

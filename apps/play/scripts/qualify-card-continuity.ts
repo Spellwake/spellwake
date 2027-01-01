@@ -48,6 +48,7 @@ import {
   apiFail,
   apiSuccess,
   assertCondition,
+  holdCastResponse,
   makeUuid,
   withPlayE2eRuntime,
   type ApiReply,
@@ -3593,34 +3594,7 @@ await withPlayE2eRuntime(
             };
           };
 
-          // SwiftShader can take longer to settle the caption than gameCastBatch's
-          // 20s network deadline. Buffer the fixture's POST response immediately, then
-          // hold delivery to the client without keeping the request open.
-          const castGate = await page.evaluateHandle((url) => {
-            const original = window.fetch;
-            let release!: () => void;
-            const held = new Promise<void>((resolve) => {
-              release = resolve;
-            });
-            const gate = {
-              buffered: false,
-              release,
-              restore: () => {
-                window.fetch = original;
-                release();
-              },
-            };
-            const fetchCast = async (input: RequestInfo | URL, init?: RequestInit) => {
-              const response = await original(input, init);
-              if (response.url !== url || init?.method !== "POST") return response;
-              const body = await response.arrayBuffer();
-              gate.buffered = true;
-              await held;
-              return new Response(body, response);
-            };
-            Object.assign(window, { fetch: fetchCast });
-            return gate;
-          }, batchUrl);
+          const castGate = await holdCastResponse(page, batchUrl);
           const snapshot = buildStackSnapshot();
           await page.route(batchUrl, async (route) => {
             if (route.request().method() !== "POST") return route.fallback();
