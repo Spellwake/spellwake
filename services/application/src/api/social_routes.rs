@@ -65,7 +65,7 @@ pub(super) async fn status(State(state): State<ApiState>, input: Request) -> Res
                 && let Ok(ApiResponse::Success { data }) = &mut result
                 && let Some(person) = &mut data.person
             {
-                batch.overlay(person);
+                batch.overlay(std::slice::from_mut(person));
             }
             projection(result)
         })
@@ -118,7 +118,7 @@ pub(super) async fn presence(State(state): State<ApiState>, input: Request) -> R
             if actor.state() != ActorState::Active && body.status != PresenceStatus::Offline {
                 return private(fail(StatusCode::CONFLICT, "account", "unavailable"));
             }
-            if !batch.record(account_id, body.status, observed_at) {
+            if !batch.record(&actor, body.status, observed_at) {
                 return private(unavailable());
             }
             private(success(crate::social::PresenceAck {
@@ -155,9 +155,7 @@ async fn read_people(state: ApiState, input: Request, threads: bool) -> Response
             if let Some(batch) = &config.presence
                 && let Ok(ApiResponse::Success { data }) = &mut result
             {
-                for person in &mut data.items {
-                    batch.overlay(person);
-                }
+                batch.overlay(&mut data.items);
             }
             projection(result)
         })
@@ -200,7 +198,7 @@ pub(super) async fn messages(
             if let Some(batch) = &config.presence
                 && let Ok(ApiResponse::Success { data }) = &mut result
             {
-                batch.overlay(&mut data.person);
+                batch.overlay(std::slice::from_mut(&mut data.person));
             }
             projection(result)
         })

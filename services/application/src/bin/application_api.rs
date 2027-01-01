@@ -60,7 +60,8 @@ fn main() -> Result<(), &'static str> {
         .map_err(|_| "presence batch configuration failed")?;
     let config = config.with_presence_batch(presence.clone());
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
-    let (app, overload_watchdog) = router_with_watchdog_and_shutdown(config, shutdown_rx.clone());
+    let (app, overload_watchdog, resources) =
+        router_with_watchdog_and_shutdown(config, shutdown_rx.clone());
     // Configure a 16 MiB stack so native custom-card compilation and oracle parsing
     // satisfy `card_programs::custom_card`'s stack depth invariant on every worker/blocking thread.
     let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -84,7 +85,7 @@ fn main() -> Result<(), &'static str> {
             ai_runtime,
             shutdown_rx.clone(),
             bind,
-            presence.clone(),
+            resources,
         );
         let (stop_presence, presence_stop) = tokio::sync::oneshot::channel();
         let presence_handle = tokio::spawn(presence.run(presence_stop));

@@ -875,6 +875,24 @@ impl SealedStillCache {
 #[derive(Clone)]
 struct ApiState {
     config: Arc<ApiConfig>,
+    read_cache: shared_read_cache::SharedReadCache,
+    resources: RouterResources,
+}
+
+impl std::ops::Deref for ApiState {
+    type Target = RouterResources;
+    fn deref(&self) -> &Self::Target {
+        &self.resources
+    }
+}
+
+/// Process-scoped capacity and shutdown state survive live catalogue replacement.
+#[derive(Clone)]
+pub struct RouterResources {
+    presence: Option<PresenceBatch>,
+    verified_actors: Option<crate::actor::VerifiedActorCache>,
+    sessions: session_flights::SessionFlights,
+    lobby: Arc<Semaphore>,
     permits: Arc<Semaphore>,
     max_requests: usize,
     stream_permits: Arc<Semaphore>,
@@ -883,7 +901,6 @@ struct ApiState {
     chat_limiter: TableChatLimiter,
     match_presence: match_presence::MatchPresenceTracker,
     sealed_stills: SealedStillCache,
-    read_cache: shared_read_cache::SharedReadCache,
     shutdown: tokio::sync::watch::Receiver<bool>,
 }
 impl ApiState {
@@ -892,8 +909,10 @@ impl ApiState {
         Self::new_with_shutdown(config, rx)
     }
     fn new_with_shutdown(config: ApiConfig, shutdown: tokio::sync::watch::Receiver<bool>) -> Self {
-        let read_cache_enabled = config.read_cache_enabled;
-        let verified_actors = config.verified_actors.clone();
+        let read_cache = shared_read_cache::SharedReadCache::new(
+            config.read_cache_enabled,
+            config.verified_actors.clone(),
+        );
         let max_requests = configured_limit(
             "SPELLWAKE_API_MAX_CONCURRENT_REQUESTS",
             MAX_CONCURRENT_REQUESTS,
@@ -903,8 +922,11 @@ impl ApiState {
             "SPELLWAKE_API_MAX_CONCURRENT_STREAMS",
             DEFAULT_MAX_CONCURRENT_STREAMS,
         );
-        Self {
-            config: Arc::new(config),
+        let resources = RouterResources {
+            presence: config.presence.clone(),
+            verified_actors: config.verified_actors.clone(),
+            sessions: read_cache.sessions.clone(),
+            lobby: read_cache.lobby_read_permits.clone(),
             permits: Arc::new(Semaphore::new(max_requests)),
             max_requests,
             stream_permits: Arc::new(Semaphore::new(max_streams)),
@@ -916,11 +938,12 @@ impl ApiState {
             chat_limiter: TableChatLimiter::new(),
             match_presence: match_presence::MatchPresenceTracker::new(),
             sealed_stills: SealedStillCache::new(256),
-            read_cache: shared_read_cache::SharedReadCache::new(
-                read_cache_enabled,
-                verified_actors,
-            ),
             shutdown,
+        };
+        Self {
+            config: Arc::new(config),
+            read_cache,
+            resources,
         }
     }
     fn overload_watchdog(&self) -> crate::overload_monitor::OverloadWatchdog {
@@ -1034,10 +1057,39 @@ pub fn router_with_watchdog(
 pub fn router_with_watchdog_and_shutdown(
     config: ApiConfig,
     shutdown: tokio::sync::watch::Receiver<bool>,
-) -> (Router, crate::overload_monitor::OverloadWatchdog) {
+) -> (
+    Router,
+    crate::overload_monitor::OverloadWatchdog,
+    RouterResources,
+) {
     let state = ApiState::new_with_shutdown(config, shutdown);
     let watchdog = state.overload_watchdog();
-    (router_with_state(state), watchdog)
+    let resources = state.resources.clone();
+    (router_with_state(state), watchdog, resources)
+}
+
+impl RouterResources {
+    fn state(&self, mut config: ApiConfig) -> ApiState {
+        config.presence.clone_from(&self.presence);
+        config.verified_actors.clone_from(&self.verified_actors);
+        // Catalogue projections must be cold on a new release.
+        let read_cache = shared_read_cache::SharedReadCache::with_admission(
+            config.read_cache_enabled,
+            config.verified_actors.clone(),
+            self.sessions.clone(),
+            self.lobby.clone(),
+        );
+        ApiState {
+            config: Arc::new(config),
+            resources: self.clone(),
+            read_cache,
+        }
+    }
+
+    /// Build the next generation without resetting admission or stream tracking.
+    pub fn reload(&self, config: ApiConfig) -> Router {
+        router_with_state(self.state(config))
+    }
 }
 fn router_with_state(state: ApiState) -> Router {
     let cors = CorsLayer::new()

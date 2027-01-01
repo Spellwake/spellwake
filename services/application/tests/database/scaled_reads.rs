@@ -10,12 +10,20 @@ async fn presence_batches_preserve_newer_heartbeats_and_sign_out() -> TestResult
     let writer = connection().await?;
     let reader = connection().await?;
     let (actor, subject) = account(&writer).await?;
-    let (peer, _) = account(&writer).await?;
+    let (peer, peer_subject) = account(&writer).await?;
     let sql = "SELECT app.flush_account_presence($1)";
-    let updates:Value=writer.query_one("SELECT jsonb_build_array(
+    let mut updates:Value=writer.query_one("SELECT jsonb_build_array(
         jsonb_build_object('account_id',$1::uuid,'status','away','observed_at',statement_timestamp()-interval '1 second'),
         jsonb_build_object('account_id',$2::uuid,'status','online','observed_at',statement_timestamp()-interval '2 seconds'),
         jsonb_build_object('account_id',$1::uuid,'status','online','observed_at',statement_timestamp()-interval '3 seconds'))",&[&actor,&peer]).await?.get(0);
+    for (idx, owner) in [subject, peer_subject, subject].into_iter().enumerate() {
+        let claims: Value = writer
+            .query_one("SELECT test_fixture.claims_for_subject($1)", &[&owner])
+            .await?
+            .get(0);
+        updates[idx]["session_id"] = claims["session_id"].clone();
+        updates[idx]["expires_at"] = json!(chrono::Utc::now().timestamp() + 300);
+    }
     set_auth_claims(&reader, subject).await?;
     assert_eq!(
         reader.query_one(sql, &[&updates]).await.unwrap_err().code(),
@@ -49,7 +57,7 @@ async fn presence_batches_preserve_newer_heartbeats_and_sign_out() -> TestResult
     let visible = "SELECT app.read_my_social_status($1)->'data'->'person'";
     let friend: Value = reader.query_one(visible, &[&peer]).await?.get(0);
     assert_eq!(friend["presence"], "online");
-    assert!(friend["presenceAt"].is_string());
+    assert!(friend.get("presenceAt").is_none());
     observer.execute(
         "INSERT INTO app.block(blocker_id,blocked_id,created_at) VALUES($1,$2,clock_timestamp())",
         &[&peer,&actor],
@@ -64,7 +72,9 @@ async fn presence_batches_preserve_newer_heartbeats_and_sign_out() -> TestResult
         .await?
         .get(0);
     assert_eq!(observed["data"]["session"]["accountId"], json!(actor));
-    let pending = json!([{"account_id":actor,"status":"online","observed_at":observed["data"]["observed_at"]}]);
+    let mut pending = json!([updates[0]]);
+    pending[0]["status"] = json!("online");
+    pending[0]["observed_at"] = observed["data"]["observed_at"].clone();
     assert_eq!(
         writer.query_one(sql, &[&pending]).await?.get::<_, i32>(0),
         1
@@ -103,9 +113,51 @@ async fn presence_batches_preserve_newer_heartbeats_and_sign_out() -> TestResult
             .code(),
         Some(&SqlState::INVALID_PARAMETER_VALUE)
     );
+    let queued: Value = reader
+        .query_one("SELECT app.check_my_presence(false)", &[])
+        .await?
+        .get(0);
+    pending[0]["observed_at"] = queued["data"]["observed_at"].clone();
+    let live = "SELECT count(*) FROM app.live_presence_updates($1)";
+    assert_eq!(
+        reader
+            .query_one(live, &[&pending])
+            .await
+            .unwrap_err()
+            .code(),
+        Some(&SqlState::INSUFFICIENT_PRIVILEGE)
+    );
+    assert_eq!(
+        writer.query_one(live, &[&pending]).await?.get::<_, i64>(0),
+        1
+    );
+    let mut expired = pending.clone();
+    expired[0]["expires_at"] = json!(1);
+    assert_eq!(
+        writer.query_one(sql, &[&expired]).await?.get::<_, i32>(0),
+        0
+    );
+    let mut other = pending.clone();
+    other[0]["session_id"] = updates[1]["session_id"].clone();
+    assert_eq!(writer.query_one(sql, &[&other]).await?.get::<_, i32>(0), 0);
     observer
         .execute("DELETE FROM auth.sessions WHERE user_id=$1", &[&subject])
         .await?;
+    assert_eq!(
+        writer.query_one(live, &[&pending]).await?.get::<_, i64>(0),
+        0
+    );
+    assert_eq!(
+        writer.query_one(sql, &[&pending]).await?.get::<_, i32>(0),
+        0
+    );
+    assert_eq!(
+        observer
+            .query_one(status, &[&actor])
+            .await?
+            .get::<_, String>(0),
+        "offline"
+    );
     let rejected: Value = reader
         .query_one("SELECT app.check_my_presence(false)", &[])
         .await?

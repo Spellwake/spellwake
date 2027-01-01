@@ -10,6 +10,16 @@ fn active_identity() -> (String, Value) {
     (token, session)
 }
 
+async fn warm_actor(state: &ApiState, token: &str) {
+    let token = token.to_owned();
+    let cache = state.read_cache.clone();
+    state
+        .blocking_value(move |config| cache.resolve_actor_result(config, &token))
+        .await
+        .unwrap()
+        .unwrap();
+}
+
 #[test]
 fn saturated_general_pool_skips_cancelled_queue_and_keeps_lobby_reads_running() {
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -29,7 +39,7 @@ fn saturated_general_pool_skips_cancelled_queue_and_keeps_lobby_reads_running() 
             ),
         ]);
         let mut state = ApiState::new(config(&backend.base).with_read_cache(true));
-        state.permits = Arc::new(Semaphore::new(1));
+        state.resources.permits = Arc::new(Semaphore::new(1));
         let app = router_with_state(state.clone());
         let (started, ready) = tokio::sync::oneshot::channel();
         let (release, wait) = std::sync::mpsc::channel();
@@ -80,6 +90,13 @@ async fn session_shares_only_in_flight_checks_and_revocation_evicts_verified_act
         (StatusCode::OK, session),
         (StatusCode::UNAUTHORIZED, denied),
     ] {
+        if status == StatusCode::UNAUTHORIZED {
+            state.read_cache.record_actor(
+                &token,
+                &RequestActor::for_test(Some(Uuid::new_v4()), u64::MAX),
+            );
+            assert!(state.read_cache.cached_account_id(&token).is_some());
+        }
         // Poll all subscribers on this thread before letting the worker run.
         let mut callers = (0..16)
             .map(|_| Box::pin(poll(&app, &token, "/v1/session")))
@@ -93,10 +110,7 @@ async fn session_shares_only_in_flight_checks_and_revocation_evicts_verified_act
             assert_eq!(response.status(), status);
             assert_eq!(body(response).await, expected);
         }
-        assert_eq!(
-            state.read_cache.cached_account_id(&token).is_some(),
-            status == StatusCode::OK
-        );
+        assert!(state.read_cache.cached_account_id(&token).is_none());
     }
     assert_eq!(
         poll(&app, &token, "/v1/session").await.status(),
@@ -107,6 +121,58 @@ async fn session_shares_only_in_flight_checks_and_revocation_evicts_verified_act
         StatusCode::UNAUTHORIZED
     );
     assert_eq!(backend.finish().len(), 3);
+}
+
+#[tokio::test]
+async fn remote_revocation_during_session_response_cannot_authorize_warm_history() {
+    let (token, session) = active_identity();
+    let id = session["data"]["accountId"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let path = "/rest/v1/rpc/read_current_session";
+    let (entered, ready) = tokio::sync::oneshot::channel();
+    let (release, wait) = std::sync::mpsc::channel();
+    let entered = Mutex::new(Some(entered));
+    let mut delayed = caller_step(path, &token, session.clone());
+    delayed.reply = Some(Box::new(move |_| {
+        entered.lock().unwrap().take().unwrap().send(()).unwrap();
+        wait.recv_timeout(Duration::from_secs(5)).unwrap();
+        serde_json::to_vec(&session).unwrap()
+    }));
+    let backend = Mock::new(vec![
+        delayed,
+        caller_step(
+            path,
+            &token,
+            json!({"status":"fail","data":{"session":"unauthorized"}}),
+        ),
+    ]);
+    let state = ApiState::new(config(&backend.base).with_read_cache(true));
+    state.read_cache.put_account_json(
+        id,
+        "matches:None:50".into(),
+        json!({"private":true}),
+        Duration::from_secs(60),
+    );
+    let app = router_with_state(state.clone());
+    let mut earlier = Box::pin(poll(&app, &token, "/v1/session"));
+    assert!(futures::poll!(&mut earlier).is_pending());
+    ready.await.unwrap();
+    // Machine B revokes. Machine A receives no local invalidation.
+    release.send(()).unwrap();
+    assert_eq!(earlier.await.status(), StatusCode::OK);
+    assert!(state.read_cache.cached_account_id(&token).is_none());
+    // Even an independent earlier cache fill cannot confer authority.
+    state
+        .read_cache
+        .record_actor(&token, &RequestActor::for_test(Some(id), u64::MAX));
+    assert_eq!(
+        poll(&app, &token, "/v1/matches").await.status(),
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(backend.finish().len(), 2);
 }
 
 #[tokio::test]
@@ -678,7 +744,7 @@ async fn presence_checks_each_observation_and_offline_cancels_pending_writes() {
 }
 
 #[tokio::test]
-async fn actor_client_reuses_verified_session_across_routes_and_session_refreshes_live() {
+async fn session_checks_do_not_prime_history_or_other_routes() {
     let (token, session) = active_identity();
     let account_id = session["data"]["accountId"].as_str().unwrap().to_owned();
 
@@ -702,7 +768,7 @@ async fn actor_client_reuses_verified_session_across_routes_and_session_refreshe
     });
 
     let backend = Mock::new(vec![
-        // Warm the verified actor separately. Page validation always uses live authority.
+        // Session snapshots are private to the flight.
         caller_step("/rest/v1/rpc/read_current_session", &token, session.clone()),
         caller_step(
             "/rest/v1/rpc/read_my_page_projection",
@@ -714,7 +780,8 @@ async fn actor_client_reuses_verified_session_across_routes_and_session_refreshe
             &token,
             json!({"status":"success","data":{"session":session["data"],"version":"a".repeat(64),"projection":empty_quests["data"]}}),
         ),
-        // 2. /v1/matches reuses cached verified session (0 read_current_session!)
+        // 2. History must resolve independently of a delayed session response.
+        caller_step("/rest/v1/rpc/read_current_session", &token, session.clone()),
         caller_step("/rest/v1/rpc/read_my_matches", &token, empty_matches),
         // 3. Explicit GET /v1/session always reads fresh from DB and invalidates on 401
         caller_step(
@@ -787,7 +854,7 @@ async fn actor_client_reuses_verified_session_across_routes_and_session_refreshe
         .unwrap();
     assert_eq!(r4.status(), StatusCode::UNAUTHORIZED);
 
-    assert_eq!(backend.finish().len(), 6);
+    assert_eq!(backend.finish().len(), 7);
 }
 
 #[tokio::test]
@@ -2103,13 +2170,11 @@ async fn summary_coalesces_public_reads_rebinds_viewer_and_invalidates_on_badge_
             json!({"status":"fail","data":{"player":"unavailable"}}),
         ),
     ]);
-    let app = router(config(&backend.base).with_read_cache(true));
+    let state = ApiState::new(config(&backend.base).with_read_cache(true));
     for token in [&a, &b] {
-        assert_eq!(
-            poll(&app, token, "/v1/session").await.status(),
-            StatusCode::OK
-        );
+        warm_actor(&state, token).await;
     }
+    let app = router_with_state(state);
     let polls = (0..12).map(|i| poll(&app, if i % 2 == 0 { &a } else { &b }, &uri));
     for (i, response) in futures::future::join_all(polls)
         .await
@@ -2186,8 +2251,8 @@ async fn directory_coalesces_canonical_polls_isolates_viewers_and_refreshes_afte
     ]);
     let mut state = ApiState::new(config(&backend.base).with_read_cache(true));
     state.read_cache.isolate_event_changes();
+    warm_actor(&state, &a).await;
     let app = router_with_state(state);
-    assert_eq!(poll(&app, &a, "/v1/session").await.status(), StatusCode::OK);
     let uri = "/v1/events?playMode=open";
     let canonical = "/v1/events?state=lobby&limit=50&playMode=open";
     let polls = (0..12).map(|i| poll(&app, &a, if i % 2 == 0 { uri } else { canonical }));

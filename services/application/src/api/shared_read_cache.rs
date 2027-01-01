@@ -676,7 +676,7 @@ pub(super) struct SharedReadCache {
     pending_proofs: OwnerChecks,
     catalogue_checks: PendingChecks<[u8; 32], RequestActor>,
     event_changes: tokio::sync::broadcast::Sender<EventChange>,
-    lobby_read_permits: Arc<tokio::sync::Semaphore>,
+    pub(super) lobby_read_permits: Arc<tokio::sync::Semaphore>,
     match_presentations: PresentationCache,
 }
 
@@ -684,6 +684,20 @@ impl SharedReadCache {
     pub(super) fn new(
         enabled: bool,
         verified_tokens: Option<crate::actor::VerifiedActorCache>,
+    ) -> Self {
+        Self::with_admission(
+            enabled,
+            verified_tokens,
+            session_flights::SessionFlights::default(),
+            Arc::new(tokio::sync::Semaphore::new(LOBBY_READ_MAX_CONCURRENT)),
+        )
+    }
+
+    pub(super) fn with_admission(
+        enabled: bool,
+        verified_tokens: Option<crate::actor::VerifiedActorCache>,
+        sessions: session_flights::SessionFlights,
+        lobby_read_permits: Arc<tokio::sync::Semaphore>,
     ) -> Self {
         let item_cap = NonZeroUsize::new(CARD_ITEM_CAPACITY).unwrap_or(NonZeroUsize::MIN);
         let json_cap = NonZeroUsize::new(SHARED_JSON_CAPACITY).unwrap_or(NonZeroUsize::MIN);
@@ -693,7 +707,7 @@ impl SharedReadCache {
             NonZeroUsize::new(PRESENTATION_CACHE_CAPACITY).unwrap_or(NonZeroUsize::MIN);
         Self {
             enabled,
-            sessions: Default::default(),
+            sessions,
             verified_tokens: if enabled {
                 Some(verified_tokens.unwrap_or_else(crate::actor::VerifiedActorCache::new))
             } else {
@@ -720,7 +734,7 @@ impl SharedReadCache {
             fills: Default::default(),
             pending_proofs: Default::default(),
             catalogue_checks: Default::default(),
-            lobby_read_permits: Arc::new(tokio::sync::Semaphore::new(LOBBY_READ_MAX_CONCURRENT)),
+            lobby_read_permits,
             match_presentations: Arc::new(Mutex::new(lru::LruCache::new(presentation_cap))),
         }
     }
@@ -740,6 +754,7 @@ impl SharedReadCache {
         self.enabled
     }
 
+    #[cfg(test)]
     pub(super) fn record_actor(&self, token: &str, actor: &RequestActor) {
         if let Some(cache) = &self.verified_tokens {
             cache.put(token, actor);

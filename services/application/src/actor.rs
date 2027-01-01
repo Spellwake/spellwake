@@ -438,6 +438,7 @@ impl OwnerRead {
 pub struct ActorClient {
     http: HttpTransport,
     issuer: String,
+    deadline: Option<tokio::time::Instant>,
     commander_pins: Option<(Uuid, Uuid)>,
     constructed_pins: Option<(Uuid, Uuid)>,
     verified_cache: Option<VerifiedActorCache>,
@@ -453,6 +454,7 @@ impl ActorClient {
             )
             .map_err(|_| ActorError::Configuration)?,
             issuer: config.issuer,
+            deadline: None,
             commander_pins: None,
             constructed_pins: None,
             verified_cache: None,
@@ -461,6 +463,16 @@ impl ActorClient {
     pub(crate) fn with_verified_cache(mut self, cache: VerifiedActorCache) -> Self {
         self.verified_cache = Some(cache);
         self
+    }
+    // Use the shared HTTP pool. A separate client per remaining duration
+    // would create an unbounded number of pools during a reconnect wave.
+    pub(crate) fn resolve_until(
+        mut self,
+        bearer: &str,
+        deadline: tokio::time::Instant,
+    ) -> Result<RequestActor, ActorError> {
+        self.deadline = Some(deadline);
+        self.resolve(bearer)
     }
     pub fn resolve(&self, original_bearer: &str) -> Result<RequestActor, ActorError> {
         if let Some(cache) = &self.verified_cache
@@ -1833,11 +1845,12 @@ impl ActorClient {
             .rpc(name)
             .map_err(ActorError::caused)?
             .header("Authorization", header);
-        if matches!(
-            name,
-            "read_my_social_status" | "read_my_social_people" | "read_my_direct_messages"
-        ) {
-            request = request.header("x-presence-watermark", "1");
+        if let Some(deadline) = self.deadline {
+            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+            if remaining.is_zero() {
+                return Err(ActorError::Unavailable);
+            }
+            request = request.timeout(remaining);
         }
         if let Some((release, legality)) = self.commander_pins {
             request = request

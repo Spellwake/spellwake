@@ -1189,6 +1189,13 @@
     ]
   },
   {
+    "name": "live_presence_updates",
+    "arguments": "p_updates jsonb",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "lookup_format",
     "arguments": "code text, version_number integer, card_offset integer",
     "roles": [

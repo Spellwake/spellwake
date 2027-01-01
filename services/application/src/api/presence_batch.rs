@@ -10,8 +10,16 @@ const INTERVAL: Duration = Duration::from_secs(15);
 #[derive(Clone, Copy, Serialize, PartialEq)]
 struct Heartbeat {
     account_id: Uuid,
+    session_id: Uuid,
+    expires_at: u64,
     status: PresenceStatus,
     observed_at: DateTime<Utc>,
+}
+
+#[derive(Deserialize)]
+struct Live {
+    account_id: Uuid,
+    status: PresenceStatus,
 }
 
 /// Only verified observations enter this queue. It holds no bearer credentials.
@@ -39,12 +47,20 @@ impl ApiConfig {
 }
 
 impl PresenceBatch {
+    #[cfg(test)]
+    pub(super) fn shares_queue(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.dirty, &other.dirty)
+    }
+
     pub(super) fn record(
         &self,
-        account_id: Uuid,
+        actor: &RequestActor,
         status: PresenceStatus,
         observed_at: DateTime<Utc>,
     ) -> bool {
+        let Some(account_id) = actor.account() else {
+            return false;
+        };
         let Ok(mut dirty) = self.dirty.lock() else {
             return false;
         };
@@ -65,6 +81,8 @@ impl PresenceBatch {
                 account_id,
                 Heartbeat {
                     account_id,
+                    session_id: actor.session(),
+                    expires_at: actor.retention_key().1,
                     status,
                     observed_at,
                 },
@@ -73,16 +91,40 @@ impl PresenceBatch {
         true
     }
 
-    pub(super) fn overlay(&self, person: &mut SocialPerson) {
-        // Only Postgres can disclose presence. A blocked or non-friend
-        // projection never has a status and must remain redacted.
-        if person.presence.is_some()
-            && let Ok(dirty) = self.dirty.lock()
-            && let Some(h) = dirty.get(&person.id)
-            && person.presence_at.is_none_or(|at| at < h.observed_at)
-            && h.observed_at > Utc::now() - chrono::Duration::seconds(90)
-        {
-            person.presence = Some(h.status);
+    pub(super) fn overlay(&self, people: &mut [SocialPerson]) {
+        // The caller projection decides visibility. Validate the captured RAM
+        // candidates in one service-only read, keeping timestamps private.
+        let updates = {
+            let Ok(dirty) = self.dirty.lock() else {
+                return;
+            };
+            people
+                .iter()
+                .filter(|p| p.presence.is_some())
+                .filter_map(|p| dirty.get(&p.id).copied())
+                .collect::<Vec<_>>()
+        };
+        if updates.is_empty() {
+            return;
+        }
+        let Ok(client) = BackendClient::new(
+            self.backend.clone(),
+            "spellwake-presence",
+            Duration::from_secs(3),
+        ) else {
+            return;
+        };
+        let Ok(live) = client
+            .rpc_diagnostic::<Vec<Live>>("live_presence_updates", &json!({"p_updates": updates}))
+        else {
+            return;
+        };
+        for person in people {
+            if person.presence.is_some()
+                && let Some(h) = live.iter().find(|h| h.account_id == person.id)
+            {
+                person.presence = Some(h.status);
+            }
         }
     }
 
@@ -171,7 +213,7 @@ mod tests {
         let batch = tests_config(&backend);
         let now = Utc::now();
         for _ in 0..=CHUNK {
-            let id = Uuid::new_v4();
+            let id = &RequestActor::for_test(Some(Uuid::new_v4()), u64::MAX);
             assert!(batch.record(
                 id,
                 PresenceStatus::Online,
@@ -195,6 +237,8 @@ mod tests {
             assert!(rows.len() <= CHUNK);
             for row in rows {
                 assert_eq!(row["status"], "away");
+                assert!(row["session_id"].is_string());
+                assert_eq!(row["expires_at"], u64::MAX);
                 assert!(ids.insert(row["account_id"].as_str().unwrap().to_owned()));
             }
         }
@@ -213,11 +257,18 @@ mod tests {
         let path = "/rest/v1/rpc/flush_account_presence";
         let mut failure = Step::json(path, json!({"code":"57014"}));
         failure.status = 500;
-        let backend = Mock::new(vec![failure, Step::json(path, json!(1))]);
-        let batch = tests_config(&backend);
         let id = Uuid::new_v4();
+        let actor = RequestActor::for_test(Some(id), u64::MAX);
+        let live = "/rest/v1/rpc/live_presence_updates";
+        let backend = Mock::new(vec![
+            failure,
+            Step::json(live, json!([])),
+            Step::json(live, json!([{"account_id":id,"status":"online"}])),
+            Step::json(path, json!(1)),
+        ]);
+        let batch = tests_config(&backend);
         let now = Utc::now();
-        assert!(batch.record(id, PresenceStatus::Online, now));
+        assert!(batch.record(&actor, PresenceStatus::Online, now));
         batch.flush();
         let mut peer: SocialPerson = serde_json::from_value(json!({
             "id":id,"username":"tester","isDeleted":false,"relationship":"friend",
@@ -225,17 +276,15 @@ mod tests {
             "conversationId":null,"unreadMessages":"0","supporter":false,"presence":null
         }))
         .unwrap();
-        batch.overlay(&mut peer);
+        batch.overlay(std::slice::from_mut(&mut peer));
         assert_eq!(peer.presence, None);
         peer.presence = Some(PresenceStatus::Offline);
-        peer.presence_at = Some(now + chrono::Duration::seconds(1));
-        batch.overlay(&mut peer);
+        batch.overlay(std::slice::from_mut(&mut peer));
         assert_eq!(peer.presence, Some(PresenceStatus::Offline));
-        peer.presence_at = None;
-        batch.overlay(&mut peer);
+        batch.overlay(std::slice::from_mut(&mut peer));
         assert_eq!(peer.presence, Some(PresenceStatus::Online));
         batch.flush();
         assert!(batch.dirty.lock().unwrap().is_empty());
-        assert_eq!(backend.finish().len(), 2);
+        assert_eq!(backend.finish().len(), 4);
     }
 }
