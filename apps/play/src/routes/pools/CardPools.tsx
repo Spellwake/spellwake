@@ -749,6 +749,7 @@ export function FormatsPage() {
               title="Couldn’t load formats"
               action={
                 <ActionButton
+                  treatment="compact-form"
                   onClick={() => {
                     void library.refetch();
                     void base.refetch();
@@ -770,6 +771,7 @@ export function FormatsPage() {
               action={
                 query || filter !== "all" ? (
                   <ActionButton
+                    treatment="compact-form"
                     onClick={() => {
                       setQuery("");
                       setFilter("all");
@@ -779,6 +781,7 @@ export function FormatsPage() {
                   </ActionButton>
                 ) : (
                   <ActionButton
+                    treatment="compact-form"
                     disabled={!baseId}
                     onClick={() => {
                       setActive(undefined);

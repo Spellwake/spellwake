@@ -110,7 +110,7 @@ export const title = style({
   letterSpacing: "-0.01em",
   outline: "none",
   selectors: {
-    '[data-chrome="bare"] &': {
+    [`[data-chrome="bare"] > ${head} &`]: {
       position: "absolute",
       width: "1px",
       height: "1px",

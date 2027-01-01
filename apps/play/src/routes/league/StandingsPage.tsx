@@ -304,7 +304,7 @@ export function StandingsPage({
           illustration="ranked"
           action={
             isLimited && onOpenEvents ? (
-              <ActionButton onClick={onOpenEvents}>
+              <ActionButton treatment="compact-form" onClick={onOpenEvents}>
                 View scheduled events
               </ActionButton>
             ) : undefined

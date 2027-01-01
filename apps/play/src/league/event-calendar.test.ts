@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import {
   buildUpcomingCollectionCalendar,
   formatEventEntrySummary,
+  initialDayColumnScrollTop,
   openWindowsOverlap,
 } from "./event-calendar";
 
@@ -104,5 +105,16 @@ describe("event-calendar", () => {
     for (const ev of events) {
       expect(weekdayPrefix.test(ev.title)).toBe(false);
     }
+  });
+
+  it("auto-scrolls overflowing day columns to top early in the day and bottom later in the day", () => {
+    // Non-overflowing columns always stay at 0.
+    expect(initialDayColumnScrollTop(500, 600, new Date(2026, 5, 1, 20, 0))).toBe(0);
+    // Morning (09:00) -> top
+    expect(initialDayColumnScrollTop(1200, 600, new Date(2026, 5, 1, 9, 0))).toBe(0);
+    // Midday (14:00) -> midpoint
+    expect(initialDayColumnScrollTop(1200, 600, new Date(2026, 5, 1, 14, 0))).toBe(300);
+    // Evening (19:00) -> bottom
+    expect(initialDayColumnScrollTop(1200, 600, new Date(2026, 5, 1, 19, 0))).toBe(600);
   });
 });

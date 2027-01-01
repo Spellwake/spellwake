@@ -524,6 +524,10 @@ export function classifyMtgjsonProductLine(
     return "booster_box";
   }
 
+  if (cat === "tournament_pack" || title.includes("tournament pack")) {
+    return "tournament_pack";
+  }
+
   // 5. Individual booster packs
   if (
     cat === "booster_pack" ||
@@ -557,7 +561,7 @@ export function classifyMtgjsonProductLine(
     if (sub.includes("promo") || sub.includes("buyabox") || title.includes("promo")) {
       return "promo_pack";
     }
-    if (sub.includes("tournament") || title.includes("tournament pack")) {
+    if (sub.includes("tournament")) {
       return "tournament_pack";
     }
     return "draft_booster";
@@ -609,7 +613,6 @@ export function classifyMtgjsonProductLine(
   // 8. Classic 1993-2008 Starter Decks & Tournament Packs (must precede limited_aid_tool!)
   if (
     sub.includes("tournament") ||
-    title.includes("tournament pack") ||
     (title.includes("starter deck") && !title.includes("commander"))
   ) {
     return "tournament_pack";
@@ -728,7 +731,11 @@ function inferPackCountFromContents(
     return 36;
   }
   if (productLine === "sealed_case") return 6;
-  if (productLine === "prerelease_pack") return 6;
+  if (productLine === "prerelease_pack") {
+    if (/\b(?:3[- ]booster|draft pack|blister pack)\b/.test(lower)) return 3;
+    if (lower.includes("multipack")) return Number(lower.match(/(\d+) pack/)?.[1]) || 3;
+    return 6;
+  }
   if (productLine === "bundle") return 9;
   if (productLine === "gift_bundle") return 10;
   return null;
@@ -1335,7 +1342,13 @@ export function compileMtgjsonSetToSealedProducts(
       releaseYear,
       era: releaseYear <= 1998 ? "Vintage" : releaseYear <= 2019 ? "Modern" : "Current",
       productLine,
-      physicalModelKind: resolveSealedModelKind(productLine, sealed.name, sealed.subtype),
+      physicalModelKind: resolveSealedModelKind(
+        productLine,
+        sealed.name,
+        sealed.subtype,
+        Number.parseInt(sealed.releaseDate ?? setInput.releaseDate ?? "", 10) || undefined,
+        setCode,
+      ),
       legalityScope,
       packCount,
       cardCount: sealed.cardCount ?? null,
@@ -1382,7 +1395,13 @@ export function compileMtgjsonSetListToIndex(
 
     for (const sp of set.sealedProduct ?? []) {
       const productLine = classifyMtgjsonProductLine(sp.category, sp.subtype, sp.name);
-      const physicalModelKind = resolveSealedModelKind(productLine, sp.name, sp.subtype);
+      const physicalModelKind = resolveSealedModelKind(
+        productLine,
+        sp.name,
+        sp.subtype,
+        Number.parseInt(sp.releaseDate ?? set.releaseDate ?? "", 10) || undefined,
+        setCode,
+      );
       const baseSku = `${setCode.toLowerCase()}_${slugifySkuSegment(sp.name) || "product"}`;
       let skuKey = baseSku;
       if (seenSkus.has(skuKey)) {

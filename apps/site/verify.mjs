@@ -129,11 +129,14 @@ async function checkResponsiveArt(browser) {
     assert.equal(await page.locator(`meta[${selector}]`).getAttribute("content"), `Spellwake – ${tagline}`);
   }
   const structured = JSON.parse(await page.locator('script[type="application/ld+json"]').textContent());
-  assert.equal(structured.description, description);
-  assert.equal(structured.url, "https://spellwake.com/");
-  assert.equal(structured.image, structured.url + "og-image.png");
+  const appNode = structured["@graph"].find((entry) => entry["@type"] === "SoftwareApplication");
+  assert.equal(appNode.description, description);
+  assert.equal(appNode.url, "https://spellwake.com/");
+  assert.equal(appNode.image, appNode.url + "og-image.png");
+  assert.equal(appNode.offers.price, "0");
+  assert.equal(appNode.about.name, "Magic: The Gathering");
   for (const selector of ['property="og:image"', 'name="twitter:image"']) {
-    assert.equal(await page.locator(`meta[${selector}]`).getAttribute("content"), structured.image);
+    assert.equal(await page.locator(`meta[${selector}]`).getAttribute("content"), appNode.image);
   }
   const size = await page.evaluate(async () => {
     const preview = new Image();

@@ -225,6 +225,7 @@ function DecisionPanel({
   decision,
   stack,
   subjectFace,
+  manaOriginHandle,
   faceByName,
   faceOf,
   artCropFaceOf,
@@ -245,6 +246,7 @@ function DecisionPanel({
   movementFrame?: ReadyMatch["movementFrame"] | undefined;
   stack: ReadyMatch["snapshot"]["stack"];
   subjectFace: string | undefined;
+  manaOriginHandle?: string | null | undefined;
   faceByName: ReadyMatch["faceByName"];
   faceOf: (obj: PlayerObject) => string | undefined;
   /** Un-reconstructed face resolver used for trigger card artwork crops so we never nest a card frame inside a trigger frame. */
@@ -378,12 +380,30 @@ function DecisionPanel({
 
   const subjectObject =
     (decision.sectorSubject ? objects.get(decision.sectorSubject) : undefined) ??
-    (decision.castingSource ? objects.get(decision.castingSource) : undefined);
+    (decision.castingSource ? objects.get(decision.castingSource) : undefined) ??
+    (decision.kind === "mana-color" && manaOriginHandle
+      ? objects.get(manaOriginHandle)
+      : undefined) ??
+    (decision.subjectLabel
+      ? [...objects.values()].find(
+          (object) =>
+            object.identity.kind === "known" &&
+            objectName(object) === decision.subjectLabel &&
+            object.controllerSeatId === snapshot.viewerSeatId,
+        ) ??
+        [...objects.values()].find(
+          (object) =>
+            object.identity.kind === "known" &&
+            objectName(object) === decision.subjectLabel,
+        )
+      : undefined);
   const face =
     subjectObject && subjectObject.identity.kind === "known"
       ? {
           ...choiceFaceForObject(subjectObject, decision.subjectLabel || objectName(subjectObject)),
-          ...(decision.subjectLabel ? { name: decision.subjectLabel } : {}),
+          ...(decision.subjectLabel && !/^mana ability$/i.test(decision.subjectLabel.trim())
+            ? { name: decision.subjectLabel }
+            : {}),
         }
       : decision.subjectLabel
         ? { name: decision.subjectLabel, src: subjectFace }
@@ -1530,7 +1550,18 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
   // A dedicated renderer may briefly lag the snapshot during a handoff.
   // Re-read the seat once per decision. Never invent a response or reload.
   const ownerKind = activeDecision && decisionOwners[activeDecision.domain.kind];
-  const manaChoices = colorChoices(activeDecision);
+  const manaSourceObject = manaOrigin?.handle
+    ? objectByHandle.get(manaOrigin.handle)
+    : undefined;
+  const manaChoices = colorChoices(
+    activeDecision,
+    manaOrigin
+      ? {
+          handle: manaOrigin.handle,
+          name: manaSourceObject ? objectName(manaSourceObject) : null,
+        }
+      : null,
+  );
   const waitingForControls = !rail && !casting.panel && !casting.dividing && !manaChoices &&
     (ownerKind === "combat" || ownerKind === "casting") ? activeDecision?.decision : undefined;
   const checkedDecision = useRef<string | undefined>(undefined);
@@ -2481,6 +2512,7 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
                   stack={snapshot.stack}
                   faceByName={source.faceByName}
                   subjectFace={activeDecision.subjectLabel ? source.faceByName?.get(activeDecision.subjectLabel) : undefined}
+                  manaOriginHandle={manaOrigin?.handle ?? null}
                   key={activeDecision.decision}
                   decision={activeDecision}
                   faceOf={artFor}
@@ -2630,8 +2662,16 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
             origin={manaOrigin?.rect ?? null}
             follow={follow}
             pending={source.commandPending || interrupted}
-            actions={{ kind: "color", options: manaChoices, choose: (option) =>
-              void source.sendAction({ kind: "choose", decision: activeDecision.decision, response: { kind: "option", option } }) }}
+            actions={{
+              kind: "color",
+              options: manaChoices,
+              choose: (option) =>
+                void source.sendAction({
+                  kind: "choose",
+                  decision: activeDecision.decision,
+                  response: { kind: "option", option },
+                }),
+            }}
           />
         ) : null}
         {devEnabled && (effectiveFreeLook || showDevPerfHud) && (
@@ -2884,7 +2924,7 @@ export function MatchPage({ source }: { source: MatchSource }): ReactElement {
         <EmptyState
           illustration="tables"
           title="Table canceled. Not everyone loaded within two minutes."
-          action={<ActionButton onClick={leave ?? (() => void navigate("/open-play/tables"))}>Back</ActionButton>}
+          action={<ActionButton treatment="compact-form" onClick={leave ?? (() => void navigate("/open-play/tables"))}>Back</ActionButton>}
         />
       </section>
     );
@@ -2923,7 +2963,7 @@ export function MatchPage({ source }: { source: MatchSource }): ReactElement {
   if (source.status === "idle") {
     return (
       <section className={s.emptyShell} aria-label="No active match">
-        <EmptyState title="No active match" action={<ActionButton onClick={() => void navigate("/open-play/tables")}>Tables</ActionButton>} />
+        <EmptyState title="No active match" action={<ActionButton treatment="compact-form" onClick={() => void navigate("/open-play/tables")}>Tables</ActionButton>} />
       </section>
     );
   }
@@ -2937,6 +2977,7 @@ export function MatchPage({ source }: { source: MatchSource }): ReactElement {
           action={source.status === "unavailable" || source.status === "superseded" ? (
             <div className={s.decisionRow}>
               <ActionButton
+                treatment="compact-form"
                 onClick={() => {
                   const id = source.status === "superseded"
                     ? source.matchId : new URLSearchParams(window.location.search).get("match");

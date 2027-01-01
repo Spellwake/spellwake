@@ -460,3 +460,23 @@ export function eventsCalendarWindow(
     until: new Date(Math.min(rawUntilMs, maxUntilMs)).toISOString(),
   };
 }
+
+/**
+ * Computes the initial vertical scroll offset for an overflowing calendar day
+ * column based on the viewer's local time of day:
+ * - Earlier in the day (before 12:00): top (`0`).
+ * - Midday (12:00–16:00): smooth proportional progression.
+ * - Later in the day (16:00+): bottom (`scrollHeight - clientHeight`).
+ */
+export function initialDayColumnScrollTop(
+  scrollHeight: number,
+  clientHeight: number,
+  now: Date = new Date(),
+): number {
+  const maxScroll = Math.max(0, scrollHeight - clientHeight);
+  if (maxScroll <= 0) return 0;
+  const hour = now.getHours() + now.getMinutes() / 60;
+  if (hour < 12) return 0;
+  if (hour >= 16) return maxScroll;
+  return Math.round(((hour - 12) / 4) * maxScroll);
+}

@@ -295,67 +295,66 @@ export const badge = style({
   background: t.ink.ivory,
 });
 export const colors = style({
-  position: "relative",
   display: "flex",
-  justifyContent: "center",
-  flexWrap: "wrap",
-  alignSelf: "center",
-  alignItems: "center",
-  maxWidth: "100%",
-  background: t.glass.elevated,
-  border: line,
-  borderRadius: t.radius.pill,
-  padding: t.space.sm,
-  gap: t.space.sm,
-  selectors: {
-    "&[data-wheel=true]": {
-      width: "min(46dvh,60vw)",
-      aspectRatio: "1",
-      border: "none",
-      background: "transparent",
-      padding: 0,
-    },
-    "&[data-wheel=true]:not(:last-child)": { width: "min(40dvh,60vw)" },
-    "&[data-wheel=true]::before": {
-      content: "''",
-      position: "absolute",
-      inset: 0,
-      background: t.glass.elevated,
-      border: line,
-      borderRadius: "50%",
-      maskImage: "radial-gradient(circle, transparent 29%, black 30%)",
-    },
-  },
+  flexDirection: "column",
+  width: "100%",
 });
 globalStyle(`${colors} button`, {
-  display: "grid",
-  placeItems: "center",
-  width: "min(12dvh,17vw)",
-  aspectRatio: "1",
-  padding: 0,
-  borderRadius: "50%",
+  position: "relative",
+  appearance: "none",
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: t.space.sm,
+  width: "100%",
+  padding: "12PX 14PX",
   border: 0,
+  borderRadius: "8PX",
   background: "transparent",
+  color: t.ink.ivory,
+  fontFamily: t.font.face,
+  fontSize: t.type.lg,
+  fontWeight: 500,
+  textAlign: "left",
   cursor: "pointer",
-  color: "inherit",
-  font: "inherit",
+  transition: "background-color 120ms ease-out",
 });
-globalStyle(`${colors}[data-wheel=true] button`, {
+globalStyle(`${colors} button + button::before`, {
+  content: '""',
   position: "absolute",
-  width: "26%",
-  transform: "translate(-50%,-50%)",
+  top: 0,
+  left: "10PX",
+  right: "10PX",
+  height: "1PX",
+  background:
+    "linear-gradient(90deg, transparent 0%, rgba(248, 234, 204, 0.14) 22%, rgba(248, 234, 204, 0.14) 78%, transparent 100%)",
+  pointerEvents: "none",
 });
-globalStyle(`${colors} button img`, {
-  width: "74%",
-  height: "auto",
+globalStyle(`${colors} button:enabled:hover`, {
+  background: "rgba(255, 248, 232, 0.06)",
+});
+globalStyle(`${colors} button[data-picked="true"]`, {
+  background: "rgba(232, 196, 122, 0.14)",
+  boxShadow: `inset 0 0 0 1PX ${t.ink.goldBright}`,
+});
+globalStyle(`${colors} button:focus-visible`, {
+  outline: `2PX solid ${t.ink.goldBright}`,
+  outlineOffset: "-2PX",
+});
+export const colorRowLeft = style({
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "12PX",
+});
+export const colorRowSymbol = style({
+  width: "26PX",
+  height: "26PX",
   borderRadius: "50%",
+  flexShrink: 0,
 });
-globalStyle(`${colors} button[aria-pressed=true] img`, {
-  outline: `3PX solid ${t.ink.goldBright}`,
-  outlineOffset: "3PX",
-});
-globalStyle(`${colors} button:enabled:hover img`, {
-  filter: "brightness(1.16)",
+export const colorRowCheck = style({
+  color: t.ink.goldBright,
+  flexShrink: 0,
 });
 export const quantity = style([
   stage.option,

@@ -69,6 +69,7 @@ import { TreatmentTagList } from "../../components/TreatmentTagList";
 import { formatPrintingTreatmentTags } from "../../cosmetics/card-foils";
 import { scryfallImage } from "../../data/scryfall-images";
 import { COIN_ICON_SRC } from "../../lib/coin-asset";
+import { useToastFeedback } from "../../lib/use-toast-feedback";
 import { toEventCardZoomCard } from "./event-card-inspection";
 import { EventMediaZoomOverlay, useOriginZoom } from "./EventMediaZoom";
 import {
@@ -731,6 +732,17 @@ export function TableLobbyView({
     (isConstructed && !checkingDecks && selectedDeck?.hasIssues
       ? (selectedDeck.issueMessage ?? null)
       : null);
+  useToastFeedback(
+    displayedAdmissionIssue
+      ? [
+          {
+            id: `table-admission-${table.id}-${displayedAdmissionIssue}`,
+            tone: "error",
+            text: displayedAdmissionIssue,
+          },
+        ]
+      : [],
+  );
   const startsMs = table.startsAt ? Date.parse(table.startsAt) : null;
   const expiresMs = lobbyExpiryMs(table);
   const prizePoolCoins = totalPrizePoolCoins(table);
@@ -1334,11 +1346,6 @@ export function TableLobbyView({
         />
       )}
       <div className={c.dock}>
-        {displayedAdmissionIssue && (
-          <div className={c.admissionIssue} role="alert">
-            {displayedAdmissionIssue}
-          </div>
-        )}
         {(table.hostIsSpectator && isHost) ||
         (!selfParticipant && isConstructed) ? (
           <div className={s.loadoutLeft}>

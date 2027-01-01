@@ -940,8 +940,7 @@ export function TablesBrowserPage({
                 ? {
                     action: (
                       <ActionButton
-                        emphasis="primary"
-                        treatment="toolbar"
+                        treatment="compact-form"
                         onClick={onRetryLoad}
                       >
                         Retry
@@ -952,9 +951,7 @@ export function TablesBrowserPage({
                   ? {
                       action: (
                         <ActionButton
-                          emphasis="primary"
-                          treatment="toolbar"
-                          icon={<Plus size={16} />}
+                          treatment="compact-form"
                           data-ui-sound="menu"
                           onClick={onOpenHostDialog}
                         >

@@ -69,7 +69,7 @@ export function ReplayPage({
             ? (source.notice ?? "Replay unavailable")
             : "Replay unavailable"
         }
-        action={<ActionButton onClick={onBack}>Back</ActionButton>}
+        action={<ActionButton treatment="compact-form" onClick={onBack}>Back</ActionButton>}
       />
       {canSwitch && (
         <ActionButton onClick={() => source.setEveryHand(false)}>View from my seat</ActionButton>

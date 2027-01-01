@@ -277,12 +277,15 @@ export const splitGridSolo = style({
   gap: "24px",
   alignItems: "stretch",
 });
-/** Cancel `ledgerPage`'s flex gap (20px/14px) + `productScroll`'s 2px top pad so Market & Season empty states match Decks/Cubes. */
-globalStyle(`${splitGridSolo} ${stageEmpty}`, {
-  marginTop: "-22px",
+/** Cancel `ledgerPage`'s flex gap + bottom padding and `productScroll`'s padding on empty stages with zero negative child margins so no stray scrollbar ever appears. */
+globalStyle(`${ledgerPage}:has(${stageEmpty})`, {
+  paddingBottom: 0,
 });
-globalStyle(`:root[data-device="phone"] ${splitGridSolo} ${stageEmpty}`, {
-  marginTop: "-16px",
+globalStyle(`${splitGridSolo}:has(${stageEmpty})`, {
+  marginTop: "-20px",
+});
+globalStyle(`:root[data-device="phone"] ${splitGridSolo}:has(${stageEmpty})`, {
+  marginTop: "-14px",
 });
 
 export const productScroll = style({
@@ -305,6 +308,10 @@ export const productScroll = style({
       scrollbarWidth: "auto",
     },
   },
+});
+globalStyle(`${productScroll}:has(> ${stageEmpty})`, {
+  padding: 0,
+  overflowY: "hidden",
 });
 globalStyle(`${productScroll}::-webkit-scrollbar`, {
   width: "8px",
@@ -857,14 +864,6 @@ export const bidAskPrice = style({
   color: "#f7f3e8",
   fontVariantNumeric: "tabular-nums",
   lineHeight: 1,
-});
-
-export const buyAlert = style({
-  margin: 0,
-  fontSize: t.type.sm,
-  lineHeight: 1.35,
-  color: "#e98a7a",
-  textAlign: "center",
 });
 
 export const bidAskActions = style({

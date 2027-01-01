@@ -22,7 +22,7 @@ const titles: Partial<Record<PlayerDecision["kind"], string>> = {
   "copy-targets": "Choose targets for the copy",
   "damage-order": "Choose damage order",
   "damage-source": "Choose a damage source",
-  "mana-color": "Choose a mana color",
+  "mana-color": "Choose a color",
   "creature-type": "Choose a creature type",
   "optional-effect": "Use this effect?",
   modes: "Choose a mode",
@@ -279,10 +279,11 @@ export function DecisionOptions({
   const chosen = options.find((option) => option.handle === choice);
   const searchList = !!query || domain.options.length > 12;
   const colors =
-    kind === "mana-color" &&
     !searchList &&
+    options.length >= 2 &&
+    options.length <= 6 &&
     options.every((o) =>
-      /^(white|blue|black|red|green|colorless)$/i.test(o.label),
+      /^(white|blue|black|red|green|colorless|colourless)$/i.test(o.label),
     );
   if (!searchList && !colors && options.length)
     return (

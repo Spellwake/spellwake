@@ -88,6 +88,8 @@ export function SealedOpeningStage({
     modelKind === "multiplayer_board_box" ||
     modelKind === "collector_vault_box" ||
     modelKind === "bundle_box" ||
+    modelKind === "collector_tin" ||
+    modelKind === "toolkit_box" ||
     modelKind === "planeswalker_window_box" ||
     modelKind === "scene_box";
   const isFixedCardLine =

@@ -1,13 +1,4 @@
-/**
- * Canonical 16-form procedural 3D sealed Magic product-line specification.
- *
- * Maps all 22 real Magic sealed card product lines (covering 100% of the 4,367
- * MTGJSON v5 sealed SKUs from 1993 Alpha through 2026 Draft Night) onto 16
- * reusable sculpted 3D forms driven by full-bleed Scryfall key artwork,
- * official set symbols, Pack Architecture v3 foil pouches, and tactile PBR
- * packaging materials.
- */
-
+/** Sealed product forms. Preserve the order of model kinds for print-edition IDs. */
 import type { PackThickness, PackTier } from "@spellwake/booster-pack";
 
 export const SEALED_PRODUCT_LINES = [
@@ -54,6 +45,13 @@ export const SEALED_PRODUCT_MODEL_KINDS = [
   "vintage_deck_box",
   "multiplayer_board_box",
   "master_carton",
+  "modern_deck_box",
+  "draft_multipack",
+  "collector_tin",
+  "toolkit_box",
+  "multi_deck_display",
+  "secret_lair_bundle_box",
+  "modern_tournament_pack",
 ] as const;
 
 export type SealedProductModelKind =
@@ -62,9 +60,7 @@ export type SealedProductModelKind =
 export type SealedSurfaceFinish = "matte" | "satin" | "collector_foil";
 
 export type SealedLegalityScope =
-  | "tournament_legal"
-  | "casual_un_set"
-  | "memorabilia_gold_border";
+  "tournament_legal" | "casual_un_set" | "memorabilia_gold_border";
 
 export interface SealedProductSkin {
   readonly setCode: string;
@@ -80,7 +76,7 @@ export interface SealedProductSkin {
   /** Optional full Scryfall Commander card image URL displayed inside the Commander Precon window. */
   readonly commanderCardUrl?: string | null;
   /** Optional list of up to 5 Scryfall card image URLs for Secret Lair Drop cards. */
-  readonly revealedCardUrls?:readonly string[];
+  readonly revealedCardUrls?: readonly string[];
   readonly dropCardUrls?: readonly (string | null | undefined)[];
   /** Optional official Scryfall SVG set symbol URL. */
   readonly symbolUrl?: string | null;
@@ -137,8 +133,9 @@ export function productLineToModelKind(
     case "theme_booster":
       return "theme_booster";
     case "tournament_pack":
-    case "precon_deck":
       return "vintage_deck_box";
+    case "precon_deck":
+      return "modern_deck_box";
     case "prerelease_pack":
       return "prerelease_pack";
     case "booster_box":
@@ -173,8 +170,55 @@ export function resolveSealedModelKind(
   line: SealedProductLine,
   title?: string | null,
   subtype?: string | null,
+  releaseYear?: number,
+  setCode?: string,
 ): SealedProductModelKind {
   const n = `${title ?? ""} ${subtype ?? ""}`.toLowerCase();
+  // Identify outer packaging before looking at an individual deck or pack.
+  if (line === "sealed_case") return "master_carton";
+  if (
+    line === "secret_lair" ||
+    (line !== "commander_deck" && /\bsecret lair\b/.test(n))
+  ) {
+    if (n.includes("festival in a box")) return "collector_vault_box";
+    if (
+      /\b(?:bundle|superdrop|(?:drop|secret lair) collection|collection of drops|set of (?:[2-9]|[1-9]\d+))\b/.test(n) ||
+      /\bsecret_lair_(?:bundle|superdrop|collection)\b/.test(n)
+    )
+      return "secret_lair_bundle_box";
+    if (line === "secret_lair") return "secret_lair_sleeve";
+  }
+  if (/\btins?\b/.test(n)) return "collector_tin";
+  if (
+    /\b(?:toolkit|starter collection|deck builder box|storage box|land station)\b/.test(
+      n,
+    ) ||
+    /\bgift box$/.test(title?.trim().toLowerCase() ?? "") ||
+    subtype === "deck_builders_toolkit"
+  )
+    return "toolkit_box";
+  if (
+    /\b(?:decks?|intro packs?)\b/.test(n) &&
+    /\b(?:display|set of (?:[2-9]|[1-9]\d+))\b/.test(n)
+  )
+    return "multi_deck_display";
+  if (
+    line === "prerelease_pack" &&
+    /\b(?:3[- ]booster|draft pack|blister pack|multipack)\b/.test(n)
+  )
+    return "draft_multipack";
+  if (
+    (line === "tournament_pack" || /\btournament pack\b/.test(n)) &&
+    !/\b(?:display|case|carton|box)\b/.test(n)
+  ) {
+    // Storefronts sometimes resolve by title alone, without the set record.
+    const modern =
+      releaseYear !== undefined
+        ? releaseYear >= 2003
+        : /^(?:MRD|CHK|RAV|TSP|LRW|SHM|ALA)$/i.test(setCode ?? "") ||
+          /^(?:mirrodin|champions of kamigawa|ravnica|time spiral|lorwyn|shadowmoor|shards of alara)\b/.test(n);
+    return modern ? "modern_tournament_pack" : "vintage_deck_box";
+  }
   if (line === "booster_box" && n.includes("collector")) {
     return "collector_display_box";
   }
@@ -184,10 +228,24 @@ export function resolveSealedModelKind(
   ) {
     return "planeswalker_window_box";
   }
+  // Some title-only listings have no release metadata. Restrict the fallback
+  // to historical sets at the beginning of the title to avoid deck nicknames.
+  if (
+    line === "precon_deck" &&
+    (releaseYear !== undefined
+      ? releaseYear <= 2002
+      : /^\b(?:199\d|200[0-2]|tempest|stronghold|exodus|urza's (?:saga|legacy|destiny)|mercadian masques|nemesis|prophecy|invasion|planeshift|apocalypse|odyssey|torment|judgment|onslaught|seventh edition)\b/.test(
+          n,
+        ))
+  )
+    return "vintage_deck_box";
   if (line === "theme_booster") {
     return "theme_booster";
   }
-  if (line === "box_set" && n.includes("scene box")) {
+  if (
+    (line === "box_set" || line === "precon_deck") &&
+    n.includes("scene box")
+  ) {
     return "scene_box";
   }
   if (
@@ -382,6 +440,69 @@ export const SEALED_MODEL_CATALOG: readonly SealedModelMetadata[] = [
     retailBadge: "SEALED MASTER CASE",
     contentsLine: "6X DISPLAY BOXES · FACTORY SEALED CARTON",
     coversLines: ["sealed_case"],
+    supportsLidReveal: true,
+  },
+  {
+    kind: "modern_deck_box",
+    label: "Modern Preconstructed Deck",
+    retailBadge: "PRECONSTRUCTED DECK",
+    contentsLine: "READY TO PLAY",
+    coversLines: ["precon_deck"],
+    supportsLidReveal: true,
+  },
+  {
+    kind: "draft_multipack",
+    label: "Draft Multipack",
+    retailBadge: "DRAFT PACK",
+    contentsLine: "3 BOOSTER PACKS",
+    coversLines: ["prerelease_pack"],
+    supportsLidReveal: true,
+  },
+  {
+    kind: "collector_tin",
+    label: "Collector Tin",
+    retailBadge: "COLLECTOR TIN",
+    contentsLine: "HINGED METAL TIN",
+    coversLines: ["box_set", "precon_deck", "duel_deck"],
+    supportsLidReveal: true,
+  },
+  {
+    kind: "toolkit_box",
+    label: "Toolkit / Storage Box",
+    retailBadge: "DECK BUILDER'S TOOLKIT",
+    contentsLine: "CARD STORAGE BOX",
+    coversLines: ["bundle", "gift_bundle", "box_set", "precon_deck"],
+    supportsLidReveal: true,
+  },
+  {
+    kind: "multi_deck_display",
+    label: "Multi-Deck Display",
+    retailBadge: "DECK DISPLAY",
+    contentsLine: "PRECONSTRUCTED DECKS",
+    coversLines: [
+      "commander_deck",
+      "precon_deck",
+      "starter_kit",
+      "duel_deck",
+      "tournament_pack",
+      "multiplayer_box",
+    ],
+    supportsLidReveal: true,
+  },
+  {
+    kind: "secret_lair_bundle_box",
+    label: "Secret Lair Bundle Box",
+    retailBadge: "SECRET LAIR BUNDLE",
+    contentsLine: "MULTIPLE SECRET LAIR DROPS",
+    coversLines: ["secret_lair"],
+    supportsLidReveal: true,
+  },
+  {
+    kind: "modern_tournament_pack",
+    label: "Modern Tournament Pack",
+    retailBadge: "TOURNAMENT PACK",
+    contentsLine: "75 CARDS",
+    coversLines: ["tournament_pack"],
     supportsLidReveal: true,
   },
 ] as const;

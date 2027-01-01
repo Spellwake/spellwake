@@ -214,6 +214,14 @@ function runSerializedWebGLDraw<T>(
   return next;
 }
 
+/** Show the printed lid on a flat case and the spine on the thicker carton. */
+export function productRestAngles(kind: SealedProductModelKind, still = false): [number, number] {
+  if (kind === "secret_lair_bundle_box") return [0.63, -0.32];
+  if (kind === "modern_tournament_pack") return [0.23, -0.47];
+  if (!still) return [0.08, -0.32];
+  return kind === "booster_pack" ? [0.04, -0.18] : [0.1, -0.34];
+}
+
 async function drawProductStill(
   kind: SealedProductModelKind,
   skin: SealedProductSkin,
@@ -243,11 +251,8 @@ async function drawProductStill(
       camera.aspect = 1;
       camera.updateProjectionMatrix();
       product.setOpenProgress(openProgress);
-      product.group.rotation.set(
-        kind === "booster_pack" ? 0.04 : 0.1,
-        kind === "booster_pack" ? -0.18 : -0.34,
-        0,
-      );
+      const [pitch, yaw] = productRestAngles(kind, true);
+      product.group.rotation.set(pitch, yaw, 0);
       frameProduct(product.group, camera);
       scene.add(product.group);
       try {

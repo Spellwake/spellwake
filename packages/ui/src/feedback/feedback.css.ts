@@ -361,7 +361,7 @@ export const searchPillBarShort = style({
 export const convStage = style({
   position: "relative",
   width: "148px",
-  height: "118px",
+  height: "126px",
   padding: "14px 20px",
   margin: "-14px -20px 6px",
   boxSizing: "content-box",
@@ -441,7 +441,7 @@ export const convDotMuted = style({
 export const playersStage = style({
   position: "relative",
   width: "144px",
-  height: "124px",
+  height: "126px",
   padding: "14px 20px",
   margin: "-14px -20px 6px",
   boxSizing: "content-box",
@@ -526,7 +526,7 @@ export const playersGlass = style({
 export const rankedStage = style({
   position: "relative",
   width: "144px",
-  height: "124px",
+  height: "126px",
   padding: "14px 20px",
   margin: "-14px -20px 6px",
   boxSizing: "content-box",
@@ -610,7 +610,7 @@ export const rankedTrophyIcon = style({
 export const tablesStage = style({
   position: "relative",
   width: "156px",
-  height: "124px",
+  height: "126px",
   padding: "14px 20px",
   margin: "-14px -20px 6px",
   boxSizing: "content-box",
@@ -751,7 +751,7 @@ export const tablesSwordsIcon = style({
 export const updatesStage = style({
   position: "relative",
   width: "152px",
-  height: "118px",
+  height: "126px",
   padding: "14px 20px",
   margin: "-14px -20px 6px",
   boxSizing: "content-box",
@@ -876,7 +876,7 @@ export const updatesBellDome = style({
 export const marketStage = style({
   position: "relative",
   width: "148px",
-  height: "122px",
+  height: "126px",
   padding: "14px 20px",
   margin: "-14px -20px 6px",
   boxSizing: "content-box",
@@ -962,7 +962,7 @@ export const marketTagIcon = style({
 export const predStage = style({
   position: "relative",
   width: "152px",
-  height: "122px",
+  height: "126px",
   padding: "14px 20px",
   margin: "-14px -20px 6px",
   boxSizing: "content-box",

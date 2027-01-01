@@ -2,6 +2,7 @@ import { globalStyle, keyframes, style } from "@vanilla-extract/css";
 import { controlTokens as t, dividerTokens } from "@spellwake/ui/tokens";
 import { standardMotion } from "@spellwake/ui/motion";
 import { shellTokens } from "../../components/shell/shell.css";
+import { stageEmpty } from "../../components/stage-empty.css";
 import { HAIRLINE_CUT_X } from "../../components/stage/split-stage.css";
 
 /**
@@ -50,6 +51,10 @@ export const galleryScroll = style({
     [compact]: { paddingBottom: "130px" },
     [phone]: { paddingBottom: "140px" },
   },
+});
+globalStyle(`${galleryScroll}:has(> ${stageEmpty})`, {
+  padding: 0,
+  overflowY: "hidden",
 });
 
 export const banner = style({
