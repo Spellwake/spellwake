@@ -1,81 +1,64 @@
 import { globalStyle, style } from "@vanilla-extract/css";
-import { controlTokens as t, dividerTokens } from "@spellwake/ui/tokens";
-import { shellTokens } from "../../components/shell/shell.css";
+import {
+  controlTokens as t,
+  dividerTokens,
+  splitStageTokens as stage,
+} from "@spellwake/ui/tokens";
 
-/**
- * Matches CosmeticsDialog (`cosmetics.css.ts`) and AccountSettingsDialog
- * (`account-modal.css.ts`): stately two-tone split stage (`1060px × 700px`,
- * `41% / 59%`), 34px serif title, spring pill tabs, and `#10131a` showcase.
- */
-const compact = ':root[data-shell="compact"] &';
+/** The cube in its own chamber, beside the rules it is drafted by. */
+
+const narrow = "(max-width: 640px)";
+const short = "(min-width: 641px) and (max-height: 470px)";
+const tint = (color: string, amount: number) =>
+  `color-mix(in srgb, ${color} ${amount}%, transparent)`;
 
 export const modalShell = style({
-  background: "#191d27",
-  borderColor: "rgba(255, 255, 255, 0.11)",
   selectors: {
     "&&": {
+      background: stage.shellBg,
+      backgroundColor: stage.shellBg,
+      borderColor: stage.shellBorder,
       backdropFilter: "none",
       WebkitBackdropFilter: "none",
     },
-    '&&:not([data-presentation="drawer"])': {
-      width: "min(1060px, 92vw)",
-      minWidth: "min(760px, 92vw)",
-      height: "min(700px, calc(100dvh - 36PX))",
-    },
-    [compact]: {
-      width: "min(460px, calc(100% - 24px))",
+    '&&[data-presentation="dialog"]': {
+      width: "min(1040px, 94vw)",
       minWidth: 0,
-      height: "min(90dvh, 760PX)",
+      borderRadius: stage.shellRadius,
+      boxShadow: stage.shellShadow,
     },
+    // One height for both tabs, so a phone's drawer doesn't jump between them.
     '&&[data-presentation="drawer"]': {
-      width: "100%",
-      maxHeight: "min(92dvh, 760PX)",
+      height: "min(92dvh, 820PX)",
+      maxHeight: "none",
     },
   },
 });
-
 globalStyle(`${modalShell} > [data-dialog-body]`, {
-  padding: 0,
   display: "flex",
   flexDirection: "column",
+  padding: 0,
   overflow: "hidden",
-  "@media": {
-    "(max-width: 899px)": {
-      overflowY: "auto",
-    },
-  },
+  "@media": { [narrow]: { display: "block", overflowY: "auto" } },
 });
-
-globalStyle(`${modalShell}[data-chrome="bare"] > header`, {
-  insetBlockStart: "22px",
-  insetInlineEnd: "24px",
-  zIndex: 4,
-});
-
-globalStyle(
-  `${modalShell}[data-presentation="drawer"][data-chrome="bare"] > header`,
-  {
-    insetBlockStart: "14px",
-    insetInlineEnd: "16px",
-  },
-);
 
 export const modalBody = style({
-  position: "relative",
-  flex: 1,
+  // Its sticky bars stay beneath the floating close button.
+  isolation: "isolate",
+  flex: "1 1 812px",
   minHeight: 0,
   display: "grid",
-  gridTemplateColumns: "minmax(0, 41%) minmax(0, 59%)",
+  gridTemplateColumns: "minmax(0, 0.78fr) minmax(0, 1.22fr)",
+  gridTemplateRows: "minmax(0, 1fr)",
   "@media": {
-    "(max-width: 899px)": {
-      flex: "none",
-      gridTemplateColumns: "minmax(0, 1fr)",
-      gridTemplateRows: "auto auto",
-      height: "auto",
-      minHeight: 0,
+    [narrow]: { display: "block" },
+    [short]: {
+      gridTemplateColumns: "minmax(0, 0.62fr) minmax(0, 1.38fr)",
     },
   },
 });
+
+/* ── Showcase ── */
 
 export const showcaseChamber = style({
   position: "relative",
@@ -83,12 +66,11 @@ export const showcaseChamber = style({
   display: "flex",
   flexDirection: "column",
   alignItems: "center",
-  justifyContent: "center",
-  gap: "12px",
-  padding: "28px 28px 32px",
-  backgroundColor: "#10131a",
-  background:
-    "radial-gradient(120% 85% at 50% 34%, rgba(28, 35, 50, 0.72) 0%, rgba(16, 19, 26, 0.96) 68%, rgba(11, 13, 19, 0.99) 100%)",
+  minWidth: 0,
+  minHeight: 0,
+  padding: "28px 26px 34px",
+  backgroundColor: stage.showcaseBg,
+  background: stage.showcaseFallbackBg,
   overflow: "hidden",
   userSelect: "none",
   WebkitUserSelect: "none",
@@ -106,8 +88,12 @@ export const showcaseChamber = style({
     },
   },
   "@media": {
-    "(max-width: 899px)": {
-      paddingBlock: "20px",
+    [short]: { padding: "14px 16px 18px" },
+    [narrow]: {
+      // The form below needs the height, so the cube sits beside its name.
+      flexDirection: "row",
+      gap: "16px",
+      padding: "14px 76px 16px 22px",
       selectors: {
         "&::after": {
           top: "auto",
@@ -123,41 +109,30 @@ export const showcaseChamber = style({
   },
 });
 
-globalStyle(`${modalShell}[data-presentation="drawer"] ${showcaseChamber}`, {
-  flexDirection: "row",
-  padding: "12px 46px",
-});
-
 export const showcaseGlow = style({
   position: "absolute",
-  zIndex: 0,
-  width: "240px",
-  height: "240px",
-  borderRadius: "50%",
-  background:
-    "radial-gradient(circle, rgba(215, 183, 124, 0.16) 0%, rgba(168, 86, 62, 0.06) 48%, transparent 74%)",
-  filter: "blur(28px)",
+  zIndex: 1,
+  inset: "0 0 18%",
+  background: `radial-gradient(ellipse 58% 52% at 50% 50%, ${tint(t.ink.gold, 17)}, ${tint(t.ink.gold, 5)} 52%, transparent)`,
   pointerEvents: "none",
 });
 
 export const cubeStage = style({
   position: "relative",
-  zIndex: 1,
+  zIndex: 2,
+  flex: "1 1 auto",
+  minHeight: 0,
   width: "100%",
-  maxWidth: "320px",
-  height: "280px",
-  display: "grid",
-  placeItems: "center",
+  maxHeight: "420px",
+  marginBlock: "auto",
   "@media": {
-    "(max-width: 899px)": {
-      height: "200px",
+    [narrow]: {
+      flex: "0 0 112px",
+      width: "112px",
+      height: "96px",
+      marginBlock: 0,
     },
   },
-});
-
-globalStyle(`${modalShell}[data-presentation="drawer"] ${cubeStage}`, {
-  width: "96px",
-  height: "96px",
 });
 
 export const cubeBoxCanvas = style({
@@ -173,217 +148,217 @@ export const cubeBoxCanvas = style({
 
 export const showcaseCaption = style({
   position: "relative",
-  zIndex: 1,
+  zIndex: 3,
+  flexShrink: 0,
   display: "flex",
   flexDirection: "column",
   alignItems: "center",
-  gap: "6px",
+  gap: "7px",
+  maxWidth: "100%",
   textAlign: "center",
-  maxWidth: "300px",
+  "@media": {
+    [narrow]: {
+      flex: "1 1 0",
+      flexShrink: 1,
+      minWidth: 0,
+      alignItems: "flex-start",
+      gap: "3px",
+      textAlign: "start",
+    },
+    [short]: { gap: "3px" },
+  },
 });
 
 export const showcaseTitle = style({
   margin: 0,
-  font: `500 ${t.type.xl}/1.2 ${shellTokens.serif}`,
-  color: shellTokens.ink,
-  letterSpacing: "-0.005em",
+  color: t.ink.primary,
+  font: `500 ${t.type.display}/1.18 ${t.font.display}`,
+  letterSpacing: "-0.01em",
+  textShadow: `0 2px 18px ${stage.showcaseBg}`,
+  textWrap: "balance",
+  overflowWrap: "anywhere",
+  display: "-webkit-box",
+  WebkitLineClamp: 2,
+  WebkitBoxOrient: "vertical",
+  overflow: "hidden",
+  "@media": {
+    [narrow]: { fontSize: t.type.xl, WebkitLineClamp: 1 },
+    [short]: { fontSize: t.type.lg },
+  },
 });
 
 export const showcaseSubtitle = style({
   margin: 0,
-  font: `400 ${t.type.sm}/1.4 ${shellTokens.sans}`,
-  color: "rgba(226, 224, 214, 0.64)",
+  color: t.ink.secondary,
+  font: `400 ${t.type.sm}/1.45 ${t.font.face}`,
   fontVariantNumeric: "tabular-nums",
+  textWrap: "balance",
+  selectors: { '&[data-short="true"]': { color: t.status.warningInk } },
 });
 
-globalStyle(`${modalShell}[data-presentation="drawer"] ${showcaseSubtitle}`, {
-  display: "none",
-});
-
-export const showcasePill = style({
-  marginTop: "6px",
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "8px",
-  minHeight: "38px",
-  padding: "0 16px",
-  borderRadius: "999px",
-  border: "1px solid rgba(255, 255, 255, 0.11)",
-  background: "rgba(255, 255, 255, 0.03)",
-  color: "rgba(242, 236, 220, 0.84)",
-  font: `500 ${t.type.sm}/1 ${shellTokens.sans}`,
-  fontVariantNumeric: "tabular-nums",
-});
+/* ── Rules ── */
 
 export const controlsPane = style({
-  position: "relative",
-  height: "100%",
-  minHeight: 0,
-  minWidth: 0,
   display: "flex",
   flexDirection: "column",
-  gap: "10px",
-  padding: "22px 28px 20px",
-  boxSizing: "border-box",
-  backgroundColor: "#191d27",
-  "@media": {
-    "(max-width: 899px)": {
-      height: "auto",
-      padding: "18px 18px 22px",
-    },
-  },
+  minWidth: 0,
+  minHeight: 0,
+  backgroundColor: stage.controlsBg,
 });
 
+/** Holds the title and tabs above the scrolling rules. */
 export const headerRow = style({
-  display: "flex",
-  alignItems: "center",
-  gap: "12px",
-  minHeight: "38px",
-  paddingInlineEnd: "44px",
   flexShrink: 0,
+  display: "flex",
+  flexDirection: "column",
+  gap: "12px",
+  padding: "24px 30px 0",
+  "@media": {
+    [narrow]: {
+      position: "sticky",
+      top: 0,
+      zIndex: 3,
+      gap: "8px",
+      padding: "18px 22px 0",
+      backgroundColor: stage.controlsBg,
+    },
+    [short]: { gap: "4px", padding: "14px 24px 0" },
+  },
 });
 
 export const title = style({
   margin: 0,
-  font: `500 32px/1.12 ${shellTokens.serif}`,
-  letterSpacing: "-0.015em",
-  color: shellTokens.ink,
-  "@media": {
-    "(max-width: 899px)": {
-      fontSize: "26px",
-    },
-  },
-});
-
-export const tabStrip = style({
-  position: "relative",
-  display: "flex",
-  alignItems: "center",
-  gap: "28px",
-  flexShrink: 0,
-  paddingBottom: "2px",
-  selectors: {
-    "&::after": {
-      content: '""',
-      position: "absolute",
-      insetInline: 0,
-      insetBlockEnd: 0,
-      height: "1px",
-      background: dividerTokens.cutX,
-      pointerEvents: "none",
-    },
-  },
+  // Clear of the close button that floats in this corner.
+  paddingInlineEnd: "40px",
+  color: t.ink.primary,
+  font: `500 ${t.type.xl}/1.2 ${t.font.display}`,
+  letterSpacing: "-0.01em",
+  "@media": { [narrow]: { paddingInlineEnd: 0 } },
 });
 
 export const scrollBody = style({
   flex: "1 1 auto",
   minHeight: 0,
+  display: "flex",
+  flexDirection: "column",
+  gap: "20px",
+  padding: "18px 30px 28px",
   overflowY: "auto",
+  overscrollBehavior: "contain",
   scrollbarWidth: "thin",
-  paddingRight: "6px",
+  scrollbarColor: `${t.chrome.scrollbar} transparent`,
+  "@media": {
+    [narrow]: { padding: "16px 22px 26px", overflowY: "visible" },
+    [short]: { padding: "14px 24px 20px", gap: "16px" },
+  },
+});
+globalStyle(`${scrollBody} > *`, { flexShrink: 0 });
+
+export const section = style({
+  display: "flex",
+  flexDirection: "column",
+  gap: "10px",
+  minWidth: 0,
+});
+export const sectionTitle = style({
+  margin: 0,
+  color: t.ink.primary,
+  font: `500 ${t.type.lg}/1.25 ${t.font.display}`,
+  letterSpacing: "-0.005em",
 });
 
-export const settingRow = style({
+/** A recessed card of rules, cut by tapered hairlines. */
+export const ledger = style({
+  padding: "1px 16px",
+  borderRadius: t.radius.lg,
+  border: `1px solid ${stage.paneDivider}`,
+  backgroundColor: t.glass.recessed,
+});
+
+const ruledRow = {
   position: "relative",
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "16px",
-  minHeight: "54px",
-  padding: "10px 0",
   selectors: {
-    "&::after": {
+    "& + &::before": {
       content: '""',
       position: "absolute",
-      insetInline: 0,
-      insetBlockEnd: 0,
+      top: 0,
+      left: 0,
+      right: 0,
       height: "1px",
       background: dividerTokens.cutX,
       pointerEvents: "none",
     },
-    "&:last-child::after": {
-      display: "none",
-    },
   },
+} as const;
+
+export const settingRow = style({
+  ...ruledRow,
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: "8px 16px",
+  minHeight: "50px",
+  padding: "6px 0",
+  "@media": { [narrow]: { minHeight: "58px" } },
 });
+/** Its wide control drops beneath the label where the two don't fit across. */
+export const choiceRow = style([
+  settingRow,
+  {
+    flexWrap: "wrap",
+    minHeight: "60px",
+    paddingBlock: "8px",
+    "@media": { [narrow]: { paddingBlock: "12px 14px" } },
+  },
+]);
 
 export const rowMeta = style({
   display: "flex",
   flexDirection: "column",
   gap: "2px",
   minWidth: 0,
-});
-
-export const rowLabel = style({
-  font: `500 ${t.type.md}/1.25 ${shellTokens.sans}`,
-  color: "rgba(244, 238, 226, 0.92)",
-});
-
-export const rowHint = style({
-  font: `400 ${t.type.sm}/1.35 ${shellTokens.sans}`,
-  color: "rgba(226, 224, 214, 0.56)",
-});
-
-export const slotsSection = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "0",
-  paddingTop: "10px",
-});
-
-export const slotsStatusBar = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "12px",
-  padding: "10px 14px",
-  marginBottom: "8px",
-  borderRadius: "10px",
-  border: "1px solid rgba(255, 255, 255, 0.08)",
-  background: "rgba(255, 255, 255, 0.025)",
-  font: `500 ${t.type.sm}/1.3 ${shellTokens.sans}`,
-  color: "rgba(242, 236, 220, 0.84)",
-  fontVariantNumeric: "tabular-nums",
   selectors: {
-    '&[data-mismatch="true"]': {
-      borderColor: "rgba(217, 108, 108, 0.4)",
-      background: "rgba(217, 108, 108, 0.08)",
-      color: "#f5b8b8",
+    [`${choiceRow} > &`]: { flex: "1 1 200px" },
+  },
+  "@media": {
+    [narrow]: {
+      selectors: { [`${choiceRow} > &`]: { flexBasis: "100%" } },
     },
   },
 });
 
-export const slotList = style({
+export const rowLabel = style({
+  color: t.ink.primary,
+  font: `500 ${t.type.md}/1.25 ${t.font.face}`,
+});
+
+export const rowHint = style({
+  color: t.ink.muted,
+  font: `400 ${t.type.sm}/1.35 ${t.font.face}`,
+});
+
+/* ── Pack slots ── */
+
+/** How much of a pack the slots fill, above the slots themselves. */
+export const slotsStatusBar = style({
   display: "flex",
-  flexDirection: "column",
+  alignItems: "baseline",
+  justifyContent: "space-between",
+  flexWrap: "wrap",
+  gap: "4px 12px",
+  color: t.ink.muted,
+  font: `500 ${t.type.sm}/1.3 ${t.font.face}`,
+  fontVariantNumeric: "tabular-nums",
+  selectors: { '&[data-mismatch="true"]': { color: t.status.dangerInk } },
 });
 
 export const slotRow = style({
-  position: "relative",
+  ...ruledRow,
   display: "grid",
   gridTemplateColumns: "minmax(0, 1fr) auto",
   alignItems: "center",
   gap: "12px",
   padding: "10px 0",
-  selectors: {
-    "&::after": {
-      content: '""',
-      position: "absolute",
-      insetInline: 0,
-      insetBlockEnd: 0,
-      height: "1px",
-      background: dividerTokens.cutX,
-      pointerEvents: "none",
-    },
-    "&:last-child::after": {
-      display: "none",
-    },
-  },
 });
 
-export const slotActions = style({
-  display: "flex",
-  alignItems: "center",
-  gap: "10px",
-  paddingTop: "10px",
-});
+export const slotActions = style({ display: "flex", paddingTop: "4px" });

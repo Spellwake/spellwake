@@ -1,40 +1,51 @@
 import { globalStyle, keyframes, style } from "@vanilla-extract/css";
-import { controlTokens as t } from "@spellwake/ui/tokens";
+import {
+  controlTokens as t,
+  dividerTokens,
+  splitStageTokens as stage,
+} from "@spellwake/ui/tokens";
 import { standardMotion } from "@spellwake/ui/motion";
-import { glassEdge, navigationGlass } from "../../components/shell/glass.css";
 import * as progress from "./match-progress.css";
 
+/** A phone on its side. The result and its actions sit side by side. */
+const short = "(min-width: 601px) and (max-height: 470px)";
+const tint = (color: string, amount: number) =>
+  `color-mix(in srgb, ${color} ${amount}%, transparent)`;
+
+/** What stays of the result while the player looks over the board. */
 export const panel = style({
-  ...navigationGlass,
   display: "grid",
-  gap: t.space.md,
+  gap: t.space.sm,
   width: "280PX",
   maxWidth: "100%",
   boxSizing: "border-box",
   padding: t.space.lg,
   textAlign: "center",
-  border: `1PX solid ${glassEdge}`,
-  borderRadius: t.radius.xl,
-  boxShadow: t.shadow.card,
-  color: t.ink.ivory,
+  background: stage.shellBg,
+  border: `1PX solid ${stage.shellBorder}`,
+  borderRadius: stage.shellRadius,
+  boxShadow: t.shadow.panel,
+  color: t.ink.primary,
 });
 export const panelTitle = style({
   margin: 0,
   font: `500 ${t.type.xl}/1.2 ${t.font.display}`,
+  letterSpacing: "-0.01em",
 });
 export const nextTime = style({
   fontVariantNumeric: "tabular-nums",
-  fontSize: t.type.lg,
+  fontSize: t.type.md,
   color: t.ink.secondary,
 });
+globalStyle(`${panel} > button`, { marginTop: t.space.xs });
 
 const settle = keyframes({
   from: { opacity: 0 },
   to: { opacity: 1 },
 });
 const bandReveal = keyframes({
-  from: { opacity: 0, transform: "scaleY(0.94)" },
-  to: { opacity: 1, transform: "scaleY(1)" },
+  from: { opacity: 0, transform: "translateY(14PX) scale(0.97)" },
+  to: { opacity: 1, transform: "translateY(0) scale(1)" },
 });
 const hairlineSweep = keyframes({
   from: { opacity: 0, transform: "scaleX(0)" },
@@ -90,9 +101,9 @@ export const scrim = style({
   backdropFilter: t.glass.blurControl,
   overflow: "auto",
   selectors: {
-    "&[open]": { display: "grid", alignItems: "center" },
+    "&[open]": { display: "grid", placeItems: "safe center" },
     "&[open][data-builder]": {
-      alignItems: "stretch",
+      placeItems: "stretch",
       gridTemplateRows: "minmax(0, 1fr)",
       backgroundColor: t.glass.elevated,
       backdropFilter: t.glass.blurPanel,
@@ -112,55 +123,87 @@ export const scrim = style({
   "@media": { [standardMotion]: { animation: `${settle} 240ms ease-out both` } },
 });
 
+/** The result over the actions that follow it: a dark chamber, then a lighter pane. */
 export const band = style({
-  position: "relative",
-  display: "grid",
-  justifyItems: "center",
-  textAlign: "center",
-  gap: "1.6dvh",
-  padding: "5.5dvh 2vw 7dvh",
-  isolation: "isolate",
-  background: `linear-gradient(90deg, transparent, ${t.glass.panel} 22% 78%, transparent)`,
+  width: "min(680px, calc(100vw - 32PX))",
+  boxSizing: "border-box",
+  marginBlock: "16PX",
+  overflow: "hidden",
+  background: stage.shellBg,
+  border: `1PX solid ${stage.shellBorder}`,
+  borderRadius: stage.shellRadius,
+  boxShadow: stage.shellShadow,
+  overflowWrap: "anywhere",
+  // The outcome's own colour lights the chamber. Text keeps the shared inks.
   selectors: {
-    '&::before': {
-      content: '""',
-      position: "absolute",
-      left: "12%",
-      right: "12%",
-      top: 0,
-      height: "1PX",
-      background: "linear-gradient(90deg, transparent, currentColor 35% 65%, transparent)",
-      opacity: 0.45,
-    },
-    '&::after': {
-      content: '""',
-      position: "absolute",
-      left: "12%",
-      right: "12%",
-      bottom: 0,
-      height: "1PX",
-      background: "linear-gradient(90deg, transparent, currentColor 35% 65%, transparent)",
-      opacity: 0.45,
-    },
-    '&[data-outcome="won"]': { color: t.ink.goldBright },
+    '&[data-outcome="won"]': { color: t.ink.gold },
     '&[data-outcome="lost"]': { color: t.status.dangerInk },
     '&[data-outcome="draw"]': { color: t.status.infoInk },
-    '&[data-outcome="no-result"]': { color: t.ink.secondary },
+    '&[data-outcome="no-result"]': { color: t.ink.muted },
   },
-  overflowWrap: "anywhere",
   "@media": {
     [standardMotion]: {
       animation: `${bandReveal} 360ms cubic-bezier(0.22, 1, 0.36, 1) both`,
+    },
+    [short]: {
+      width: "min(820px, calc(100vw - 32PX))",
+      display: "grid",
+      gridTemplateColumns: "minmax(0, 1.1fr) minmax(0, 0.9fr)",
+    },
+  },
+});
+
+export const chamber = style({
+  position: "relative",
+  isolation: "isolate",
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: "10px",
+  minWidth: 0,
+  padding: "52px 36px 50px",
+  textAlign: "center",
+  overflow: "hidden",
+  backgroundColor: stage.showcaseBg,
+  background: stage.showcaseFallbackBg,
+  selectors: {
+    "&::after": {
+      content: '""',
+      position: "absolute",
+      bottom: 0,
+      left: "4px",
+      right: "4px",
+      height: "1px",
+      background: dividerTokens.cutX,
+      pointerEvents: "none",
+    },
+  },
+  "@media": {
+    "(max-width: 600px)": { padding: "42px 22px 38px" },
+    [short]: {
+      padding: "26px 24px",
+      selectors: {
+        "&::after": {
+          top: "4px",
+          bottom: "4px",
+          left: "auto",
+          right: 0,
+          width: "1px",
+          height: "auto",
+          background: dividerTokens.cutY,
+        },
+      },
     },
   },
 });
 
 export const aura = style({
   position: "absolute",
-  inset: "-22% 18%",
+  inset: 0,
   zIndex: -1,
   pointerEvents: "none",
-  background: `radial-gradient(ellipse 52% 52% at 50% 42%, color-mix(in srgb, currentColor 24%, transparent), transparent 72%)`,
+  background: `radial-gradient(ellipse 62% 74% at 50% 34%, ${tint("currentColor", 20)}, ${tint("currentColor", 6)} 52%, transparent 78%)`,
   "@media": {
     [standardMotion]: {
       animation: `${auraBreath} 5.2s ease-in-out infinite`,
@@ -168,25 +211,49 @@ export const aura = style({
   },
 });
 
+/** The quieter pane: how long is left, and what to do next. */
+export const controls = style({
+  display: "flex",
+  flexDirection: "column",
+  justifyContent: "center",
+  gap: "18px",
+  minWidth: 0,
+  padding: "24px 28px 28px",
+  background: stage.controlsBg,
+  color: t.ink.primary,
+  "@media": {
+    "(max-width: 600px)": { padding: "20px 20px 22px" },
+    [short]: { padding: "20px 24px" },
+  },
+});
+export const standing = style({
+  margin: 0,
+  textAlign: "center",
+  font: `500 ${t.type.md}/1.35 ${t.font.face}`,
+  color: t.ink.secondary,
+});
+
 export const crest = style({
   display: "flex",
   alignItems: "center",
   justifyContent: "center",
-  width: "min(76vw, 580PX)",
+  width: "100%",
+  maxWidth: "430px",
   gap: t.space.lg,
+  marginBottom: "4px",
   "::before": {
     content: '""',
     flex: 1,
     height: "1PX",
     transformOrigin: "right center",
-    background: "linear-gradient(to right, transparent, currentColor)",
+    background: `linear-gradient(to right, transparent, ${tint("currentColor", 60)})`,
   },
   "::after": {
     content: '""',
     flex: 1,
     height: "1PX",
     transformOrigin: "left center",
-    background: "linear-gradient(to left, transparent, currentColor)",
+    background: `linear-gradient(to left, transparent, ${tint("currentColor", 60)})`,
   },
 });
 globalStyle(`${crest}::before, ${crest}::after`, {
@@ -198,10 +265,10 @@ globalStyle(`${crest}::before, ${crest}::after`, {
 });
 
 export const mark = style({
-  width: "min(14vw, 10dvh, 92PX)",
+  width: "min(84px, 17dvh)",
   aspectRatio: "1",
   // Shift the original gold ribbons together, preserving their shading.
-  filter: `drop-shadow(0 0 24PX ${t.chrome.selectedBorder})`,
+  filter: `drop-shadow(0 0 20PX ${tint(t.ink.gold, 42)})`,
   selectors: {
     [`${band}[data-outcome="won"] &`]: {
       "@media": {
@@ -211,7 +278,7 @@ export const mark = style({
       },
     },
     [`${band}[data-outcome="lost"] &`]: {
-      filter: `hue-rotate(-42deg) saturate(1.5) drop-shadow(0 0 24PX ${t.status.dangerInk})`,
+      filter: `hue-rotate(-38deg) saturate(0.95) drop-shadow(0 0 20PX ${tint(t.status.dangerInk, 42)})`,
       "@media": {
         [standardMotion]: {
           animation: `${crestDescend} 520ms cubic-bezier(0.22, 1, 0.36, 1) 80ms both`,
@@ -219,7 +286,7 @@ export const mark = style({
       },
     },
     [`${band}[data-outcome="draw"] &`]: {
-      filter: `hue-rotate(178deg) saturate(1.4) drop-shadow(0 0 24PX ${t.status.infoInk})`,
+      filter: `hue-rotate(178deg) saturate(1.1) drop-shadow(0 0 20PX ${tint(t.status.infoInk, 42)})`,
       "@media": {
         [standardMotion]: {
           animation: `${crestBalance} 480ms cubic-bezier(0.22, 1, 0.36, 1) 80ms both`,
@@ -234,11 +301,14 @@ export const mark = style({
 
 export const bandTitle = style({
   margin: 0,
-  font: `500 min(10vw, 9.2dvh, calc(${t.type.hero} * 3.2))/1.12 ${t.font.display}`,
+  color: t.ink.primary,
+  font: `500 calc(${t.type.hero} * 1.75)/1.1 ${t.font.display}`,
   letterSpacing: "-0.025em",
-  textShadow: `0 6PX 32PX color-mix(in srgb, currentColor 28%, transparent)`,
+  textShadow: `0 2px 18px ${stage.showcaseBg}`,
+  "@media": { [short]: { fontSize: `calc(${t.type.hero} * 1.25)` } },
   selectors: {
     [`${band}[data-outcome="won"] &`]: {
+      color: t.ink.goldBright,
       "@media": {
         [standardMotion]: {
           animation: `${titleRise} 500ms cubic-bezier(0.22, 1, 0.36, 1) 140ms both`,
@@ -263,9 +333,9 @@ export const bandTitle = style({
 });
 
 export const series = style({
-  color: t.ink.ivory,
+  color: t.ink.primary,
   margin: 0,
-  font: `500 clamp(${t.type.lg}, 2.8dvh, ${t.type.hero})/1.4 ${t.font.face}`,
+  font: `500 ${t.type.lg}/1.35 ${t.font.face}`,
   fontVariantNumeric: "tabular-nums",
   "@media": {
     [standardMotion]: {
@@ -276,8 +346,9 @@ export const series = style({
 
 export const reason = style({
   margin: 0,
-  font: `500 ${t.type.lg}/1.25 ${t.font.face}`,
+  font: `400 ${t.type.md}/1.4 ${t.font.face}`,
   color: t.ink.secondary,
+  textWrap: "balance",
   "@media": {
     [standardMotion]: {
       animation: `${detailFade} 420ms cubic-bezier(0.22, 1, 0.36, 1) 280ms both`,
@@ -288,7 +359,6 @@ export const reason = style({
 export const bandActions = style([
   progress.actions,
   {
-    marginTop: "2.25dvh",
     "@media": {
       [standardMotion]: {
         animation: `${detailFade} 420ms cubic-bezier(0.22, 1, 0.36, 1) 340ms both`,
@@ -325,10 +395,10 @@ export const concedeCard = style({
   width: "min(92vw, 430PX)",
   boxSizing: "border-box",
   padding: `${t.space.xl} ${t.space.xl} ${t.space.lg}`,
-  borderRadius: t.radius.xl,
-  background: `linear-gradient(180deg, color-mix(in srgb, ${t.status.dangerBorder} 14%, ${t.glass.elevated}), ${t.glass.panel} 52%)`,
-  border: `1PX solid color-mix(in srgb, ${t.status.dangerBorder} 42%, ${t.glass.border})`,
-  boxShadow: t.shadow.modal,
+  borderRadius: stage.shellRadius,
+  background: `radial-gradient(ellipse 80% 62% at 50% 0%, ${tint(t.status.dangerInk, 12)}, transparent 74%), ${stage.shellBg}`,
+  border: `1PX solid ${stage.shellBorder}`,
+  boxShadow: stage.shellShadow,
   display: "grid",
   justifyItems: "center",
   textAlign: "center",
@@ -376,7 +446,7 @@ export const concedeMedallion = style({
 
 export const concedeTitle = style({
   margin: 0,
-  font: `600 ${t.type.hero}/1.15 ${t.font.display}`,
+  font: `500 ${t.type.hero}/1.15 ${t.font.display}`,
   color: t.ink.ivory,
   letterSpacing: "-0.015em",
 });

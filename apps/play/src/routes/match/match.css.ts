@@ -143,11 +143,9 @@ export const settingGroup = style({
   paddingInline: "4px",
 });
 export const controlsSectionHeading = style({
-  margin: "14px 6px 4px",
-  font: `600 ${t.type.xs}/1.2 ${t.font.face}`,
-  letterSpacing: "0.08em",
-  textTransform: "uppercase",
-  color: t.ink.muted,
+  margin: "14px 6px 6px",
+  font: `600 ${t.type.sm}/1.3 ${t.font.face}`,
+  color: t.ink.secondary,
   selectors: {
     "&:first-child": {
       marginTop: "2px",

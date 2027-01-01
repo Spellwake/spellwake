@@ -863,7 +863,10 @@ export function ItemPreview({
       "playmatEffect" in item.look)
   ) {
     shown = (
-      <span className={s.sleeve3dStage}>
+      <span
+        className={s.sleeve3dStage}
+        data-subject={"sleeve3d" in item.look ? "sleeve" : undefined}
+      >
         <ItemLook item={item} kind={kind} size="preview" />
       </span>
     );

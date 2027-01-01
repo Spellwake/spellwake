@@ -1,36 +1,22 @@
 import { globalStyle, style } from "@vanilla-extract/css";
-import { controlTokens as t } from "@spellwake/ui/tokens";
-import { glassEdge, navigationGlass } from "../../components/shell/glass.css";
-import * as stage from "./decision-stage.css";
 
-export const next = stage.next;
-export const other = style({
-  selectors: {
-    "&&": {
-      minWidth: "148px",
-      borderRadius: t.radius.pill,
-      ...navigationGlass,
-      borderColor: glassEdge,
-      boxShadow: t.shadow.card,
-      color: t.ink.ivory,
-    },
-    "&&:enabled:hover": { background: t.glass.elevated },
-  },
+const narrow = "(max-width: 600px)";
+const short = "(min-width: 601px) and (max-height: 470px)";
+
+/** One row of equal actions, the way forward last. */
+export const actions = style({
+  display: "flex",
+  flexWrap: "wrap",
+  gap: "10px",
+  pointerEvents: "auto",
+  "@media": { [short]: { flexDirection: "column", flexWrap: "nowrap" } },
 });
-
-export const actions = style([
-  stage.actions,
-  {
-    height: "auto",
-    maxWidth: "96vw",
-    flexWrap: "wrap",
-    gap: "12px",
-    pointerEvents: "auto",
-  },
-]);
-
 globalStyle(`${actions} > button`, {
-  height: t.size.control,
-  paddingInline: "22px",
-  fontSize: t.type.md,
+  flex: "1 1 0",
+  minWidth: "max-content",
+  "@media": { [short]: { flex: "none", width: "100%" } },
+});
+// Three actions don't fit across a phone, so the last takes a row of its own.
+globalStyle(`${actions} > button:nth-child(3)`, {
+  "@media": { [narrow]: { flexBasis: "100%" } },
 });

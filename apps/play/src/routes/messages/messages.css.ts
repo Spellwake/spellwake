@@ -1,23 +1,31 @@
-import { globalStyle, keyframes, style } from "@vanilla-extract/css";
+import {
+  createVar,
+  globalStyle,
+  keyframes,
+  style,
+} from "@vanilla-extract/css";
 import {
   buttonSpotlight,
   controlTokens as t,
   dividerBottom,
   dividerRight,
+  dividerTokens,
   dividerTop,
+  splitStageTokens as stage,
 } from "@spellwake/ui/tokens";
 import { standardMotion } from "@spellwake/ui/motion";
 import { TOUCH_TARGET, touch } from "../../components/shell/glass.css";
 import { shellTokens } from "../../components/shell/shell.css";
 import { cssEase, motionLanguage as m } from "../../lib/motion";
+import { RAIL_WIDTH } from "../../messaging/messages-overlay.css";
 
-const sidebarSurface = t.glass.recessed;
+/** The opaque tone behind a portrait, which its presence dot is cut out of. */
+const cutout = createVar();
 const glassEdge = t.glass.border;
 const glassEdgeHover = "rgba(255, 255, 255, 0.22)";
 const ivory = t.ink.ivory;
 const ivoryHover = t.ink.ivoryHover;
 const ivoryInk = t.ink.inverse;
-const ivoryEdge = "rgba(239, 233, 216, 0.36)";
 const ivoryEdgeStrong = "rgba(239, 233, 216, 0.62)";
 const mutedInk = t.ink.muted;
 const quietInk = t.ink.quiet;
@@ -34,34 +42,46 @@ const rise = keyframes({
   to: { opacity: 1, transform: "translateY(0)" },
 });
 
-/** Anchored obsidian-glass Messages & Notifications panel (Concept B). */
+/**
+ * Messages in the Play dialog's two tones, anchored under the header: the dark
+ * chamber lists who to talk to, and the lighter surface holds the conversation.
+ */
 export const panel = style({
   position: "fixed",
   zIndex: 60,
   top: "84px",
   right: "24px",
-  width: "min(820px, calc(100vw - 32px))",
-  height: "min(740px, calc(100vh - 112px))",
+  vars: { [cutout]: stage.controlsBg },
+  width: "min(880px, calc(100vw - 32px))",
+  height: "min(760px, calc(100dvh - 112px))",
   display: "grid",
-  gridTemplateColumns: "268px minmax(0, 1fr)",
-  border: `1px solid ${glassEdge}`,
-  borderRadius: t.radius.xl,
-  backgroundColor: t.glass.opaque,
-  boxShadow: `${t.shadow.modal}, inset 0 1px 0 rgba(255, 255, 255, 0.06)`,
+  gridTemplateColumns: `${RAIL_WIDTH} minmax(0, 1fr)`,
+  border: `1px solid ${stage.shellBorder}`,
+  borderRadius: stage.shellRadius,
+  backgroundColor: stage.controlsBg,
+  boxShadow: stage.shellShadow,
   overflow: "hidden",
   "@media": {
     [standardMotion]: { animation: `${rise} 160ms ${arrive}` },
   },
 });
 
-/** Inside the phone bottom sheet, render one full-width column at a time. */
+/** In the phone drawer: one pane at a time, or both when the phone is on its side. */
 export const sheet = style({
+  vars: { [cutout]: stage.controlsBg },
+  flex: 1,
   display: "flex",
   flexDirection: "column",
-  height: "min(78vh, 720px)",
-  margin: "-8px -16px -16px",
   minHeight: 0,
   overflow: "hidden",
+  background: stage.controlsBg,
+  selectors: {
+    '&[data-messages-pane="both"]': {
+      display: "grid",
+      gridTemplateColumns: `${RAIL_WIDTH} minmax(0, 1fr)`,
+      gridTemplateRows: "minmax(0, 1fr)",
+    },
+  },
 });
 
 /* Left Named Sidebar ------------------------------------------------------ */
@@ -73,11 +93,13 @@ export const sidebar = style([
     flexDirection: "column",
     minWidth: 0,
     minHeight: 0,
-    padding: "12px 10px 10px",
+    padding: "0 10px 10px",
     gap: "6px",
-    backgroundColor: sidebarSurface,
+    vars: { [cutout]: stage.showcaseBg },
+    background: stage.showcaseBg,
   },
 ]);
+globalStyle(`${sheet} > ${sidebar}`, { paddingTop: "2px" });
 
 export const sidebarSheet = style({
   display: "flex",
@@ -85,8 +107,10 @@ export const sidebarSheet = style({
   flex: 1,
   minWidth: 0,
   minHeight: 0,
-  padding: "8px 12px 12px",
+  padding: "0 12px 12px",
   gap: "6px",
+  vars: { [cutout]: stage.showcaseBg },
+  background: stage.showcaseBg,
 });
 
 export const sidebarCut = style({
@@ -94,8 +118,7 @@ export const sidebarCut = style({
   width: "100%",
   flexShrink: 0,
   margin: "2px 0",
-  background:
-    "linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.11) 16%, rgba(255, 255, 255, 0.11) 84%, transparent)",
+  background: dividerTokens.cutX,
 });
 
 export const sideScroll = style({
@@ -107,16 +130,17 @@ export const sideScroll = style({
   flexDirection: "column",
   gap: "3px",
   padding: "2px 0",
+  // The scrollbar takes the rail's own margin, so every row ends on one line.
+  marginRight: "-10px",
   scrollbarWidth: "thin",
   scrollbarColor: "rgba(255, 255, 255, 0.18) transparent",
+  "@media": { [touch]: { marginRight: 0 } },
 });
 
 export const sideSectionLabel = style({
-  font: `600 ${t.type.xs}/1 ${t.font.face}`,
-  letterSpacing: "0.08em",
-  textTransform: "uppercase",
-  color: quietInk,
-  padding: "6px 10px 4px",
+  font: `500 ${t.type.sm}/1.2 ${t.font.face}`,
+  color: mutedInk,
+  padding: "6px 10px 5px",
   userSelect: "none",
 });
 
@@ -136,11 +160,12 @@ export const sideItem = style({
   cursor: "pointer",
   textAlign: "left",
   selectors: {
-    "&:hover": { background: "rgba(255, 255, 255, 0.05)" },
+    "&:hover": { background: t.chrome.hover },
     "&:focus-visible": focus,
     '&[aria-current="true"]': {
-      background: "rgba(255, 255, 255, 0.08)",
-      borderColor: ivoryEdge,
+      vars: { [cutout]: `color-mix(in srgb, white 9%, ${stage.showcaseBg})` },
+      background: t.chrome.selected,
+      borderColor: t.glass.border,
     },
   },
   "@media": {
@@ -293,8 +318,12 @@ export const head = style([
   },
 ]);
 
-globalStyle(`${sidebarSheet} > ${head}`, {
-  margin: "-8px -12px 0",
+globalStyle(`${sidebar} > ${head}`, { margin: "0 -10px 6px" });
+globalStyle(`${sidebarSheet} > ${head}`, { margin: "0 -12px 4px" });
+// Alone on a phone, a pane names itself on the dark tone and works on the light one.
+globalStyle(`${sheet}[data-messages-pane="content"] ${head}`, {
+  background: stage.showcaseBg,
+  vars: { [cutout]: stage.showcaseBg },
 });
 
 export const clearButton = style({
@@ -347,8 +376,9 @@ export const headText = style({
   minWidth: 0,
 });
 
+/** Holds the drawer's floating close button clear of the control before it. */
 export const closeRoom = style({
-  width: "40px",
+  width: TOUCH_TARGET,
   flexShrink: 0,
 });
 
@@ -422,8 +452,7 @@ export const day = style({
       content: '""',
       flex: 1,
       height: "1px",
-      background:
-        "linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.09), transparent)",
+      background: dividerTokens.cutX,
     },
   },
 });
@@ -503,8 +532,7 @@ export const presenceDot = style({
   height: "9px",
   borderRadius: "50%",
   boxSizing: "content-box",
-  border:
-    "2px solid #0e121a" /* token-allow: opaque obsidian cutout matching MessagesPanel base */,
+  border: `2px solid ${cutout}`,
   pointerEvents: "none",
   selectors: {
     '&[data-presence="online"]': {
@@ -531,11 +559,6 @@ export const presenceDot = style({
       borderColor: "Canvas",
     },
   },
-});
-
-globalStyle(`${sideItem}[aria-current="true"] ${presenceDot}`, {
-  borderColor:
-    "#1c2028" /* token-allow: selected friend row cutout match */,
 });
 
 export const presenceText = style({
@@ -629,11 +652,11 @@ export const reactionTrigger = style({
     '&[aria-expanded="true"]': {
       opacity: 1,
       pointerEvents: "auto",
-      color: "#f3e4c3",
+      color: t.ink.goldBright,
       background: "rgba(215, 183, 124, 0.16)",
     },
     "&:hover": {
-      color: "#f3e4c3",
+      color: t.ink.goldBright,
       background: "rgba(255, 255, 255, 0.09)",
     },
     "&:focus-visible": focus,
@@ -658,13 +681,10 @@ export const reactionPicker = style({
   alignItems: "center",
   gap: "2px",
   padding: "4px 5px",
-  borderRadius: "999px",
-  background: "rgba(15, 19, 28, 0.97)",
-  border: "1px solid rgba(255, 255, 255, 0.16)",
-  boxShadow:
-    "0 10px 26px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.08)",
-  backdropFilter: "blur(14px)",
-  WebkitBackdropFilter: "blur(14px)",
+  borderRadius: t.radius.pill,
+  background: t.glass.opaque,
+  border: `1px solid ${t.color.formEdge}`,
+  boxShadow: `${t.shadow.card}, inset 0 1px 0 rgba(255, 255, 255, 0.08)`,
   selectors: {
     [`${mine} &`]: {
       left: "auto",
@@ -687,7 +707,7 @@ export const reactionPickerBtn = style({
   display: "inline-grid",
   placeItems: "center",
   padding: 0,
-  fontSize: "15px",
+  fontSize: t.type.xs,
   lineHeight: 1,
   cursor: "pointer",
   selectors: {
@@ -705,7 +725,7 @@ export const reactionPickerBtn = style({
     [touch]: {
       width: "34px",
       height: "34px",
-      fontSize: "17px",
+      fontSize: t.type.sm,
     },
     [standardMotion]: {
       transition: `transform 110ms ${arrive}, background-color 110ms ${arrive}, border-color 110ms ${arrive}`,
@@ -734,14 +754,14 @@ export const reactionChip = style({
   appearance: "none",
   display: "inline-flex",
   alignItems: "center",
-  gap: "4px",
-  height: "22px",
-  padding: "0 7px",
-  borderRadius: "999px",
+  gap: "5px",
+  height: "26px",
+  padding: "0 9px",
+  borderRadius: t.radius.pill,
   border: "1px solid rgba(255, 255, 255, 0.12)",
   background: "rgba(255, 255, 255, 0.055)",
-  color: "#d6cfc2",
-  font: `500 11.5px/1 ${t.font.face}`,
+  color: t.ink.secondary,
+  font: `500 ${t.type.xs}/1 ${t.font.face}`,
   cursor: "pointer",
   selectors: {
     "&:hover": {
@@ -763,7 +783,7 @@ export const reactionChip = style({
 export const reactionChipActive = style({
   background: "rgba(65, 48, 29, 0.52)",
   borderColor: "rgba(215, 183, 124, 0.52)",
-  color: "#f4e2bc",
+  color: t.ink.goldBright,
   boxShadow: "inset 0 1px 0 rgba(255, 232, 188, 0.12)",
   selectors: {
     "&:hover": {
@@ -774,7 +794,7 @@ export const reactionChipActive = style({
 });
 
 export const reactionEmoji = style({
-  fontSize: "12.5px",
+  fontSize: t.type.xs,
   lineHeight: 1,
 });
 
@@ -789,7 +809,7 @@ export const card = style({
   padding: "12px 14px",
   border: `1px solid ${glassEdge}`,
   borderRadius: t.radius.lg,
-  background: "rgba(255, 255, 255, 0.04)",
+  background: t.glass.recessed,
   display: "flex",
   alignItems: "center",
   justifyContent: "space-between",
@@ -815,7 +835,7 @@ export const cardTheirs = style({
   padding: "12px 14px",
   border: `1px solid ${glassEdge}`,
   borderRadius: "16px 16px 16px 6px",
-  background: "rgba(255, 255, 255, 0.045)",
+  background: t.glass.recessed,
   display: "flex",
   alignItems: "center",
   justifyContent: "space-between",
@@ -847,7 +867,7 @@ export const cardInfo = style({
   alignItems: "center",
   gap: "10px",
   minWidth: 0,
-  flex: "1 1 160px",
+  flex: "1 1 210px",
 });
 
 export const cardIcon = style({
@@ -963,14 +983,12 @@ export const composer = style({
   gap: "8px",
   minHeight: "46px",
   padding: "5px 5px 5px 16px",
-  border: "1px solid rgba(255, 255, 255, 0.13)",
-  borderRadius: "23px",
-  background: "rgba(255, 255, 255, 0.05)",
+  border: `1px solid ${t.color.fieldEdge}`,
+  borderRadius:
+    "23px" /* token-allow: half the one-line height, so a grown draft is a card and not an oval */,
+  background: t.color.field,
   selectors: {
-    "&:focus-within": {
-      borderColor: ivoryEdgeStrong,
-      background: "rgba(255, 255, 255, 0.07)",
-    },
+    "&:focus-within": { borderColor: t.chrome.selectedBorder },
   },
 });
 
@@ -1045,8 +1063,8 @@ export const statusBar = style({
   margin: "0 14px 12px",
   padding: "10px 14px",
   borderRadius: t.radius.lg,
-  border: `1px solid ${glassEdge}`,
-  background: "rgba(255, 255, 255, 0.04)",
+  border: `1px solid ${t.glass.divider}`,
+  background: t.glass.recessed,
   font: `500 ${t.type.sm}/1.3 ${t.font.face}`,
   color: mutedInk,
 });
@@ -1064,7 +1082,8 @@ export const list = style({
   flexDirection: "column",
   gap: "8px",
   margin: 0,
-  padding: "12px 14px 14px",
+  // The reserved scrollbar makes up the rest of the right margin.
+  padding: "12px 4px 14px 14px",
   listStyle: "none",
   overflowY: "auto",
   scrollbarGutter: "stable",
@@ -1072,6 +1091,7 @@ export const list = style({
   flex: 1,
   scrollbarWidth: "thin",
   scrollbarColor: "rgba(255, 255, 255, 0.18) transparent",
+  "@media": { [touch]: { paddingRight: "14px" } },
 });
 
 export const row = style({
@@ -1081,16 +1101,16 @@ export const row = style({
   gap: "12px",
   width: "100%",
   padding: "10px 12px",
-  border: "1px solid rgba(255, 255, 255, 0.08)",
+  border: `1px solid ${t.glass.divider}`,
   borderRadius: t.radius.lg,
-  background: "rgba(255, 255, 255, 0.035)",
+  background: t.glass.recessed,
   color: ivory,
   textAlign: "left",
   cursor: "pointer",
   selectors: {
     "&:hover": {
       borderColor: glassEdgeHover,
-      background: "rgba(255, 255, 255, 0.06)",
+      background: t.chrome.hover,
     },
     "&:focus-visible": focus,
   },
@@ -1106,8 +1126,8 @@ export const rowStill = style({
   cursor: "default",
   selectors: {
     "&:hover": {
-      borderColor: "rgba(255, 255, 255, 0.08)",
-      background: "rgba(255, 255, 255, 0.035)",
+      borderColor: t.glass.divider,
+      background: t.glass.recessed,
     },
   },
 });

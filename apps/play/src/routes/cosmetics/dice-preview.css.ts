@@ -3,13 +3,8 @@ import { controlTokens as t } from "@spellwake/ui/tokens";
 
 export const preview = style({
   position: "absolute",
-  inset: "0 0 118px",
-  width: "100%",
-  boxSizing: "border-box",
+  inset: 0,
   display: "grid",
-  "@media": {
-    "(max-width: 820px)": { inset: "0 0 88px" },
-  },
 });
 
 export const stage = style({

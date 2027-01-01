@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
-import { ArrowLeft } from "@spellwake/ui/icons";
+import { ChevronLeft } from "@spellwake/ui/icons";
 import { ActionButton, ConfirmationDialog } from "@spellwake/ui";
 import type { AccountSettingsSource } from "../../account/account-sources";
 import { useCommand, type useNotice } from "./operation";
@@ -51,13 +51,12 @@ export function DangerPane({
         <button
           type="button"
           className={s.backButton}
+          aria-label="Back to account"
           disabled={command.isBusy}
           onClick={onBack}
         >
-          <ArrowLeft aria-hidden="true" size={16} strokeWidth={1.9} />
-          Account
+          <ChevronLeft aria-hidden="true" size={22} strokeWidth={1.8} />
         </button>
-        <span className={s.subViewDivider} aria-hidden="true" />
         <h3 className={s.subViewTitle}>Danger zone</h3>
       </header>
 
@@ -72,6 +71,7 @@ export function DangerPane({
             </div>
             <ActionButton
               ref={deleteButtonRef}
+              treatment="compact-form"
               className={s.dangerAction}
               disabled={command.isBusy}
               onClick={() => setIsConfirming(true)}

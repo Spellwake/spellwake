@@ -29,6 +29,11 @@ export const dialog = style({
       WebkitBackdropFilter: "none",
     },
     [compact]: { width: "min(460px, calc(100% - 24px))", minWidth: 0 },
+    '&&[data-presentation="drawer"]': {
+      width: "100%",
+      minWidth: 0,
+      borderRadius: "20px 20px 0 0",
+    },
   },
 });
 

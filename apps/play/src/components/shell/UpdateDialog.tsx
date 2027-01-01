@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ActionButton, Dialog, Divider } from "@spellwake/ui";
+import { ActionButton, Dialog } from "@spellwake/ui";
 import { RefreshCw } from "@spellwake/ui/icons";
 import type { UpdateNotice } from "../../play/match-admission";
 import { SpellwakeLogo } from "./SpellwakeLogo";
@@ -94,6 +94,7 @@ export function UpdateDialog(props: Props) {
       open
       size="compact"
       chrome="bare"
+      className={s.dialog}
       title={title}
       showCloseButton={false}
       onClose={automatic ? props.prompt.postpone : props.onDismiss}
@@ -102,72 +103,83 @@ export function UpdateDialog(props: Props) {
         className={s.content}
         data-restart-prompt={automatic ? "" : undefined}
       >
-        <SpellwakeLogo
-          mode="loader"
-          active={
-            busy ||
-            (!automatic &&
-              (props.notice === "downloading" || props.notice === "installing"))
-          }
-          className={s.mark}
-        />
-        <div className={s.heading} aria-hidden="true">
-          {title}
+        <div className={s.chamber}>
+          <SpellwakeLogo
+            mode="loader"
+            active={
+              busy ||
+              (!automatic &&
+                (props.notice === "downloading" ||
+                  props.notice === "installing"))
+            }
+            className={s.mark}
+          />
+          <div className={s.heading} aria-hidden="true">
+            {title}
+          </div>
         </div>
-        <p className={s.message}>
-          {automatic ? (
-            busy ? (
-              "Checking for active matches and tournaments…"
+        <div className={s.controls}>
+          <p className={s.message}>
+            {automatic ? (
+              busy ? (
+                "Checking for active matches and tournaments…"
+              ) : (
+                <Countdown deadline={props.prompt.deadline} />
+              )
             ) : (
-              <Countdown deadline={props.prompt.deadline} />
-            )
-          ) : (
-            messages[props.notice].body
-          )}
-        </p>
-        <Divider />
-        <div className={s.actions}>
-          {automatic ? (
-            <>
+              messages[props.notice].body
+            )}
+          </p>
+          <div className={s.actions}>
+            {automatic ? (
+              <>
+                <ActionButton
+                  className={s.secondaryAction}
+                  treatment="form"
+                  onClick={props.prompt.postpone}
+                >
+                  Later
+                </ActionButton>
+                <ActionButton
+                  className={s.primaryAction}
+                  treatment="form"
+                  emphasis="primary"
+                  icon={<RefreshCw className={s.restartIcon} />}
+                  pending={busy}
+                  onClick={props.prompt.restart}
+                >
+                  Restart now
+                </ActionButton>
+              </>
+            ) : props.notice === "web-required" ? (
+              <>
+                <ActionButton
+                  className={s.secondaryAction}
+                  treatment="form"
+                  onClick={props.onDismiss}
+                >
+                  Later
+                </ActionButton>
+                <ActionButton
+                  className={s.primaryAction}
+                  treatment="form"
+                  emphasis="primary"
+                  onClick={() => window.location.reload()}
+                >
+                  Reload tab
+                </ActionButton>
+              </>
+            ) : (
               <ActionButton
-                treatment="compact-form"
-                onClick={props.prompt.postpone}
-              >
-                Later
-              </ActionButton>
-              <ActionButton
-                treatment="compact-form"
+                className={s.primaryAction}
+                treatment="form"
                 emphasis="primary"
-                icon={<RefreshCw className={s.restartIcon} />}
-                pending={busy}
-                onClick={props.prompt.restart}
+                onClick={props.onDismiss}
               >
-                Restart now
+                Got it
               </ActionButton>
-            </>
-          ) : props.notice === "web-required" ? (
-            <>
-              <ActionButton treatment="compact-form" onClick={props.onDismiss}>
-                Later
-              </ActionButton>
-              <ActionButton
-                treatment="compact-form"
-                emphasis="primary"
-                onClick={() => window.location.reload()}
-              >
-                Reload tab
-              </ActionButton>
-            </>
-          ) : (
-            <ActionButton
-              className={s.dismiss}
-              treatment="compact-form"
-              emphasis="primary"
-              onClick={props.onDismiss}
-            >
-              Got it
-            </ActionButton>
-          )}
+            )}
+          </div>
         </div>
       </div>
     </Dialog>

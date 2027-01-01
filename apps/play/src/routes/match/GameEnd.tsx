@@ -5,7 +5,6 @@ import { useToastFeedback } from "../../lib/use-toast-feedback";
 import type { GameResult, MatchSeries } from "../../match/match-sources";
 import { scoreLine, timeLeft } from "../../match/match-series";
 import { SideboardDialog, type SideboardArt } from "./Sideboard";
-import * as progress from "./match-progress.css";
 import * as s from "./game-end.css";
 
 const titles = {
@@ -56,7 +55,9 @@ export function GameEndPanel({
       {series?.next.kind === "deciding" && series.next.deadlineAt && (
         <NextGameTime deadline={series.next.deadlineAt} />
       )}
-      <ActionButton onClick={onReturn}>Return to result</ActionButton>
+      <ActionButton treatment="form" onClick={onReturn}>
+        Return to result
+      </ActionButton>
     </div>
   );
 }
@@ -140,110 +141,128 @@ export function GameEndBand({
       )}
       {!builder && (
         <section className={s.band} data-outcome={outcome}>
-          <div className={s.aura} aria-hidden="true" />
-          <div className={s.crest} aria-hidden>
-            <SpellwakeLogo
-              className={s.mark}
-              active={next?.kind === "waiting"}
-              mode={next?.kind === "waiting" ? "loader" : "interactive"}
-            />
+          <div className={s.chamber}>
+            <div className={s.aura} aria-hidden="true" />
+            <div className={s.crest} aria-hidden>
+              <SpellwakeLogo
+                className={s.mark}
+                active={next?.kind === "waiting"}
+                mode={next?.kind === "waiting" ? "loader" : "interactive"}
+              />
+            </div>
+            <h2 className={s.bandTitle} role="status">
+              {title}
+            </h2>
+            {line && <p className={s.series}>{line}</p>}
+            {(outcome === "no-result" || outcome === "lost") &&
+              result.reason && <p className={s.reason}>{result.reason}</p>}
           </div>
-          <h2 className={s.bandTitle} role="status">
-            {title}
-          </h2>
-          {line && <p className={s.series}>{line}</p>}
-          {(outcome === "no-result" || outcome === "lost") && result.reason && (
-            <p className={s.reason}>{result.reason}</p>
-          )}
-          {next?.kind === "waiting" && (
-            <p className={s.reason} role="status">
-              Waiting for the next game…
-            </p>
-          )}
-          {clock}
-          <div className={s.bandActions}>
-            <ActionButton
-              className={progress.other}
-              disabled={busy}
-              onClick={onView}
-            >
-              Inspect board
-            </ActionButton>
-            {(!next || next.kind === "over") && (
-              <ActionButton className={progress.next} onClick={onLeave}>
-                Leave table
-              </ActionButton>
+          <div className={s.controls}>
+            {next?.kind === "waiting" && (
+              <p className={s.standing} role="status">
+                Waiting for the next game…
+              </p>
             )}
-            {deck?.retryRead && deciding?.ready && (
+            {clock && <p className={s.standing}>{clock}</p>}
+            <div className={s.bandActions}>
               <ActionButton
-                className={progress.other}
+                treatment="form"
                 disabled={busy}
-                onClick={deciding.ready}
+                onClick={onView}
               >
-                Keep deck
+                Inspect board
               </ActionButton>
-            )}
-            {deck?.retryStart && deck.edit && (
-              <ActionButton
-                className={progress.other}
-                disabled={busy}
-                onClick={() => {
-                  deck.edit?.();
-                  setEditing(true);
-                }}
-              >
-                Edit sideboard
-              </ActionButton>
-            )}
-            {deck?.retryRead ? (
-              <ActionButton
-                className={progress.next}
-                pending={busy}
-                onClick={deck.retryRead}
-              >
-                Retry sideboard
-              </ActionButton>
-            ) : deck?.retryStart ? (
-              <ActionButton
-                className={progress.next}
-                pending={busy}
-                onClick={deck.retryStart}
-              >
-                Retry start
-              </ActionButton>
-            ) : deck && !deck.cards ? (
-              deciding?.ready ? (
-                <ActionButton className={progress.next} pending={busy} onClick={deciding.ready}>
-                  Keep deck
-                </ActionButton>
-              ) : (
+              {(!next || next.kind === "over") && (
                 <ActionButton
-                  className={progress.next}
-                  pending
-                  disabled
+                  emphasis="primary"
+                  treatment="form"
+                  onClick={onLeave}
                 >
-                  Reading match deck…
+                  Leave table
                 </ActionButton>
-              )
-            ) : deck?.cards?.length ? (
-              <ActionButton
-                className={progress.next}
-                pending={busy}
-                onClick={() => setEditing(true)}
-              >
-                Sideboard
-              </ActionButton>
-            ) : (
-              deciding?.ready && (
+              )}
+              {deck?.retryRead && deciding?.ready && (
                 <ActionButton
-                  className={progress.next}
-                  pending={busy}
+                  treatment="form"
+                  disabled={busy}
                   onClick={deciding.ready}
                 >
-                  Next game
+                  Keep deck
                 </ActionButton>
-              )
-            )}
+              )}
+              {deck?.retryStart && deck.edit && (
+                <ActionButton
+                  treatment="form"
+                  disabled={busy}
+                  onClick={() => {
+                    deck.edit?.();
+                    setEditing(true);
+                  }}
+                >
+                  Edit sideboard
+                </ActionButton>
+              )}
+              {deck?.retryRead ? (
+                <ActionButton
+                  emphasis="primary"
+                  treatment="form"
+                  pending={busy}
+                  onClick={deck.retryRead}
+                >
+                  Retry sideboard
+                </ActionButton>
+              ) : deck?.retryStart ? (
+                <ActionButton
+                  emphasis="primary"
+                  treatment="form"
+                  pending={busy}
+                  onClick={deck.retryStart}
+                >
+                  Retry start
+                </ActionButton>
+              ) : deck && !deck.cards ? (
+                deciding?.ready ? (
+                  <ActionButton
+                    emphasis="primary"
+                    treatment="form"
+                    pending={busy}
+                    onClick={deciding.ready}
+                  >
+                    Keep deck
+                  </ActionButton>
+                ) : (
+                  <ActionButton
+                    emphasis="primary"
+                    treatment="form"
+                    pending
+                    pendingPlacement="start"
+                    disabled
+                  >
+                    Reading match deck…
+                  </ActionButton>
+                )
+              ) : deck?.cards?.length ? (
+                <ActionButton
+                  emphasis="primary"
+                  treatment="form"
+                  pending={busy}
+                  onClick={() => setEditing(true)}
+                >
+                  Sideboard
+                </ActionButton>
+              ) : (
+                deciding?.ready && (
+                  <ActionButton
+                    emphasis="primary"
+                    treatment="form"
+                    pending={busy}
+                    onClick={deciding.ready}
+                  >
+                    Next game
+                  </ActionButton>
+                )
+              )}
+            </div>
           </div>
         </section>
       )}
