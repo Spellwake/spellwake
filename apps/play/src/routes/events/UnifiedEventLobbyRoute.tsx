@@ -4,6 +4,7 @@ import { publicLineup, tableLineup } from "../../match/table-lineup";
 import { useAtomValue, useSetAtom } from "jotai";
 import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { parseAsString, useQueryState } from "nuqs";
 import type { ManaColor } from "@spellwake/deck-box";
 import type { ActiveMatchSummary, EventPlayMode, EventVisibility } from "@spellwake/application-contracts";
 import {
@@ -19,6 +20,7 @@ import { deckIssuesCacheAtom } from "../../atoms/deck-shelf";
 import { useAccount } from "../../auth/AccountProvider";
 import { ownerBearer, useAccountSummary, useDeckLibrary } from "../../data/account";
 import { useActiveSession } from "../../data/active-session";
+import { isTableUnavailable } from "../../data/application-api";
 import { readTableInvite } from "../../data/table-invite";
 import { filterFormatsByScope } from "../../data/formats";
 import { scryfallImage, toArtCropUrl } from "../../data/scryfall-images";
@@ -47,6 +49,7 @@ import {
 import { followLaunch, launchRead, releaseFailedVote } from "./lobby-launch";
 import type { LobbyDeckOption } from "./TableLobbyView";
 import { TablesBrowserPage } from "./TablesBrowserPage";
+import { isMissingTable, removeUnavailableTable, unavailableTableToast } from "./table-directory";
 
 const EMPTY_FORMATS: FormatOption[] = [];
 const EMPTY_PROFILES: TableProfileOption[] = [];
@@ -190,7 +193,11 @@ export function UnifiedEventLobbyRoute({
     next.delete("cube");
     setSearchParams(next, { replace: true });
   }, [hostParam, hostFormatParam, hostPoolParam, hostDeckParam, hostCubeParam, searchParams, setSearchParams]);
-  const [joinTarget, setJoinTarget] = useState<TableSummary | null>(null);
+  const [selectedId, setSelectedId] = useQueryState(
+    "table",
+    parseAsString.withOptions({ history: "replace" }),
+  );
+  const [joinTargetId, setJoinTargetId] = useState<string | null>(null);
   const [submittingHost, setSubmittingHost] = useState(false);
   const [joiningId, setJoiningId] = useState<string | null>(null);
   const [leavingId, setLeavingId] = useState<string | null>(null);
@@ -242,10 +249,10 @@ export function UnifiedEventLobbyRoute({
       // Rate-limit 429s return `{ status: "fail", data: { rate: "limited" } }`;
       // treat them as transient errors rather than access refusals so the lobby
       // stays mounted and backs off instead of tearing down to fallback preview.
-      if (res.status === "fail") {
-        if ("rate" in res.data) {
-          throw new Error("Rate limited");
-        }
+      if (res.status === "fail" && "rate" in res.data) {
+        throw new Error("Rate limited");
+      }
+      if (res.status === "fail" || isTableUnavailable(res)) {
         throw new EventAccessRefusedError();
       }
       if (res.status !== "success")
@@ -340,7 +347,7 @@ export function UnifiedEventLobbyRoute({
 
   const supplyPacksQuery = useQuery({
     queryKey: ["host-table-packs", owner?.accountId ?? "anon"],
-    enabled: canQueryLive && (hostDialogOpen || joinTarget !== null || Boolean(inviteTable)),
+    enabled: canQueryLive && (hostDialogOpen || joinTargetId !== null || Boolean(inviteTable)),
     staleTime: 60_000,
     queryFn: async ({ signal }) => {
       if (!owner || !services) {
@@ -561,6 +568,21 @@ export function UnifiedEventLobbyRoute({
     },
   });
 
+  const tables = tablesListQuery.data ?? [];
+  const joinTarget = tables.find((table) => table.id === joinTargetId);
+  const browsing = !eventId && canQueryLive;
+  // Let the pending action own its result if a directory poll wins the race.
+  const missingSelection = browsing && selectedId !== joiningId &&
+    selectedId !== leavingId && isMissingTable(tablesListQuery, selectedId);
+  const missingDialog = browsing && joinTargetId !== joiningId &&
+    isMissingTable(tablesListQuery, joinTargetId);
+  useEffect(() => {
+    if (!missingSelection && !missingDialog) return;
+    if (missingSelection) void setSelectedId(null);
+    if (missingDialog) setJoinTargetId(null);
+    toast.error(...unavailableTableToast);
+  }, [missingSelection, missingDialog, setSelectedId]);
+
   const formatOptions: FormatOption[] = formatsQuery.data ?? EMPTY_FORMATS;
   const resolvedProfiles: TableProfileOption[] =
     profilesQuery.data ?? EMPTY_PROFILES;
@@ -591,6 +613,17 @@ export function UnifiedEventLobbyRoute({
   const rawLobbyEvent = eventDetailQuery.data?.event as
     | Record<string, unknown>
     | undefined;
+  // A refused detail read can also mean a private table. Wait for the
+  // invitation preview to confirm that the table is actually gone.
+  const goneInviteId = preview === null ? activeInvite?.eventId : undefined;
+  const inviteMode = inviteTable?.playMode ?? rawLobbyEvent?.play_mode ?? rawLobbyEvent?.playMode;
+  const returnToTables = inviteMode === "collection" ? "/collection/tables" : "/open-play/tables";
+  useEffect(() => {
+    if (!goneInviteId) return;
+    removeUnavailableTable(queryClient, goneInviteId);
+    toast.error(...unavailableTableToast);
+    void navigate(returnToTables, { replace: true });
+  }, [goneInviteId, queryClient, navigate, returnToTables]);
   const lobbyFormatId =
     typeof rawLobbyEvent?.format_id === "string" && rawLobbyEvent.format_id.length > 0
       ? rawLobbyEvent.format_id
@@ -1142,10 +1175,7 @@ export function UnifiedEventLobbyRoute({
         </StageEmpty>
       );
     }
-    const leave = () => void navigate(
-      inviteTable?.playMode === "collection" ? "/collection/tables" : "/open-play/tables",
-      { replace: true },
-    );
+    const leave = () => void navigate(returnToTables, { replace: true });
     if (!inviteTable) {
       if (previewQuery.isError) {
         return (
@@ -1762,7 +1792,6 @@ export function UnifiedEventLobbyRoute({
   }
 
   // Tables Browser view (`/open-play/tables` or `/collection/tables`)
-  const tables = tablesListQuery.data ?? [];
   const missingFormats = formatOptions.length === 0;
   const missingProfiles = resolvedProfiles.length === 0;
   const loadingOptions = (missingFormats && formatsQuery.isFetching) ||
@@ -1796,19 +1825,23 @@ export function UnifiedEventLobbyRoute({
         ...(payload.poolId ? { poolId: payload.poolId } : {}),
       });
       if (res.status === "success") {
-        setJoinTarget(null);
+        setJoinTargetId(null);
         invalidateTables();
         navigate(`/events/${table.id}`, { replace: Boolean(invitation) });
+      } else if (isTableUnavailable(res)) {
+        removeUnavailableTable(queryClient, table.id);
+        toast.error(...unavailableTableToast);
+        if (activeInvite) {
+          void navigate(returnToTables, { replace: true });
+        } else {
+          void setSelectedId((current) => current === table.id ? null : current);
+          setJoinTargetId((current) => current === table.id ? null : current);
+        }
       } else {
         toast.error(extractFailMessage(res, "Could not join table."));
         invalidateTables();
-        if (
-          res.status === "fail" &&
-          typeof res.data === "object" &&
-          res.data !== null &&
-          ("seats" in res.data || res.data.event === "event lobby unavailable")
-        ) {
-          setJoinTarget(null);
+        if (res.status === "fail" && "seats" in res.data) {
+          setJoinTargetId(null);
         }
         if (activeInvite) void previewQuery.refetch();
       }
@@ -1831,6 +1864,7 @@ export function UnifiedEventLobbyRoute({
         ? await services.api.cancelEventLobby(token, table.id)
         : await services.api.leaveEventLobby(token, table.id);
       if (res.status === "success") {
+        void setSelectedId((current) => current === table.id ? null : current);
         invalidateTables();
       } else {
         toast.error(extractFailMessage(res, "Could not update table."));
@@ -1845,6 +1879,8 @@ export function UnifiedEventLobbyRoute({
       <TablesBrowserPage
         mode={activeMode}
         tables={tables}
+        selectedId={selectedId}
+        onSelectTable={setSelectedId}
         formatNameById={formatNameById}
         activeLobbyId={activeLobbyId}
         loading={tablesListQuery.isFetching && !tablesListQuery.data}
@@ -1867,7 +1903,7 @@ export function UnifiedEventLobbyRoute({
             });
             return;
           }
-          setJoinTarget(table);
+          setJoinTargetId(table.id);
         }}
         onReturnToLobby={(table) => navigate(`/events/${table.id}`)}
         onLeaveLobby={(table) => setLeaveConfirmTarget(table)}
@@ -1898,11 +1934,7 @@ export function UnifiedEventLobbyRoute({
         }}
       />
 
-      {joinTarget &&
-        joinDialog(
-          tables.find((t) => t.id === joinTarget.id) ?? joinTarget,
-          () => setJoinTarget(null),
-        )}
+      {joinTarget && joinDialog(joinTarget, () => setJoinTargetId(null))}
 
       {hostDialogOpen && (missingFormats || missingProfiles) && (
         <ConfirmationDialog

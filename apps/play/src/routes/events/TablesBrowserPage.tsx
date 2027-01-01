@@ -55,7 +55,6 @@ const TABLE_QUERY_PARSERS = {
   q: parseAsString.withDefault(""),
   format: parseAsString.withDefault("all"),
   type: parseAsString.withDefault("all"),
-  table: parseAsString,
 };
 
 function InlineCoin({ amount }: { amount: number }): ReactElement {
@@ -521,6 +520,8 @@ function TableInspectorContent({
 export function TablesBrowserPage({
   mode,
   tables,
+  selectedId,
+  onSelectTable,
   formatNameById,
   activeLobbyId,
   loading,
@@ -535,6 +536,8 @@ export function TablesBrowserPage({
 }: {
   mode: EventPlayMode;
   tables: readonly TableSummary[];
+  selectedId: string | null;
+  onSelectTable: (id: string) => void;
   formatNameById: ReadonlyMap<string, string>;
   activeLobbyId: string | null;
   loading: boolean;
@@ -552,7 +555,7 @@ export function TablesBrowserPage({
     history: "replace",
   });
   const deferredSearch = useDeferredValue(query.q);
-  const [mobileInspectOpen, setMobileInspectOpen] = useState(false);
+  const [mobileInspectId, setMobileInspectId] = useState<string | null>(null);
   const [pinnedTableId, setPinnedTableId] = useState<string | null>(null);
 
   const formatOptions = useMemo<SelectOption[]>(() => {
@@ -676,8 +679,8 @@ export function TablesBrowserPage({
   );
 
   const selectedTable = useMemo(() => {
-    if (query.table) {
-      const match = orderedTables.find((t) => t.id === query.table);
+    if (selectedId) {
+      const match = orderedTables.find((t) => t.id === selectedId);
       if (match) return match;
     }
     if (pinnedTableId) {
@@ -685,7 +688,7 @@ export function TablesBrowserPage({
       if (pinned) return pinned;
     }
     return orderedTables[0] ?? null;
-  }, [orderedTables, query.table, pinnedTableId]);
+  }, [orderedTables, selectedId, pinnedTableId]);
 
   useEffect(() => {
     if (selectedTable && pinnedTableId !== selectedTable.id) {
@@ -705,12 +708,12 @@ export function TablesBrowserPage({
   const handleSelect = useCallback(
     (table: TableSummary) => {
       setPinnedTableId(table.id);
-      void setQuery({ table: table.id });
+      onSelectTable(table.id);
       if (layout === "compact") {
-        setMobileInspectOpen(true);
+        setMobileInspectId(table.id);
       }
     },
-    [setQuery, layout],
+    [onSelectTable, layout],
   );
 
   const hasTables = orderedTables.length > 0;
@@ -968,11 +971,11 @@ export function TablesBrowserPage({
 
       {layout === "compact" && selectedTable && (
         <Dialog
-          open={mobileInspectOpen}
+          open={mobileInspectId === selectedTable.id && selectedId === selectedTable.id}
           chrome="bare"
           title={selectedTable.title}
           className={`${eventDialog.shell} ${s.inspectDialog}`}
-          onClose={() => setMobileInspectOpen(false)}
+          onClose={() => setMobileInspectId(null)}
         >
           <TableInspectorContent
             table={selectedTable}
@@ -985,15 +988,15 @@ export function TablesBrowserPage({
             joiningId={joiningId}
             leavingId={leavingId}
             onJoin={(t) => {
-              setMobileInspectOpen(false);
+              setMobileInspectId(null);
               onJoinTable(t);
             }}
             onReturn={(t) => {
-              setMobileInspectOpen(false);
+              setMobileInspectId(null);
               onReturnToLobby(t);
             }}
             onLeave={(t) => {
-              setMobileInspectOpen(false);
+              setMobileInspectId(null);
               onLeaveLobby(t);
             }}
           />
