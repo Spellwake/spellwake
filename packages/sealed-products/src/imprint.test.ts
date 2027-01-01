@@ -17,7 +17,9 @@ import {
   layoutPanelText,
   secretLairPaperGeometry,
   splitAntiqueTitle,
+  vaultPanelCopy,
 } from "./panels";
+import { classifyMtgjsonProductLine } from "./mtgjson-compiler";
 import { layoutPouches } from "./product-geometry";
 import { frameProduct } from "./product-studio";
 
@@ -231,6 +233,60 @@ describe("sealed print registration", () => {
     });
     expect(welcome.kind).toBe("Welcome Deck");
     expect(welcome.name).toBe("Star Trek");
+
+    // Non-anthology collector vaults display their actual title and badge rather than "Commander Anthology".
+    expect(
+      vaultPanelCopy("Commander Anthology", "Commander Anthology", "Commander Anthology Volume II"),
+    ).toEqual({
+      eyebrow: "Commander",
+      heading: "Anthology",
+      subtitle: "Volume II",
+    });
+    expect(
+      vaultPanelCopy("Bloomburrow", "TIN MOUSE", "Bloomburrow"),
+    ).toEqual({
+      eyebrow: "TIN MOUSE",
+      heading: "Bloomburrow",
+      subtitle: "",
+    });
+    expect(
+      vaultPanelCopy("Foundations", "STARTER COLLECTION", "Foundations"),
+    ).toEqual({
+      eyebrow: "STARTER COLLECTION",
+      heading: "Foundations",
+      subtitle: "",
+    });
+
+    // Dynamic badges for From the Vault, 3-Booster Draft Pack, and Deck Builder's Toolkit.
+    expect(
+      panelCopy(11, {
+        ...DEFAULT_PRODUCT_SKIN,
+        title: "From the Vault: Lore",
+        retailBadgeOverride: "FROM THE VAULT: LORE",
+      }).kind,
+    ).toBe("From the Vault");
+    expect(
+      panelCopy(2, {
+        ...DEFAULT_PRODUCT_SKIN,
+        title: "Modern Horizons 2",
+        retailBadgeOverride: "3-BOOSTER DRAFT PACK",
+      }).kind,
+    ).toBe("3-Booster Draft Pack");
+    expect(
+      panelCopy(5, {
+        ...DEFAULT_PRODUCT_SKIN,
+        title: "Theros Beyond Death",
+        retailBadgeOverride: "DECK BUILDER'S TOOLKIT",
+      }).kind,
+    ).toBe("Deck Builder's Toolkit");
+
+    // Compiler classification fixes for Play Packs, Compleat Booster, Deck Builder Box, Festival in a Box, and single Theme Decks.
+    expect(classifyMtgjsonProductLine("box_set", "", "Marvel Super Heroes Play Pack")).toBe("play_booster");
+    expect(classifyMtgjsonProductLine("bundle", "gift_bundle", "Phyrexia: All Will Be One Compleat Edition Booster Pack")).toBe("collector_booster");
+    expect(classifyMtgjsonProductLine("deck_box", "", "Final Fantasy Deck Builder Box")).toBe("bundle");
+    expect(classifyMtgjsonProductLine("box_set", "secret_lair", "Secret Lair Festival in a Box Barcelona 2023 Commander Fan Bundle")).toBe("box_set");
+    expect(classifyMtgjsonProductLine("multiplayer", "archenemy", "Archenemy Theme Deck Assemble the Doomsday Machine")).toBe("precon_deck");
+    expect(classifyMtgjsonProductLine("multiplayer", "archenemy", "Archenemy Theme Decks Set of 4")).toBe("multiplayer_box");
   });
 
   it("wraps and scales long sealed titles cleanly and keeps Secret Lair icon above title", () => {

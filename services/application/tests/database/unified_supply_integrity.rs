@@ -3,7 +3,8 @@
 //! escrow-gated `app.event_supply_reservation` with Smooth V2 off-the-shelf pricing,
 //! per-event caps, expiry sweep, and RLS isolation).
 use super::{TestResult, account, connection, operation, set_auth_claims};
-use serde_json::Value;
+use serde_json::{Value, json};
+use spellwake_application::packs::PackOutcome;
 use tokio_postgres::error::SqlState;
 use uuid::Uuid;
 
@@ -91,23 +92,9 @@ async fn create_coin_hold(
     Ok(hold)
 }
 
-#[tokio::test]
-#[ignore = "requires isolated migrated Postgres"]
-async fn unified_supply_reservations_shift_smooth_v2_price_block_oversell_and_enforce_caps()
--> TestResult {
-    let c = connection().await?;
-    let (host, host_sub) = account(&c).await?;
-    let (buyer, buyer_sub) = account(&c).await?;
-    let reserve_cost: i64 = c
-        .query_one(
-            "SELECT app.quote_set_pool_sku_coins(1000,1,70,100,100)::bigint",
-            &[],
-        )
-        .await?
-        .get(0);
-    credit_coins(&c, host, reserve_cost + 1).await?;
-    credit_coins(&c, buyer, 250_000).await?;
-
+async fn play_booster(
+    c: &tokio_postgres::Client,
+) -> Result<(String, Uuid), Box<dyn std::error::Error + Send + Sync>> {
     let set_code = format!(
         "U{}",
         Uuid::new_v4().simple().to_string()[..5].to_uppercase()
@@ -128,6 +115,145 @@ async fn unified_supply_reservations_shift_smooth_v2_price_block_oversell_and_en
         .await?
         .get(0);
 
+    Ok((set_code, sp_id))
+}
+
+async fn sync_booster(c: &tokio_postgres::Client, id: Uuid) -> TestResult {
+    let printing: Uuid = c.query_one(
+        "WITH s AS (INSERT INTO app.card_set(external_set_ref,name)
+           VALUES(gen_random_uuid()::text,'Booster set') RETURNING id),
+         d AS (INSERT INTO app.card_definition(oracle_ref,name)
+           VALUES(gen_random_uuid()::text,'Booster card') RETURNING id)
+         INSERT INTO app.printing(definition_id,set_id,external_printing_ref,rarity,finish,image_ref)
+         SELECT d.id,s.id,gen_random_uuid()::text,'common','nonfoil','fixture' FROM d,s RETURNING id",
+        &[],
+    ).await?.get(0);
+    let payload = json!({
+        "sealedProductId": id,
+        "boosterConfig": {"variants": [{"weight": 1, "slots": [{"sheetKey":"common","count":14}]}]},
+        "sheets": [{"sheetKey":"common","entries":[{"printingId":printing,"weight":1}],
+                    "totalWeight":1,"allowDuplicates":true}]
+    });
+    c.query_one(
+        "SELECT app.upsert_sealed_product_collation($1)",
+        &[&payload],
+    )
+    .await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires isolated migrated Postgres"]
+async fn sealed_supply_and_owned_openings_require_the_same_complete_collation() -> TestResult {
+    let c = connection().await?;
+    let (buyer, subject) = account(&c).await?;
+    credit_coins(&c, buyer, 100_000).await?;
+    let (code, id) = play_booster(&c).await?;
+    let publish = "SELECT app.publish_set_supply_pool($1,100,100,10000,100,'quarterly',$2)";
+    let release = Uuid::new_v4().to_string();
+    let rejected: Value = c.query_one(publish, &[&code, &release]).await?.get(0);
+    assert_eq!(rejected["status"], "fail");
+    sync_booster(&c, id).await?;
+    let published: Value = c.query_one(publish, &[&code, &release]).await?.get(0);
+    let pool = Uuid::parse_str(published["data"]["poolId"].as_str().unwrap())?;
+    let buy = "SELECT app.buy_sealed_product($1,$2,$3,1,'100000',$4)";
+    let purchase = Uuid::new_v4();
+    let paid: Value = c
+        .query_one(buy, &[&buyer, &pool, &id, &purchase])
+        .await?
+        .get(0);
+    assert_eq!(paid["status"], "success", "{paid}");
+    let inv: Uuid = c.query_one(
+        "SELECT i.id FROM app.inventory_asset i JOIN app.asset_definition d ON d.id=i.asset_definition_id
+         JOIN app.asset_owner o ON o.id=i.owner_id WHERE d.sealed_product_id=$1 AND o.account_id=$2",
+        &[&id,&buyer],
+    ).await?.get(0);
+
+    // A rare variant loses a sheet after purchase. Even an unrelated qualified
+    // recipe must not let a stale cart or an opening through.
+    super::pricing::product(&c, true).await?;
+    c.execute(
+        r#"UPDATE app.sealed_product SET booster_config_json =
+        jsonb_insert(booster_config_json,'{variants,1}',
+        '{"weight":1,"slots":[{"sheetKey":"missing","count":1}]}') WHERE id=$1"#,
+        &[&id],
+    )
+    .await?;
+    set_auth_claims(&c, subject).await?;
+    let shop: Value = c
+        .query_one("SELECT app.read_set_supply_shop($1)", &[&code])
+        .await?
+        .get(0);
+    assert_eq!(shop["data"]["pools"][0]["products"], json!([]));
+    let quote: Value = c
+        .query_one(
+            "SELECT app.read_sealed_product_quote($1,$2,1)",
+            &[&pool, &id],
+        )
+        .await?
+        .get(0);
+    assert_eq!(quote["status"], "fail");
+    c.batch_execute("RESET ROLE").await?;
+    let replay: Value = c
+        .query_one(buy, &[&buyer, &pool, &id, &purchase])
+        .await?
+        .get(0);
+    assert_eq!(paid, replay);
+    let stale: Value = c
+        .query_one(buy, &[&buyer, &pool, &id, &Uuid::new_v4()])
+        .await?
+        .get(0);
+    assert!(stale["data"]["product"].is_string(), "{stale}");
+    let open = "SELECT app.open_pack($1,$2,$3)";
+    let blocked: Value = c
+        .query_one(open, &[&buyer, &inv, &Uuid::new_v4()])
+        .await?
+        .get(0);
+    assert_eq!(blocked["data"]["pack"], "opening recipe not qualified");
+    let remaining: i64 = c
+        .query_one(
+            "SELECT remaining_pack_units FROM app.set_supply_pool WHERE id=$1",
+            &[&pool],
+        )
+        .await?
+        .get(0);
+    assert_eq!(remaining, 99);
+
+    sync_booster(&c, id).await?;
+    let request = Uuid::new_v4();
+    let opened: Value = c.query_one(open, &[&buyer, &inv, &request]).await?.get(0);
+    let replay: Value = c.query_one(open, &[&buyer, &inv, &request]).await?.get(0);
+    assert_eq!(opened, replay);
+    let receipt = Uuid::parse_str(opened["data"]["resourceId"].as_str().unwrap())?;
+    let result: Value = c
+        .query_one("SELECT app.read_pack_open($1,$2)", &[&buyer, &receipt])
+        .await?
+        .get(0);
+    let outcome: PackOutcome = serde_json::from_value(result)?;
+    outcome.validate()?;
+    assert_eq!(outcome.recipe_id, id);
+    assert_eq!(outcome.contents[0].quantity.to_string(), "14");
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires isolated migrated Postgres"]
+async fn unified_supply_reservations_shift_smooth_v2_price_block_oversell_and_enforce_caps()
+-> TestResult {
+    let c = connection().await?;
+    let (host, host_sub) = account(&c).await?;
+    let (buyer, buyer_sub) = account(&c).await?;
+    let reserve_cost: i64 = c
+        .query_one(
+            "SELECT app.quote_set_pool_sku_coins(1000,1,70,100,100)::bigint",
+            &[],
+        )
+        .await?
+        .get(0);
+    credit_coins(&c, host, reserve_cost + 1).await?;
+    credit_coins(&c, buyer, 250_000).await?;
+    let (set_code, sp_id) = play_booster(&c).await?;
+    sync_booster(&c, sp_id).await?;
     let release_ref = format!("rel:{}", Uuid::new_v4().simple());
     let pub_res: Value = c
         .query_one(

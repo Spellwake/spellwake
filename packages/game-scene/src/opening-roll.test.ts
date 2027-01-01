@@ -59,18 +59,19 @@ test("the camera arrives before grabbing, cancelling and throwing the viewer's d
   ]);
   roll.frame(1440, 810, 24);
   let prompts = 0, calls = 0;
-  roll.play(() => calls++, () => prompts++);
-  roll.update(0, false, false);
+  const sounds: number[][] = [];
+  roll.play(() => calls++, () => prompts++, (contact, settle) => sounds.push([contact, settle]));
+  roll.update(0, false);
   roll.afterDraw();
   expect(prompts).toBe(0);
   expect(roll.input({ kind: "throw" })).toBe(false);
-  expect(roll.update(1600, false, false)).toBe(false);
+  expect(roll.update(1600, false)).toBe(false);
   roll.afterDraw();
   const [mine, other] = dice(roll);
   const rest = mine!.position.clone(), peer = other!.position.clone();
   const drag = { kind: "drag", x: 0.62, y: 0.6 } as const;
   expect(roll.input(drag)).toBe(true);
-  roll.update(5700, false, false);
+  roll.update(5700, false);
   roll.afterDraw();
   expect(prompts).toBe(1);
   expect(calls).toBe(0);
@@ -78,17 +79,21 @@ test("the camera arrives before grabbing, cancelling and throwing the viewer's d
   expect(mine!.position.y).toBeGreaterThan(2);
   expect(other!.position.equals(peer)).toBe(true);
   roll.input({ kind: "cancel" });
-  roll.update(5800, false, false);
+  roll.update(5800, false);
   expect(mine!.position.equals(rest)).toBe(true);
   roll.input(drag);
   expect(roll.input({ kind: "throw", vx: -1.45, vy: -1 })).toBe(true);
   expect(roll.input({ kind: "throw" })).toBe(false);
-  roll.update(5900, false, false);
+  expect(sounds).toHaveLength(0);
+  roll.update(5900, false);
+  expect(sounds).toHaveLength(1);
+  expect(sounds[0]![0]!).toBeGreaterThan(0);
+  expect(sounds[0]![0]!).toBeLessThan(sounds[0]![1]!);
   const start = mine!.position.clone();
-  expect(roll.update(6020, false, false)).toBe(true);
+  expect(roll.update(6020, false)).toBe(true);
   expect(mine!.position.x).toBeLessThan(start.x);
   expect(mine!.position.y).toBeGreaterThan(start.y);
-  expect(roll.update(7400, false, false)).toBe(false);
+  expect(roll.update(7400, false)).toBe(false);
   roll.afterDraw();
   expectFace(mine!, 17);
   expect(roll.settled).toBe(false);
@@ -97,11 +102,12 @@ test("the camera arrives before grabbing, cancelling and throwing the viewer's d
   expect(roll.input({ kind: "peer", index: 0 })).toBe(false);
   expect(roll.input({ kind: "peer", index: 1 })).toBe(true);
   expect(roll.input({ kind: "peer", index: 1 })).toBe(false);
-  roll.update(7500, false, false);
-  roll.update(7800, false, false);
+  roll.update(7500, false);
+  roll.update(7800, false);
+  expect(sounds).toHaveLength(2);
   expect(mine!.position.equals(landing)).toBe(true);
   expect(other!.position.equals(peer)).toBe(false);
-  roll.update(8900, false, false);
+  roll.update(8900, false);
   roll.afterDraw();
   expectFace(other!, 8);
   expect(calls).toBe(1);
@@ -113,17 +119,17 @@ test("reduced motion still accepts a click and reveals the final tiebreak immedi
   const pose = roll.frame(390, 844, 24);
   let prompts = 0, calls = 0;
   roll.play(() => calls++, () => prompts++);
-  roll.update(0, true, false);
+  roll.update(0, true);
   roll.afterDraw();
   expect(roll.camera(pose, 24)).toEqual(pose);
   expect(prompts).toBe(1);
   expect(calls).toBe(0);
   roll.input({ kind: "peer", index: 1 });
   roll.input({ kind: "peer", index: 2 });
-  roll.update(1, true, false);
+  roll.update(1, true);
   expect(roll.settled).toBe(false);
   expect(roll.input({ kind: "throw" })).toBe(true);
-  expect(roll.update(2, true, false)).toBe(false);
+  expect(roll.update(2, true)).toBe(false);
   roll.afterDraw();
   expect(calls).toBe(1);
   expectFace(dice(roll)[0]!, 9);
@@ -158,11 +164,11 @@ test("preparation holds until play, tied leaders roll again and notify once afte
   const roll = new OpeningRoll(scores);
   roll.frame(1440, 900, 24);
   expect(roll.matches(structuredClone(scores))).toBe(true);
-  expect(roll.update(5000, false, false)).toBe(false);
+  expect(roll.update(5000, false)).toBe(false);
   let calls = 0;
   roll.play(() => calls++);
-  expect(roll.update(6000, false, false)).toBe(true);
-  expect(roll.update(8250, false, false)).toBe(true);
+  expect(roll.update(6000, false)).toBe(true);
+  expect(roll.update(8250, false)).toBe(true);
   const [a, b, c] = dice(roll);
   const pose = b!.position.clone();
   expectFace(a!, 17);
@@ -170,19 +176,19 @@ test("preparation holds until play, tied leaders roll again and notify once afte
   expectFace(b!, 6);
   roll.afterDraw();
   expect(calls).toBe(0);
-  roll.update(8850, false, false);
+  roll.update(8850, false);
   expect(roll.settled).toBe(false);
   expect(a!.position.y).toBeGreaterThan(1.5);
   expect(c!.position.y).toBeGreaterThan(1.5);
   expect(b!.position.equals(pose)).toBe(true);
   expectFace(b!, 6);
-  expect(roll.update(10050, false, false)).toBe(false);
+  expect(roll.update(10050, false)).toBe(false);
   expect(roll.settled).toBe(true);
   expect(calls).toBe(0);
   expectFace(a!, 9);
   expectFace(c!, 20);
   roll.afterDraw();
-  roll.update(10550, false, false);
+  roll.update(10550, false);
   roll.afterDraw();
   expect(calls).toBe(1);
   roll.dispose();
@@ -192,7 +198,7 @@ test("the room approach starts on the first playable frame and holds through a t
   const roll = new OpeningRoll(scores);
   const result = roll.frame(1440, 810, 24);
   const poseAt = (time: number) => {
-    roll.update(time, false, false);
+    roll.update(time, false);
     return roll.camera(result, 24);
   };
   const wide = poseAt(0);
@@ -210,15 +216,16 @@ test("the room approach starts on the first playable frame and holds through a t
   roll.dispose();
 });
 
-test("fast and reduced motion still land on the server result and clearing cancels completion", () => {
+test("standard and reduced motion still land on the server result and clearing cancels completion", () => {
   for (const reduced of [true, false]) {
     const roll = new OpeningRoll(scores);
     const result = roll.frame(1440, 810, 24);
     let called = false;
     roll.play(() => { called = true; });
-    expect(roll.update(0, reduced, true)).toBe(!reduced);
+    expect(roll.update(0, reduced)).toBe(!reduced);
+    expect(roll.update(3200, reduced)).toBe(!reduced);
+    expect(roll.update(3800, reduced)).toBe(false);
     expect(roll.camera(result, 24)).toBe(result);
-    expect(roll.update(1800, reduced, true)).toBe(false);
     expectFace(dice(roll)[2]!, 20);
     roll.dispose();
     roll.afterDraw();
@@ -237,7 +244,7 @@ test("mats enter from beyond the camera edges and the same D20 transfers to its 
     expect(roll.matZ(-6.25, 12.1, 0.6)).toBeCloseTo(-6.25);
     expect(roll.matZ(6.25, 12.1, 1)).toBeCloseTo(6.25);
   }
-  roll.update(0, true, false);
+  roll.update(0, true);
   const [mine] = dice(roll);
   const transferred = roll.takeSet("0")!;
   expect(transferred.d20).toBe(mine!);
@@ -269,7 +276,7 @@ function checkFrame(interactive: boolean) {
       let extent = 0;
       for (let t = 0; t <= 2350; t += 25) {
         if (interactive && t === 1100) roll.input({ kind: "throw", vx: -1.5, vy: -1.4 });
-        roll.update(t, false, false);
+        roll.update(t, false);
         roll.afterDraw();
         const view = roll.camera(pose, fov);
         if (t === 1375) {

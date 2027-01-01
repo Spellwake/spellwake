@@ -19,8 +19,9 @@ import { followDecisionRead } from "../../match/decision-read";
 import { reachableTarget } from "./use-table-choice";
 import { decisionMana } from "../../match/decision-mana";
 import { anchorOf, CastAllocation, CastAmount, CastPrice, CastOptions, castMarks } from "./CastSteps";
+import { ActionButton } from "@spellwake/ui";
 import { DraftCards } from "./DecisionCard";
-import { DecisionChoiceRows, RulesText, type StageChoice } from "./DecisionStage";
+import { DecisionStage, RulesText, type StageChoice } from "./DecisionStage";
 import * as hud from "./match-hud.css";
 import {
   adjustShare,
@@ -49,7 +50,6 @@ import {
   chooseCastX,
   castXChoices,
   selectCastX,
-  castCostQuote,
   selectCastPrice,
   confirmCastModes,
   confirmShares,
@@ -81,7 +81,7 @@ import type {
   PrintedModeRegion,
   PrintedModes,
 } from "../../match/printed-modes";
-import { useAnchors } from "./anchors";
+import { subscribeAnchorsChanged, useAnchors } from "./anchors";
 import {
   buildCurvedArrow,
   resolveAnchorTargetPoint,
@@ -157,6 +157,10 @@ export interface CastFace {
   name: string;
   tag?: string;
   src?: string | undefined;
+  backFaceUrl?: string | undefined;
+  visualId?: string | undefined;
+  sourceHandle?: string | undefined;
+  print?: import("@spellwake/booster-pack/table-foil").TablePrint | undefined;
   rulesText?: string | undefined;
   printed?: PrintedModes | null | undefined;
 }
@@ -173,6 +177,7 @@ export interface ModeChoiceView {
   next: { enabled: boolean; onActivate: () => void } | null;
   onBack?: () => void;
   onCancel: () => void;
+  morePrices?: { loading: boolean; onLoad: () => void } | undefined;
 }
 export interface CastSourceView {
   source: string;
@@ -220,6 +225,7 @@ export function useCasting(
   escapeBlocked = false,
   decision?: PlayerDecision,
   interrupted = false,
+  onTargetChosen?: () => void,
 ): Casting {
   const { castOffers, sendAction, commandPending, commandError, snapshot } =
     source;
@@ -404,6 +410,8 @@ export function useCasting(
     spell: PendingSpell | null;
     face: CastFace | null;
     view: ReadyMatch["snapshot"];
+    objectVisualIds: ReadonlyMap<string, string> | undefined;
+    stackVisualIds: ReadonlyMap<string, string> | undefined;
     settled: boolean;
   } | null>(null);
   // A divided spell's shares, owed to the game once it asks for them.
@@ -516,7 +524,13 @@ export function useCasting(
             )
           : null;
       setSent({
-        action: step.action, origin, spell, view: snapshot, settled: false,
+        action: step.action,
+        origin,
+        spell,
+        view: snapshot,
+        objectVisualIds: source.movementFrame?.objectVisualIds,
+        stackVisualIds: source.movementFrame?.stackVisualIds,
+        settled: false,
         face: routedFace(castFace(step.draft.source), offeredSpell?.costOptions, step.draft.costOptionId),
       });
       setOwed(step.division ?? null);
@@ -538,9 +552,10 @@ export function useCasting(
   const dividing = draft?.stage === "divide" && !sending;
   const press = (target: CastTarget): boolean => {
     if (!draft || sending) return false;
-    return draft.stage === "divide"
-      ? apply(toggleShare(offers, draft, target), draft)
-      : apply(chooseCastTarget(offers, draft, target), draft);
+    if (draft.stage === "divide") return apply(toggleShare(offers, draft, target), draft);
+    const accepted = apply(chooseCastTarget(offers, draft, target), draft);
+    if (accepted) onTargetChosen?.();
+    return accepted;
   };
 
   let ui: CombatUi | null = null;
@@ -549,13 +564,40 @@ export function useCasting(
     const spell = sent?.spell;
     const handle = spell?.entry.sourceObject;
     if (!sent || !spell || !handle) return null;
-    const same = pendingInView(spell, snapshot);
-    if (same) return same;
-    const source = currentObject(sent.view, snapshot, handle);
-    if (!source) return null;
+    const visualPair = {
+      before: sent.objectVisualIds,
+      now: source.movementFrame?.objectVisualIds,
+    };
+    const sameSource = pendingInView(spell, snapshot);
+    const resolvedSource = sameSource
+      ? snapshot.visibleObjects.find((o) => o.handle === sameSource.entry.sourceObject)
+      : currentObject(sent.view, snapshot, handle, false, visualPair);
+    if (!resolvedSource) return null;
+    // Always reconcile targets independently of whether the source handle rotated.
     const currentTargets = spell.entry.targets.flatMap((target): CastTarget[] => {
       if (target.kind === "seat") return [target];
       if (target.kind === "stack") {
+        // 1. Authoritative stack VisualCardId continuity across handle rotations.
+        //    When both frames have stack visual IDs and the target had one, its
+        //    absence means the targeted stack item genuinely left the stack.
+        const targetStackVid = sent.stackVisualIds?.get(target.handle);
+        if (targetStackVid && source.movementFrame?.stackVisualIds) {
+          const byVid = snapshot.stack.find(
+            (s) => source.movementFrame!.stackVisualIds.get(s.handle) === targetStackVid,
+          );
+          return byVid ? [{ kind: "stack", handle: byVid.handle }] : [];
+        }
+        // 2. Direct handle match if still on the stack.
+        const directStack = snapshot.stack.find((s) => s.handle === target.handle);
+        if (directStack) return [{ kind: "stack", handle: directStack.handle }];
+        // 3. Authoritative handleContinuity link on the incoming snapshot.
+        const link = snapshot.movements?.handleContinuity?.find(
+          (c) => c.previousHandle === target.handle,
+        );
+        if (link) {
+          const byLink = snapshot.stack.find((s) => s.handle === link.currentHandle);
+          if (byLink) return [{ kind: "stack", handle: byLink.handle }];
+        }
         const index = sent.view.stack.findIndex((s) => s.handle === target.handle);
         const entry = snapshot.stack[index];
         return entry && entry.label === sent.view.stack[index]?.label &&
@@ -563,12 +605,22 @@ export function useCasting(
           entry.controllerSeatId === sent.view.stack[index]?.controllerSeatId
           ? [{ kind: "stack", handle: entry.handle }] : [];
       }
-      const card = currentObject(sent.view, snapshot, target.handle);
+      const card = currentObject(sent.view, snapshot, target.handle, false, visualPair);
       return card ? [{ kind: "object", handle: card.handle }] : [];
     });
-    return pendingInView({ ...spell, zone: source.zone,
-      entry: { ...spell.entry, sourceObject: source.handle, targets: currentTargets } }, snapshot);
-  }, [sent, snapshot]);
+    return pendingInView(
+      {
+        ...spell,
+        zone: resolvedSource.zone,
+        entry: {
+          ...spell.entry,
+          sourceObject: resolvedSource.handle,
+          targets: currentTargets,
+        },
+      },
+      snapshot,
+    );
+  }, [sent, snapshot, source.movementFrame]);
   const choosingMode = draft?.stage === "mode" && !sending;
   const choosingKicker = draft?.stage === "kicker" && !sending;
   const resourceChoice = draft?.selectedResources && offer
@@ -587,7 +639,6 @@ export function useCasting(
   const counters = paymentList ? undefined : modifiers;
   const payments = choosingCostOption && !resourceChoice ? paymentSegments(costRows, offer?.hasMorePrices) : undefined;
   const choosingDialog = !!(choosingCostOption && !onTable && resourceChoice?.candidates);
-  const [selection, setSelection] = useState<{ draft: CastDraft; id: string; quote: string | undefined } | null>(null);
   const shown = draft && offer && !sending && !choosingDialog;
   const draftRef = useRef<CastDraft | null>(draft);
   draftRef.current = draft;
@@ -1096,47 +1147,16 @@ export function useCasting(
                 },
                 next: null,
                 onCancel: cancelDraft,
+                morePrices:
+                  offer?.hasMorePrices && source.loadMorePrices
+                    ? {
+                        loading: Boolean(source.loadingPrices),
+                        onLoad: () => source.loadMorePrices?.(offer.source),
+                      }
+                    : undefined,
               }
             : null;
-  let choices: ReactElement | undefined;
-  if (choice && !choice.cards && draft && ui) {
-    const quote = (id: string) => {
-      const price = costRows.find(row => row.id === id);
-      return price && castCostQuote(price);
-    };
-    const selected = selection?.draft === draft && selection.quote === quote(selection.id)
-      ? selection.id : choice.selected[0];
-    const active = choice.modes.find(item => item.id === selected && !item.disabled && !item.unavailableReason);
-    const picked = choice.next ? choice.selected : active ? [active.id] : [];
-    const title = choice.title ?? (choice.count > 1 ? `Choose ${choice.count}` : "Choose a mode");
-    choices = (
-      <div role="group" aria-label={title} className={s.railOptions}>
-        <DecisionChoiceRows choices={choice.modes} picked={picked}
-          onChoose={choice.next ? choice.onChoose : id => setSelection({ draft, id, quote: quote(id) })}
-          onRemove={choice.onRemove} />
-        {choosingCostOption && offer?.hasMorePrices && source.loadMorePrices && (
-          <button
-            className={hud.castControl}
-            type="button"
-            disabled={source.loadingPrices}
-            onClick={() => source.loadMorePrices?.(offer.source)}
-          >
-            <span>{source.loadingPrices ? "Loading more prices…" : "Load more prices"}</span>
-          </button>
-        )}
-      </div>
-    );
-    controls = <div className={hud.castControl}>
-      <span>{title}</span><span>{picked.length} / {choice.count}</span>
-    </div>;
-    ui = { ...ui, primary: {
-      label: "Confirm", disabled: !(choice.next?.enabled ?? !!active),
-      onActivate: () => {
-        if (choice.next) choice.next.onActivate();
-        else if (active) choice.onChoose(active.id);
-      },
-    } };
-  }
+  const activeModeChoice = choice && draft ? choice : null;
 
   const seatsOf = (list: readonly CastTarget[]) =>
     list.flatMap((target) => (target.kind === "seat" ? [target.seatId] : []));
@@ -1192,7 +1212,7 @@ export function useCasting(
     showCursorArrow: Boolean(
       draft && shown && (draft.stage === "target" || needsMoreShares),
     ),
-    sourceFace: choices && sourceFace ? { ...sourceFace, choices } : sourceFace,
+    sourceFace: activeModeChoice ? null : sourceFace,
     prompt:
       !draft || !shown || choosingMode || choosingX || choosingKicker || choosingCostOption
         ? null
@@ -1210,7 +1230,7 @@ export function useCasting(
                     ? `${step.ask} · ${draft.step + 1}/${steps.length}`
                     : (step?.ask ?? "Choose a target"),
               },
-    modeChoice: choice?.cards ? choice : null,
+    modeChoice: activeModeChoice,
     controls,
     pills,
     dividing: owed !== null,
@@ -1219,13 +1239,41 @@ export function useCasting(
 }
 
 export function ModeChoice({ choice }: { choice: ModeChoiceView | null }): ReactElement | null {
-  if (!choice?.cards || !choice.next) return null;
+  if (!choice) return null;
+  if (choice.cards && choice.next) {
+    return (
+      <DraftCards title={choice.title ?? "Choose cards"} selected={choice.selected}
+        cards={choice.cards.map(card => ({ ...card,
+          disabled: choice.selected.length >= choice.count && !choice.selected.includes(card.id) }))}
+        enabled={choice.next.enabled} pending={false} onPick={choice.onChoose}
+        onConfirm={choice.next.onActivate} onCancel={choice.onCancel} onBack={choice.onBack} />
+    );
+  }
+  const title =
+    choice.title ?? (choice.count > 1 ? `Choose ${choice.count}` : "Choose a mode");
   return (
-    <DraftCards title={choice.title ?? "Choose cards"} selected={choice.selected}
-      cards={choice.cards.map(card => ({ ...card,
-        disabled: choice.selected.length >= choice.count && !choice.selected.includes(card.id) }))}
-      enabled={choice.next.enabled} pending={false} onPick={choice.onChoose}
-      onConfirm={choice.next.onActivate} onCancel={choice.onCancel} onBack={choice.onBack} />
+    <DecisionStage
+      title={title}
+      face={choice.face}
+      choices={choice.modes}
+      selected={choice.selected}
+      focusId={choice.focusId}
+      onChoose={choice.onChoose}
+      onRemove={choice.onRemove}
+      onBack={choice.onBack}
+      onCancel={choice.onCancel}
+      next={choice.next}
+      details={
+        choice.morePrices ? (
+          <ActionButton
+            disabled={choice.morePrices.loading}
+            onClick={choice.morePrices.onLoad}
+          >
+            {choice.morePrices.loading ? "Loading more prices…" : "Load more prices"}
+          </ActionButton>
+        ) : undefined
+      }
+    />
   );
 }
 
@@ -1266,10 +1314,44 @@ export function PhysicalCastingChrome({
 }): ReactElement {
   const root = useRef<HTMLDivElement>(null);
   const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null);
+  const [projectedRect, setProjectedRect] = useState<ProjectedCardRect | null>(null);
   const measuredPlace = useStackColumn(root, stackCount, clearBottom, !!view)?.cast;
   const place = providedPlace ?? measuredPlace;
+  const sourceHandle = view?.source ?? null;
+
+  useEffect(() => {
+    if (!sourceHandle || !getProjectedCardRect) {
+      setProjectedRect(null);
+      return;
+    }
+    const syncOrigin = () => {
+      const rect =
+        getProjectedCardRect(`cast:${sourceHandle}`) ??
+        getProjectedCardRect(sourceHandle) ??
+        null;
+      setProjectedRect((prev) => {
+        if (!rect) return prev ? null : prev;
+        if (
+          prev &&
+          Math.abs(prev.left - rect.left) <= 0.25 &&
+          Math.abs(prev.top - rect.top) <= 0.25 &&
+          Math.abs(prev.width - rect.width) <= 0.25 &&
+          Math.abs(prev.height - rect.height) <= 0.25
+        ) {
+          return prev;
+        }
+        return rect;
+      });
+    };
+    syncOrigin();
+    return subscribeAnchorsChanged(syncOrigin);
+  }, [sourceHandle, getProjectedCardRect]);
+
   const allAnchorNames = useMemo(() => {
     const set = new Set<string>();
+    if (view?.source) {
+      set.add(`card:${view.source}`);
+    }
     for (const link of view?.links ?? []) {
       set.add(link.to);
       if (link.to.startsWith("seat:"))
@@ -1281,7 +1363,7 @@ export function PhysicalCastingChrome({
       if (a.startsWith("seat:")) set.add(`seat-board:${a.slice(5)}`);
     }
     return [...set];
-  }, [view?.links, lockedTargets]);
+  }, [view?.source, view?.links, lockedTargets]);
   const { rects, width, height } = useAnchors(
     root,
     allAnchorNames,
@@ -1320,15 +1402,29 @@ export function PhysicalCastingChrome({
   const liveProjected = shown
     ? (getProjectedCardRect?.(`cast:${shown.view.source}`) ??
       getProjectedCardRect?.(shown.view.source) ??
+      projectedRect ??
       null)
     : null;
-  const cardCenterOrigin = shown
+  const castBox = shown
     ? liveProjected
-      ? { x: liveProjected.centerX, y: liveProjected.centerY }
-      : {
-          x: shown.place.x + faceW / 2,
-          y: shown.place.y + faceH / 2,
+      ? {
+          left: liveProjected.left,
+          top: liveProjected.top,
+          width: liveProjected.width,
+          height: liveProjected.height,
         }
+      : {
+          left: shown.place.x,
+          top: shown.place.y,
+          width: faceW,
+          height: faceH,
+        }
+    : null;
+  const cardCenterOrigin = castBox
+    ? {
+        x: castBox.left + castBox.width / 2,
+        y: castBox.top + castBox.height / 2,
+      }
     : null;
 
   const lockedArrows: { id: string; geom: CurvedArrowGeom }[] = [];
@@ -1374,19 +1470,20 @@ export function PhysicalCastingChrome({
       {(lockedArrows.length > 0 || liveArrow) && (
         <TargetArrows links={lockedArrows} cursor={liveArrow} />
       )}
-      {shown && (
+      {shown && castBox && (
         <div
           aria-hidden="true"
           className={s.physicalCastHost}
+          data-anchor={`card:${shown.view.source}`}
           data-physical-cast={shown.view.source}
           data-physical-cast-name={shown.view.face.name}
           data-stack-tag={shown.view.face.tag}
           data-submitted={shown.view.submittedFrom ? "" : undefined}
           style={{
-            left: shown.place.x,
-            top: shown.place.y,
-            width: faceW,
-            height: faceH,
+            left: castBox.left,
+            top: castBox.top,
+            width: castBox.width,
+            height: castBox.height,
           }}
         >
           <div className={hud.cardCaption}>

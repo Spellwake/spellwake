@@ -245,7 +245,7 @@ impl AdmissionManifest {
     /// mirroring `CommanderRelease::refresh_dynamic`.
     pub(in crate::native_game) fn refresh_dynamic(
         &mut self,
-        backend: &crate::backend::BackendClient,
+        backend: &crate::native_game::dynamic_boot::DynamicBoot<'_>,
         source: &NativeProgramSource,
     ) -> Result<(), &'static str> {
         use serde_json::json;
@@ -358,7 +358,7 @@ impl AdmissionManifest {
         let pin = digest(&bytes);
         let verified = Self::verified(&bytes, pin.as_str()).map_err(|_| "invalid_manifest")?;
         let result: String = backend
-            .rpc_diagnostic(
+            .register(
                 "register_dynamic_constructed_release",
                 &json!({
                     "p_parent": parent,

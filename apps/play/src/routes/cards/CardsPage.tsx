@@ -72,6 +72,7 @@ import {
   useContentWarningBlurred,
 } from "./card-preview-policy";
 import { CardZoomOverlay, type CardZoomCard } from "./CardZoomOverlay";
+import { shell } from "../events/event-dialog.css";
 import * as s from "./cards.css";
 
 const ART_FAILED = "Couldn’t load card artwork.";
@@ -661,6 +662,7 @@ export function CardsPage({ source }: { source: CardsSource }): ReactElement {
           {showDesktopInspector && chosen && printing && (
             <div ref={inspectorContainerRef} style={{ display: "contents" }}>
               <InspectorStage
+                className={s.inspectorFrame}
                 label="Card details"
                 backdropArtUrl={
                   isChosenContentWarningBlurred
@@ -698,6 +700,7 @@ export function CardsPage({ source }: { source: CardsSource }): ReactElement {
       {isCompact && (
         <Dialog
           open={isFilterOpen && !!filters}
+          className={shell}
           title="Filters"
           onClose={() => setIsFilterOpen(false)}
           actions={
@@ -723,6 +726,7 @@ export function CardsPage({ source }: { source: CardsSource }): ReactElement {
           return (
             <Dialog
               open={isInspecting}
+              className={`${shell} ${s.inspectorDialog}`}
               title={chosenDisplay.primary}
               subtitle={
                 chosenDisplay.oracleSubtitle

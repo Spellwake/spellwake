@@ -1,5 +1,7 @@
 import { cardTilt } from "../cards/card-tilt";
 import {
+  useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -22,6 +24,7 @@ import {
   classifyMtgjsonProductLine,
   resolveSealedModelKind,
 } from "@spellwake/sealed-products";
+import { PackAudio } from "../../audio/use-interface-audio";
 import { SetBadge } from "../../components/SetBadge";
 import { MAGIC_CARD_BACK_URL } from "../../cosmetics/card-backs";
 import { visibleFinishLabel } from "../../cosmetics/card-foils";
@@ -497,6 +500,27 @@ export function PackOpening({
   });
   const staged = isStaged && !reduce;
   const isLanded = !staged || landedRound === round;
+  const audio = useContext(PackAudio);
+  const soundedRound = useRef(-1);
+  const onOpeningStart = useCallback(() => {
+    if (!isResolved || !hasResult || soundedRound.current === round) return;
+    soundedRound.current = round;
+    void audio?.current?.playPack("unseal");
+  }, [audio, hasResult, isResolved, round]);
+
+  useLayoutEffect(() => {
+    const engine = audio?.current;
+    return () => {
+      soundedRound.current = -1;
+      engine?.stopPack();
+    };
+  }, [audio, round]);
+
+  // Reduced motion and unavailable models may land without an animation.
+  useEffect(() => {
+    if (isLanded) onOpeningStart();
+  }, [isLanded, onOpeningStart]);
+
   useEffect(() => {
     if (hasResult) hadCards.current = true;
     else if (hadCards.current) {
@@ -517,7 +541,10 @@ export function PackOpening({
     );
   }, [staged, isBoosterPackStage, cards, slots]);
   const skip = (): void => {
-    if (hasResult && !isLanded) finishRef.current?.();
+    if (!hasResult || isLanded || !finishRef.current) return;
+    soundedRound.current = round;
+    audio?.current?.stopPack();
+    finishRef.current();
   };
 
   // Known cards (precons, buy-a-box promos, bundle lands) start face-up immediately;
@@ -573,12 +600,14 @@ export function PackOpening({
     const sweepOrder = new Map<string, number>();
     let order = 0;
     for (const card of cards) {
-      if (!revealed.has(card.key)) {
+      if (card.reveal !== "known" && !revealed.has(card.key)) {
         sweepOrder.set(card.key, order);
         order += 1;
       }
     }
+    if (!order || revealSweepOrderRef.current.size) return;
     revealSweepOrderRef.current = sweepOrder;
+    void audio?.current?.playPack("revealAll");
     setIsRevealingAll(true);
     setRevealed(new Set(cards.map((card) => card.key)));
   };
@@ -707,6 +736,7 @@ export function PackOpening({
           areaRef={packArea}
           slots={slots}
           finishRef={finishRef}
+          onOpeningStart={onOpeningStart}
           onLanded={() => setLandedRound(round)}
           onUnavailable={() => setIsStaged(false)}
         />
@@ -726,6 +756,7 @@ export function PackOpening({
           previewCardUrls={previewCardUrls}
           isResolved={isResolved && hasResult}
           finishRef={finishRef}
+          onOpeningStart={onOpeningStart}
           onLanded={() => setLandedRound(round)}
         />
       )}
@@ -770,6 +801,7 @@ export function PackOpening({
               {(opening.stage === "unconfirmed" ||
                 opening.stage === "checking") && (
                 <ActionButton
+                  data-ui-sound="silent"
                   treatment="compact-form"
                   emphasis="primary"
                   pending={opening.stage === "checking"}
@@ -811,7 +843,7 @@ export function PackOpening({
                   reduce={reduce}
                   staged={staged}
                   onReveal={() => {
-                    revealSweepOrderRef.current.delete(card.key);
+                    if (card.reveal !== "known") void audio?.current?.playPack("reveal");
                     setRevealed((current) => new Set(current).add(card.key));
                   }}
                   onInspect={(rect) => {
@@ -834,7 +866,7 @@ export function PackOpening({
                   {...(!reduce ? { exit: { opacity: 0, y: -6 } } : {})}
                   transition={{ duration: 0.18, ease: m.ease.arrive }}
                 >
-                  <ActionButton ref={restoreOpeningFocus} treatment="compact-form" onClick={skip}>
+                  <ActionButton data-ui-sound="silent" ref={restoreOpeningFocus} treatment="compact-form" onClick={skip}>
                     Skip
                   </ActionButton>
                 </motion.div>
@@ -847,7 +879,7 @@ export function PackOpening({
                   {...(!reduce ? { exit: { opacity: 0, y: -6 } } : {})}
                   transition={{ duration: 0.2, ease: m.ease.arrive }}
                 >
-                  <ActionButton ref={restoreOpeningFocus} treatment="compact-form" onClick={revealAll}>
+                  <ActionButton data-ui-sound="silent" ref={restoreOpeningFocus} treatment="compact-form" onClick={revealAll}>
                     Reveal all
                   </ActionButton>
                 </motion.div>
@@ -869,6 +901,7 @@ export function PackOpening({
                   </ActionButton>
                   {canOpenAnother && (
                     <ActionButton
+                      data-ui-sound="silent"
                       treatment="compact-form"
                       emphasis="primary"
                       className={s.openAnotherBtn}

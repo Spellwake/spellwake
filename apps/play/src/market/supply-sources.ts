@@ -417,17 +417,22 @@ export type CrucibleQueuedRotationLike = {
   }[];
 };
 
-/**
- * Returns true only for seasons whose drop date (`startAt`) is still in the future,
- * hiding the Supply Drop banner during the 1-week post-drop breather until the next ballot opens.
- */
+/** The market can show published results from cutoff until the next drop. */
 export function isUpcomingBallotSeason(
   startAt: string | null | undefined,
   nowMs: number = Date.now(),
 ): boolean {
-  if (!startAt) return false;
-  const parsed = Date.parse(startAt);
-  return Number.isFinite(parsed) && parsed > nowMs;
+  if (!startAt || !Number.isFinite(nowMs)) return false;
+  const { opens, nextDrop } = ballotDates(new Date(nowMs));
+  return nowMs >= opens.getTime() && Date.parse(startAt) === nextDrop.getTime();
+}
+
+/** Notifications only need a ballot while voting could still be open. */
+export function isVotingWindow(startAt: string, nowMs = Date.now()): boolean {
+  return (
+    isUpcomingBallotSeason(startAt, nowMs) &&
+    nowMs < ballotDates(new Date(nowMs)).closes.getTime()
+  );
 }
 
 /**
@@ -561,12 +566,13 @@ export type SupplySource =
     };
 export type ReadySupply = Extract<SupplySource, { status: "ready" }>;
 
-/** The UTC quarter's ballot dates: it closes 168 hours before the next quarter starts. */
-export function ballotDates(now: Date): { closes: Date; nextDrop: Date } {
+/** Voting starts one week into the UTC quarter and closes one week before the drop. */
+export function ballotDates(now: Date): { opens: Date; closes: Date; nextDrop: Date } {
   const year = now.getUTCFullYear();
   const quarter = Math.floor(now.getUTCMonth() / 3);
   const nextDrop = new Date(Date.UTC(year, (quarter + 1) * 3, 1));
-  return { closes: new Date(nextDrop.getTime() - 168 * 3600 * 1000), nextDrop };
+  const opens = new Date(Date.UTC(year, quarter * 3, 8));
+  return { opens, closes: new Date(nextDrop.getTime() - 168 * 3600 * 1000), nextDrop };
 }
 /** "Dec 25", in UTC. */
 export const shortDate = (date: Date): string =>

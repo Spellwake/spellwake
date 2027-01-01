@@ -7,6 +7,7 @@ import { rejoinState } from "../../match/rejoin-state";
 import { useActiveSession } from "../../data/active-session";
 import { activeEventPath, matchPath } from "../../routes/events/event-paths";
 import * as s from "../../routes/events/event-surfaces.css";
+import * as u from "../utility-dialog.css";
 import * as activeStyles from "./active-session.css";
 
 function phaseLabel(ev: ActiveSyncEventSummary): string {
@@ -102,35 +103,16 @@ export function ActiveSessionBar({
         open
         size="compact"
         dismissible={false}
+        className={u.shell}
         title="Rejoin active match"
         subtitle={`${activeMatch.structure.toUpperCase()} · ${modeLabel}`}
         actions={
           <>
-            {signOut && (
-              <ActionButton
-                treatment="compact-form"
-                icon={<LogOut />}
-                pending={isSigningOut}
-                onClick={handleSignOut}
-              >
-                Sign out
-              </ActionButton>
-            )}
-            {matchMarkedUnavailable && (
-              <ActionButton
-                treatment="compact-form"
-                disabled={isSigningOut}
-                onClick={() => {
-                  if (unavailableDismissKey) setDismissedKey(unavailableDismissKey);
-                }}
-              >
-                Dismiss
-              </ActionButton>
-            )}
             <ActionButton
-              treatment="compact-form"
+              treatment="form"
               emphasis="primary"
               icon={<Play />}
+              className={activeStyles.rejoinAction}
               disabled={isSigningOut}
               onClick={() => {
                 try {
@@ -143,12 +125,33 @@ export function ActiveSessionBar({
             >
               Rejoin match
             </ActionButton>
+            {signOut && (
+              <ActionButton
+                treatment="form"
+                icon={<LogOut />}
+                className={activeStyles.leaveAction}
+                pending={isSigningOut}
+                onClick={handleSignOut}
+              >
+                Sign out
+              </ActionButton>
+            )}
+            {matchMarkedUnavailable && (
+              <ActionButton
+                treatment="form"
+                className={activeStyles.leaveAction}
+                disabled={isSigningOut}
+                onClick={() => {
+                  if (unavailableDismissKey) setDismissedKey(unavailableDismissKey);
+                }}
+              >
+                Dismiss
+              </ActionButton>
+            )}
           </>
         }
       >
-        <p className={activeStyles.activeMatchBody}>
-          Your match is still in progress.
-        </p>
+        <p className={u.lead}>Your match is still in progress.</p>
       </Dialog>
     );
   }

@@ -54,11 +54,7 @@ function resolveCameraAction(
   return resolveControlKey(controls, CAMERA_ACTIONS, event);
 }
 
-/**
- * Pure keydown transition for seat and overview camera hotkeys.
- * Supports `"smart"` (tap to lock, hold >= 185 ms to peek and return on release),
- * `"hold"` (hold to peek), and `"toggle"` (tap to switch).
- */
+/** Tap to switch views or hold to peek until release. */
 export function handleCameraHotkeyDown(
   event: KeyboardEventLike,
   params: {
@@ -107,8 +103,7 @@ function pressCameraAction(
     };
   }
 
-  const behavior = params.controls.seatCameraBehavior;
-
+  let targetView: TableView;
   if (actionId === "toggle_overview") {
     if (params.currentView.kind === "overview") {
       return {
@@ -121,24 +116,8 @@ function pressCameraAction(
         nextPeek: null,
       };
     }
-    const targetView: TableView = { kind: "overview" };
-    if (behavior === "toggle") {
-      return { matched: true, nextView: targetView, nextPeek: null };
-    }
-    return {
-      matched: true,
-      nextView: targetView,
-      nextPeek: {
-        actionId,
-        keyCode: eventCode,
-        targetView,
-        previousView: params.currentPeek?.previousView ?? params.currentView,
-        startedAt: params.now,
-      },
-    };
-  }
-
-  if (actionId === "view_prev_seat" || actionId === "view_next_seat") {
+    targetView = { kind: "overview" };
+  } else if (actionId === "view_prev_seat" || actionId === "view_next_seat") {
     const activeSeats = params.seats.filter((s) => !s.eliminated);
     if (activeSeats.length <= 1) {
       return { matched: false, nextView: null, nextPeek: params.currentPeek };
@@ -158,37 +137,14 @@ function pressCameraAction(
     if (!targetSeat) {
       return { matched: false, nextView: null, nextPeek: params.currentPeek };
     }
-    const targetView: TableView = { kind: "seat", seatId: targetSeat.seatId };
-    if (behavior === "toggle") {
-      return { matched: true, nextView: targetView, nextPeek: null };
+    targetView = { kind: "seat", seatId: targetSeat.seatId };
+  } else {
+    const seatIndex = SEAT_VIEW_ACTION_IDS.indexOf(actionId);
+    const seat = seatIndex >= 0 ? params.seats[seatIndex] : undefined;
+    if (!seat || seat.eliminated) {
+      return { matched: false, nextView: null, nextPeek: params.currentPeek };
     }
-    const previousView = params.currentPeek?.previousView ?? params.currentView;
-    return {
-      matched: true,
-      nextView: targetView,
-      nextPeek: {
-        actionId,
-        keyCode: eventCode,
-        targetView,
-        previousView,
-        startedAt: params.now,
-      },
-    };
-  }
-
-  const seatIndex = SEAT_VIEW_ACTION_IDS.indexOf(actionId);
-  const seat = seatIndex >= 0 ? params.seats[seatIndex] : undefined;
-  if (!seat || seat.eliminated) {
-    return { matched: false, nextView: null, nextPeek: params.currentPeek };
-  }
-
-  const targetView: TableView = { kind: "seat", seatId: seat.seatId };
-
-  if (behavior === "toggle") {
-    const nextView = sameTableView(params.currentView, targetView)
-      ? homeView
-      : targetView;
-    return { matched: true, nextView, nextPeek: null };
+    targetView = { kind: "seat", seatId: seat.seatId };
   }
 
   const previousView = params.currentPeek?.previousView ?? params.currentView;
@@ -213,7 +169,6 @@ function pressCameraAction(
 export function handleCameraHotkeyUp(
   event: KeyboardEventLike,
   params: {
-    readonly controls: MatchControlsConfig;
     readonly viewerSeatId: string;
     readonly currentPeek: ActiveCameraPeek | null;
     readonly now: number;
@@ -234,43 +189,18 @@ function releaseCameraAction(
     return { matched: false, nextView: null, nextPeek: peek };
   }
 
-  const behavior = params.controls.seatCameraBehavior;
-  if (behavior === "hold") {
-    return {
-      matched: true,
-      nextView: peek.previousView,
-      nextPeek: null,
-    };
+  if (params.now - peek.startedAt >= CAMERA_PEEK_HOLD_MS) {
+    return { matched: true, nextView: peek.previousView, nextPeek: null };
   }
 
-  if (behavior === "smart") {
-    const elapsed = params.now - peek.startedAt;
-    if (elapsed >= CAMERA_PEEK_HOLD_MS) {
-      return {
-        matched: true,
-        nextView: peek.previousView,
-        nextPeek: null,
-      };
-    }
-    // Quick tap on the seat already in view returns to the viewer's own board.
-    if (
-      peek.actionId !== "toggle_overview" &&
-      sameTableView(peek.previousView, peek.targetView)
-    ) {
-      return {
-        matched: true,
-        nextView: { kind: "seat", seatId: params.viewerSeatId },
-        nextPeek: null,
-      };
-    }
-    return {
-      matched: true,
-      nextView: null,
-      nextPeek: null,
-    };
-  }
-
-  return { matched: false, nextView: null, nextPeek: null };
+  // Tapping the seat already in view returns to the viewer's own board.
+  const returnHome = peek.actionId !== "toggle_overview" &&
+    sameTableView(peek.previousView, peek.targetView);
+  return {
+    matched: true,
+    nextView: returnHome ? { kind: "seat", seatId: params.viewerSeatId } : null,
+    nextPeek: null,
+  };
 }
 
 /** Cancels an active peek (e.g. on window blur) and restores the prior view. */
@@ -351,7 +281,6 @@ export function useTableCameraHotkeys({
     const onKeyUp = (event: KeyboardEvent) => {
       const cur = stateRef.current;
       const transition = handleCameraHotkeyUp(event, {
-        controls: cur.controls,
         viewerSeatId: cur.viewerSeatId,
         currentPeek: peekRef.current,
         now: performance.now(),

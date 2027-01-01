@@ -62,6 +62,8 @@ pub struct AiTierModelConfig {
     pub timeout: Duration,
 }
 
+pub(super) const AGY_DEFAULT_MODEL: &str = "gemini-helium";
+
 /// Paired model configuration for Normal AI and Advanced AI.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AiTierCatalog {
@@ -78,7 +80,7 @@ impl Default for AiTierCatalog {
                 timeout: Duration::from_secs(45),
             },
             advanced: AiTierModelConfig {
-                model: "gemini-helium".to_owned(),
+                model: AGY_DEFAULT_MODEL.to_owned(),
                 effort: ReasoningEffort::Medium,
                 timeout: Duration::from_secs(105),
             },
@@ -94,12 +96,12 @@ impl AiTierCatalog {
             AiProviderKind::Hybrid => Self::default(),
             AiProviderKind::Gemini | AiProviderKind::Antigravity => Self {
                 normal: AiTierModelConfig {
-                    model: "gemini-helium".to_owned(),
+                    model: AGY_DEFAULT_MODEL.to_owned(),
                     effort: ReasoningEffort::Low,
                     timeout: Duration::from_secs(45),
                 },
                 advanced: AiTierModelConfig {
-                    model: "gemini-helium".to_owned(),
+                    model: AGY_DEFAULT_MODEL.to_owned(),
                     effort: ReasoningEffort::Medium,
                     timeout: Duration::from_secs(105),
                 },
@@ -151,13 +153,13 @@ impl AiTierCatalog {
             || advanced_override.is_some()
             || explicit_kind == Some(AiProviderKind::Hybrid)
         {
-            let normal_kind = normal_override.unwrap_or(AiProviderKind::ChatGpt);
+            let normal_kind = normal_override.unwrap_or_else(resolve_hybrid_normal_provider_kind);
             let advanced_kind = advanced_override.unwrap_or(AiProviderKind::Antigravity);
             Self::for_hybrid_providers(normal_kind, advanced_kind)
         } else if let Some(kind) = explicit_kind {
             Self::for_provider(kind)
         } else {
-            Self::for_provider(AiProviderKind::ChatGpt)
+            Self::for_provider(resolve_default_provider_kind())
         };
 
         if let Ok(model) = std::env::var("SPELLWAKE_AI_NORMAL_MODEL")
@@ -1031,7 +1033,7 @@ impl AntigravityCliProvider {
 /// Prepare a private `0700` `HOME` directory and seed `0600`
 /// `.gemini/antigravity-cli/antigravity-oauth-token` when
 /// `SPELLWAKE_AI_ANTIGRAVITY_AUTH_JSON` is supplied (raw JSON or base64).
-fn prepare_agy_home(
+pub(crate) fn prepare_agy_home(
     configured_home: Option<PathBuf>,
     seed_auth_json: Option<&str>,
 ) -> Result<Option<PathBuf>, AiProviderError> {
@@ -1147,7 +1149,7 @@ fn strip_markdown_json_fence(raw: &str) -> String {
     trimmed.to_owned()
 }
 
-fn extract_agy_json_reply(stdout: &[u8]) -> Option<(String, AiUsage, Option<String>)> {
+pub(crate) fn extract_agy_json_reply(stdout: &[u8]) -> Option<(String, AiUsage, Option<String>)> {
     let text = String::from_utf8_lossy(stdout).trim().to_owned();
     if text.is_empty() {
         return None;
@@ -1347,7 +1349,19 @@ impl AiDecisionProvider for AntigravityCliProvider {
         } else {
             request.prompt.as_str()
         };
-        let prompt_payload = build_agy_prompt_payload(prompt_body, &image_refs);
+        let schema_hint = if !request
+            .prompt
+            .starts_with(super::compact::COMPACT_ACTION_GUIDE)
+            && request
+                .schema
+                .as_object()
+                .is_some_and(|obj| !obj.is_empty())
+        {
+            Some(&request.schema)
+        } else {
+            None
+        };
+        let prompt_payload = build_agy_prompt_payload(prompt_body, &image_refs, schema_hint);
         if let Some(mut stdin) = child.stdin.take() {
             let _ = stdin.write_all(prompt_payload.as_bytes());
         }
@@ -1465,11 +1479,20 @@ fn build_gemini_user_parts(user_text: &str, images: &[AiModelImage]) -> Vec<Valu
     parts
 }
 
-/// Format an `agy` stdin prompt with optional read-only workspace screenshot references.
-fn build_agy_prompt_payload(prompt_body: &str, image_refs: &[(String, String)]) -> String {
+/// Format an `agy` stdin prompt with optional read-only workspace screenshot references
+/// and optional JSON output schema guidance for non-gameplay tasks (draft, deckbuild, sideboard).
+fn build_agy_prompt_payload(
+    prompt_body: &str,
+    image_refs: &[(String, String)],
+    schema_hint: Option<&Value>,
+) -> String {
+    let schema_block = schema_hint
+        .and_then(|schema| serde_json::to_string(schema).ok())
+        .map(|s| format!("\n\nREQUIRED JSON OUTPUT SCHEMA:\n{s}"))
+        .unwrap_or_default();
     if image_refs.is_empty() {
         return format!(
-            "{prompt_body}\n\nIMPORTANT: Do NOT use any tools or read any files. Output ONLY a single valid minified JSON object matching the requested schema, with no markdown fences and no surrounding prose.\n"
+            "{prompt_body}{schema_block}\n\nIMPORTANT: Do NOT use any tools or read any files. Output ONLY a single valid minified JSON object matching the requested schema, with no markdown fences and no surrounding prose.\n"
         );
     }
     let mut lines = String::new();
@@ -1481,7 +1504,7 @@ fn build_agy_prompt_payload(prompt_body: &str, image_refs: &[(String, String)]) 
         }
     }
     format!(
-        "{prompt_body}\n\nVISUAL SCREENSHOT(S) AVAILABLE IN CURRENT DIRECTORY:\n{lines}You may inspect the screenshot file(s) above using read_file when visual board/curve inspection helps. Do NOT call any other tools or read any other files. Output ONLY a single valid minified JSON object matching the requested schema, with no markdown fences and no surrounding prose.\n"
+        "{prompt_body}{schema_block}\n\nVISUAL SCREENSHOT(S) AVAILABLE IN CURRENT DIRECTORY:\n{lines}You may inspect the screenshot file(s) above using read_file when visual board/curve inspection helps. Do NOT call any other tools or read any other files. Output ONLY a single valid minified JSON object matching the requested schema, with no markdown fences and no surrounding prose.\n"
     )
 }
 
@@ -1693,20 +1716,79 @@ fn build_single_provider(
     }
 }
 
+fn has_nonempty_env(name: &str) -> bool {
+    std::env::var(name)
+        .ok()
+        .is_some_and(|v| !v.trim().is_empty())
+}
+
+fn resolve_default_provider_kind_from(
+    has_agy_auth_or_cli: bool,
+    has_gemini_key: bool,
+    has_chatgpt_auth_or_cli: bool,
+) -> AiProviderKind {
+    if has_agy_auth_or_cli {
+        AiProviderKind::Antigravity
+    } else if has_gemini_key {
+        AiProviderKind::Gemini
+    } else if has_chatgpt_auth_or_cli {
+        AiProviderKind::ChatGpt
+    } else {
+        AiProviderKind::Antigravity
+    }
+}
+
+fn resolve_default_provider_kind() -> AiProviderKind {
+    resolve_default_provider_kind_from(
+        has_nonempty_env("SPELLWAKE_AI_ANTIGRAVITY_AUTH_JSON")
+            || has_nonempty_env("SPELLWAKE_AI_AGY_CLI"),
+        has_nonempty_env("SPELLWAKE_AI_GEMINI_API_KEY") || has_nonempty_env("GEMINI_API_KEY"),
+        has_nonempty_env("SPELLWAKE_AI_CHATGPT_AUTH_JSON")
+            || has_nonempty_env("SPELLWAKE_AI_CODEX_CLI"),
+    )
+}
+
+fn resolve_hybrid_normal_provider_kind_from(
+    has_chatgpt_auth_or_cli: bool,
+    has_agy_auth_or_cli: bool,
+    has_gemini_key: bool,
+) -> AiProviderKind {
+    if has_chatgpt_auth_or_cli {
+        AiProviderKind::ChatGpt
+    } else if has_agy_auth_or_cli {
+        AiProviderKind::Antigravity
+    } else if has_gemini_key {
+        AiProviderKind::Gemini
+    } else {
+        AiProviderKind::Antigravity
+    }
+}
+
+fn resolve_hybrid_normal_provider_kind() -> AiProviderKind {
+    resolve_hybrid_normal_provider_kind_from(
+        has_nonempty_env("SPELLWAKE_AI_CHATGPT_AUTH_JSON")
+            || has_nonempty_env("SPELLWAKE_AI_CODEX_CLI"),
+        has_nonempty_env("SPELLWAKE_AI_ANTIGRAVITY_AUTH_JSON")
+            || has_nonempty_env("SPELLWAKE_AI_AGY_CLI")
+            || Path::new(HOSTED_AGY_EXECUTABLE).is_file(),
+        has_nonempty_env("SPELLWAKE_AI_GEMINI_API_KEY") || has_nonempty_env("GEMINI_API_KEY"),
+    )
+}
+
 /// Construct the configured runtime provider from environment variables.
 ///
 /// Supported `SPELLWAKE_AI_PROVIDER` values:
+/// - `"antigravity"` / `"agy"` (unified default when `SPELLWAKE_AI_ENABLED=true` and
+///   Antigravity auth is present or no explicit provider is configured): Antigravity CLI
+///   session (`gemini-helium:low` Normal / `gemini-helium:medium` Advanced)
+/// - `"gemini"`: direct Google Gemini API using `GEMINI_API_KEY`
 /// - `"hybrid"` / `"auto"` / `"chatgpt+antigravity"` (also auto-selected when
 ///   `SPELLWAKE_AI_NORMAL_PROVIDER` or `SPELLWAKE_AI_ADVANCED_PROVIDER` is set):
-///   routes Normal AI (`gpt-6-luna:low`) to `SPELLWAKE_AI_NORMAL_PROVIDER` (default: `chatgpt`)
-///   and Advanced AI (`gemini-helium:medium`) to `SPELLWAKE_AI_ADVANCED_PROVIDER`
-///   (default: `antigravity`)
-/// - `"chatgpt"` / `"codex-app-server"` (default when `SPELLWAKE_AI_ENABLED=true`):
-///   persistent ChatGPT-login `codex app-server --listen stdio://` with per-seat
-///   thread prompt caching
-/// - `"antigravity"` / `"agy"`: Antigravity CLI session (`gemini-helium:low` Normal /
-///   `gemini-helium:medium` Advanced)
-/// - `"gemini"`: direct Google Gemini API using `GEMINI_API_KEY`
+///   routes Normal AI to `SPELLWAKE_AI_NORMAL_PROVIDER` (defaults to `chatgpt` only when
+///   ChatGPT auth/CLI is configured, otherwise unifies onto `antigravity`) and Advanced AI
+///   to `SPELLWAKE_AI_ADVANCED_PROVIDER` (default: `antigravity`)
+/// - `"chatgpt"` / `"codex-app-server"`: persistent ChatGPT-login
+///   `codex app-server --listen stdio://` with per-seat thread prompt caching
 /// - `"codex"`: one-shot `codex exec` CLI adapter
 /// - `"openai"`: direct OpenAI Responses API using `OPENAI_API_KEY`
 ///
@@ -1746,7 +1828,7 @@ pub fn provider_from_env() -> Result<Option<std::sync::Arc<dyn AiDecisionProvide
             "SPELLWAKE_AI_PROVIDER must be 'hybrid', 'chatgpt', 'codex', 'openai', 'gemini', or 'antigravity'",
         ))?,
         None if has_tier_providers => AiProviderKind::Hybrid,
-        None => AiProviderKind::ChatGpt,
+        None => resolve_default_provider_kind(),
     };
     let catalog = AiTierCatalog::from_env();
     if kind == AiProviderKind::Hybrid || has_tier_providers {
@@ -1754,7 +1836,7 @@ pub fn provider_from_env() -> Result<Option<std::sync::Arc<dyn AiDecisionProvide
             Some(raw) => AiProviderKind::parse(&raw).ok_or(AiProviderError::Configuration(
                 "invalid SPELLWAKE_AI_NORMAL_PROVIDER",
             ))?,
-            None => AiProviderKind::ChatGpt,
+            None => resolve_hybrid_normal_provider_kind(),
         };
         let advanced_kind = match advanced_provider_raw {
             Some(raw) => AiProviderKind::parse(&raw).ok_or(AiProviderError::Configuration(
@@ -2063,11 +2145,19 @@ mod tests {
         assert_eq!(gemini_parts.len(), 3);
         assert_eq!(gemini_parts[2]["inlineData"]["mimeType"], "image/png");
 
-        let agy_no_img = build_agy_prompt_payload("STATE:{}", &[]);
+        let agy_no_img = build_agy_prompt_payload("STATE:{}", &[], None);
         assert!(agy_no_img.contains("Do NOT use any tools"));
+        let agy_with_schema = build_agy_prompt_payload(
+            "STATE:{}",
+            &[],
+            Some(&json!({"type":"object","required":["pickItemIds"]})),
+        );
+        assert!(agy_with_schema.contains("REQUIRED JSON OUTPUT SCHEMA:"));
+        assert!(agy_with_schema.contains("pickItemIds"));
         let agy_with_img = build_agy_prompt_payload(
             "STATE:{}",
             &[("spellwake-shot-1.png".to_owned(), img.caption.clone())],
+            None,
         );
         assert!(agy_with_img.contains("./spellwake-shot-1.png"));
         assert!(agy_with_img.contains("read_file"));
@@ -2082,6 +2172,41 @@ mod tests {
         assert!(
             !written_path.exists(),
             "TempScreenshotFile must unlink on drop"
+        );
+    }
+
+    #[test]
+    fn default_provider_resolution_prefers_antigravity_and_gemini_over_unauthenticated_chatgpt() {
+        // Unified default prefers Antigravity when Antigravity auth/CLI is present or unset.
+        assert_eq!(
+            resolve_default_provider_kind_from(true, false, true),
+            AiProviderKind::Antigravity
+        );
+        assert_eq!(
+            resolve_default_provider_kind_from(false, true, true),
+            AiProviderKind::Gemini
+        );
+        assert_eq!(
+            resolve_default_provider_kind_from(false, false, true),
+            AiProviderKind::ChatGpt
+        );
+        assert_eq!(
+            resolve_default_provider_kind_from(false, false, false),
+            AiProviderKind::Antigravity
+        );
+
+        // Hybrid normal tier unifies onto Antigravity/Gemini unless ChatGPT auth/CLI is present.
+        assert_eq!(
+            resolve_hybrid_normal_provider_kind_from(false, true, false),
+            AiProviderKind::Antigravity
+        );
+        assert_eq!(
+            resolve_hybrid_normal_provider_kind_from(false, false, true),
+            AiProviderKind::Gemini
+        );
+        assert_eq!(
+            resolve_hybrid_normal_provider_kind_from(true, true, false),
+            AiProviderKind::ChatGpt
         );
     }
 }

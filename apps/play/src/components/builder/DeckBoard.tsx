@@ -7,7 +7,12 @@ import {
 } from "react";
 import { DeckGroupIcon } from "./DeckGroupIcon";
 import { createPortal } from "react-dom";
-import { ActionButton, ActionMenu, RadioGroup } from "@spellwake/ui";
+import {
+  ActionButton,
+  ActionMenu,
+  QuantityControl,
+  RadioGroup,
+} from "@spellwake/ui";
 import {
   Check,
   CheckToSlot,
@@ -15,13 +20,11 @@ import {
   Grip,
   Layers,
   LayoutList,
-  Minus,
   MoreVertical,
-  Plus,
   SlidersHorizontal,
   X,
 } from "@spellwake/ui/icons";
-import { dividerBottom } from "@spellwake/ui/tokens";
+import { controlTokens, dividerBottom } from "@spellwake/ui/tokens";
 import { CardFace } from "../../routes/cards/CardFace";
 import { useContentWarningBlurred } from "../../routes/cards/card-preview-policy";
 import { faceImageBlurred } from "../../routes/cards/cards.css";
@@ -183,7 +186,7 @@ function BoardCompactThumb({
   return (
     <img
       className={isBlurred ? `${s.thumb} ${faceImageBlurred}` : s.thumb}
-      style={isBlurred ? { clipPath: "inset(0 round 5px)" } : undefined}
+      style={isBlurred ? { clipPath: `inset(0 round ${controlTokens.radius.sm})` } : undefined}
       src={url}
       alt=""
       loading="lazy"
@@ -322,7 +325,6 @@ export function DeckBoard<T extends BuilderListItem>({
         data-card-tile={!row ? "" : undefined}
         data-selected={selected || checked || undefined}
         data-marked={checked || undefined}
-        data-editable={!role || undefined}
         className={
           row
             ? `${fullList ? s.listRow : b.row} ${curve.curveRow}`
@@ -478,36 +480,18 @@ export function DeckBoard<T extends BuilderListItem>({
             data-open={menu === key || undefined}
           >
             {!fullList && (
-              <>
-                <button
-                  type="button"
-                  className={b.quickButton}
-                  aria-label={`${entry.removeOnDecrease ? "Remove" : "Decrease"} ${name}`}
-                  onClick={(e) =>
-                    onDecreaseEntry(entry, {
-                      shift: e.shiftKey,
-                      ctrlOrMeta: e.ctrlKey || e.metaKey,
-                    })
-                  }
-                >
-                  <Minus />
-                </button>
-                {entry.canIncrease !== false && (
-                  <button
-                    type="button"
-                    className={b.quickButton}
-                    aria-label={`Increase ${name}`}
-                    onClick={(e) =>
-                      onIncreaseEntry(entry, {
-                        shift: e.shiftKey,
-                        ctrlOrMeta: e.ctrlKey || e.metaKey,
-                      })
-                    }
-                  >
-                    <Plus />
-                  </button>
-                )}
-              </>
+              <QuantityControl
+                label={name}
+                value={entry.quantity}
+                size="xs"
+                surface="glass"
+                stopPropagation
+                removeOnDecrease={Boolean(entry.removeOnDecrease)}
+                canDecrease
+                canIncrease={entry.canIncrease !== false}
+                onDecrease={(mods) => onDecreaseEntry(entry, mods)}
+                onIncrease={(mods) => onIncreaseEntry(entry, mods)}
+              />
             )}
             {menu === key ? (
               <ActionMenu

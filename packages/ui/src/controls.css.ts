@@ -58,9 +58,10 @@ export const controlTokens = createGlobalTheme(":root", {
     radius: "10px",
     icon: "20px",
     row: "44px",
-    toolbarSelectSm: "180px",
-    toolbarSelectMd: "216px",
-    toolbarSelectLg: "256px",
+    toolbarSelectSm: "216px",
+    toolbarSelectMd: "248px",
+    toolbarSelectLg: "296px",
+    toolbarAction: "240px",
   },
   space: { xs: "6px", sm: "10px", md: "16px", lg: "22px", xl: "28px" },
   preference: {
@@ -611,6 +612,7 @@ export const caret = style({
 export const popup = style({
   transformOrigin: "var(--radix-select-content-transform-origin)",
   zIndex: 1100,
+  pointerEvents: "auto",
   boxSizing: "border-box",
   display: "flex",
   flexDirection: "column",

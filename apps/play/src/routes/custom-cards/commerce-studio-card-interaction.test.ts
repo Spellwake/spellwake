@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import ts from "typescript";
 import { computePhysicalCardTilt } from "@spellwake/game-scene/physical-card";
 import type { ListingItem } from "../../market/listing-sources";
 import {
@@ -205,7 +206,7 @@ describe("Zero-legacy tilt & landing-page primitive consolidation guards", () =>
     }
   });
 
-  test("landing page hand-materials preserves exact full-viewport tanh inspection tilt via shared physical-card primitives", () => {
+  test("landing page hand-materials preserves exact full-viewport tanh inspection tilt via shared physical-card primitives", async () => {
     const handMaterials = readFileSync(
       join(REPO_ROOT, "apps/site/src/hand-materials.ts"),
       "utf8",
@@ -221,9 +222,109 @@ describe("Zero-legacy tilt & landing-page primitive consolidation guards", () =>
     expect(handMaterials).toContain("updateCardDragGrip");
     expect(handMaterials).not.toContain("function sway(");
 
-    // Opening bundle entry stays free of Three.js / game-scene runtime imports.
-    expect(handController).not.toContain("@spellwake/game-scene");
-    expect(handController).not.toContain('from "three"');
+    // Opening bundle entry stays free of Three.js: parse static/dynamic imports
+    // with the TypeScript AST AND inspect Bun's bundler metafile so no Three.js
+    // or non-allowlisted game-scene module can contribute bytes to `hand.ts`.
+    const collectAstModuleImports = (filePath: string, sourceText: string) => {
+      const sf = ts.createSourceFile(filePath, sourceText, ts.ScriptTarget.Latest, true);
+      const allSpecifiers: string[] = [];
+      const runtimeSpecifiers: string[] = [];
+      const visit = (node: ts.Node) => {
+        if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
+          const spec = node.moduleSpecifier.text;
+          allSpecifiers.push(spec);
+          const clause = node.importClause;
+          const isTypeOnly =
+            clause !== undefined &&
+            (clause.isTypeOnly ||
+              (!clause.name &&
+                clause.namedBindings !== undefined &&
+                ts.isNamedImports(clause.namedBindings) &&
+                clause.namedBindings.elements.length > 0 &&
+                clause.namedBindings.elements.every((el) => el.isTypeOnly)));
+          if (!isTypeOnly) runtimeSpecifiers.push(spec);
+        } else if (
+          ts.isExportDeclaration(node) &&
+          node.moduleSpecifier &&
+          ts.isStringLiteral(node.moduleSpecifier)
+        ) {
+          const spec = node.moduleSpecifier.text;
+          allSpecifiers.push(spec);
+          const isTypeOnly =
+            node.isTypeOnly ||
+            (node.exportClause !== undefined &&
+              ts.isNamedExports(node.exportClause) &&
+              node.exportClause.elements.length > 0 &&
+              node.exportClause.elements.every((el) => el.isTypeOnly));
+          if (!isTypeOnly) runtimeSpecifiers.push(spec);
+        } else if (
+          ts.isCallExpression(node) &&
+          node.expression.kind === ts.SyntaxKind.ImportKeyword
+        ) {
+          const arg = node.arguments[0];
+          const spec =
+            arg && (ts.isStringLiteral(arg) || ts.isNoSubstitutionTemplateLiteral(arg))
+              ? arg.text
+              : `<dynamic:${arg ? arg.getText(sf) : ""}>`;
+          allSpecifiers.push(spec);
+          runtimeSpecifiers.push(spec);
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(sf);
+      return { allSpecifiers, runtimeSpecifiers };
+    };
+
+    const handImports = collectAstModuleImports(
+      join(REPO_ROOT, "apps/site/src/hand.ts"),
+      handController,
+    );
+    const gameSceneImports = handImports.allSpecifiers.filter((spec) =>
+      spec.startsWith("@spellwake/game-scene"),
+    );
+    expect(gameSceneImports).toEqual(["@spellwake/game-scene/physical-card/card-input"]);
+    expect(
+      handImports.allSpecifiers.some((spec) => spec === "three" || spec.startsWith("three/")),
+    ).toBe(false);
+
+    const cardInputPath = join(
+      REPO_ROOT,
+      "packages/game-scene/src/physical-card/card-input.ts",
+    );
+    const cardInputImports = collectAstModuleImports(
+      cardInputPath,
+      readFileSync(cardInputPath, "utf8"),
+    );
+    expect(cardInputImports.runtimeSpecifiers).toEqual([]);
+
+    const bundledEntry = await Bun.build({
+      entrypoints: [join(REPO_ROOT, "apps/site/src/hand.ts")],
+      target: "browser",
+      minify: false,
+      metafile: true,
+    });
+    expect(bundledEntry.success).toBe(true);
+    expect(bundledEntry.metafile).toBeDefined();
+    const metaInputs = Object.keys(bundledEntry.metafile!.inputs).map((p) =>
+      p.replace(/\\/g, "/"),
+    );
+    expect(metaInputs.length).toBeGreaterThan(0);
+    expect(
+      metaInputs.some(
+        (p) =>
+          /(?:^|\/)node_modules\/three\//.test(p) ||
+          /(?:^|\/)three(?:\.module)?\.js$/.test(p),
+      ),
+    ).toBe(false);
+    const bundledGameSceneInputs = metaInputs.filter((p) =>
+      p.includes("packages/game-scene/"),
+    );
+    expect(bundledGameSceneInputs.length).toBe(1);
+    expect(
+      bundledGameSceneInputs.every((p) =>
+        p.endsWith("packages/game-scene/src/physical-card/card-input.ts"),
+      ),
+    ).toBe(true);
 
     // Verify exact mathematical equivalence across both in-card and far-viewport pointer coordinates.
     const rad = Math.PI / 180;

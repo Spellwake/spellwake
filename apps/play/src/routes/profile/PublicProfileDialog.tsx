@@ -1,7 +1,6 @@
 import { useEffect, useState, type ReactElement } from "react";
 import {
   Ban,
-  Check,
   EllipsisVertical,
   Flag,
   MessageSquare,
@@ -10,13 +9,15 @@ import {
   X,
 } from "@spellwake/ui/icons";
 import {
+  ActionButton,
   ActionMenu,
   ConfirmationDialog,
   Dialog,
   EmptyState,
   LoadingShape,
   LoadingState,
-  SplitStageDialog,
+  SplitStageBackdrop,
+  designPixels,
   toast,
   type MenuCommand,
 } from "@spellwake/ui";
@@ -28,6 +29,7 @@ import { Portrait } from "../../account/Portrait";
 import { useShellLayout } from "../../lib/display-scale";
 import { useCommand } from "../account/operation";
 import { ReportPlayerDialog } from "../moderation/ReportPlayerDialog";
+import * as stage from "../../components/stage-dialog.css";
 import * as s from "./profile.css";
 
 const count = new Intl.NumberFormat("en-US");
@@ -109,13 +111,17 @@ function Ranks({
   const rows = ranks ?? [];
 
   return (
-    <div className={s.ranks} role="region" aria-label="Ranks" tabIndex={0}>
-      {rows.length > 0 && (
+    <div
+      className={s.ranks}
+      role="region"
+      aria-label="Ranks"
+      tabIndex={0}
+      data-empty={rows.length === 0 ? "true" : undefined}
+    >
+      {rows.length > 0 ? (
         <ul className={s.rankList}>
           {rows.map((row) => {
             const text = row.record ? recordText(row.record) : null;
-            const tierLabel = row.tier?.name ?? "Unranked";
-            const tone = tierToneOf(row.tier?.name);
             return (
               <li className={s.rankRow} key={row.format}>
                 <div className={s.rankFormat}>
@@ -126,34 +132,30 @@ function Ranks({
                     </span>
                   )}
                 </div>
-                <div className={s.rankMeta}>
-                  <span className={s.tierPill} data-tier={tone}>
-                    {tierLabel}
-                  </span>
-                  <span className={s.rating}>{count.format(row.rating)}</span>
-                </div>
+                <span
+                  className={s.tierPill}
+                  data-tier={tierToneOf(row.tier?.name)}
+                >
+                  {row.tier?.name ?? "Unranked"}
+                </span>
+                <span className={s.rating}>{count.format(row.rating)}</span>
               </li>
             );
           })}
         </ul>
-      )}
-      {ranks === null ? (
+      ) : ranks === null ? (
         <p className={s.note}>Ranks unavailable</p>
       ) : (
-        ranks.length === 0 && (
-          <div className={s.emptyState}>
-            <EmptyState title="No ranked matches" illustration="ranked" />
-          </div>
-        )
+        <EmptyState title="No ranked matches" illustration="ranked" />
       )}
     </div>
   );
 }
 
 /**
- * A player's public profile on the shared SplitStageDialog shell: interactive
- * 3D portrait seal and Message action in the atmospheric left chamber, and
- * hairline-divided season ranks on the right, matching Account Settings.
+ * A player's public profile on the Play dialog's two tones: their portrait
+ * seal and what you can do with them in the dark chamber, and their season's
+ * ranks in the lighter pane beside it.
  */
 export function PublicProfileDialog({
   source,
@@ -163,7 +165,6 @@ export function PublicProfileDialog({
   onClose: () => void;
 }): ReactElement {
   const isCompact = useShellLayout() === "compact";
-  const portraitDiameter = isCompact ? 136 : 216;
   const command = useCommand();
   const [confirmAction, setConfirmAction] = useState<
     "remove" | "block" | null
@@ -277,13 +278,6 @@ export function PublicProfileDialog({
       ]
     : [];
 
-  const isPrimaryComposite =
-    !social?.isBlocked &&
-    social?.relationship !== "incoming" &&
-    (Boolean(message) || social?.relationship === "none");
-  const isIncomingRequest =
-    !social?.isBlocked && social?.relationship === "incoming";
-
   const overflowMenu =
     overflowCommands.length > 0 && ready ? (
       <ActionMenu
@@ -298,185 +292,172 @@ export function PublicProfileDialog({
           else if (id === "report") setReportOpen(true);
         }}
         trigger={
-          <button
-            type="button"
-            className={
-              isIncomingRequest
-                ? s.heroOverflowBtn
-                : isPrimaryComposite
-                  ? s.heroSplitMenuPrimary
-                  : s.heroSplitMenuGhost
-            }
+          <ActionButton
+            treatment="form"
+            className={s.moreAction}
             disabled={command.isBusy}
             aria-label={`${ready.username}: more actions`}
           >
-            <EllipsisVertical size={16} aria-hidden="true" />
-          </button>
+            <EllipsisVertical aria-hidden="true" />
+          </ActionButton>
         }
       />
     ) : null;
 
-  const showcase =
-    source.status === "loading" ? (
-      <div className={s.heroStack}>
-        <LoadingShape
-          shape="portrait"
-          width={isCompact ? "132px" : "208px"}
-          height={isCompact ? "132px" : "208px"}
-        />
-        <LoadingShape width="160px" height="28px" />
-      </div>
-    ) : ready ? (
-      <div className={s.heroStack} data-public-profile={source.status}>
-        <Portrait
-          portrait={ready.portrait}
-          sealId={ready.sealId}
-          diameter={portraitDiameter}
-          interactive3D
-          seed={ready.accountId}
-          label={`${ready.username}’s portrait seal`}
-        />
-        <h3 className={s.username}>{ready.username}</h3>
-        {statusSubtitle ? (
-          <p className={s.heroSubtitleMuted}>{statusSubtitle}</p>
-        ) : patronSubtitle ? (
-          <p className={s.heroSubtitle}>{patronSubtitle}</p>
-        ) : null}
-        {(message || social) && (
-          <div className={s.heroActions}>
-            {isIncomingRequest ? (
-              <div className={s.heroActionBar}>
-                <div className={s.heroActionRow}>
-                  <button
-                    type="button"
-                    className={s.heroPrimaryBtn}
-                    disabled={command.isBusy}
-                    onClick={() => runSocial("accept")}
-                  >
-                    <Check size={15} aria-hidden="true" />
-                    Accept
-                  </button>
-                  <button
-                    type="button"
-                    className={s.heroGhostBtn}
-                    disabled={command.isBusy}
-                    onClick={() => runSocial("decline")}
-                  >
-                    <X size={15} aria-hidden="true" />
-                    Decline
-                  </button>
-                </div>
-                {overflowMenu}
-              </div>
-            ) : (
-              <div
-                className={overflowMenu ? s.heroSplit : s.heroActionBar}
-                data-tone={isPrimaryComposite ? "primary" : "ghost"}
-              >
-                {social?.isBlocked ? (
-                  <button
-                    type="button"
-                    className={
-                      overflowMenu ? s.heroSplitGhostMain : s.heroGhostBtn
-                    }
-                    disabled={command.isBusy}
-                    onClick={() => runSocial("unblock")}
-                  >
-                    <ShieldCheck size={15} aria-hidden="true" />
-                    Unblock
-                  </button>
-                ) : message ? (
-                  <button
-                    type="button"
-                    className={
-                      overflowMenu ? s.heroSplitPrimaryMain : s.heroPrimaryBtn
-                    }
-                    disabled={command.isBusy}
-                    onClick={() =>
-                      void command.run(message).then((outcome) => {
-                        if (outcome?.status === "fail")
-                          toast.error(outcome.message);
-                      })
-                    }
-                  >
-                    <MessageSquare size={15} aria-hidden="true" />
-                    Message
-                  </button>
-                ) : social?.relationship === "outgoing" ? (
-                  <button
-                    type="button"
-                    className={
-                      overflowMenu ? s.heroSplitGhostMain : s.heroGhostBtn
-                    }
-                    disabled={command.isBusy}
-                    onClick={() => runSocial("cancel")}
-                  >
-                    <X size={15} aria-hidden="true" />
-                    Cancel request
-                  </button>
-                ) : social?.relationship === "none" ? (
-                  <button
-                    type="button"
-                    className={
-                      overflowMenu ? s.heroSplitPrimaryMain : s.heroPrimaryBtn
-                    }
-                    disabled={command.isBusy}
-                    onClick={() => runSocial("add")}
-                  >
-                    <UserPlus size={15} aria-hidden="true" />
-                    Add friend
-                  </button>
-                ) : null}
-                {overflowMenu}
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-    ) : null;
+  /** The one thing to do next with this player, if there is one. */
+  const primary = social?.isBlocked ? (
+    <ActionButton
+      treatment="form"
+      className={s.action}
+      icon={<ShieldCheck />}
+      disabled={command.isBusy}
+      onClick={() => runSocial("unblock")}
+    >
+      Unblock
+    </ActionButton>
+  ) : social?.relationship === "incoming" ? (
+    <>
+      <ActionButton
+        treatment="form"
+        emphasis="primary"
+        className={s.action}
+        disabled={command.isBusy}
+        onClick={() => runSocial("accept")}
+      >
+        Accept
+      </ActionButton>
+      <ActionButton
+        treatment="form"
+        className={s.action}
+        disabled={command.isBusy}
+        onClick={() => runSocial("decline")}
+      >
+        Decline
+      </ActionButton>
+    </>
+  ) : message ? (
+    <ActionButton
+      treatment="form"
+      emphasis="primary"
+      className={s.action}
+      icon={<MessageSquare />}
+      disabled={command.isBusy}
+      onClick={() =>
+        void command.run(message).then((outcome) => {
+          if (outcome?.status === "fail") toast.error(outcome.message);
+        })
+      }
+    >
+      Message
+    </ActionButton>
+  ) : social?.relationship === "outgoing" ? (
+    <ActionButton
+      treatment="form"
+      className={s.action}
+      icon={<X />}
+      disabled={command.isBusy}
+      onClick={() => runSocial("cancel")}
+    >
+      Cancel request
+    </ActionButton>
+  ) : social?.relationship === "none" ? (
+    <ActionButton
+      treatment="form"
+      emphasis="primary"
+      className={s.action}
+      icon={<UserPlus />}
+      disabled={command.isBusy}
+      onClick={() => runSocial("add")}
+    >
+      Add friend
+    </ActionButton>
+  ) : null;
 
   return (
     <>
-      <SplitStageDialog
+      <Dialog
         open
+        chrome="bare"
         title={ready ? `${ready.username}’s profile` : "Player profile"}
-        showCloseButton
         className={s.shell}
         busy={command.isBusy}
-        backdropArtUrl={ready?.portrait?.artUrl ?? null}
-        showcase={showcase}
         onClose={onClose}
       >
-      <div className={s.rightPane} data-public-profile={source.status}>
-        {source.status === "loading" ? (
-          <LoadingState label="Loading profile">
-            <LoadingShape width="140px" height="28px" />
-            <div className={s.skeleton}>
-              {[0, 1, 2, 3].map((row) => (
-                <LoadingShape key={row} width="100%" height="44px" />
-              ))}
-            </div>
-          </LoadingState>
-        ) : (
-          <>
-            <header className={s.rightHeader}>
-              <h2 className={s.sectionTitle}>
-                {ready?.season ? `Season ${ready.season}` : "Season ranks"}
-              </h2>
-              {recordSummary && (
-                <p
-                  className={s.recordSummary}
-                  aria-label={recordSummary.long}
-                >
-                  <span aria-hidden="true">{recordSummary.short}</span>
-                </p>
-              )}
-            </header>
-            <Ranks ranks={source.ranks} />
-          </>
-        )}
-      </div>
-    </SplitStageDialog>
+        <div className={s.split} data-public-profile={source.status}>
+          <div className={s.showcase}>
+            <SplitStageBackdrop artUrl={ready?.portrait?.artUrl ?? null} />
+            <span className={stage.glow} aria-hidden="true" />
+            {ready ? (
+              <>
+                <div className={s.seal}>
+                  <Portrait
+                    portrait={ready.portrait}
+                    sealId={ready.sealId}
+                    diameter={isCompact ? 136 : 248}
+                    interactive3D
+                    seed={ready.accountId}
+                    label={`${ready.username}’s portrait seal`}
+                  />
+                </div>
+                <div className={s.identity}>
+                  <h2 className={s.username}>{ready.username}</h2>
+                  {statusSubtitle ? (
+                    <p className={s.detail}>{statusSubtitle}</p>
+                  ) : patronSubtitle ? (
+                    <p className={s.detail} data-tone="patron">
+                      {patronSubtitle}
+                    </p>
+                  ) : null}
+                </div>
+                {(primary || overflowMenu) && (
+                  <div className={s.actions}>
+                    {primary}
+                    {overflowMenu}
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className={s.loading}>
+                <LoadingShape
+                  shape="portrait"
+                  width={designPixels(isCompact ? 116 : 212)}
+                  height={designPixels(isCompact ? 116 : 212)}
+                />
+                <LoadingShape width="160px" height="28px" />
+              </div>
+            )}
+          </div>
+          <div className={s.pane}>
+            {ready ? (
+              <>
+                <header className={s.paneHeader}>
+                  <h3 className={s.paneTitle}>
+                    {ready.season ? `Season ${ready.season}` : "Season ranks"}
+                  </h3>
+                  {recordSummary && (
+                    <p
+                      className={s.recordSummary}
+                      aria-label={recordSummary.long}
+                    >
+                      <span aria-hidden="true">{recordSummary.short}</span>
+                    </p>
+                  )}
+                </header>
+                <Ranks ranks={ready.ranks} />
+              </>
+            ) : (
+              <LoadingState label="Loading profile">
+                <LoadingShape width="140px" height="28px" />
+                <div className={s.skeleton}>
+                  {[0, 1, 2, 3].map((row) => (
+                    <LoadingShape key={row} width="100%" height="36px" />
+                  ))}
+                </div>
+              </LoadingState>
+            )}
+          </div>
+        </div>
+      </Dialog>
     {ready && confirmAction && (
       <ConfirmationDialog
         open

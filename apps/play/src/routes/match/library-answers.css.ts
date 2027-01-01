@@ -8,22 +8,17 @@ export const direction = style({
 export const empty = style({
   display: "grid",
   textAlign: "center",
-  gap: t.space.lg,
-  padding: "4dvh 3vw",
-  background: t.glass.panel,
-  border: `1PX solid ${t.glass.border}`,
-  borderRadius: t.radius.xl,
+  gap: t.space.md,
+  padding: `${t.space.lg} ${t.space.md}`,
 });
 export const entries = style({
   display: "grid",
   alignContent: "safe center",
   gap: t.space.md,
-  maxWidth: "50%",
   minWidth: 0,
   overflow: "auto",
   "@media": {
     "(max-width:660px) and (orientation:portrait)": {
-      maxWidth: "100%",
       flexShrink: 0,
     },
   },

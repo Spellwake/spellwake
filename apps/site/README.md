@@ -77,7 +77,7 @@ During the opening and on Download, the gold strands bend gently at a distance a
 
 The header and footer appear together as the particles form the gameplay video. Press Escape to skip the opening, or use Tab to focus the skip control. With focus on the page, Space pauses or resumes playback. Opening the navigation drawer pauses playback and sound until the drawer closes. Escape closes it and returns focus to the menu button.
 
-The first visit is silent. The speaker button saves a local preference for the landing page. Later visits start the ambient soundtrack only if the visitor opted in and the browser allows it. If autoplay is blocked, use the speaker button to start sound. The gameplay video stays muted.
+The first visit is silent. The speaker button saves a local preference for the landing page, separate from the game's volume settings. Later visits play The Sleeping Kingdom only if the visitor opted in and the browser allows playback. If autoplay is blocked, use the speaker button to start sound. The gameplay video stays muted. The static page requests the menu MP3 only when sound is enabled. The portable copy embeds it for offline playback.
 
 Hover or keyboard-focus the home mark to load and play the app’s ribbon animation. The portable build embeds the animation for offline use. The footer fades between chapter labels, artwork credits, arrow directions, and sound states.
 

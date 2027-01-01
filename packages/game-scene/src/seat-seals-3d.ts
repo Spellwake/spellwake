@@ -244,6 +244,9 @@ function safeSealCenterY(scale: number, tiltFromFlatRad: number): number {
   return outerRadius * Math.sin(Math.abs(tiltFromFlatRad)) + halfDepth + 0.06;
 }
 
+export const SEAT_SEAL_HOVER_YAW_RAD = 0.22;
+export const SEAT_SEAL_HOVER_PITCH_RAD = 0.16;
+
 interface MountedSeatSeal {
   readonly seatId: string;
   signature: string;
@@ -258,6 +261,12 @@ interface MountedSeatSeal {
   isViewer: boolean;
   scale: number;
   loadToken: number;
+  hoverTargetX: number;
+  hoverTargetY: number;
+  hoverTargetLift: number;
+  hoverRotX: number;
+  hoverRotY: number;
+  hoverLift: number;
 }
 
 /**
@@ -341,6 +350,12 @@ export class SeatSeals3DRig {
           isViewer: mat.isViewer,
           scale: 1.5,
           loadToken: 0,
+          hoverTargetX: 0,
+          hoverTargetY: 0,
+          hoverTargetLift: 0,
+          hoverRotX: 0,
+          hoverRotY: 0,
+          hoverLift: 0,
         };
         this.mounted.set(mat.seatId, entry);
       }
@@ -442,14 +457,76 @@ export class SeatSeals3DRig {
     }
   }
 
-  /** Returns true only while a live targeting pulse requires continued frames. */
-  update(t: number, reducedMotion: boolean): boolean {
+  /**
+   * Sets a subtle cursor-follow 3D hover shift for a tabletop seat badge
+   * (matching the card / Play modal hover shift). Returns true when targets
+   * changed so the scene can schedule a frame without idle rendering.
+   */
+  setHoverTilt(
+    seatId: string,
+    tilt: { readonly x: number; readonly y: number } | null,
+  ): boolean {
+    if (this.disposed) return false;
+    const entry = this.mounted.get(seatId);
+    if (!entry) return false;
+    const nextY = tilt
+      ? THREE.MathUtils.clamp(tilt.x, -1, 1) * SEAT_SEAL_HOVER_YAW_RAD
+      : 0;
+    const nextX = tilt
+      ? THREE.MathUtils.clamp(tilt.y, -1, 1) * SEAT_SEAL_HOVER_PITCH_RAD
+      : 0;
+    // Lift slightly along local +Z (surface normal) while tilted so the lower
+    // bezel never clips into the tabletop.
+    const tiltMag = Math.hypot(nextX, nextY);
+    const nextLift = tilt ? Math.min(0.24, tiltMag * 0.95) * entry.scale : 0;
+    if (
+      Math.abs(entry.hoverTargetX - nextX) < 1e-4 &&
+      Math.abs(entry.hoverTargetY - nextY) < 1e-4 &&
+      Math.abs(entry.hoverTargetLift - nextLift) < 1e-4
+    ) {
+      return false;
+    }
+    entry.hoverTargetX = nextX;
+    entry.hoverTargetY = nextY;
+    entry.hoverTargetLift = nextLift;
+    return true;
+  }
+
+  /** Returns true while a live targeting pulse or hover-shift ease requires frames. */
+  update(t: number, reducedMotion: boolean, dt = 1 / 60): boolean {
     let animating = false;
+    const safeDt = Math.min(0.05, Math.max(0.001, dt));
     for (const entry of this.mounted.values()) {
       if (!reducedMotion && entry.gemAttachment) {
         // Update gem shimmer opportunistically on active frames without forcing idle 60/120fps burn.
         entry.gemAttachment.update(t);
       }
+      if (reducedMotion) {
+        entry.hoverRotX = 0;
+        entry.hoverRotY = 0;
+        entry.hoverLift = 0;
+      } else {
+        const isHovering =
+          entry.hoverTargetX !== 0 ||
+          entry.hoverTargetY !== 0 ||
+          entry.hoverTargetLift !== 0;
+        const ease = 1 - Math.exp(-safeDt * (isHovering ? 11 : 7));
+        entry.hoverRotX += (entry.hoverTargetX - entry.hoverRotX) * ease;
+        entry.hoverRotY += (entry.hoverTargetY - entry.hoverRotY) * ease;
+        entry.hoverLift += (entry.hoverTargetLift - entry.hoverLift) * ease;
+        const settledX = Math.abs(entry.hoverTargetX - entry.hoverRotX) <= 0.001;
+        const settledY = Math.abs(entry.hoverTargetY - entry.hoverRotY) <= 0.001;
+        const settledLift =
+          Math.abs(entry.hoverTargetLift - entry.hoverLift) <= 0.001;
+        if (settledX) entry.hoverRotX = entry.hoverTargetX;
+        if (settledY) entry.hoverRotY = entry.hoverTargetY;
+        if (settledLift) entry.hoverLift = entry.hoverTargetLift;
+        if (!settledX || !settledY || !settledLift) {
+          animating = true;
+        }
+      }
+      entry.sealHolder.rotation.set(entry.hoverRotX, entry.hoverRotY, 0);
+      entry.sealHolder.position.z = entry.hoverLift;
       const lit = entry.targeted || entry.targetable;
       const intensity = entry.targeted ? 0.84 : reducedMotion ? 0.38 : 0.38 + Math.sin(t * 4.2) * 0.1;
       if (entry.targetable && !entry.targeted && !reducedMotion) animating = true;

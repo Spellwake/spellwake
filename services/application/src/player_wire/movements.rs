@@ -224,6 +224,11 @@ pub struct PlayerMovementBatch {
     pub continuity_mode: PlayerMovementContinuityMode,
     #[serde(deserialize_with = "crate::provider_json::objects")]
     pub events: Vec<PlayerMovementEvent>,
+    /// Coalesce simultaneous chance actions without disclosing outcomes or participants.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub coin_flipped: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub die_rolled: bool,
     /// Optional stationary handle-rotation continuity for continuously visible objects
     /// and stack items whose opaque handle rotated between snapshots.
     #[serde(
@@ -262,6 +267,12 @@ impl PlayerMovementBatch {
             || self.from_event_sequence > self.to_event_sequence
             || !list(&self.events)
             || !list(&self.handle_continuity)
+        {
+            return false;
+        }
+        if (self.coin_flipped || self.die_rolled)
+            && (self.continuity_mode != PlayerMovementContinuityMode::Forward
+                || self.from_event_sequence == self.to_event_sequence)
         {
             return false;
         }
@@ -349,6 +360,8 @@ mod tests {
                 }],
                 breaks_continuity: true,
             }],
+            coin_flipped: false,
+            die_rolled: false,
             handle_continuity: vec![],
         };
         assert!(
@@ -387,12 +400,25 @@ mod tests {
                 .is_err()
         );
 
+        let mut chance = valid.clone();
+        chance.coin_flipped = true;
+        chance.die_rolled = true;
+        let encoded = serde_json::to_value(&chance).unwrap();
+        assert_eq!(encoded["coinFlipped"], true);
+        assert_eq!(encoded["dieRolled"], true);
+        assert!(chance.valid(&Amount::from(5), &objects, &stack, &roster));
+        chance.events.clear();
+        chance.continuity_mode = PlayerMovementContinuityMode::ReplaySeek;
+        assert!(!chance.valid(&Amount::from(5), &objects, &stack, &roster));
+
         // Replay-seek with empty events is valid.
         let seek = PlayerMovementBatch {
             from_event_sequence: Amount::from(5),
             to_event_sequence: Amount::from(5),
             continuity_mode: PlayerMovementContinuityMode::ReplaySeek,
             events: vec![],
+            coin_flipped: false,
+            die_rolled: false,
             handle_continuity: vec![],
         };
         assert!(

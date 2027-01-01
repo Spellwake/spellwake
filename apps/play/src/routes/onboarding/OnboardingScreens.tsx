@@ -2,7 +2,6 @@ import {
   useEffect,
   useRef,
   type FormEvent,
-  type PointerEvent,
   type ReactElement,
   type ReactNode,
 } from "react";
@@ -12,10 +11,14 @@ import {
   ArrowUpRight,
   Check,
   Globe,
-  LoaderCircle,
   Toolbox,
 } from "@spellwake/ui/icons";
-import { TextField, useAllowsControlMotion } from "@spellwake/ui";
+import {
+  ActionButton,
+  TextField,
+  designPixels,
+  useAllowsControlMotion,
+} from "@spellwake/ui";
 import {
   formatMagicColorCode,
   type FoundationsHalfColor,
@@ -28,6 +31,9 @@ import {
   FOUNDATIONS_HALVES,
   REFERRAL_OPTIONS,
 } from "../../play/foundations-starters";
+import * as entry from "../entry/entry.css";
+import { followEntryKeyboard } from "../entry/entry-viewport";
+import "../entry/mobile-entry.css";
 import * as s from "./onboarding.css";
 
 export type OnboardingStep = "username" | "modes" | "starter" | "referral";
@@ -39,50 +45,110 @@ const STEPS: readonly OnboardingStep[] = [
   "referral",
 ];
 
-/** Tracks pointer coordinates for the radial gold sheen on primary buttons. */
-function trackButtonLight(event: PointerEvent<HTMLElement>): void {
-  const el = event.currentTarget;
-  const rect = el.getBoundingClientRect();
-  if (rect.width <= 0 || rect.height <= 0) return;
-  const x = ((event.clientX - rect.left) / rect.width) * 100;
-  const y = ((event.clientY - rect.top) / rect.height) * 100;
-  el.style.setProperty("--spot-x", `${x.toFixed(1)}%`);
-  el.style.setProperty("--spot-y", `${y.toFixed(1)}%`);
+/**
+ * True when a step-wide shortcut must leave this key press alone: it is held
+ * down, part of a browser shortcut, or already handled.
+ */
+function isReservedPress(event: KeyboardEvent): boolean {
+  return (
+    event.defaultPrevented ||
+    event.repeat ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.altKey
+  );
 }
 
-function GoldContinueButton({
-  label,
+/**
+ * True when Enter belongs to the focused control, such as Back, a link or an
+ * option not yet picked. Enter on a picked option moves on, so that choosing
+ * and continuing are two presses of the same key.
+ */
+function ownsEnter(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false;
+  const control = target.closest("button, a[href]");
+  return (
+    control !== null &&
+    control.getAttribute("aria-pressed") !== "true" &&
+    control.getAttribute("aria-checked") !== "true"
+  );
+}
+
+/** The step's closing row: an optional way back, and the one way on. */
+function StepActions({
+  label = "Continue",
   type = "button",
   disabled = false,
   pending = false,
-  onClick,
+  onContinue,
+  onBack,
 }: {
-  label: string;
+  label?: string;
   type?: "button" | "submit";
   disabled?: boolean;
   pending?: boolean;
-  onClick?: () => void;
+  onContinue?: () => void;
+  onBack?: (() => void) | undefined;
 }): ReactElement {
   return (
-    <button
-      type={type}
-      className={s.goldPill}
-      disabled={disabled || pending}
-      aria-busy={pending || undefined}
-      onPointerMove={trackButtonLight}
-      onClick={onClick}
-    >
-      {pending ? (
-        <LoaderCircle className={s.spinner} aria-label="Loading" />
-      ) : (
-        <>
-          <span>{label}</span>
-          <span className={s.arrowNudge} aria-hidden="true">
-            <ArrowRight size="1em" />
-          </span>
-        </>
+    <div className={s.actions}>
+      {onBack && (
+        <button
+          type="button"
+          className={s.backButton}
+          disabled={pending}
+          onClick={onBack}
+        >
+          Back
+        </button>
       )}
-    </button>
+      <ActionButton
+        type={type}
+        className={s.continueButton}
+        disabled={disabled}
+        pending={pending}
+        {...(onContinue ? { onClick: onContinue } : {})}
+      >
+        {label}
+        <span className={s.arrowNudge} aria-hidden="true">
+          <ArrowRight size="1em" />
+        </span>
+      </ActionButton>
+    </div>
+  );
+}
+
+/**
+ * Focuses itself on arrival so each new step is announced. It mounts with its
+ * step, after the outgoing one has left, so focus cannot land on a heading
+ * that is about to be removed.
+ */
+function StepHeading({
+  takesFocus,
+  hasSubtitle,
+  children,
+}: {
+  takesFocus: boolean;
+  hasSubtitle: boolean;
+  children: string;
+}): ReactElement {
+  const heading = useRef<HTMLHeadingElement>(null);
+  const focusOnArrival = useRef(takesFocus);
+  useEffect(() => {
+    if (!focusOnArrival.current) return;
+    heading.current?.focus({ preventScroll: true });
+    heading.current?.closest("section")?.scrollTo({ top: 0 });
+  }, []);
+  return (
+    <h1
+      ref={heading}
+      tabIndex={-1}
+      className={
+        hasSubtitle ? `${entry.title} ${entry.titleWithLede}` : entry.title
+      }
+    >
+      {children}
+    </h1>
   );
 }
 
@@ -116,19 +182,26 @@ export function OnboardingStageShell({
   children: ReactNode;
 }): ReactElement {
   const animate = useAllowsControlMotion();
-  const headingRef = useRef<HTMLHeadingElement>(null);
+  const scene = useRef<HTMLElement>(null);
   const currentIdx = STEPS.indexOf(step);
   const direction = currentIdx >= lastRenderedStepIndex ? 1 : -1;
 
   useEffect(() => {
     lastRenderedStepIndex = currentIdx;
-    if (step !== "username") headingRef.current?.focus();
-  }, [step, currentIdx]);
+  }, [currentIdx]);
+  useEffect(
+    () => (scene.current ? followEntryKeyboard(scene.current) : undefined),
+    [],
+  );
 
   return (
-    <section className={s.scene} aria-label="Spellwake onboarding">
+    <section
+      ref={scene}
+      className={entry.scene}
+      aria-label="Spellwake onboarding"
+    >
       <div className={s.stage}>
-        <div className={s.topChrome}>
+        <div className={s.card}>
           <SpellwakeLogo
             className={s.mark}
             mode="loader"
@@ -147,12 +220,13 @@ export function OnboardingStageShell({
                   key={id}
                   className={s.progressSegment}
                   data-state={state}
+                  aria-label={`Step ${idx + 1} of ${STEPS.length}`}
                   aria-current={state === "active" ? "step" : undefined}
                 >
                   {state === "active" && (
                     <motion.span
                       layoutId="onboarding-progress-active"
-                      className={s.progressActiveGlow}
+                      className={s.progressActive}
                       transition={
                         animate
                           ? { type: "spring", stiffness: 360, damping: 32 }
@@ -164,27 +238,31 @@ export function OnboardingStageShell({
               );
             })}
           </ol>
-        </div>
 
-        <AnimatePresence mode="wait" initial={false} custom={direction}>
-          <motion.div
-            key={step}
-            custom={direction}
-            className={s.stepBody}
-            variants={STEP_TRANSITION_VARIANTS}
-            initial={animate ? "enter" : false}
-            animate="center"
-            {...(animate ? { exit: "exit" } : {})}
-          >
-            <div className={s.titleBlock}>
-              <h1 ref={headingRef} tabIndex={-1} className={s.title}>
-                {title}
-              </h1>
-              {subtitle && <p className={s.subtitle}>{subtitle}</p>}
-            </div>
-            {children}
-          </motion.div>
-        </AnimatePresence>
+          <AnimatePresence mode="wait" initial={false} custom={direction}>
+            <motion.div
+              key={step}
+              custom={direction}
+              className={s.stepBody}
+              variants={STEP_TRANSITION_VARIANTS}
+              initial={animate ? "enter" : false}
+              animate="center"
+              {...(animate ? { exit: "exit" } : {})}
+            >
+              <div className={s.titleBlock}>
+                {/* The username step sends focus to its field instead. */}
+                <StepHeading
+                  takesFocus={step !== "username"}
+                  hasSubtitle={Boolean(subtitle)}
+                >
+                  {title}
+                </StepHeading>
+                {subtitle && <p className={entry.lede}>{subtitle}</p>}
+              </div>
+              {children}
+            </motion.div>
+          </AnimatePresence>
+        </div>
       </div>
     </section>
   );
@@ -219,39 +297,32 @@ export function UsernameStepScreen({
   };
 
   return (
-      <form
-        ref={formRef}
-        className={s.usernameForm}
-        onSubmit={handleSubmit}
-        noValidate
-      >
-        <div className={s.usernameField}>
-          <TextField
-            label="Username"
-            hideLabel
-            autoFocus
-            value={username}
-            onValueChange={onUsernameChange}
-            {...(error ? { error } : {})}
-            placeholder="Username"
-            autoComplete="off"
-            autoCapitalize="none"
-            autoCorrect="off"
-            spellCheck={false}
-            maxLength={24}
-            disabled={isCreating}
-          />
-        </div>
-
-        <div className={s.actionColumn}>
-          <GoldContinueButton
-            type="submit"
-            label="Continue"
-            disabled={!canSubmit}
-            pending={isCreating}
-          />
-        </div>
-      </form>
+    <form
+      ref={formRef}
+      className={s.usernameForm}
+      onSubmit={handleSubmit}
+      noValidate
+    >
+      <div className={s.content}>
+        <TextField
+          label="Username"
+          className={`${entry.field} ${s.narrowField}`}
+          autoFocus
+          value={username}
+          onValueChange={onUsernameChange}
+          hint="3–24 letters, numbers or underscores"
+          {...(error ? { error } : {})}
+          autoComplete="off"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          enterKeyHint="next"
+          maxLength={24}
+          disabled={isCreating}
+        />
+      </div>
+      <StepActions type="submit" disabled={!canSubmit} pending={isCreating} />
+    </form>
   );
 }
 
@@ -262,7 +333,11 @@ export function TwoModesStepScreen({
 }): ReactElement {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === "Enter" || event.key === "ArrowRight") {
+      if (isReservedPress(event)) return;
+      if (
+        event.key === "ArrowRight" ||
+        (event.key === "Enter" && !ownsEnter(event.target))
+      ) {
         event.preventDefault();
         onContinue();
       }
@@ -275,56 +350,59 @@ export function TwoModesStepScreen({
 
   return (
     <>
-      <div className={s.modeGrid}>
-        <article className={s.modeTile} data-accent="gold">
-          <Globe className={s.modeGlyph} aria-hidden="true" />
-          <h2 className={s.modeTitle}>Open Play</h2>
-          <p className={s.modeCopy}>
-            Play against your friends and bots with any card (both real and
-            custom ones).
-          </p>
-        </article>
+      <div className={s.content}>
+        <div className={s.modeList}>
+          <article className={s.modeRow}>
+            <Globe className={s.modeGlyph} aria-hidden="true" />
+            <div className={s.modeBody}>
+              <h2 className={s.modeTitle}>Open Play</h2>
+              <p className={s.modeCopy}>
+                Play against your friends and bots with any card (both real and
+                custom ones).
+              </p>
+            </div>
+          </article>
 
-        <article className={s.modeTile} data-accent="gold">
-          <Toolbox className={s.modeGlyph} aria-hidden="true" />
-          <h2 className={s.modeTitle}>Collection Play</h2>
-          <p className={s.modeCopy}>
-            Use coins and trade to build your collection, competing against
-            others along the way.
-          </p>
-        </article>
+          <article className={`${s.modeRow} ${s.modeRowDivided}`}>
+            <Toolbox className={s.modeGlyph} aria-hidden="true" />
+            <div className={s.modeBody}>
+              <h2 className={s.modeTitle}>Collection Play</h2>
+              <p className={s.modeCopy}>
+                Use coins and trade to build your collection, competing against
+                others along the way.
+              </p>
+            </div>
+          </article>
 
-        <a
-          className={s.modeBottomTile}
-          href="https://patreon.spellwake.com/join"
-          target="_blank"
-          rel="noopener noreferrer"
-          onPointerMove={trackButtonLight}
-        >
-          <span
-            className={s.patreonGlyph}
-            aria-hidden="true"
-            style={{
-              maskImage: patreonMaskUrl,
-              WebkitMaskImage: patreonMaskUrl,
-            }}
-          />
-          <div className={s.modeBottomBody}>
-            <h2 className={s.modeBottomTitle}>Support on Patreon</h2>
-            <p className={s.modeBottomCopy}>
-              Keep Spellwake free forever by supporting us on Patreon, unlocking
-              tiered cosmetics and extra Advanced Bot matches.
-            </p>
-          </div>
-          <span className={s.patreonExternal} aria-hidden="true">
-            <ArrowUpRight size={22} />
-          </span>
-        </a>
+          <a
+            className={s.patreonLink}
+            href="https://patreon.spellwake.com/join"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <span
+              className={s.patreonGlyph}
+              aria-hidden="true"
+              style={{
+                maskImage: patreonMaskUrl,
+                WebkitMaskImage: patreonMaskUrl,
+              }}
+            />
+            <div className={s.modeBody}>
+              <h2 className={s.modeTitle}>Support on Patreon</h2>
+              <p className={s.modeCopy}>
+                Keep Spellwake free forever by supporting us on Patreon,
+                unlocking tiered cosmetics and extra Advanced Bot matches.
+              </p>
+            </div>
+            <span className={s.patreonExternal} aria-hidden="true">
+              <ArrowUpRight size={designPixels(22)} />
+            </span>
+          </a>
+        </div>
       </div>
 
-      <div className={s.actionColumn}>
-        <GoldContinueButton label="Continue" onClick={onContinue} />
-      </div>
+      <StepActions onContinue={onContinue} />
     </>
   );
 }
@@ -346,14 +424,18 @@ export function StarterDeckStepScreen({
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (isClaiming) return;
+      if (isClaiming || isReservedPress(event)) return;
       const match = FOUNDATIONS_HALVES.find((h) => h.keyHint === event.key);
       if (match) {
         event.preventDefault();
         onToggle(match.color);
         return;
       }
-      if (event.key === "Enter" && selected.length === 2) {
+      if (
+        event.key === "Enter" &&
+        selected.length === 2 &&
+        !ownsEnter(event.target)
+      ) {
         event.preventDefault();
         onConfirm();
       }
@@ -374,62 +456,56 @@ export function StarterDeckStepScreen({
 
   return (
     <>
-      <div
-        className={s.halfRow}
-        role="group"
-        aria-label="Starter deck halves"
-      >
-        {FOUNDATIONS_HALVES.map((half) => {
-          const isSelected = selected.includes(half.color);
-          const isDimmed = selected.length === 2 && !isSelected;
-          return (
-            <button
-              key={half.color}
-              type="button"
-              className={s.halfTile}
-              data-selected={isSelected}
-              data-dimmed={isDimmed}
-              aria-pressed={isSelected}
-              disabled={isClaiming}
-              onClick={() => onToggle(half.color)}
-            >
-              {isSelected && (
-                <span className={s.checkDot} aria-hidden="true">
-                  <Check size="1.05em" />
-                </span>
-              )}
-              <img
-                className={s.manaIcon}
-                src={manaSymbolUrl(half.manaSymbol)}
-                alt=""
-              />
-              <div className={s.halfMeta}>
-                <div className={s.halfName}>{half.label}</div>
-                <div className={s.halfTheme}>{half.archetype}</div>
-              </div>
-            </button>
-          );
-        })}
-      </div>
-
-      <p className={s.summaryLine}>{summaryText}</p>
-
-      <div className={s.actionColumn}>
-        <GoldContinueButton
-          label="Continue"
-          disabled={!canConfirm}
-          pending={isClaiming}
-          onClick={onConfirm}
-        />
-        <button
-          type="button"
-          className={s.subtleLink}
-          disabled={isClaiming}
-          onClick={onBack}
+      <div className={s.content}>
+        <div
+          className={s.halfRow}
+          role="group"
+          aria-label="Starter deck halves"
         >
-          Back
-        </button>
+          {FOUNDATIONS_HALVES.map((half) => {
+            const isSelected = selected.includes(half.color);
+            const isDimmed = selected.length === 2 && !isSelected;
+            return (
+              <button
+                key={half.color}
+                type="button"
+                className={s.halfTile}
+                data-selected={isSelected}
+                data-dimmed={isDimmed}
+                aria-pressed={isSelected}
+                disabled={isClaiming}
+                onClick={() => onToggle(half.color)}
+              >
+                {isSelected && (
+                  <span className={s.checkDot} aria-hidden="true">
+                    <Check size="1.05em" />
+                  </span>
+                )}
+                <img
+                  className={s.manaIcon}
+                  src={manaSymbolUrl(half.manaSymbol)}
+                  alt=""
+                />
+                <div className={s.halfMeta}>
+                  <div className={s.halfName}>{half.label}</div>
+                  <div className={s.halfTheme}>{half.archetype}</div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        <p className={s.summaryLine} role="status">
+          {summaryText}
+        </p>
       </div>
+
+      <StepActions
+        disabled={!canConfirm}
+        pending={isClaiming}
+        onContinue={onConfirm}
+        onBack={onBack}
+      />
     </>
   );
 }
@@ -465,7 +541,7 @@ export function ReferralStepScreen({
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (isSaving) return;
+      if (isSaving || isReservedPress(event)) return;
       const target = event.target as HTMLElement | null;
       const isTyping =
         target?.tagName === "INPUT" || target?.tagName === "TEXTAREA";
@@ -487,7 +563,7 @@ export function ReferralStepScreen({
         onSelect(match.id);
         return;
       }
-      if (event.key === "Enter") {
+      if (event.key === "Enter" && !ownsEnter(event.target)) {
         event.preventDefault();
         if (selected) onFinish();
         else onSkip();
@@ -499,71 +575,66 @@ export function ReferralStepScreen({
 
   return (
     <>
-      <div
-        className={s.referralWrap}
-        role="radiogroup"
-        aria-label="Discovery source"
-      >
-        {REFERRAL_OPTIONS.map((option) => {
-          const isSelected = selected === option.id;
-          return (
-            <button
-              key={option.id}
-              type="button"
-              role="radio"
-              aria-checked={isSelected}
-              className={s.referralPill}
-              data-selected={isSelected}
-              disabled={isSaving}
-              onClick={() => onSelect(option.id)}
-            >
-              {option.label}
-            </button>
-          );
-        })}
-      </div>
-
-      <AnimatePresence initial={false}>
-        {selected === "other" && (
-          <motion.div
-            key="referral-other-detail"
-            className={s.detailWrap}
-            initial={{ opacity: 0, height: 0, y: -6 }}
-            animate={{ opacity: 1, height: "auto", y: 0 }}
-            exit={{ opacity: 0, height: 0, y: -6 }}
-            transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-          >
-            <div ref={detailWrapRef} className={s.detailInner}>
-              <TextField
-                label="Other source"
-                hideLabel
-                value={detail}
-                onValueChange={onDetailChange}
-                placeholder="Podcast, local game store..."
+      <div className={s.content}>
+        <div
+          className={s.referralWrap}
+          role="radiogroup"
+          aria-label="Discovery source"
+        >
+          {REFERRAL_OPTIONS.map((option) => {
+            const isSelected = selected === option.id;
+            return (
+              <button
+                key={option.id}
+                type="button"
+                role="radio"
+                aria-checked={isSelected}
+                className={s.referralPill}
+                data-selected={isSelected}
                 disabled={isSaving}
-              />
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+                onClick={() => onSelect(option.id)}
+              >
+                {option.label}
+              </button>
+            );
+          })}
+        </div>
 
-      <div className={s.actionColumn}>
-        <GoldContinueButton
-          label="Enter Spellwake"
-          pending={isSaving}
-          onClick={selected ? onFinish : onSkip}
-        />
-        {onBack && (
-          <button
-            type="button"
-            className={s.subtleLink}
-            disabled={isSaving}
-            onClick={onBack}
-          >
-            Back
-          </button>
-        )}
+        <AnimatePresence initial={false}>
+          {selected === "other" && (
+            <motion.div
+              key="referral-other-detail"
+              className={s.detailWrap}
+              initial={{ opacity: 0, height: 0, y: -6 }}
+              animate={{ opacity: 1, height: "auto", y: 0 }}
+              exit={{ opacity: 0, height: 0, y: -6 }}
+              transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+              // The field opens below the fold on short screens.
+              onAnimationComplete={() =>
+                detailWrapRef.current?.scrollIntoView({ block: "nearest" })
+              }
+            >
+              <div ref={detailWrapRef} className={s.detailInner}>
+                <TextField
+                  label="Where did you find us?"
+                  className={entry.field}
+                  value={detail}
+                  onValueChange={onDetailChange}
+                  placeholder="Podcast, local game store..."
+                  disabled={isSaving}
+                />
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
+
+      <StepActions
+        label="Enter Spellwake"
+        pending={isSaving}
+        onContinue={selected ? onFinish : onSkip}
+        onBack={onBack}
+      />
     </>
   );
 }

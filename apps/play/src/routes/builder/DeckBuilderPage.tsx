@@ -857,11 +857,17 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
   const shelfPath =
     deck.mode === "open" ? "/open-play/decks" : "/collection/decks";
 
+  /** The field stays marked until it is edited; the reason arrives as a toast. */
+  function rejectQuantity(reason: string): void {
+    setQuantityError(reason);
+    toast.error(reason, { id: "deck-quantity" });
+  }
+
   function commitQuantity(entry: DeckLine): void {
     if (quantityDraft === null) return;
     const text = quantityDraft.trim();
     if (!/^[0-9]{1,78}$/.test(text)) {
-      setQuantityError("Enter a whole number.");
+      rejectQuantity("Enter a whole number.");
       return;
     }
     const next = BigInt(text);
@@ -873,7 +879,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
         ? addBlock(entry.name, targetSection, delta, entry.card?.definitionId)
         : null;
     if (block) {
-      setQuantityError(block);
+      rejectQuantity(block);
       return;
     }
     const res = setLineCopiesWithSpillover({
@@ -1416,6 +1422,8 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
                 matchingSearchPrinting?.facts?.promoTypes ??
                 card?.promoTypes ??
                 null,
+              borderColor: printingChoiceEntry?.borderColor ?? null,
+              squareCorners: printingChoiceEntry?.squareCorners ?? false,
               subLabel,
               ...(card?.cost ? { cost: card.cost } : {}),
               manaValue: card?.manaValue ?? null,
@@ -1522,6 +1530,8 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
             previewSearchFacts?.promoTypes ??
             previewCard?.promoTypes ??
             null,
+          borderColor: matchedPrinting?.borderColor ?? null,
+          squareCorners: matchedPrinting?.squareCorners ?? false,
           hideFinishTag:
             !matchedPrinting &&
             !previewSearchFacts?.finish &&
@@ -2008,7 +2018,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
               <>
                 <QuantityControl
                   label={`${selectedEntry.name} in ${SECTION_LABEL[section]}`}
-                  treatment="joined"
+                  size="md"
                   value={selectedEntry.quantity}
                   canDecrease
                   canIncrease={addBlock(selectedEntry.name) === null}
@@ -2040,11 +2050,6 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
                   }}
                   onIncrease={() => increaseEntry(selectedEntry)}
                 />
-                {quantityError && (
-                  <p className={s.fieldError} role="alert">
-                    {quantityError}
-                  </p>
-                )}
                 <div className={s.moves}>
                   <div className={s.movePair}>
                     {BUILDER_SECTIONS.filter(
@@ -2324,6 +2329,12 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
               typeLine: card?.type ?? null,
               rulesText: card?.rules ?? null,
               promoTypes: item.promoTypes ?? card?.promoTypes ?? null,
+              borderColor: item.borderColor ?? null,
+              squareCorners: item.squareCorners ?? false,
+              serialNumber: item.serialNumber ?? null,
+              ...(item.contentWarning !== undefined
+                ? { contentWarning: item.contentWarning }
+                : {}),
             }),
             sourceElement,
           });

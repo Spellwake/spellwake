@@ -2117,7 +2117,7 @@ export function resolutionDecisionToCastOffer(
       return {
         mode: m.index,
         allowRepeat: singleImpulse.modes!.allowRepeat || undefined,
-        label: names.get(m.index) ?? `Mode ${m.index + 1}`,
+        label: m.label ?? names.get(m.index) ?? `Mode ${m.index + 1}`,
         targets: m.targetRequired ? m.targets : null,
       };
     });

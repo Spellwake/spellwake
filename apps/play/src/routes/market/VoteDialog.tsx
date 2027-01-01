@@ -6,11 +6,15 @@ import {
   type ReactElement,
   type RefObject,
 } from "react";
-import { Check, CheckToSlot, Search, X } from "@spellwake/ui/icons";
+import { Check, CheckToSlot, Plus, X } from "@spellwake/ui/icons";
 import {
+  ActionButton,
   Dialog,
   EmptyState,
+  SplitStageBackdrop,
+  TextField,
 } from "@spellwake/ui";
+import { useDeviceClass } from "../../lib/display-scale";
 import { useToastFeedback } from "../../lib/use-toast-feedback";
 import {
   BALLOT_BUCKET_META,
@@ -30,6 +34,49 @@ import * as v from "./vote-dialog.css";
 const sameChoices = (a: readonly string[], b: readonly string[]) =>
   a.length === b.length && a.every((id) => b.includes(id));
 
+/** A set's symbol, cut from a flat tint so it takes the ink around it. */
+function SetMark({
+  url,
+  className,
+}: {
+  url: string | null | undefined;
+  className: string;
+}): ReactElement | null {
+  if (!url) return null;
+  return (
+    <span
+      className={className}
+      aria-hidden="true"
+      style={{
+        maskImage: `url("${url}")`,
+        WebkitMaskImage: `url("${url}")`,
+      }}
+    />
+  );
+}
+
+/** Set artwork that stays hidden until it can be drawn whole. */
+function SetArt({
+  url,
+  className,
+}: {
+  url: string | null;
+  className: string;
+}): ReactElement | null {
+  const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
+  if (!url) return null;
+  return (
+    <img
+      src={url}
+      alt=""
+      aria-hidden="true"
+      className={className}
+      data-loaded={loadedUrl === url ? "true" : "false"}
+      onLoad={() => setLoadedUrl(url)}
+    />
+  );
+}
+
 function BallotSetCard({
   candidate,
   checked,
@@ -43,7 +90,6 @@ function BallotSetCard({
 }): ReactElement {
   const cardRef = useRef<HTMLButtonElement>(null);
   const [isVisible, setIsVisible] = useState(false);
-  const [artLoaded, setArtLoaded] = useState(false);
 
   useEffect(() => {
     const node = cardRef.current;
@@ -80,36 +126,16 @@ function BallotSetCard({
         className={v.card}
         onClick={onToggle}
       >
-        {artUrl && (
-          <img
-            src={artUrl}
-            alt=""
-            aria-hidden="true"
-            className={v.cardArt}
-            data-loaded={artLoaded ? "true" : "false"}
-            onLoad={() => setArtLoaded(true)}
-          />
-        )}
+        <SetArt url={artUrl} className={v.cardArt} />
         <span className={v.cardScrim} aria-hidden="true" />
         <span className={v.cardCheck} aria-hidden="true">
-          {checked && <Check size={14} strokeWidth={3} />}
+          {checked && <Check size={13} strokeWidth={3} />}
         </span>
         <span className={v.cardFooter}>
-          <span className={v.cardName}>
-            {candidate.name}
-          </span>
+          <span className={v.cardName}>{candidate.name}</span>
           {(symbol.url || metaParts.length > 0) && (
             <span className={v.cardMeta}>
-              {symbol.url && (
-                <span
-                  className={v.cardSymbol}
-                  aria-hidden="true"
-                  style={{
-                    maskImage: `url("${symbol.url}")`,
-                    WebkitMaskImage: `url("${symbol.url}")`,
-                  }}
-                />
-              )}
+              <SetMark url={symbol.url} className={v.cardSymbol} />
               {metaParts.length > 0 && <span>{metaParts.join(" · ")}</span>}
             </span>
           )}
@@ -119,7 +145,8 @@ function BallotSetCard({
   );
 }
 
-function BallotSlotPill({
+/** A chosen set in its place on the ballot. Pressing it gives the place back. */
+function BallotSlot({
   item,
   canEdit,
   onRemove,
@@ -129,32 +156,46 @@ function BallotSlotPill({
   onRemove: () => void;
 }): ReactElement {
   const symbol = useSetSymbol(item.code, item.name);
+  const fetchedArt = useSetBallotArt(item.code, !item.artUrl);
+  const label = canEdit ? `Remove ${item.name}` : item.name;
   return (
     <button
       type="button"
-      className={v.filledSlot}
+      className={`${v.slot} ${v.slotFilled}`}
       disabled={!canEdit}
-      title={`Remove ${item.name}`}
+      aria-label={label}
+      title={label}
       onClick={onRemove}
     >
-      {symbol.url && (
-        <span
-          className={v.slotSymbol}
-          aria-hidden="true"
-          style={{
-            maskImage: `url("${symbol.url}")`,
-            WebkitMaskImage: `url("${symbol.url}")`,
-          }}
-        />
-      )}
-      <span>{item.code ?? item.name.slice(0, 3).toUpperCase()}</span>
-      {canEdit && <X size={11} aria-hidden="true" />}
+      <SetArt url={item.artUrl ?? fetchedArt} className={v.slotArt} />
+      <SetMark url={symbol.url} className={v.slotSymbol} />
+      <span className={v.slotName}>{item.name}</span>
+      <span className={v.slotCode}>
+        {item.code ?? item.name.slice(0, 3).toUpperCase()}
+      </span>
+      {canEdit && <X aria-hidden="true" />}
     </button>
   );
 }
 
+/** A Crucible set that joins the drop without a vote. */
+function IncludedSlot({ item }: { item: CrucibleAutoDropSet }): ReactElement {
+  const symbol = useSetSymbol(item.code, item.name);
+  const art = useSetBallotArt(item.code);
+  return (
+    <span
+      className={v.slot}
+      title={`${item.name} (${item.blockName}) — Auto-included for Crucible`}
+    >
+      <SetArt url={art} className={v.slotArt} />
+      <SetMark url={symbol.url} className={v.slotSymbol} />
+      <span className={v.slotName}>{item.name}</span>
+      <span className={v.slotCode}>{item.code}</span>
+    </span>
+  );
+}
+
 function BallotResultCard({ row }: { row: BallotResult }): ReactElement {
-  const [artLoaded, setArtLoaded] = useState(false);
   const fetchedArt = useSetBallotArt(row.code, !row.artUrl);
   const artUrl = row.artUrl ?? fetchedArt;
   const symbol = useSetSymbol(row.code, row.name);
@@ -165,16 +206,7 @@ function BallotResultCard({ row }: { row: BallotResult }): ReactElement {
 
   return (
     <li className={v.resultCard}>
-      {artUrl && (
-        <img
-          src={artUrl}
-          alt=""
-          aria-hidden="true"
-          className={v.cardArt}
-          data-loaded={artLoaded ? "true" : "false"}
-          onLoad={() => setArtLoaded(true)}
-        />
-      )}
+      <SetArt url={artUrl} className={v.cardArt} />
       <span className={v.cardScrim} aria-hidden="true" />
       <div className={v.resultCardTop}>
         {bucketLabel ? (
@@ -192,16 +224,7 @@ function BallotResultCard({ row }: { row: BallotResult }): ReactElement {
         <span className={v.resultCardName}>{row.name}</span>
         <div className={v.resultCardMetaRow}>
           <span className={v.cardMeta}>
-            {symbol.url && (
-              <span
-                className={v.cardSymbol}
-                aria-hidden="true"
-                style={{
-                  maskImage: `url("${symbol.url}")`,
-                  WebkitMaskImage: `url("${symbol.url}")`,
-                }}
-              />
-            )}
+            <SetMark url={symbol.url} className={v.cardSymbol} />
             <span>
               {[row.code, row.releaseYear].filter(Boolean).join(" · ")}
             </span>
@@ -217,32 +240,11 @@ function BallotResultCard({ row }: { row: BallotResult }): ReactElement {
   );
 }
 
-function CrucibleSlotPill({ item }: { item: CrucibleAutoDropSet }): ReactElement {
-  const symbol = useSetSymbol(item.code, item.name);
-  return (
-    <span
-      className={v.crucibleSlot}
-      title={`${item.name} (${item.blockName}) — Auto-included for Crucible`}
-    >
-      {symbol.url && (
-        <span
-          className={v.slotSymbol}
-          aria-hidden="true"
-          style={{
-            maskImage: `url("${symbol.url}")`,
-            WebkitMaskImage: `url("${symbol.url}")`,
-          }}
-        />
-      )}
-      <span>{item.code}</span>
-    </span>
-  );
-}
-
 /**
- * Guided 3-step Quarterly Historical Supply Ballot:
- * 1. Premier (pick 2) -> 2. Supplemental (pick 2) -> 3. Deep-Cut (pick 1),
- * paired with automatic Crucible rotation drops when a new Crucible unit enters.
+ * The quarterly historical supply ballot: Premier (pick 2), Supplemental
+ * (pick 2) and Deep-Cut (pick 1), paired with automatic Crucible rotation drops
+ * when a new Crucible unit enters. The ballot and its one action fill the
+ * chamber; the sets to choose from stand beside it.
  */
 export function VoteDialog({
   open,
@@ -265,6 +267,7 @@ export function VoteDialog({
   const [query, setQuery] = useState("");
   const [isReadNoticeDismissed, setIsReadNoticeDismissed] = useState(false);
   const gridScrollRef = useRef<HTMLDivElement>(null);
+  const isPhone = useDeviceClass() === "phone";
 
   const ready = ballot.status === "ready" ? ballot : null;
   const save = ready?.save ?? null;
@@ -389,10 +392,12 @@ export function VoteDialog({
     : seasonLabel
       ? `${seasonLabel} Supply Drop Vote`
       : "Supply Drop Vote";
-  const badgeText = ready
-    ? isResults || ready.isOpen
+  const scheduleText = ready
+    ? isResults
       ? `Drops on ${ready.nextDrop}`
-      : "Voting closed"
+      : ready.isOpen
+        ? `Closes ${ready.closes} · Drops on ${ready.nextDrop}`
+        : "Voting closed"
     : null;
 
   const votedResults = useMemo(() => {
@@ -436,231 +441,282 @@ export function VoteDialog({
   ];
   useToastFeedback(open ? messages : []);
 
-  const showSearch = Boolean(
-    ready && !isResults && ready.qualifies && bucketItems.length > 8,
+  // Offered on every category or none, so changing category never moves the sets.
+  const showSearch = BALLOT_BUCKET_ORDER.some(
+    (bucket) => candidatesByBucket[bucket].length > 8,
+  );
+  const searchLabel = `Search ${BALLOT_BUCKET_META[activeBucket].shortLabel} sets`;
+
+  const isUnqualified = Boolean(
+    ready && !isResults && !ready.qualifies && ready.isOpen,
+  );
+  const quietText =
+    ballot.status === "unavailable"
+      ? "Couldn't load the ballot."
+      : ballot.status === "none"
+        ? "No supply vote is open."
+        : isUnqualified
+          ? "Play a match to unlock voting."
+          : null;
+  const view = quietText
+    ? "quiet"
+    : ready && !isResults
+      ? "ballot"
+      : "hero";
+
+  // The chamber takes its light from the last pick, or the first set on offer.
+  const lastChoice = choices[choices.length - 1];
+  const focalSet = isResults
+    ? (votedResults[0] ?? includedResults[0] ?? null)
+    : view === "ballot"
+      ? ((lastChoice ? candidateById.get(lastChoice) : null) ??
+        bucketItems[0] ??
+        null)
+      : null;
+  const fetchedFocalArt = useSetBallotArt(
+    focalSet?.code ?? null,
+    open && focalSet !== null && !focalSet.artUrl,
   );
 
   return (
     <Dialog
       open={open}
       title={dialogTitle}
-      titleBadge={
-        badgeText ? <span className={v.dropBadge}>{badgeText}</span> : undefined
-      }
-      headerEnd={
-        showSearch ? (
-          <div className={v.searchWrap}>
-            <Search className={v.searchIcon} aria-hidden="true" />
-            <input
-              type="search"
-              className={v.searchInput}
-              aria-label={`Search ${BALLOT_BUCKET_META[activeBucket].shortLabel} sets`}
-              placeholder={`Search ${BALLOT_BUCKET_META[activeBucket].shortLabel} sets…`}
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              data-autofocus=""
-            />
-          </div>
-        ) : undefined
-      }
-      size="wide"
-      className={v.dialogWide}
+      chrome="bare"
+      className={view === "quiet" ? `${v.dialog} ${v.dialogQuiet}` : v.dialog}
       busy={isFrozen}
       onClose={onClose}
       returnFocusRef={returnFocusRef}
     >
-      <div className={v.root}>
+      <div className={v.split} data-view={view}>
+        <div className={v.chamber} aria-hidden="true">
+          <SplitStageBackdrop artUrl={focalSet?.artUrl ?? fetchedFocalArt} />
+          <span className={v.chamberGlow} />
+        </div>
 
-        {ballot.status === "loading" ? (
-          <div className={v.quietState}>
-            <span className={s.spinner} aria-hidden="true" />
-            <p className={v.quietBody}>Loading ballot…</p>
+        <div className={v.head}>
+          {view !== "ballot" && (
+            <span className={v.headMark} aria-hidden="true">
+              <CheckToSlot />
+            </span>
+          )}
+          <h3 className={v.title}>
+            {seasonLabel
+              ? `${seasonLabel} ${isResults ? "Supply Drop" : "Supply Drop Vote"}`
+              : isResults
+                ? "Supply Drop"
+                : "Supply Drop Vote"}
+          </h3>
+          {scheduleText && <span className={v.detail}>{scheduleText}</span>}
+        </div>
+
+        {quietText ? (
+          <div className={v.main}>
+            <div className={v.centered}>
+              <p className={v.quietTitle}>{quietText}</p>
+            </div>
           </div>
-        ) : ballot.status === "unavailable" ? (
-          <div className={v.quietState}>
-            <CheckToSlot className={s.voteQuietIcon} aria-hidden="true" />
-            <p className={v.quietTitle}>Couldn't load the ballot.</p>
+        ) : !ready ? (
+          <div className={v.main}>
+            <div className={v.centered} role="status">
+              <span className={s.spinner} aria-hidden="true" />
+              <p className={v.quietBody}>Loading ballot…</p>
+            </div>
           </div>
-        ) : ballot.status === "none" ? (
-          <div className={v.quietState}>
-            <CheckToSlot className={s.voteQuietIcon} aria-hidden="true" />
-            <p className={v.quietTitle}>No supply vote is open.</p>
+        ) : isResults ? (
+          <div className={v.main}>
+            <div className={v.results}>
+              {votedResults.length > 0 && (
+                <section className={v.resultsSection} aria-label="Voted sets">
+                  <span className={v.eyebrow}>Community picks</span>
+                  <ul className={v.resultsGrid}>
+                    {votedResults.map((row) => (
+                      <BallotResultCard key={row.setId ?? row.name} row={row} />
+                    ))}
+                  </ul>
+                </section>
+              )}
+              {includedResults.length > 0 && (
+                <section
+                  className={
+                    votedResults.length > 0
+                      ? v.resultsIncludedSection
+                      : v.resultsSection
+                  }
+                  aria-label="Included sets"
+                >
+                  <span className={v.eyebrow}>Included</span>
+                  <ul className={v.resultsGrid}>
+                    {includedResults.map((row) => (
+                      <BallotResultCard key={row.code ?? row.name} row={row} />
+                    ))}
+                  </ul>
+                </section>
+              )}
+            </div>
           </div>
-        ) : ready && isResults ? (
-          <div className={v.resultsWrap}>
-            {votedResults.length > 0 && (
-              <section className={v.resultsSection} aria-label="Voted sets">
-                <span className={v.resultsSectionLabel}>Community picks</span>
-                <ul className={v.resultsGrid}>
-                  {votedResults.map((row) => (
-                    <BallotResultCard key={row.setId ?? row.name} row={row} />
-                  ))}
-                </ul>
-              </section>
-            )}
-            {includedResults.length > 0 && (
-              <section
-                className={v.resultsIncludedSection}
-                aria-label="Included sets"
-              >
-                <span className={v.resultsSectionLabel}>Included</span>
-                <ul className={v.resultsGrid}>
-                  {includedResults.map((row) => (
-                    <BallotResultCard
-                      key={row.code ?? row.name}
-                      row={row}
-                    />
-                  ))}
-                </ul>
-              </section>
-            )}
-          </div>
-        ) : ready && !ready.qualifies && ready.isOpen ? (
-          <div className={v.quietState}>
-            <CheckToSlot className={s.voteQuietIcon} aria-hidden="true" />
-            <p className={v.quietTitle}>Play a match to unlock voting.</p>
-          </div>
-        ) : ready ? (
+        ) : (
           <>
-            <div
-              className={v.stepBar}
-              role="tablist"
-              aria-label="Ballot categories"
-            >
-              {BALLOT_BUCKET_ORDER.map((bucket, index) => {
-                const count = selectedByBucket[bucket].length;
-                const quota = BALLOT_BUCKET_QUOTAS[bucket];
-                const isSelected = activeBucket === bucket;
-                const isComplete = count >= quota;
-                return (
-                  <button
-                    key={bucket}
-                    type="button"
-                    role="tab"
-                    aria-selected={isSelected}
-                    className={v.stepTab}
-                    onClick={() => switchBucket(bucket)}
-                  >
-                    <span
-                      className={v.stepNum}
-                      data-complete={isComplete ? "true" : undefined}
-                      aria-hidden="true"
+            <div className={v.main}>
+              <div
+                className={v.tabs}
+                role="tablist"
+                aria-label="Ballot categories"
+              >
+                {BALLOT_BUCKET_ORDER.map((bucket) => {
+                  const count = selectedByBucket[bucket].length;
+                  const quota = BALLOT_BUCKET_QUOTAS[bucket];
+                  const { shortLabel } = BALLOT_BUCKET_META[bucket];
+                  return (
+                    <button
+                      key={bucket}
+                      type="button"
+                      role="tab"
+                      aria-selected={activeBucket === bucket}
+                      aria-label={`${shortLabel}, ${count} of ${quota} chosen`}
+                      className={v.tab}
+                      onClick={() => switchBucket(bucket)}
                     >
-                      {isComplete ? (
-                        <Check size={12} strokeWidth={3} />
-                      ) : (
-                        index + 1
-                      )}
-                    </span>
-                    <span>{BALLOT_BUCKET_META[bucket].shortLabel}</span>
-                    <span className={v.stepCount}>
-                      {count} / {quota}
-                    </span>
-                  </button>
-                );
-              })}
+                      <span className={v.tabLabel}>{shortLabel}</span>
+                      <span className={v.pips} aria-hidden="true">
+                        {Array.from({ length: quota }, (_, at) => (
+                          <span
+                            key={at}
+                            className={v.pip}
+                            data-filled={at < count ? "" : undefined}
+                          />
+                        ))}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {showSearch && (
+                <TextField
+                  type="search"
+                  label={searchLabel}
+                  hideLabel
+                  placeholder={`${searchLabel}…`}
+                  treatment="compact-form"
+                  value={query}
+                  onValueChange={setQuery}
+                  // A phone's keyboard would cover the ballot on arrival.
+                  {...(isPhone ? {} : { "data-autofocus": "" })}
+                />
+              )}
+
+              <div ref={gridScrollRef} className={v.gridScroll}>
+                {visibleItems.length > 0 ? (
+                  <ul
+                    className={v.grid}
+                    aria-label={`${BALLOT_BUCKET_META[activeBucket].shortLabel} sets`}
+                  >
+                    {visibleItems.map((candidate) => {
+                      const checked = choices.includes(candidate.setId);
+                      const bucketFull =
+                        selectedByBucket[activeBucket].length >=
+                        BALLOT_BUCKET_QUOTAS[activeBucket];
+                      const disabled =
+                        !canEdit || (!checked && (atTotalLimit || bucketFull));
+                      return (
+                        <BallotSetCard
+                          key={candidate.setId}
+                          candidate={candidate}
+                          checked={checked}
+                          disabled={disabled}
+                          onToggle={() => toggle(candidate)}
+                        />
+                      );
+                    })}
+                  </ul>
+                ) : (
+                  <div className={v.centered}>
+                    <EmptyState title="No matching sets" illustration="loupe" />
+                  </div>
+                )}
+              </div>
             </div>
 
-            <div ref={gridScrollRef} className={v.gridScroll}>
-              {visibleItems.length > 0 ? (
-                <ul
-                  className={v.grid}
-                  aria-label={`${BALLOT_BUCKET_META[activeBucket].shortLabel} sets`}
-                >
-                  {visibleItems.map((candidate) => {
-                    const checked = choices.includes(candidate.setId);
-                    const bucketFull =
-                      selectedByBucket[activeBucket].length >=
-                      BALLOT_BUCKET_QUOTAS[activeBucket];
-                    const disabled =
-                      !canEdit || (!checked && (atTotalLimit || bucketFull));
-                    return (
-                      <BallotSetCard
-                        key={candidate.setId}
-                        candidate={candidate}
-                        checked={checked}
-                        disabled={disabled}
-                        onToggle={() => toggle(candidate)}
-                      />
-                    );
-                  })}
-                </ul>
-              ) : (
-                <div className={v.emptyText}>
-                  <EmptyState title="No matching sets" illustration="loupe" />
+            <div className={v.slots} role="group" aria-label="Your ballot">
+              {BALLOT_BUCKET_ORDER.map((bucket) => {
+                const picked = selectedByBucket[bucket];
+                const quota = BALLOT_BUCKET_QUOTAS[bucket];
+                const emptyCount = Math.max(0, quota - picked.length);
+                const { shortLabel } = BALLOT_BUCKET_META[bucket];
+                return (
+                  <div
+                    key={bucket}
+                    className={v.slotGroup}
+                    data-quota={quota}
+                    data-active={activeBucket === bucket ? "" : undefined}
+                  >
+                    <span className={v.slotLabel}>{shortLabel}</span>
+                    <div className={v.slotList}>
+                      {picked.map((item) => (
+                        <BallotSlot
+                          key={item.setId}
+                          item={item}
+                          canEdit={canEdit}
+                          onRemove={() => removeChoice(item.setId)}
+                        />
+                      ))}
+                      {Array.from({ length: emptyCount }, (_, at) => (
+                        <button
+                          key={`${bucket}-empty-${at}`}
+                          type="button"
+                          className={`${v.slot} ${v.slotEmpty}`}
+                          aria-label={`Choose ${shortLabel} set`}
+                          onClick={() => switchBucket(bucket)}
+                        >
+                          <Plus aria-hidden="true" />
+                          <span className={v.slotName}>Choose set</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+              {ready.crucibleAutoDrop && (
+                <div className={v.slotGroup} data-included="">
+                  <span className={v.slotLabel}>Included</span>
+                  <div className={v.slotList}>
+                    {ready.crucibleAutoDrop.sets.map((autoSet) => (
+                      <IncludedSlot key={autoSet.code} item={autoSet} />
+                    ))}
+                  </div>
                 </div>
               )}
             </div>
 
-            <footer className={v.dock}>
-              <div className={v.dockGroups}>
-                {BALLOT_BUCKET_ORDER.map((bucket) => {
-                  const picked = selectedByBucket[bucket];
-                  const quota = BALLOT_BUCKET_QUOTAS[bucket];
-                  const emptyCount = Math.max(0, quota - picked.length);
-                  return (
-                    <div key={bucket} className={v.dockGroup}>
-                      <span className={v.dockLabel}>
-                        {BALLOT_BUCKET_META[bucket].shortLabel}
-                      </span>
-                      <div className={v.dockSlots}>
-                        {picked.map((item) => (
-                          <BallotSlotPill
-                            key={item.setId}
-                            item={item}
-                            canEdit={canEdit}
-                            onRemove={() => removeChoice(item.setId)}
-                          />
-                        ))}
-                        {Array.from({ length: emptyCount }).map((_, idx) => (
-                          <button
-                            key={`${bucket}-empty-${idx}`}
-                            type="button"
-                            className={v.emptySlot}
-                            aria-label={`Choose ${BALLOT_BUCKET_META[bucket].shortLabel} set`}
-                            onClick={() => switchBucket(bucket)}
-                          >
-                            +
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  );
-                })}
-                {ready.crucibleAutoDrop && (
-                  <div className={v.dockGroup}>
-                    <span className={v.dockLabel}>Included</span>
-                    <div className={v.dockSlots}>
-                      {ready.crucibleAutoDrop.sets.map((autoSet) => (
-                        <CrucibleSlotPill key={autoSet.code} item={autoSet} />
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-
+            <div className={v.save}>
               {isUnconfirmed ? (
-                <button
-                  type="button"
-                  className={v.saveBtn}
-                  disabled={save.isChecking}
+                <ActionButton
+                  emphasis="primary"
+                  treatment="form"
+                  className={v.saveAction}
+                  pending={save.isChecking}
+                  pendingPlacement="start"
                   onClick={onCheck}
                 >
                   {save.isChecking ? "Checking…" : "Check status"}
-                </button>
+                </ActionButton>
               ) : (
-                <button
-                  type="button"
-                  className={v.saveBtn}
+                <ActionButton
+                  emphasis="primary"
+                  treatment="form"
+                  className={v.saveAction}
+                  pending={save?.kind === "pending"}
+                  pendingPlacement="start"
                   disabled={!canSave}
                   onClick={() => onSave(choices)}
                 >
                   {save?.kind === "pending" ? "Saving…" : "Save vote"}
-                </button>
+                </ActionButton>
               )}
-            </footer>
+            </div>
           </>
-        ) : null}
+        )}
       </div>
     </Dialog>
   );

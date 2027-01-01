@@ -100,6 +100,7 @@ export class OpeningRoll {
   private railX = 0;
   private railZ = 0;
   private readonly gripRotation = new THREE.Quaternion();
+  private onToss: ((contact: number, settle: number) => void) | undefined;
   private callback: (() => void) | undefined;
   private landed = false;
 
@@ -263,10 +264,11 @@ export class OpeningRoll {
     };
   }
 
-  play(onSettled: () => void, invite?: (grip: OpeningGrip) => void) {
+  play(onSettled: () => void, invite?: (grip: OpeningGrip) => void, onToss?: (contact: number, settle: number) => void) {
     if (this.landed || this.callback) return;
     this.callback = onSettled;
     this.invite = invite;
+    this.onToss = onToss;
     this.manual = !!invite;
   }
 
@@ -326,16 +328,17 @@ export class OpeningRoll {
   }
 
   /** Time begins on the first visible draw, after room and shader preparation. */
-  update(now: number, reducedMotion: boolean, fastMode: boolean): boolean {
+  update(now: number, reducedMotion: boolean): boolean {
     // All players must see the first bounce, even on a cold texture cache.
-    if (this.dice.some(die => die.assembly.loading)) {
+    if (!this.result || this.dice.some(die => die.assembly.loading)) {
       this.group.visible = false;
+      this.elapsed = reducedMotion ? null : -approachMs;
       return true;
     }
     this.group.visible = true;
     if (this.callback) this.start ??= now;
     const age = this.start === null ? 0 : now - this.start;
-    const approach = fastMode || reducedMotion ? 0 : approachMs;
+    const approach = reducedMotion ? 0 : approachMs;
     if (this.invite && age >= approach) this.waiting = true;
     // Each seat owns its first toss. The last release starts the shared
     // camera follow and tie clock, even if another die has long since landed.
@@ -345,8 +348,8 @@ export class OpeningRoll {
     }
     const time = !this.manual || age < approach ? age - approach :
       this.thrownAt === null ? 0 : now - this.thrownAt;
-    this.elapsed = fastMode || reducedMotion ? null : time;
-    const elapsed = Math.max(0, time) / (fastMode ? 0.65 : 1);
+    this.elapsed = reducedMotion ? null : time;
+    const elapsed = Math.max(0, time);
     const round = Math.min(this.rounds - 1, Math.floor(elapsed / this.stride));
     const complete = !this.manual || this.thrownAt !== null;
     let rolling = complete && !reducedMotion &&
@@ -358,10 +361,10 @@ export class OpeningRoll {
       const launched = !this.manual || die.launch !== null;
       const skip = reducedMotion && !!this.callback && complete;
       const pass = skip || this.landed ? last : Math.min(round, last);
-      const manual = this.manual && !fastMode && !reducedMotion;
+      const manual = this.manual && !reducedMotion;
       const useFlight = manual && pass === 0 && this.result;
       const local = this.manual && round === 0
-        ? (now - (die.launch ?? now)) / (fastMode ? 0.65 : 1)
+        ? now - (die.launch ?? now)
         : elapsed - pass * this.stride - i * staggerMs;
       const t = skip || this.landed || round > last || (launched && reducedMotion && !!this.callback) ? 1 :
         THREE.MathUtils.clamp(useFlight ? local / flightMs : local * die.speed / rollMs, 0, 1);
@@ -410,9 +413,20 @@ export class OpeningRoll {
       die.contact.position.set(mesh.position.x, 0.017, mesh.position.z);
       die.contact.scale.setScalar(d20Radius * (1 + bounce * 0.32));
       die.contact.material.opacity = 0.82 / (1 + 4.8 * bounce);
-      if (this.callback && launched && !reducedMotion && die.lastPass !== pass) {
+      if (this.callback && launched && (reducedMotion || (time >= 0 && local >= 0)) && die.lastPass !== pass) {
         die.lastPass = pass;
-        assembly.shake(20);
+        if (!reducedMotion) assembly.shake(20);
+        if (reducedMotion) {
+          this.onToss?.(0.1, 0.18);
+        } else if (useFlight && die.flight) {
+          // Manual throws vary with release velocity. Read the actual first bounce.
+          const contact = die.flight.findIndex((point, index) => index > 0 && point.lift <= 0);
+          const seconds = flightMs / 1000;
+          this.onToss?.(contact < 0 ? seconds : seconds * contact / (die.flight.length - 1), seconds);
+        } else {
+          const seconds = rollMs / (1000 * die.speed);
+          this.onToss?.(seconds * 0.52, seconds * 0.92);
+        }
       }
       assembly.animate(reducedMotion ? 0 : elapsed / 1000, mesh.quaternion);
     }

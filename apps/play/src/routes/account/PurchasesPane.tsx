@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactElement } from "react";
-import { ArrowLeft } from "@spellwake/ui/icons";
+import { ChevronLeft } from "@spellwake/ui/icons";
 import { EmptyState, LoadingShape, LoadingState } from "@spellwake/ui";
 import type { PurchaseHistory } from "../../account/account-sources";
 import { purchaseDate } from "../../account/purchase-rows";
@@ -44,11 +44,14 @@ export function PurchasesPane({
   return (
     <>
       <header className={s.subViewHeader}>
-        <button type="button" className={s.backButton} onClick={onBack}>
-          <ArrowLeft aria-hidden="true" size={16} strokeWidth={1.9} />
-          Account
+        <button
+          type="button"
+          className={s.backButton}
+          aria-label="Back to account"
+          onClick={onBack}
+        >
+          <ChevronLeft aria-hidden="true" size={22} strokeWidth={1.8} />
         </button>
-        <span className={s.subViewDivider} aria-hidden="true" />
         <h3 className={s.subViewTitle}>Purchase history</h3>
       </header>
 
@@ -84,7 +87,9 @@ export function PurchasesPane({
                 <div className={s.ledgerRow} role="row">
                   <span role="columnheader">Item</span>
                   <span role="columnheader">Date</span>
-                  <span role="columnheader">Amount</span>
+                  <span className={s.ledgerAmount} role="columnheader">
+                    Amount
+                  </span>
                   <span role="columnheader">Status</span>
                 </div>
               </div>

@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -14,6 +15,7 @@ import { CoinPayoutRowsView } from "../events/PrizeBreakdown";
 import * as prizeCss from "../events/prize-breakdown.css";
 import type { LimitedPackOption } from "../events/HostTableDialog";
 import { JoinTableDialog } from "../events/JoinTableDialog";
+import { removeUnavailableTable, unavailableTableToast } from "../events/table-directory";
 
 import {
   computeCoinPayoutRows,
@@ -34,13 +36,13 @@ import type {
 import {
   EmptyState,
   LoadingShape,
-  LoadingState,
   SplitStageDialog,
   toast,
   useAllowsControlMotion,
 } from "@spellwake/ui";
 import { useAccount } from "../../auth/AccountProvider";
 import { ownerBearer, useAccountSummary } from "../../data/account";
+import { isTableUnavailable } from "../../data/application-api";
 import { refreshEconomyQueries } from "../../data/economy-cache";
 import {
   friendlyErrorMessage,
@@ -48,14 +50,19 @@ import {
 } from "../../lib/friendly-errors";
 import { formatCoinText } from "../../lib/coin-text";
 import {
+  eventsCalendarWindow,
   formatEventEntrySummary,
+  initialDayColumnScrollTop,
   setDisplayName,
+  startOfLocalWeek,
   SYSTEM_EVENT_OPEN_WINDOW_MS,
   type CollectionCalendarEvent,
 } from "../../league/event-calendar";
 import { StageEmpty } from "../../components/StageEmpty";
-import { SealedPreviewStage, stageStyles } from "../../components/stage";
+import { SealedPreviewStage } from "../../components/stage";
+import * as marketCss from "../market/market.css";
 import { grip } from "../cards/card-interaction.css";
+import { resolveMenuCardCursor } from "../cards/card-tilt";
 import { CardFace } from "../cards/CardFace";
 import { toEventCardZoomCard } from "../events/event-card-inspection";
 import { EventMediaZoomOverlay, useOriginZoom } from "../events/EventMediaZoom";
@@ -253,6 +260,11 @@ function limitedOwnershipInfo(ev: DisplayEvent): string | null {
   );
 }
 
+function compactOwnershipLabel(ev: DisplayEvent): string | null {
+  if (!isLimitedEvent(ev)) return null;
+  return ev.requiredProductQty > 0 ? "Keep cards" : "Phantom";
+}
+
 function EventEntryDisplay({
   event,
   compact = false,
@@ -263,34 +275,69 @@ function EventEntryDisplay({
   const hasPacks = Boolean(
     event.requiredProductKind && event.requiredProductQty > 0,
   );
-  const ownership = limitedOwnershipInfo(event);
+  const ownership = compact
+    ? compactOwnershipLabel(event)
+    : limitedOwnershipInfo(event);
   const setLabel = setDisplayName(event.setCode);
   const packPrefix = hasPacks
     ? compact
       ? event.requiredProductKind === "prerelease_pack"
-        ? `${event.requiredProductQty}× Prerelease Kit`
+        ? `${event.requiredProductQty}× Kit`
         : `${event.requiredProductQty}× packs`
       : `${event.requiredProductQty}× ${
           setLabel ? `${setLabel} ` : ""
         }${productDisplayName(event.requiredProductKind!, event.requiredProductQty)}`
     : null;
 
+  const hasCoins = event.entryCoins !== null && event.entryCoins > 0;
+
   if (!packPrefix && event.entryCoins === null) {
+    if (compact && ownership) {
+      return (
+        <span className={s.eventMetaStack}>
+          <span className={s.eventMetaOwnership}>{ownership}</span>
+          <span className={s.eventMetaCost}>—</span>
+        </span>
+      );
+    }
     return <span>{ownership ? `${ownership} · —` : "—"}</span>;
   }
   if (!packPrefix && event.entryCoins !== null && event.entryCoins <= 0) {
+    if (compact && ownership) {
+      return (
+        <span className={s.eventMetaStack}>
+          <span className={s.eventMetaOwnership}>{ownership}</span>
+          <span className={s.eventMetaCost}>Free</span>
+        </span>
+      );
+    }
     return <span>{ownership ? `${ownership} · Free` : "Free entry"}</span>;
   }
+
+  if (compact) {
+    const costRow = (
+      <span className={s.eventMetaCost}>
+        {packPrefix && <span>{packPrefix}</span>}
+        {packPrefix && hasCoins && <span>+</span>}
+        {hasCoins && <InlineCoin amount={event.entryCoins!} />}
+      </span>
+    );
+    if (ownership) {
+      return (
+        <span className={s.eventMetaStack}>
+          <span className={s.eventMetaOwnership}>{ownership}</span>
+          {costRow}
+        </span>
+      );
+    }
+    return costRow;
+  }
+
   return (
     <>
-      {compact && ownership && <span>{ownership} ·</span>}
       {packPrefix && <span>{packPrefix}</span>}
-      {packPrefix && event.entryCoins !== null && event.entryCoins > 0 && (
-        <span>+</span>
-      )}
-      {event.entryCoins !== null && event.entryCoins > 0 && (
-        <InlineCoin amount={event.entryCoins} />
-      )}
+      {packPrefix && hasCoins && <span>+</span>}
+      {hasCoins && <InlineCoin amount={event.entryCoins!} />}
     </>
   );
 }
@@ -393,17 +440,6 @@ function mapServerOccurrence(o: CollectionCalendarOccurrence): DisplayEvent {
           })
         : null,
   };
-}
-
-function startOfLocalWeek(anchor: Date, weekOffset: number): Date {
-  const d = new Date(
-    anchor.getFullYear(),
-    anchor.getMonth(),
-    anchor.getDate(),
-  );
-  const mondayShift = (d.getDay() + 6) % 7;
-  d.setDate(d.getDate() - mondayShift + weekOffset * 7);
-  return d;
 }
 
 function localDateKey(date: Date): string {
@@ -650,7 +686,7 @@ function EventHeroBanner({
             />
             <button
               type="button"
-              className={stageStyles.primaryPillAction}
+              className={marketCss.primaryPill}
               onClick={() => onOpenEvent(event)}
             >
               {entered ? (
@@ -666,7 +702,7 @@ function EventHeroBanner({
         ) : phase === "full" || phase === "running" ? (
           <button
             type="button"
-            className={stageStyles.primaryPillAction}
+            className={marketCss.primaryPill}
             disabled={phase === "full" && !entered}
             onClick={() => onOpenEvent(event)}
           >
@@ -747,6 +783,11 @@ function EventShowcaseChamber({
       <div
         ref={cardHostRef}
         className={canZoomCard ? `${s.modalCardFrame} ${grip}` : s.modalCardFrame}
+        data-card-cursor={
+          canZoomCard
+            ? resolveMenuCardCursor({ targetKind: "card", interactive: true })
+            : undefined
+        }
         role={canZoomCard ? "button" : undefined}
         tabIndex={canZoomCard ? 0 : undefined}
         aria-label={canZoomCard ? `Inspect ${cardDisplayName}` : undefined}
@@ -834,29 +875,14 @@ export function EventsPage(): ReactElement {
 
   const todayDate = useMemo(() => new Date(nowMs), [nowMs]);
   const todayKey = useMemo(() => localDateKey(todayDate), [todayDate]);
-  const currentWeekMonday = useMemo(
-    () => startOfLocalWeek(todayDate, 0),
-    [todayDate],
-  );
   const weekMonday = useMemo(
     () => startOfLocalWeek(todayDate, weekOffset),
     [todayDate, weekOffset],
   );
-  const calendarWindow = useMemo(() => {
-    // Preload previous, current, and next week in one stable window so jumping
-    // between adjacent weeks never triggers a loading flicker.
-    const defaultFromMs = currentWeekMonday.getTime() - 8 * 86_400_000;
-    const fromMs = Math.min(defaultFromMs, weekMonday.getTime() - 86_400_000);
-    const rawUntilMs = Math.max(
-      currentWeekMonday.getTime() + 15 * 86_400_000,
-      weekMonday.getTime() + 8 * 86_400_000,
-    );
-    const maxUntilMs = fromMs + 58 * 86_400_000;
-    return {
-      from: new Date(fromMs).toISOString(),
-      until: new Date(Math.min(rawUntilMs, maxUntilMs)).toISOString(),
-    };
-  }, [currentWeekMonday, weekMonday]);
+  const calendarWindow = useMemo(
+    () => eventsCalendarWindow(todayDate, weekOffset),
+    [todayDate, weekOffset],
+  );
 
   const calendarQuery = useQuery({
     queryKey: [
@@ -1277,6 +1303,11 @@ export function EventsPage(): ReactElement {
         toast.success(`Entered ${ev.title}.`);
         await refreshAfterEventMutation();
         navigate(`/events/${ev.unifiedEventId}`);
+      } else if (isTableUnavailable(res)) {
+        setJoinTargetEvent(null);
+        removeUnavailableTable(queries, ev.unifiedEventId);
+        toast.error(...unavailableTableToast);
+        void refreshAfterEventMutation();
       } else {
         toast.error(
           formatCoinText(
@@ -1336,9 +1367,38 @@ export function EventsPage(): ReactElement {
   const selectedHold = selectedEvent ? effectiveHoldFor(selectedEvent) : undefined;
   const isJoining = Boolean(joinTargetEvent && busyId === joinTargetEvent.id);
 
+  // Auto-scroll each overflowing day column based on local time of day
+  // (top earlier in the day, bottom later in the day) whenever the week loads.
+  const dayScrollRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  const setDayScrollRef = useCallback(
+    (dayKey: string) => (el: HTMLDivElement | null) => {
+      if (el) dayScrollRefs.current.set(dayKey, el);
+      else dayScrollRefs.current.delete(dayKey);
+    },
+    [],
+  );
+  const weekKey = weekMonday.getTime();
+  const renderedEventCount = eventsByDay.size;
+  useLayoutEffect(() => {
+    if (calendarQuery.isPending) return;
+    const apply = () => {
+      const now = new Date();
+      for (const el of dayScrollRefs.current.values()) {
+        el.scrollTop = initialDayColumnScrollTop(
+          el.scrollHeight,
+          el.clientHeight,
+          now,
+        );
+      }
+    };
+    apply();
+    const raf = window.requestAnimationFrame(apply);
+    return () => window.cancelAnimationFrame(raf);
+  }, [weekKey, renderedEventCount, calendarQuery.isPending, calendarQuery.dataUpdatedAt]);
+
   return (
     <div className={s.page}>
-      {featuredEvent && (
+      {featuredEvent ? (
         <EventHeroBanner
           event={featuredEvent.event}
           phase={featuredEvent.phase}
@@ -1346,7 +1406,20 @@ export function EventsPage(): ReactElement {
           onOpenEvent={(ev) => setSelectedEventSnapshot(ev)}
           onCountdownZero={handleCountdownZero}
         />
-      )}
+      ) : calendarQuery.isPending ? (
+        <div className={s.banner} aria-hidden="true">
+          <div className={s.bannerIconWrap}>
+            <span className={s.bannerSkeletonIcon} />
+          </div>
+          <div className={s.bannerCopy}>
+            <div className={s.bannerSkeletonTitle} />
+            <div className={s.bannerSkeletonDetail} />
+          </div>
+          <div className={s.bannerRight}>
+            <div className={s.bannerSkeletonPill} />
+          </div>
+        </div>
+      ) : null}
 
       <div className={s.calToolbar}>
         <div className={s.calNav}>
@@ -1412,9 +1485,39 @@ export function EventsPage(): ReactElement {
       </div>
 
       {calendarQuery.isPending ? (
-        <LoadingState label="Loading weekly schedule…">
-          <LoadingShape width={280} height={40} />
-        </LoadingState>
+        <div
+          className={s.calendarShell}
+          role="status"
+          aria-busy="true"
+        >
+          <span className={s.srOnly}>Loading weekly schedule…</span>
+          <div className={s.calendarGrid} aria-hidden="true">
+            {weekDays.map((day) => (
+              <section
+                key={day.key}
+                className={s.dayColumn}
+                data-today={day.isToday ? "true" : "false"}
+              >
+                <header className={s.dayHeader}>
+                  <span className={s.dayName}>{day.weekdayShort}</span>
+                  <span className={s.dayDate}>{day.dayNum}</span>
+                </header>
+                <div className={s.dayEvents}>
+                  <div className={s.calendarSkeletonCell}>
+                    <span className={s.calendarSkeletonTime} />
+                    <span className={s.calendarSkeletonTitle} />
+                    <span className={s.calendarSkeletonMeta} />
+                  </div>
+                  <div className={s.calendarSkeletonCell}>
+                    <span className={s.calendarSkeletonTime} />
+                    <span className={s.calendarSkeletonTitle} />
+                    <span className={s.calendarSkeletonMeta} />
+                  </div>
+                </div>
+              </section>
+            ))}
+          </div>
+        </div>
       ) : calendarQuery.isError ? (
         <StageEmpty>
           <EmptyState title="Schedule unavailable" />
@@ -1463,7 +1566,10 @@ export function EventsPage(): ReactElement {
                       <span className={s.dayName}>{day.weekdayShort}</span>
                       <span className={s.dayDate}>{day.dayNum}</span>
                     </header>
-                    <div className={s.dayEvents}>
+                    <div
+                      className={s.dayEvents}
+                      ref={setDayScrollRef(day.key)}
+                    >
                       {list.length === 0 ? (
                         <p className={s.dayEmpty}>No events</p>
                       ) : (

@@ -158,7 +158,7 @@ export function WatchGame({
   if (!reconcilerRef.current) {
     reconcilerRef.current = new MovementReconciler();
   }
-  const disclosureKey = replay ? String(source.everyHand) : undefined;
+  const disclosureKey = source.disclosureKey ?? String(source.everyHand);
   const reconciledCacheRef = useRef<{
     snapshot: PlayerSnapshot;
     replay: boolean;

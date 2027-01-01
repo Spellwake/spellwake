@@ -1,5 +1,6 @@
 import { MAT_CENTER, MAT_DEPTH, THREE_SEAT_GAP } from "@spellwake/game-scene/table-dimensions";
 import { hasExilePlayMarker } from "./action-wiring";
+import { collectSeatHelperCards, type TabletopHelperCard } from "./helper-cards";
 import { sameView } from "./snapshot-progress";
 import type {
   PlayerObject,
@@ -24,6 +25,8 @@ export interface SeatBoard {
   /** Noncreature, nonland permanents: artifacts, enchantments, planeswalkers. */
   others: PlayerObject[];
   command: PlayerObject[];
+  /** Physical tabletop helper cards: Emblems, The Monarch, City's Blessing. */
+  helperCards: TabletopHelperCard[];
   graveyard: PlayerObject[];
   exile: PlayerObject[];
   libraryCount: number;
@@ -106,6 +109,7 @@ export function seatBoard(snapshot: PlayerSnapshot, seatId: string): SeatBoard {
           /^(Plane|Phenomenon)\b/.test(object.identity.characteristics.typeLine)),
     ),
     graveyard: objectsOf("graveyard", seatId),
+    helperCards: collectSeatHelperCards(seat),
     exile: objectsOf("exile", null).filter(
       (object) => object.ownerSeatId === seatId,
     ),
@@ -134,6 +138,8 @@ export interface Placement {
   inHandFan?: boolean;
   /** Local display only. This slot has no rules object or action handle. */
   roleCard?: true;
+  /** Physical tabletop helper card (Emblem, Monarch, City's Blessing). */
+  helperCard?: TabletopHelperCard;
   /** Shared face-up piles use the same physical plates as a graveyard. */
   planar?: "active" | "departed";
   scheme?: "deck" | "current" | "ongoing" | "departed";
@@ -457,10 +463,38 @@ function placeBoard(
   }
 
   const right = 11.25;
+  const hasHelpers = board.helperCards.length > 0;
+  if (hasHelpers) {
+    // Place Emblems, Monarch, and City's Blessing as physical tabletop helper
+    // cards on the left flank above Graveyard/Exile (symmetrical for opponents).
+    // Fan downward so every card's top title bar stays visible and clickable.
+    const helperCount = board.helperCards.length;
+    const helperScale = 0.86;
+    const stepY = Math.min(1.02, 3.6 / Math.max(1, helperCount - 1));
+    const stepX = Math.min(0.28, 1.0 / Math.max(1, helperCount - 1));
+    const startY = -0.35 - Math.max(0, helperCount - 1) * stepY;
+    for (let i = 0; i < helperCount; i++) {
+      const helper = board.helperCards[i]!;
+      placed.push({
+        key: helper.key,
+        kind: "card",
+        seatId: board.seatId,
+        object: null,
+        helperCard: helper,
+        x: xAt(-10.55 + i * stepX),
+        y: yAt(startY + i * stepY),
+        width: width * helperScale,
+        rotate: 0,
+        zone: "command",
+        order: placed.length,
+      });
+    }
+  }
   const middleY = -0.2;
+  const leftEdge = hasHelpers ? -8.15 : -right;
   const topRight = hasPet ? 7.5 : right;
-  const topRoom = right + topRight;
-  const middleRoom = right * 2;
+  const topRoom = topRight - leftEdge;
+  const middleRoom = right - leftEdge;
   const rearRoom = right - PILE_CLEARANCE;
   const isSide = (card: PlayerObject) =>
     types(card).includes("planeswalker") || types(card).includes("battle");
@@ -495,10 +529,10 @@ function placeBoard(
     (topRoom + middleRoom - divider) / Math.max(1, combined)));
   const sideLeft = right - Math.min(middleLimit, side.span * sideScale);
   const middleRight = sideLeft - (side.span ? divider : 0);
-  const creatureRoom = middleRight + right;
+  const creatureRoom = middleRight - leftEdge;
   const minFrontScale = 0.76;
   if (front.span * minFrontScale <= creatureRoom || front.groups.length < 2) {
-    row(front, middleY, -right, middleRight, 0, Math.min(1, creatureRoom / (front.span || 1)));
+    row(front, middleY, leftEdge, middleRight, 0, Math.min(1, creatureRoom / (front.span || 1)));
   } else {
     // Keep regular creatures in the middle first. Move token fans up first
     // and balance the two lines by actual widths, including attachments.
@@ -521,8 +555,8 @@ function placeBoard(
     const scale = Math.max(minFrontScale, Math.min(1, 1 / pressure));
     const middle = { ...front, groups: groups.slice(0, splitAt), span: firstSpan };
     const top = { ...front, groups: groups.slice(splitAt), span: total - firstSpan };
-    row(middle, middleY, -right, middleRight, 0, scale);
-    row(top, -4.45, -right, topRight, 0, scale);
+    row(middle, middleY, leftEdge, middleRight, 0, scale);
+    row(top, -4.45, leftEdge, topRight, 0, scale);
   }
   row(side, middleY, sideLeft, right, right, sideScale);
 
@@ -906,34 +940,98 @@ export type HandOrder = {
   gameId: string;
   viewer: string;
   faces: readonly string[];
+  visualIds?: readonly (string | null)[];
 };
+
+/** Reorder a hand while keeping `faces` and `visualIds` strictly aligned. */
+export function moveHandOrder(
+  order: HandOrder,
+  from: number,
+  to: number,
+): HandOrder {
+  if (
+    from === to ||
+    from < 0 ||
+    to < 0 ||
+    from >= order.faces.length ||
+    to >= order.faces.length
+  ) {
+    return order;
+  }
+  const shift = <T,>(items: readonly T[]): T[] => {
+    const next = [...items];
+    const [item] = next.splice(from, 1);
+    if (item !== undefined) next.splice(to, 0, item);
+    return next;
+  };
+  return {
+    ...order,
+    faces: shift(order.faces),
+    ...(order.visualIds && order.visualIds.length === order.faces.length
+      ? { visualIds: shift(order.visualIds) }
+      : {}),
+  };
+}
 
 /**
  * A new projection can issue new handles in a different order even on a pass.
- * Match occurrences of the same printing, then append new draws in received
- * order. Every object, including indistinguishable copies, comes from this view.
+ * Prefer authoritative `VisualCardId` continuity when supplied (disambiguating
+ * identical printings cleanly). When both prior and current cards have
+ * authoritative visual IDs, a newly arrived card with an unseen visual ID
+ * always appends in received order instead of stealing a departed card's slot.
  */
 function arrangeHand(
   board: SeatBoard,
   gameId: string,
   previous: HandOrder | undefined,
+  visualIdOf?: (handle: string) => string | undefined,
 ): HandOrder | undefined {
   if (!board.hand.length || board.hand.length !== board.handCount)
     return undefined;
   const viewer = board.seatId;
-  const prior =
+  const matchingPrior =
     previous?.gameId === gameId && previous.viewer === viewer
-      ? previous.faces
-      : [];
-  const slots = new Map<string, number[]>();
+      ? previous
+      : undefined;
+  const prior = matchingPrior?.faces ?? [];
+  const priorVisuals = matchingPrior?.visualIds ?? [];
+  const visualSlots = new Map<string, number>();
+  for (let index = 0; index < priorVisuals.length; index++) {
+    const vid = priorVisuals[index];
+    if (vid && !visualSlots.has(vid)) {
+      visualSlots.set(vid, index);
+    }
+  }
+  const claimedVisualIndices = new Set<number>();
+  const cardVisuals: (string | null)[] = [];
+  const matchedByVisual: (number | undefined)[] = [];
+  for (const card of board.hand) {
+    if (card.identity.kind !== "known") return undefined;
+    const vid = visualIdOf?.(card.handle) ?? null;
+    cardVisuals.push(vid);
+    const slot = vid ? visualSlots.get(vid) : undefined;
+    if (slot !== undefined && !claimedVisualIndices.has(slot)) {
+      claimedVisualIndices.add(slot);
+      matchedByVisual.push(slot);
+    } else {
+      matchedByVisual.push(undefined);
+    }
+  }
+  // Only allow face-key fallback when authoritative VisualCardId continuity is
+  // unavailable on the prior slot or incoming card; never let a brand-new card
+  // with an authoritative visualId steal a departed card's visual-tracked slot.
+  const faceSlots = new Map<string, number[]>();
   for (let index = prior.length - 1; index >= 0; index--) {
+    if (claimedVisualIndices.has(index)) continue;
+    if (priorVisuals[index]) continue;
     const face = prior[index]!;
-    const group = slots.get(face) ?? [];
+    const group = faceSlots.get(face) ?? [];
     group.push(index);
-    slots.set(face, group);
+    faceSlots.set(face, group);
   }
   const ordered = [];
-  for (const card of board.hand) {
+  for (let i = 0; i < board.hand.length; i++) {
+    const card = board.hand[i]!;
     const id = card.identity;
     if (id.kind !== "known") return undefined;
     const face =
@@ -941,17 +1039,32 @@ function arrangeHand(
       id.customCardRevisionId ??
       id.definitionId ??
       id.characteristics.name;
-    ordered.push({ card, face, slot: slots.get(face)?.pop() ?? prior.length });
+    const vid = cardVisuals[i] ?? null;
+    const slot =
+      matchedByVisual[i] ??
+      (vid === null ? faceSlots.get(face)?.pop() : undefined) ??
+      prior.length;
+    ordered.push({ card, face, vid, slot });
   }
   ordered.sort((a, b) => a.slot - b.slot);
   board.hand = ordered.map(({ card }) => card);
   const faces = ordered.map(({ face }) => face);
+  const visualIds = ordered.map(({ vid }) => vid);
+  const hasVisuals = visualIds.some((v) => v !== null);
   if (
     faces.length === prior.length &&
-    faces.every((face, i) => face === prior[i])
+    faces.every((face, i) => face === prior[i]) &&
+    (!hasVisuals ||
+      (visualIds.length === priorVisuals.length &&
+        visualIds.every((vid, i) => vid === priorVisuals[i])))
   )
     return previous;
-  return { gameId, viewer, faces };
+  return {
+    gameId,
+    viewer,
+    faces,
+    ...(hasVisuals ? { visualIds } : {}),
+  };
 }
 
 export interface FixedTableSlot {
@@ -1139,6 +1252,7 @@ export function layoutTable(
   previousHand?: HandOrder,
   seatPets?: ReadonlyMap<string, string>,
   groupState?: (object: PlayerObject) => string,
+  visualIdOf?: (handle: string) => string | undefined,
 ): TableLayout {
   const seats = tableSeatOrder(snapshot.players);
   const { playmats, roomReversed, slots } = tableMats(seats, snapshot.viewerSeatId, stage);
@@ -1196,7 +1310,7 @@ export function layoutTable(
   placeSchemeDeck(snapshot, stage, placements, focusX);
   const viewer = boards.get(snapshot.viewerSeatId);
   const handOrder = viewer
-    ? arrangeHand(viewer, snapshot.basis.gameId, previousHand)
+    ? arrangeHand(viewer, snapshot.basis.gameId, previousHand, visualIdOf)
     : undefined;
   const shown = viewer
     ? placeHand(viewer, stage, placements, clearBottom,

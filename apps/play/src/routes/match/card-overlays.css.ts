@@ -1,5 +1,7 @@
 import { globalStyle, style } from "@vanilla-extract/css";
+import { CARD_CURSOR_SELECTORS } from "../cards/card-cursor-selectors";
 import { controlTokens as t } from "@spellwake/ui/tokens";
+import { dividerTokens } from "@spellwake/ui/dividers";
 import { standardMotion, feedbackTransition } from "@spellwake/ui/motion";
 import {
   glassEdge,
@@ -8,9 +10,9 @@ import {
   TOUCH_TARGET,
 } from "../../components/shell/glass.css";
 import * as choice from "./decision-stage.css";
-import { bottomHudDock } from "./match-hud.css";
+import { hitLayer, lines, sourceLayer } from "./match-table.css";
 
-/* Physical tabletop seat return pill ----------------------------------- */
+/* Physical tabletop 3D foreground inspection & piles ------------------- */
 
 export const physicalInspectLayer = style({
   position: "fixed",
@@ -45,10 +47,7 @@ export const physicalPileCardHit = style({
   outline: "none",
   touchAction: "none",
   selectors: {
-    '&[data-card-cursor="grab"]': { cursor: "grab" },
-    '&[data-card-cursor="grabbing"]': { cursor: "grabbing" },
-    '&[data-card-cursor="crosshair"]': { cursor: "crosshair" },
-    '&[data-card-cursor="default"]': { cursor: "default" },
+    ...CARD_CURSOR_SELECTORS,
     "&:focus-visible": {
       outline: `2px solid ${t.ink.goldBright}`,
       outlineOffset: "3px",
@@ -97,7 +96,7 @@ export const physicalLibraryScrubTrack = style({
   width: "100%",
   height: "6PX",
   borderRadius: "999PX",
-  background: "rgba(11, 13, 18, 0.72)",
+  background: t.glass.panel,
   border: `1px solid ${glassEdge}`,
   boxShadow: "inset 0 1px 3px rgba(0, 0, 0, 0.7), 0 1px 0 rgba(255, 241, 212, 0.08)",
   pointerEvents: "none",
@@ -110,7 +109,7 @@ export const physicalLibraryScrubFill = style({
   top: 0,
   bottom: 0,
   borderRadius: "999PX",
-  background: `linear-gradient(90deg, rgba(190, 152, 86, 0.34), rgba(236, 206, 146, 0.68))`,
+  background: `linear-gradient(90deg, color-mix(in srgb, ${t.ink.gold} 42%, transparent), color-mix(in srgb, ${t.ink.goldBright} 78%, transparent))`,
   pointerEvents: "none",
 });
 
@@ -121,10 +120,10 @@ export const physicalLibraryScrubThumb = style({
   height: "16PX",
   borderRadius: "999PX",
   transform: "translate(-50%, -50%)",
-  background: `linear-gradient(180deg, #f1dcb0 0%, #c6a15b 56%, #947238 100%)`,
-  border: "1px solid rgba(255, 244, 218, 0.72)",
+  background: `linear-gradient(180deg, ${t.ink.goldBright} 0%, ${t.ink.gold} 62%, color-mix(in srgb, ${t.ink.gold} 68%, #000) 100%)`,
+  border: `1px solid color-mix(in srgb, ${t.ink.ivory} 72%, transparent)`,
   boxShadow:
-    "0 3px 10px rgba(0, 0, 0, 0.58), inset 0 1px 0 rgba(255, 250, 236, 0.75)",
+    "0 3px 10px rgba(0, 0, 0, 0.58), inset 0 1px 0 color-mix(in srgb, #fff 60%, transparent)",
   pointerEvents: "none",
   "@media": {
     [standardMotion]: {
@@ -134,8 +133,7 @@ export const physicalLibraryScrubThumb = style({
   selectors: {
     [`${physicalLibraryScrubHit}:hover &`]: {
       transform: "translate(-50%, -50%) scale(1.09)",
-      boxShadow:
-        "0 4px 14px rgba(0, 0, 0, 0.65), 0 0 12px rgba(235, 204, 140, 0.35), inset 0 1px 0 rgba(255, 250, 236, 0.9)",
+      boxShadow: `0 4px 14px rgba(0, 0, 0, 0.65), 0 0 12px color-mix(in srgb, ${t.ink.goldBright} 38%, transparent), inset 0 1px 0 color-mix(in srgb, #fff 78%, transparent)`,
     },
     [`${physicalLibraryScrubHit}:active &`]: {
       transform: "translate(-50%, -50%) scale(1.04)",
@@ -165,10 +163,7 @@ export const physicalInspectCardHit = style({
   cursor: "grab",
   touchAction: "none",
   selectors: {
-    '&[data-card-cursor="grab"]': { cursor: "grab" },
-    '&[data-card-cursor="grabbing"]': { cursor: "grabbing" },
-    '&[data-card-cursor="crosshair"]': { cursor: "crosshair" },
-    '&[data-card-cursor="default"]': { cursor: "default" },
+    ...CARD_CURSOR_SELECTORS,
   },
 });
 
@@ -201,14 +196,6 @@ export const inspectBelow = style({
   paddingBottom: "max(12PX, env(safe-area-inset-bottom))",
   "@media": { "(max-height: 520px)": { gap: t.space.xs } },
 });
-globalStyle(`${inspectBelow} > div`, {
-  position: "static",
-  transform: "none",
-  maxWidth: "100%",
-  width: "100%",
-  maxHeight: "none",
-  overflow: "visible",
-});
 export const inspectDetails = style({
   position: "absolute",
   zIndex: 1201,
@@ -222,45 +209,125 @@ export const inspectDetails = style({
   overscrollBehavior: "contain",
   scrollbarWidth: "thin",
 });
-export const inspectConfirm = style({
-  display: "grid",
-  gridTemplateColumns: "1fr 1.4fr",
-  gap: "8PX",
-  paddingInline: "5PX",
+export const inspectActionRow = style({
+  position: "absolute",
+  zIndex: 1202,
+  display: "flex",
+  flexWrap: "wrap",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: t.space.sm,
+  padding: "6PX",
+  maxWidth: "min(92vw, 480PX)",
+  boxSizing: "border-box",
+  "@media": {
+    "(max-width: 759px)": {
+      left: "50%",
+      transform: "translateX(-50%)",
+    },
+  },
 });
-// The zoom panel already reserves the bottom safe area. Hide the turn
-// controls behind the picker so they don't show through its glass buttons.
-const stackedPicker = `${inspectBelow}:has(${inspectConfirm})`;
-globalStyle(stackedPicker, { paddingBottom: 0 });
+// Dim each top-level background DOM layer ONCE (never compounding nested
+// child opacities) behind WebGL's foreground scrim during 3D inspect & trays.
+const foregroundOverlayOpen =
+  `body:is(:has(${physicalInspectLayer}), :has(dialog[data-decision-stage="true"][data-physical-cards="true"][data-peeking="false"]))`;
+globalStyle(`${foregroundOverlayOpen} :is(${hitLayer}, ${sourceLayer}, ${lines})`, {
+  opacity: 0.2,
+  pointerEvents: "none",
+  transition: "opacity 160ms ease",
+});
 globalStyle(
-  `body:has(${physicalInspectLayer} ${inspectBelow} ${inspectConfirm}) ${bottomHudDock}`,
+  `${foregroundOverlayOpen} :is([data-frame="hud-leading"], [data-frame="hud-players"], [data-frame="hud-trailing"], [data-frame="hud-side"])`,
   {
-    visibility: "hidden",
+    opacity: 0.28,
+    transition: "opacity 160ms ease",
   },
 );
+
+export const inspectFlipBtn = style({
+  ...navigationGlass,
+  appearance: "none",
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: "8PX",
+  minHeight: "40PX",
+  padding: "0 18PX",
+  borderRadius: t.radius.pill,
+  border: `1PX solid ${glassEdge}`,
+  boxShadow: t.shadow.card,
+  color: t.ink.ivory,
+  font: `600 ${t.type.sm}/1 ${t.font.display}`,
+  letterSpacing: "0.02em",
+  cursor: "pointer",
+  "@media": {
+    [touch]: { minHeight: TOUCH_TARGET },
+  },
+  selectors: {
+    "&:hover": {
+      borderColor: t.ink.gold,
+      color: t.ink.goldBright,
+      backgroundImage: `linear-gradient(${t.chrome.hover}, ${t.chrome.hover})`,
+    },
+    "&:focus-visible": {
+      outline: `2PX solid ${t.color.focus}`,
+      outlineOffset: "3PX",
+    },
+  },
+});
+export const inspectPrimaryBtn = style({
+  appearance: "none",
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: "8PX",
+  minHeight: "40PX",
+  padding: "0 22PX",
+  borderRadius: t.radius.pill,
+  border: `1PX solid ${t.color.goldEdge}`,
+  background: t.ink.ivory,
+  color: t.ink.inverse,
+  boxShadow: t.shadow.card,
+  font: `600 ${t.type.sm}/1 ${t.font.face}`,
+  letterSpacing: "0.01em",
+  cursor: "pointer",
+  "@media": {
+    [touch]: { minHeight: TOUCH_TARGET },
+  },
+  selectors: {
+    "&:hover:not(:disabled)": {
+      filter: "brightness(1.04)",
+    },
+    "&:disabled": {
+      opacity: 0.48,
+      cursor: "default",
+    },
+    "&:focus-visible": {
+      outline: `2PX solid ${t.color.focus}`,
+      outlineOffset: "3PX",
+    },
+  },
+});
 export const inspectAbilities = style({
-  display: "grid",
-  gridTemplateRows: "minmax(0, 1fr) auto",
-  height: "min(86dvh, calc(var(--card-width) * 1.395))",
-  gap: t.space.sm,
+  display: "flex",
+  flexDirection: "column",
+  maxHeight: "min(76dvh, calc(var(--card-width) * 1.395))",
+  gap: t.space.xs,
   selectors: {
     [`${inspectBelow} &`]: {
-      height: "auto",
       maxHeight: "min(44dvh, 360PX)",
       "@media": { "(max-height: 520px)": { maxHeight: "55dvh" } },
     },
   },
 });
-// Only the choices scroll. Long rules text cannot push Confirm off the card.
 export const inspectOptions = style({
   display: "flex",
   flexDirection: "column",
-  justifyContent: "safe center",
   overflowY: "auto",
   overscrollBehavior: "contain",
   scrollbarWidth: "thin",
-  padding: "5PX",
-  gap: "10PX",
+  padding: "4PX",
+  gap: "8PX",
 });
 globalStyle(`${inspectOptions} > *`, { flexShrink: 0 });
 export const inspectFacts = style({
@@ -271,16 +338,17 @@ export const inspectFacts = style({
   selectors: { [`${inspectOptions} &`]: { paddingInline: t.space.sm } },
 });
 globalStyle(`${inspectAbilities} ${choice.effect}`, {
-  font: `500 max(16PX, ${t.type.lg})/1.4 ${t.font.face}`,
+  font: `500 max(15PX, ${t.type.md})/1.4 ${t.font.face}`,
   padding: `${t.space.sm} ${t.space.md}`,
   minHeight: TOUCH_TARGET,
 });
 export const cardDetails = style({
+  ...navigationGlass,
   containerType: "inline-size",
   padding: t.space.md,
   border: `1px solid ${glassEdge}`,
   borderRadius: t.radius.lg,
-  background: t.glass.panel,
+  boxShadow: t.shadow.card,
   color: t.ink.ivory,
   font: `500 max(15PX, ${t.type.md})/1.25 ${t.font.face}`,
   fontVariantNumeric: "tabular-nums",
@@ -313,14 +381,25 @@ globalStyle(`${reading} strong`, {
   color: t.ink.ivory,
 });
 export const legend = style({
+  position: "relative",
   flex: 1,
   minWidth: 0,
   "@media": {
     "(max-height: 520px) and (orientation: landscape)": {
       selectors: {
         [`${inspectBelow} ${reading} + &`]: {
-          marginTop: 0, paddingTop: 0, borderTop: "none",
-          borderLeft: `1px solid ${glassEdge}`, paddingLeft: t.space.sm,
+          marginTop: 0,
+          paddingTop: 0,
+          paddingLeft: t.space.sm,
+        },
+        [`${inspectBelow} ${reading} + &::before`]: {
+          top: "2px",
+          bottom: "2px",
+          left: 0,
+          right: "auto",
+          width: "1px",
+          height: "auto",
+          background: dividerTokens.cutY,
         },
       },
     },
@@ -329,7 +408,16 @@ export const legend = style({
     [`${reading} + &`]: {
       marginTop: t.space.sm,
       paddingTop: t.space.sm,
-      borderTop: `1px solid ${glassEdge}`,
+    },
+    [`${reading} + &::before`]: {
+      content: '""',
+      position: "absolute",
+      top: 0,
+      left: 0,
+      right: 0,
+      height: "1px",
+      background: dividerTokens.cutX,
+      pointerEvents: "none",
     },
   },
 });

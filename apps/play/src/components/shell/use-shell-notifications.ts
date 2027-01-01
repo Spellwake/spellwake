@@ -8,7 +8,7 @@ import {
 import { useAccount } from "../../auth/AccountProvider";
 import { ownerBearer, useDeckLibrary } from "../../data/account";
 import { useEconomicInventory } from "../../data/economy-queries";
-import { isUpcomingBallotSeason } from "../../market/supply-sources";
+import { isVotingWindow } from "../../market/supply-sources";
 import type { UpdatesSource } from "../../messaging/updates-source";
 import { destinationFor, type Destination } from "../../routes/navigation";
 
@@ -507,28 +507,17 @@ export function useShellNotifications(
     staleTime: 60_000,
     queryFn: async ({ signal }) => {
       if (!owner || !services || !shellSeasons.data) return null;
-      // Auto-created quarterly seasons use `state = 'planned'` (as well as legacy `'scheduled'`).
-      // Match the exact upcoming-season filter used by connected-supply and trust `parsed.data.isOpen`.
-      const ordered = shellSeasons.data
-        .filter((season) => isUpcomingBallotSeason(season.startAt))
-        .sort((a, b) => Date.parse(a.startAt) - Date.parse(b.startAt));
-      if (!ordered.length) return null;
+      const now = Date.now();
+      const season = shellSeasons.data.find((s) => isVotingWindow(s.startAt, now));
+      if (!season) return null;
       const bearer = await ownerBearer(services, owner);
-      for (const season of ordered) {
-        const ballotRes = await services.api.seasonBallot(
-          bearer,
-          season.id,
-          signal,
-        );
-        if (ballotRes.status === "error") {
-          throw new Error("supply ballot read failed");
-        }
-        if (ballotRes.status !== "success") continue;
-        const parsed = ballotPageSchema.safeParse(ballotRes.data);
-        if (!parsed.success) continue;
-        if (parsed.data.isOpen) return parsed.data.cutoff;
+      const ballotRes = await services.api.seasonBallot(bearer, season.id, signal);
+      if (ballotRes.status === "error") {
+        throw new Error("supply ballot read failed");
       }
-      return null;
+      if (ballotRes.status !== "success") return null;
+      const parsed = ballotPageSchema.safeParse(ballotRes.data);
+      return parsed.success && parsed.data.isOpen ? parsed.data.cutoff : null;
     },
   });
 

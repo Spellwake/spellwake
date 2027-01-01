@@ -1,145 +1,381 @@
 import * as THREE from "three";
 import type { Model3DSubject } from "@spellwake/stage-3d";
 import {
-  buildDice3DAssembly,
+  d20Landing,
   dieLanding,
-  type DieSides,
   type CosmeticDice3DSpec,
+  type DieSides,
 } from "./cosmetic-dice-3d";
+import { contactMap } from "./opening-roll";
+import {
+  dieRadii,
+  tablePieces,
+  type TablePiece,
+} from "./table-dice-layout";
+import { buildTableDice } from "./table-dice-set";
+
+export type DicePreviewPiece = TablePiece;
 
 export type DicePreviewInput = {
-  sides: DieSides | 2;
   dragX: number;
   dragY: number;
-  action: number;
-  onResult: (value: string) => void;
+  /** Click-to-roll request; null coordinates roll the D20 (keyboard trigger). */
+  rollRequest: {
+    seq: number;
+    ndcX: number | null;
+    ndcY: number | null;
+  } | null;
+  /** Current pointer position in NDC (`[-1, 1]`) for hover cursor feedback. */
+  hoverNdc: { x: number; y: number } | null;
+  onToss?: (piece: TablePiece, contact: number, settle: number) => void;
+  onHoverChange?: (piece: TablePiece | null) => void;
 };
+
+const SIDES_BY_PIECE = {
+  d20: 20,
+  d12: 12,
+  d10: 10,
+  d8: 8,
+  d6: 6,
+  d4: 4,
+  coin: 2,
+} as const satisfies Record<TablePiece, DieSides | 2>;
+
+// Same cohesive resting cluster used on the live match tabletop, centered cleanly.
+const PREVIEW_CLUSTER: Readonly<Record<TablePiece, readonly [number, number]>> = {
+  d20: [0, 0],
+  d12: [-1.18, 0.14],
+  d10: [-0.82, -1.16],
+  d8: [0.46, -1.2],
+  d6: [1.18, 0.02],
+  d4: [-0.52, 1.08],
+  coin: [0.64, 1.08],
+};
+
+const RESTING_YAW: Readonly<Record<TablePiece, number>> = {
+  d20: -0.1,
+  d12: 0.22,
+  d10: -0.28,
+  d8: 0.16,
+  d6: -0.22,
+  d4: 0.26,
+  coin: 0.08,
+};
+
+const FLOOR_Y = 0.018;
+const LOOK_Y = 0.18;
+const CLUSTER_BOUND_RADIUS = 2.08;
+const UP = new THREE.Vector3(0, 1, 0);
+const DOWN = new THREE.Vector3(0, -1, 0);
+
+const FACES_BY_PIECE = new Map<TablePiece, readonly THREE.Vector3[]>(
+  tablePieces.map((key) => {
+    if (key === "coin") return [key, [DOWN, UP]] as const;
+    const sides = SIDES_BY_PIECE[key];
+    return [
+      key,
+      Array.from({ length: sides }, (_, i) =>
+        UP.clone().applyQuaternion(dieLanding(sides, i + 1).invert()),
+      ),
+    ] as const;
+  }),
+);
+
+type TossAnimation = {
+  from: THREE.Quaternion;
+  to: THREE.Quaternion;
+  axis: THREE.Vector3;
+  angle: number;
+  elapsed: number;
+  duration: number;
+};
+
+type PreviewPiece = {
+  key: TablePiece;
+  mesh: THREE.Group;
+  shadow: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+  home: THREE.Vector3;
+  toss?: TossAnimation;
+};
+
+const scratchBox = new THREE.Box3();
+const scratchRay = new THREE.Raycaster();
+const scratchNdc = new THREE.Vector2();
+const scratchSphere = new THREE.Sphere();
+const scratchHit = new THREE.Vector3();
+
+function supportY(mesh: THREE.Group): number {
+  mesh.updateMatrixWorld(true);
+  return mesh.position.y - scratchBox.setFromObject(mesh, true).min.y + FLOOR_Y;
+}
+
+function restingQuaternion(normal: THREE.Vector3, yaw: number): THREE.Quaternion {
+  const pose = new THREE.Quaternion().setFromUnitVectors(normal, DOWN);
+  return pose.premultiply(new THREE.Quaternion().setFromAxisAngle(UP, yaw));
+}
+
+function updateShadow(piece: PreviewPiece, lift: number): void {
+  piece.shadow.position.set(piece.mesh.position.x, FLOOR_Y - 0.002, piece.mesh.position.z);
+  piece.shadow.material.opacity = 0.78 / (1 + lift * 2.2);
+  piece.shadow.scale.setScalar(dieRadii[piece.key] * (1 + lift * 0.28));
+}
+
+function startToss(piece: PreviewPiece): void {
+  const { key, mesh } = piece;
+  const from = mesh.quaternion.clone();
+  const currentBottom = DOWN.clone().applyQuaternion(from.clone().invert());
+  const candidates = FACES_BY_PIECE.get(key)!.filter(
+    (normal) => normal.dot(currentBottom) < 0.98,
+  );
+  const picked =
+    candidates[Math.floor(Math.random() * candidates.length)] ??
+    FACES_BY_PIECE.get(key)![0]!;
+  const to = restingQuaternion(picked, Math.random() * Math.PI * 2);
+  const turn = to.clone().multiply(from.clone().invert());
+  const axis = new THREE.Vector3(turn.x, turn.y, turn.z);
+  if (axis.lengthSq() < 1e-6) axis.set(1, 0.25, 0.1).normalize();
+  else axis.normalize();
+  const angle =
+    2 * Math.acos(THREE.MathUtils.clamp(turn.w, -1, 1)) +
+    Math.PI * (key === "coin" ? 4 : 2);
+  piece.toss = {
+    from,
+    to,
+    axis,
+    angle,
+    elapsed: 0,
+    duration: key === "coin" ? 0.5 : 0.44,
+  };
+}
+
+function stepToss(piece: PreviewPiece, dt: number, reduced: boolean): void {
+  const toss = piece.toss;
+  if (!toss) return;
+  toss.elapsed += dt;
+  const time = reduced ? 2 : Math.max(0, toss.elapsed / toss.duration);
+  const t = Math.min(time, 1);
+  const bounce = THREE.MathUtils.clamp((time - 1) / 0.3, 0, 1);
+  const last = THREE.MathUtils.clamp((time - 1.3) / 0.13, 0, 1);
+  const lift =
+    (piece.key === "coin" ? 4.4 : 3.6) * t * (1 - t) +
+    0.34 * bounce * (1 - bounce) +
+    0.06 * last * (1 - last);
+  const rock =
+    t < 1
+      ? -0.095 * t * t
+      : -0.095 * Math.cos(bounce * 2 * Math.PI) * (1 - bounce);
+  piece.mesh.quaternion
+    .setFromAxisAngle(toss.axis, toss.angle * t + rock)
+    .multiply(toss.from);
+  if (last === 1) {
+    piece.mesh.quaternion.copy(toss.to);
+    piece.home.y = supportY(piece.mesh);
+    delete piece.toss;
+  }
+  piece.mesh.position.y = piece.home.y + lift;
+  if (piece.mesh.position.y < dieRadii[piece.key] + FLOOR_Y) {
+    piece.mesh.position.y = Math.max(piece.mesh.position.y, supportY(piece.mesh));
+  }
+  updateShadow(piece, lift);
+}
 
 export async function createDicePreview(
   spec: CosmeticDice3DSpec,
   input: DicePreviewInput,
 ): Promise<Model3DSubject> {
-  const built = buildDice3DAssembly(spec, {
-    includePolyhedralSet: true,
-    includeLights: false,
-  });
+  const built = buildTableDice(spec);
   try {
     await built.ready;
   } catch (error) {
     built.dispose();
     throw error;
   }
+
   const root = new THREE.Group();
-  let lastFlick = -1;
-  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
-  const start = new THREE.Quaternion(),
-    landing = new THREE.Quaternion(),
-    spin = new THREE.Quaternion();
-  const axis = new THREE.Vector3(),
-    front = new THREE.Quaternion().setFromAxisAngle(
-      new THREE.Vector3(1, 0, 0),
-      Math.PI / 2,
+  const shadowGeo = new THREE.PlaneGeometry(2.75, 2.75);
+  const shadowTexture = contactMap();
+
+  const pieces: PreviewPiece[] = tablePieces.map((key) => {
+    const mesh = built[key]!;
+    const [x, z] = PREVIEW_CLUSTER[key];
+    const shadow = new THREE.Mesh(
+      shadowGeo,
+      new THREE.MeshBasicMaterial({
+        map: shadowTexture,
+        transparent: true,
+        depthWrite: false,
+      }),
     );
-  const rotation = new THREE.Euler();
-  let active = 0,
-    lastAction = 0,
-    spent = 0,
-    rolling = false,
-    idle = true,
-    result = "",
-    elapsed = 0;
+    shadow.rotation.x = -Math.PI / 2;
+
+    if (key === "d20") {
+      mesh.quaternion
+        .copy(d20Landing(20))
+        .premultiply(new THREE.Quaternion().setFromAxisAngle(UP, RESTING_YAW[key]));
+    } else if (key === "coin") {
+      mesh.quaternion.setFromAxisAngle(UP, RESTING_YAW[key]);
+    } else {
+      const sides = SIDES_BY_PIECE[key];
+      mesh.quaternion
+        .copy(dieLanding(sides, sides))
+        .premultiply(new THREE.Quaternion().setFromAxisAngle(UP, RESTING_YAW[key]));
+    }
+
+    mesh.position.set(x, 0, z);
+    root.add(mesh, shadow);
+
+    const piece: PreviewPiece = {
+      key,
+      mesh,
+      shadow,
+      home: new THREE.Vector3(x, 0, z),
+    };
+    piece.home.y = supportY(mesh);
+    mesh.position.y = piece.home.y;
+    updateShadow(piece, 0);
+    return piece;
+  });
+
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+  let activeCamera: THREE.PerspectiveCamera | null = null;
+  let lastAspect = 0;
+  let camDistance = 7.4;
+  let camYaw = 0.14;
+  let camPitch = 0.94;
+  let lastRollSeq = input.rollRequest?.seq ?? 0;
+  let lastHoverKey: TablePiece | null = null;
+  let lastHoverX = Number.NaN;
+  let lastHoverY = Number.NaN;
+  let elapsed = 0;
+
+  function frameForAspect(camera: THREE.PerspectiveCamera, aspect: number): void {
+    lastAspect = aspect;
+    camera.fov = 34;
+    const halfVFov = THREE.MathUtils.degToRad(camera.fov / 2);
+    const tanV = Math.tan(halfVFov);
+    const tanH = tanV * Math.max(0.45, aspect);
+    const distV = CLUSTER_BOUND_RADIUS / tanV;
+    const distH = CLUSTER_BOUND_RADIUS / tanH;
+    camDistance = Math.max(distV, distH) * 1.08;
+    camera.updateProjectionMatrix();
+    applyCameraPose(camera);
+  }
+
+  function applyCameraPose(camera: THREE.PerspectiveCamera): void {
+    const horiz = camDistance * Math.cos(camPitch);
+    camera.position.set(
+      horiz * Math.sin(camYaw),
+      LOOK_Y + camDistance * Math.sin(camPitch),
+      horiz * Math.cos(camYaw),
+    );
+    camera.lookAt(0, LOOK_Y, 0);
+    camera.updateMatrixWorld();
+  }
+
+  function pickPiece(ndcX: number, ndcY: number): PreviewPiece | null {
+    if (!activeCamera) return null;
+    scratchNdc.set(ndcX, ndcY);
+    scratchRay.setFromCamera(scratchNdc, activeCamera);
+
+    let bestMeshPiece: PreviewPiece | null = null;
+    let bestMeshDist = Infinity;
+    let bestSpherePiece: PreviewPiece | null = null;
+    let bestSphereDist = Infinity;
+
+    for (const piece of pieces) {
+      scratchSphere.set(piece.mesh.position, dieRadii[piece.key] * 1.15);
+      const hitPoint = scratchRay.ray.intersectSphere(scratchSphere, scratchHit);
+      if (!hitPoint) continue;
+      const sphereDist = activeCamera.position.distanceToSquared(hitPoint);
+      if (sphereDist < bestSphereDist) {
+        bestSphereDist = sphereDist;
+        bestSpherePiece = piece;
+      }
+      const hits = scratchRay.intersectObject(piece.mesh, true);
+      if (hits.length > 0 && hits[0]!.distance < bestMeshDist) {
+        bestMeshDist = hits[0]!.distance;
+        bestMeshPiece = piece;
+      }
+    }
+    return bestMeshPiece ?? bestSpherePiece;
+  }
+
   return {
     object: root,
     configureCamera: (camera, w, h) => {
+      activeCamera = camera;
       camera.aspect = w / Math.max(1, h);
-      camera.fov = 34;
-      camera.position.set(0, 0, 4.5 / Math.min(1, camera.aspect));
-      camera.lookAt(0, 0, 0);
-      camera.updateProjectionMatrix();
+      frameForAspect(camera, camera.aspect);
     },
     update: (_, __, dt) => {
-      const { sides } = input;
-      const coin = sides === 2;
-      if (active !== sides) {
-        active = sides;
-        const model = coin ? built.coin! : built[`d${sides}`]!;
-        root.clear().add(model);
-        root.position.y = 0;
-        const radius = coin
-          ? 0.42
-          : sides === 6
-            ? 0.39 * Math.sqrt(3)
-            : ({ 4: 0.44, 8: 0.48, 10: 0.48, 12: 0.5, 20: 0.86 } as const)[
-                sides
-              ];
-        root.scale.setScalar(1 / radius);
-        if (coin) root.rotation.set(1.32, -0.2, 0);
-        else
-          root.quaternion
-            .copy(front)
-            .multiply(dieLanding(sides, sides))
-            .premultiply(spin.setFromEuler(rotation.set(0.24, -0.32, 0)));
-        idle = true;
-        rolling = false;
+      const clampedDt = Math.min(dt, 0.05);
+
+      if (activeCamera && Math.abs(activeCamera.aspect - lastAspect) > 1e-3) {
+        frameForAspect(activeCamera, activeCamera.aspect);
+        lastHoverX = Number.NaN;
       }
-      if (lastAction !== input.action) {
-        lastAction = input.action;
-        const value = 1 + Math.floor(Math.random() * sides);
-        result = coin ? (value === 1 ? "Heads" : "Tails") : String(value);
-        start.copy(root.quaternion);
-        landing
-          .copy(front)
-          .multiply(
-            coin
-              ? new THREE.Quaternion().setFromAxisAngle(
-                  zAxis,
-                  value === 1 ? 0 : Math.PI,
-                )
-              : dieLanding(sides, value),
-          );
-        axis
-          .set(1, coin ? 0.08 : Math.random() - 0.5, coin ? 0.02 : 0.37)
-          .normalize();
-        rolling = true;
-        idle = false;
-        spent = 0;
-        if (!reduced.matches) built.shake(sides);
-      }
-      if (rolling) {
-        spent += dt;
-        const t = reduced.matches ? 1 : Math.min(1, spent / 0.94);
-        const ease = 1 - (1 - t) ** 2;
-        root.quaternion
-          .slerpQuaternions(start, landing, ease)
-          .premultiply(spin.setFromAxisAngle(axis, 4 * Math.PI * ease));
-        root.position.y = 0.12 * Math.sin(t * Math.PI);
-        if (t === 1) {
-          rolling = false;
-          input.onResult(result);
-        }
-      } else if (input.dragX || input.dragY) {
-        idle = false;
-        root.quaternion.premultiply(
-          spin.setFromEuler(
-            rotation.set(input.dragY * 0.012, input.dragX * 0.012, 0),
-          ),
+
+      if (input.dragX || input.dragY) {
+        camYaw -= input.dragX * 0.009;
+        camPitch = THREE.MathUtils.clamp(
+          camPitch + input.dragY * 0.007,
+          0.42,
+          1.38,
         );
-        if (
-          !reduced.matches &&
-          elapsed - lastFlick > 0.8 &&
-          Math.hypot(input.dragX, input.dragY) > 8
-        ) {
-          lastFlick = elapsed;
-          built.shake(sides);
+        input.dragX = 0;
+        input.dragY = 0;
+        if (activeCamera) applyCameraPose(activeCamera);
+        // Re-check hover when camera rotates under a stationary cursor.
+        lastHoverX = Number.NaN;
+      }
+
+      const req = input.rollRequest;
+      if (req && req.seq !== lastRollSeq) {
+        lastRollSeq = req.seq;
+        const target =
+          req.ndcX === null || req.ndcY === null
+            ? pieces[0]!
+            : pickPiece(req.ndcX, req.ndcY);
+        if (target) {
+          startToss(target);
+          const duration = target.toss!.duration;
+          input.onToss?.(target.key, reduced.matches ? 0.1 : duration, reduced.matches ? 0.18 : duration * 1.43);
+          if (!reduced.matches) built.shake(SIDES_BY_PIECE[target.key]);
         }
-      } else if (idle && !reduced.matches)
-        root.rotateOnWorldAxis(yAxis, dt * 0.28);
-      input.dragX = input.dragY = 0;
-      if (!reduced.matches) elapsed += dt;
-      built.animate(elapsed);
+      }
+
+      for (const piece of pieces) {
+        if (piece.toss) stepToss(piece, clampedDt, reduced.matches);
+      }
+
+      const hover = input.hoverNdc;
+      if (!hover) {
+        if (lastHoverKey !== null) {
+          lastHoverKey = null;
+          lastHoverX = Number.NaN;
+          lastHoverY = Number.NaN;
+          input.onHoverChange?.(null);
+        }
+      } else if (hover.x !== lastHoverX || hover.y !== lastHoverY) {
+        lastHoverX = hover.x;
+        lastHoverY = hover.y;
+        const hit = pickPiece(hover.x, hover.y)?.key ?? null;
+        if (hit !== lastHoverKey) {
+          lastHoverKey = hit;
+          input.onHoverChange?.(hit);
+        }
+      }
+
+      if (!reduced.matches) elapsed += clampedDt;
+      built.animate(elapsed, built.d20.quaternion);
     },
-    dispose: built.dispose,
+    dispose: () => {
+      for (const piece of pieces) {
+        piece.shadow.material.dispose();
+      }
+      shadowGeo.dispose();
+      shadowTexture.dispose();
+      built.dispose();
+    },
   };
 }
-const zAxis = new THREE.Vector3(0, 0, 1),
-  yAxis = new THREE.Vector3(0, 1, 0);

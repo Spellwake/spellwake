@@ -10,6 +10,7 @@ import { planOpening } from "./product-opening";
 import { buildSealedProductModel } from "./product-geometry";
 import {
   frameProduct,
+  productRestAngles,
   configureProductStudioLights,
   getProductStudioEnvironment,
 } from "./product-studio";
@@ -31,7 +32,7 @@ export interface SealedProduct3DProps {
 }
 
 /**
- * Interactive 3D renderer for any of Spellwake's 16 canonical sealed Magic product-line forms.
+ * Interactive 3D renderer for any of Spellwake's canonical sealed Magic product-line forms.
  */
 export function SealedProduct3D({
   kind,
@@ -140,8 +141,7 @@ export function SealedProduct3D({
 
     const cinematic = opening && !interactive && !prefersReduced && kind !== "booster_pack";
     applyOpenProgressRef.current = model.setOpenProgress;
-    const restRotX = 0.08;
-    const restRotY = -0.32;
+    const [restRotX, restRotY] = productRestAngles(kind);
     let targetRotX = restRotX;
     let targetRotY = restRotY;
     pivot.rotation.set(restRotX, restRotY, 0);

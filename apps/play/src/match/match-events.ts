@@ -4,7 +4,10 @@ import type {
 } from "@spellwake/application-contracts";
 import type { VfxImpactTier } from "@spellwake/game-scene";
 import { combatStrikes, confirmedLines } from "./combat-lines";
+import { collectPlayerCounters } from "./seat-counters";
 import type { ReconciledMovementFrame } from "./movement-reconciler";
+
+export type MatchOutcomeSound = "victory" | "defeat" | "draw" | "no-result";
 
 export type MatchEventTarget =
   | { kind: "card"; handle: string }
@@ -46,17 +49,21 @@ export type MatchFeedbackEvent =
       colorHex: number;
       isViewer: boolean;
     }
+  | { kind: "counter-change" }
   | { kind: "dice-roll" }
-  | { kind: "game-end"; outcome: "victory" | "defeat" };
+  | { kind: "coin-flip" }
+  | { kind: "game-end"; outcome: MatchOutcomeSound };
 
 type BattlefieldDamageRecord = {
   handle: string;
   visualId?: string | undefined;
+  counters: string;
   damageMarked: number;
   power: number;
 };
 
 type SeatLifeRecord = {
+  counters: string;
   life: number;
 };
 
@@ -88,6 +95,11 @@ export function objectColorHex(object: PlayerObject | undefined): number {
   if (colors.length === 0) return GOLD_HEX;
   if (colors.length === 1) return COLOR_HEX[colors[0]!] ?? COLORLESS_HEX;
   return GOLD_HEX;
+}
+
+function counterKey(counters: readonly { name: string; count: string }[]): string {
+  if (!counters.length) return "";
+  return JSON.stringify(counters.map(({ name, count }) => [name, count]).sort());
 }
 
 function parseIntSafe(value: string | null | undefined): number {
@@ -128,6 +140,7 @@ function buildCursor(
   for (const seat of snapshot.players) {
     seats.set(seat.seatId, {
       life: parseIntSafe(seat.life),
+      counters: counterKey(collectPlayerCounters(seat).map(c => ({ name: c.key, count: c.count }))),
     });
   }
 
@@ -138,6 +151,7 @@ function buildCursor(
       handle: obj.handle,
       visualId: movementFrame?.objectVisualIds.get(obj.handle),
       damageMarked: parseIntSafe(obj.damageMarked),
+      counters: counterKey(obj.counters),
       power: parseIntSafe(obj.publicProperties?.power),
     });
   }
@@ -166,6 +180,21 @@ function buildCursor(
   };
 }
 
+// The match record is delivered separately from movement history. An opponent
+// conceding can end a live game with a final snapshot reset and no forward events.
+export function liveResultArrived(
+  previous: MatchEventCursor | null,
+  current: MatchEventCursor,
+  snapshot: PlayerSnapshot,
+  frame?: ReconciledMovementFrame,
+): boolean {
+  return !!previous && previous.sessionKey === current.sessionKey &&
+    !previous.hasResult && current.hasResult && current.sequence >= previous.sequence &&
+    snapshot.movements?.continuityMode !== "replay-seek" &&
+    frame?.continuityMode !== "replay-seek" &&
+    frame?.delivery !== "replay" && frame?.delivery !== "reconnect";
+}
+
 /**
  * Derive deterministic non-movement game-state cues (turn-start, combat-damage
  * strike trigger, life gain, non-combat damage, Planechase planar roll, game-end)
@@ -178,7 +207,7 @@ export function diffMatchFeedback(
   prev: MatchEventCursor | null,
   snapshot: PlayerSnapshot,
   options?: {
-    outcome?: "victory" | "defeat" | null | undefined;
+    outcome?: MatchOutcomeSound | null | undefined;
     movementFrame?: ReconciledMovementFrame | undefined;
   },
 ): { cursor: MatchEventCursor; events: MatchFeedbackEvent[] } {
@@ -257,43 +286,96 @@ export function diffMatchFeedback(
       });
     }
   }
-  if (
-    next.planarRolls > 0 &&
-    (next.planarRolls > prev.planarRolls || next.turnKey !== prev.turnKey)
-  ) {
+  // Chance flags contain no hidden values. Only consume the next contiguous batch.
+  const batch = snapshot.movements;
+  const forward = batch?.continuityMode === "forward" &&
+    batch.toEventSequence === snapshot.throughEventSequence &&
+    BigInt(batch.fromEventSequence) === prev.sequence;
+  if (forward && batch.coinFlipped) events.push({ kind: "coin-flip" });
+  const planar = next.planarRolls > 0 &&
+    (next.planarRolls > prev.planarRolls || next.turnKey !== prev.turnKey);
+  if (planar || (forward && batch.dieRolled)) {
     events.push({ kind: "dice-roll" });
   }
 
   // 2. Combat damage strikes (entering combat-damage without pending assignment).
   //    Drives `scene.playAttacks(...)`, which emits `combat-strike` lifecycle hooks
   //    for synchronized VFX and audio.
+  //    Reconcile `prev.confirmedCombat` (translated via `resolveRotatedHandle`)
+  //    with `next.confirmedCombat` (untranslated) so BOTH dead pre-damage
+  //    blockers stripped from `next` AND newly confirmed blockers added in
+  //    `next` are preserved without double-translating current handles.
   const enteredCombatDamage = next.striking && !prev.striking;
   if (enteredCombatDamage) {
-    const lines =
-      next.confirmedCombat.length > 0 ? next.confirmedCombat : prev.confirmedCombat;
-    const rawStrikes = combatStrikes(lines);
-    const blockedSet = new Set(
-      lines
-        .filter((line) => line.tone === "gold" && line.to.startsWith("card:"))
-        .map((line) => resolveRotatedHandle(line.to.slice(5))),
-    );
-    const strikes: MatchCombatStrike[] = rawStrikes.map((strike) => {
-      const attacker = resolveRotatedHandle(strike.attacker);
-      const target =
-        "card" in strike.target
-          ? { card: resolveRotatedHandle(strike.target.card) }
-          : strike.target;
-      const bf =
-        next.battlefield.get(attacker) ??
-        prev.battlefield.get(strike.attacker);
-      return {
-        attacker,
-        target,
-        power: Math.max(1, bf?.power ?? 1),
-        blocked: blockedSet.has(attacker),
+    const rawPrevHandleByCurrent = new Map<string, string>();
+    const translateEndpoint = (endpoint: string): string => {
+      if (!endpoint.startsWith("card:")) return endpoint;
+      const raw = endpoint.slice(5);
+      const translated = resolveRotatedHandle(raw);
+      if (!rawPrevHandleByCurrent.has(translated)) {
+        rawPrevHandleByCurrent.set(translated, raw);
+      }
+      return `card:${translated}`;
+    };
+    const mergedLines: ReturnType<typeof confirmedLines>[number][] = [];
+    const seenCopper = new Set<string>();
+    const seenGold = new Set<string>();
+    // Current-snapshot lines stay untranslated (never double-translate across A<->B swaps).
+    for (const line of next.confirmedCombat) {
+      if (line.tone === "copper") {
+        if (!seenCopper.has(line.from)) {
+          seenCopper.add(line.from);
+          mergedLines.push(line);
+        }
+      } else if (line.tone === "gold") {
+        const key = `${line.from}->${line.to}`;
+        if (!seenGold.has(key)) {
+          seenGold.add(key);
+          mergedLines.push(line);
+        }
+      }
+    }
+    // Fold in translated pre-damage lines so dead attackers and dead blockers survive.
+    for (const line of prev.confirmedCombat) {
+      const translated = {
+        ...line,
+        from: translateEndpoint(line.from),
+        to: translateEndpoint(line.to),
       };
-    });
-    const blockerCounterStrikes = lines
+      if (translated.tone === "copper") {
+        if (!seenCopper.has(translated.from)) {
+          seenCopper.add(translated.from);
+          mergedLines.push(translated);
+        }
+      } else if (translated.tone === "gold") {
+        const key = `${translated.from}->${translated.to}`;
+        if (!seenGold.has(key)) {
+          seenGold.add(key);
+          mergedLines.push(translated);
+        }
+      }
+    }
+    const resolveCombatPower = (handle: string): number => {
+      const rawPrev = rawPrevHandleByCurrent.get(handle);
+      const bf =
+        next.battlefield.get(handle) ??
+        (rawPrev ? prev.battlefield.get(rawPrev) : undefined) ??
+        prev.battlefield.get(handle);
+      return Math.max(1, bf?.power ?? 1);
+    };
+    const rawStrikes = combatStrikes(mergedLines);
+    const blockedSet = new Set(
+      mergedLines
+        .filter((line) => line.tone === "gold" && line.to.startsWith("card:"))
+        .map((line) => line.to.slice(5)),
+    );
+    const strikes: MatchCombatStrike[] = rawStrikes.map((strike) => ({
+      attacker: strike.attacker,
+      target: strike.target,
+      power: resolveCombatPower(strike.attacker),
+      blocked: blockedSet.has(strike.attacker),
+    }));
+    const blockerCounterStrikes = mergedLines
       .filter(
         (line) =>
           line.tone === "gold" &&
@@ -301,14 +383,11 @@ export function diffMatchFeedback(
           line.to.startsWith("card:"),
       )
       .map((line) => {
-        const rawBlocker = line.from.slice(5);
-        const blocker = resolveRotatedHandle(rawBlocker);
-        const bf =
-          next.battlefield.get(blocker) ?? prev.battlefield.get(rawBlocker);
+        const blocker = line.from.slice(5);
         return {
           from: blocker,
-          to: resolveRotatedHandle(line.to.slice(5)),
-          power: Math.max(1, bf?.power ?? 1),
+          to: line.to.slice(5),
+          power: resolveCombatPower(blocker),
         };
       });
     if (strikes.length > 0 || blockerCounterStrikes.length > 0) {
@@ -321,9 +400,11 @@ export function diffMatchFeedback(
   }
 
   // 3. Seat life loss / life gain & surviving creature marked damage.
+  let countersChanged = false;
   for (const [seatId, nextSeat] of next.seats) {
     const prevSeat = prev.seats.get(seatId);
     if (!prevSeat) continue;
+    if (nextSeat.counters !== prevSeat.counters) countersChanged = true;
     const delta = nextSeat.life - prevSeat.life;
     if (delta < 0) {
       const amount = -delta;
@@ -342,6 +423,7 @@ export function diffMatchFeedback(
   for (const [handle, rec] of next.battlefield) {
     const old = matchPrevBf(rec);
     if (!old) continue;
+    if (rec.counters !== old.counters) countersChanged = true;
     const delta = rec.damageMarked - old.damageMarked;
     if (delta > 0) {
       events.push({
@@ -354,5 +436,9 @@ export function diffMatchFeedback(
     }
   }
 
+  // One accent for the entire update. Damage, strikes and results already own their hit.
+  if (countersChanged && !outcome && !events.some(e => e.kind === "damage-hit" || e.kind === "combat-strikes")) {
+    events.push({ kind: "counter-change" });
+  }
   return { cursor: next, events };
 }

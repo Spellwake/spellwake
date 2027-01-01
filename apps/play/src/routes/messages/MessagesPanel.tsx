@@ -55,6 +55,7 @@ import {
 import type { UpdatesSource } from "../../messaging/updates-source";
 import type { Update, UpdateKind } from "../../messaging/updates";
 import { useCommand } from "../account/operation";
+import { useOrientation } from "../../lib/display-scale";
 import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
 import { useToastFeedback } from "../../lib/use-toast-feedback";
 import {
@@ -163,10 +164,10 @@ function renderUpdateTitle(update: Update): ReactElement | string {
 }
 
 /**
- * Messages & Notifications (Concept B): obsidian-glass dropdown with a named
- * sidebar (Updates pinned at top, Friends with previews, always-visible
- * Requests + Find footer) and the active thread, updates, requests, or player
- * search on the right.
+ * Messages & Notifications in two obsidian tones: a dark rail (Updates pinned at
+ * top, Friends with previews, always-visible Requests + Find footer) beside the
+ * lighter surface that holds the active thread, updates, requests, or player
+ * search. An upright phone shows one of the two at a time.
  */
 export function MessagesPanel({
   source,
@@ -205,6 +206,9 @@ export function MessagesPanel({
   const ready = source.status === "ready" ? source : null;
   const isSheet = presentation === "sheet";
   const [sheetShowsList, setSheetShowsList] = useState(isSheet);
+  // A phone on its side is wide enough to keep the rail beside the thread.
+  const showsBoth = useOrientation() === "landscape" || !isSheet;
+  const pane = showsBoth ? "both" : sheetShowsList ? "list" : "content";
 
   useToastFeedback(
     ready?.failure
@@ -224,7 +228,7 @@ export function MessagesPanel({
     if (isSheet) setSheetShowsList(false);
   };
 
-  const backButton = isSheet ? (
+  const backButton = !showsBoth ? (
     <button
       type="button"
       className={s.iconButton}
@@ -257,15 +261,16 @@ export function MessagesPanel({
 
   const sidebarNode = (
     <nav
-      className={isSheet ? s.sidebarSheet : s.sidebar}
+      className={showsBoth ? s.sidebar : s.sidebarSheet}
       aria-label="Conversations"
     >
-      {isSheet && (
+      {/* On its side a phone has no height to spare, and the drawer is named already. */}
+      {!(isSheet && showsBoth) && (
         <header className={s.head}>
           <div className={s.headText}>
             <h2 className={s.title}>Messages</h2>
           </div>
-          {close}
+          {isSheet && close}
         </header>
       )}
       <button
@@ -393,7 +398,7 @@ export function MessagesPanel({
       <div className={s.head}>
         {backButton}
         <div className={s.headText}>
-          <h2 className={s.title}>Messages</h2>
+          {!showsBoth && <h2 className={s.title}>Messages</h2>}
         </div>
         {close}
       </div>
@@ -451,6 +456,7 @@ export function MessagesPanel({
       className={presentation === "panel" ? s.panel : s.sheet}
       role={presentation === "panel" ? "dialog" : undefined}
       aria-label={presentation === "panel" ? "Messages" : undefined}
+      data-messages-pane={pane}
       onKeyDown={(event) => {
         if (event.key === "Escape" && presentation === "panel") {
           event.stopPropagation();
@@ -458,18 +464,8 @@ export function MessagesPanel({
         }
       }}
     >
-      {isSheet ? (
-        sheetShowsList ? (
-          sidebarNode
-        ) : (
-          content
-        )
-      ) : (
-        <>
-          {sidebarNode}
-          {content}
-        </>
-      )}
+      {pane !== "content" && sidebarNode}
+      {pane !== "list" && content}
     </div>
   );
 }
@@ -989,7 +985,7 @@ function Thread({
         <div className={s.head}>
           {back}
           <div className={s.headText}>
-            <h2 className={s.title}>Messages</h2>
+            {back && <h2 className={s.title}>Messages</h2>}
           </div>
           {close}
         </div>

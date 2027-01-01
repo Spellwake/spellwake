@@ -1,5 +1,5 @@
 import { style } from "@vanilla-extract/css";
-import { controlTokens as t } from "@spellwake/ui/tokens";
+import { controlTokens as t, dividerBottomUnlessLast } from "@spellwake/ui/tokens";
 import { glassEdge, navigationGlass } from "../../components/shell/glass.css";
 
 export const zoneCluster = style({
@@ -35,26 +35,6 @@ export const zonePill = style({
       outlineOffset: "2px",
     },
   },
-});
-
-export const decisionCard = style({
-  flex: 1,
-  minWidth: 260,
-  maxWidth: 680,
-  padding: "12px 16px",
-  borderRadius: t.radius.lg,
-  border: `1px solid ${glassEdge}`,
-  ...navigationGlass,
-  display: "flex",
-  flexDirection: "column",
-  gap: 10,
-  // A long question scrolls inside its card, so the panel never outgrows
-  // the screen or climbs over the players.
-  maxHeight: "34vh",
-  overflowY: "auto",
-  overscrollBehavior: "contain",
-  // A sideways phone has room for little more than the turn panel itself.
-  "@media": { "(max-height: 480px)": { maxHeight: "22vh" } },
 });
 
 export const decisionRow = style({
@@ -99,101 +79,6 @@ export const sideDecisions = style({
   flexDirection: "column",
   gap: 10,
   minWidth: 0,
-});
-
-/** Which source's damage is being assigned (DA-04 to DA-06): a chip each, with what it has assigned. */
-export const damageHeader = style({
-  position: "absolute",
-  top: "calc(env(safe-area-inset-top) + clamp(66PX, 10vh, 92PX))",
-  selectors: {
-    ':root[data-shell="compact"][data-orientation="portrait"] &': {
-      top: "calc(env(safe-area-inset-top) + 144PX)",
-    },
-  },
-  left: "50%",
-  transform: "translateX(-50%)",
-  maxWidth: "min(90vw, 640PX)",
-  width: "max-content",
-  zIndex: 5,
-  pointerEvents: "auto",
-});
-export const damageSources = style({
-  display: "flex",
-  flexWrap: "wrap",
-  justifyContent: "center",
-  gap: "8px",
-  width: "100%",
-  maxHeight: "14vh",
-  overflowY: "auto",
-});
-export const damageChip = style({
-  appearance: "none",
-  flex: "1 1 140px",
-  minWidth: 0,
-  display: "flex",
-  alignItems: "center",
-  gap: "8px",
-  minHeight: "38px",
-  padding: "5px 12px 5px 6px",
-  borderRadius: t.radius.sm,
-  border: `1px solid ${glassEdge}`,
-  ...navigationGlass,
-  color: t.ink.ivory,
-  font: `500 ${t.type.sm}/1.15 ${t.font.face}`,
-  cursor: "pointer",
-  selectors: {
-    '&[aria-pressed="true"]': {
-      backgroundImage: `linear-gradient(${t.chrome.selected}, transparent)`,
-      borderColor: t.ink.goldBright,
-      color: t.ink.ivoryHover,
-    },
-    "&:focus-visible": {
-      outline: `3px solid ${t.color.focus}`,
-      outlineOffset: "2px",
-    },
-  },
-  "@media": { "(pointer: coarse)": { minHeight: "44PX" } },
-});
-export const damageName = style({
-  flex: 1,
-  minWidth: 0,
-  overflow: "hidden",
-  textOverflow: "ellipsis",
-  whiteSpace: "nowrap",
-  textAlign: "left",
-});
-export const damageCount = style({
-  flexShrink: 0,
-  maxWidth: "72%",
-  overflowX: "auto",
-  whiteSpace: "nowrap",
-  fontVariantNumeric: "tabular-nums",
-  color: t.ink.goldBright,
-});
-/** A small window onto the card's picture. */
-export const damageThumb = style({
-  flexShrink: 0,
-  width: "34px",
-  height: "26px",
-  borderRadius: t.radius.sm,
-  backgroundColor: t.ink.inverse,
-  backgroundSize: "150% auto",
-  backgroundPosition: "50% 21%",
-  boxShadow: `0 0 0 1px ${glassEdge}`,
-});
-export const damageReadout = style({
-  selectors: { [`${damageSources} + &`]: { display: "none" } },
-  display: "flex",
-  alignItems: "center",
-  gap: "10px",
-  minHeight: "38px",
-  padding: "4px 14px 4px 8px",
-  borderRadius: t.radius.sm,
-  border: `1px solid ${glassEdge}`,
-  ...navigationGlass,
-  color: t.ink.ivory,
-  fontSize: t.type.sm,
-  lineHeight: 1.15,
 });
 
 const portraitPhone =
@@ -258,16 +143,19 @@ export const settingGroup = style({
   paddingInline: "4px",
 });
 export const controlsSectionHeading = style({
-  margin: "14px 6px 4px",
-  font: `600 ${t.type.xs}/1.2 ${t.font.face}`,
-  letterSpacing: "0.08em",
-  textTransform: "uppercase",
-  color: t.ink.muted,
+  margin: "14px 6px 6px",
+  font: `600 ${t.type.sm}/1.3 ${t.font.face}`,
+  color: t.ink.secondary,
   selectors: {
     "&:first-child": {
       marginTop: "2px",
     },
   },
+});
+export const cameraHint = style({
+  margin: "4px 6px",
+  font: `400 ${t.type.sm}/1.25 ${t.font.face}`,
+  color: t.ink.muted,
 });
 export const controlsDeviceBar = style({ margin: "2px 6px 10px" });
 export const controllerStatusValue = style({
@@ -284,15 +172,17 @@ export const controllerStatusValue = style({
     },
   },
 });
-export const keybindRow = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "12px",
-  minHeight: "48px",
-  padding: "6px 6px",
-  borderBottom: `1px solid ${t.glass.divider}`,
-});
+export const keybindRow = style([
+  dividerBottomUnlessLast,
+  {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: "12px",
+    minHeight: "48px",
+    padding: "6px 6px",
+  },
+]);
 export const keybindActions = style({
   display: "flex",
   alignItems: "center",
@@ -415,10 +305,10 @@ export const devPill = style({
   alignItems: "center",
   gap: "6px",
   padding: "5px 10px",
-  borderRadius: t.size.radius,
-  border: `1px solid ${t.color.edge}`,
+  borderRadius: t.radius.pill,
+  border: `1px solid ${glassEdge}`,
   ...navigationGlass,
-  color: t.color.ink,
+  color: t.ink.ivory,
   fontSize: t.type.xs,
   fontVariantNumeric: "tabular-nums",
   lineHeight: 1.2,
@@ -429,16 +319,16 @@ export const devPillButton = style({
   alignItems: "center",
   gap: "6px",
   padding: "5px 10px",
-  borderRadius: t.size.radius,
-  border: `1px solid ${t.color.goldEdge}`,
+  borderRadius: t.radius.pill,
+  border: `1px solid ${t.ink.gold}`,
   ...navigationGlass,
-  color: t.color.gold,
+  color: t.ink.goldBright,
   fontSize: t.type.xs,
   fontWeight: 600,
   cursor: "pointer",
   selectors: {
     "&:hover": {
-      borderColor: t.color.focus,
+      borderColor: t.ink.goldBright,
     },
     "&:focus-visible": {
       outline: `2px solid ${t.color.focus}`,

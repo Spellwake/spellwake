@@ -40,6 +40,7 @@ import {
   totalPrizePoolCoins,
   type TableSummary,
 } from "./tables-types";
+import * as eventDialog from "./event-dialog.css";
 import * as s from "./tables.css";
 
 const TYPE_OPTIONS: readonly SelectOption[] = [
@@ -54,7 +55,6 @@ const TABLE_QUERY_PARSERS = {
   q: parseAsString.withDefault(""),
   format: parseAsString.withDefault("all"),
   type: parseAsString.withDefault("all"),
-  table: parseAsString,
 };
 
 function InlineCoin({ amount }: { amount: number }): ReactElement {
@@ -520,6 +520,8 @@ function TableInspectorContent({
 export function TablesBrowserPage({
   mode,
   tables,
+  selectedId,
+  onSelectTable,
   formatNameById,
   activeLobbyId,
   loading,
@@ -534,6 +536,8 @@ export function TablesBrowserPage({
 }: {
   mode: EventPlayMode;
   tables: readonly TableSummary[];
+  selectedId: string | null;
+  onSelectTable: (id: string) => void;
   formatNameById: ReadonlyMap<string, string>;
   activeLobbyId: string | null;
   loading: boolean;
@@ -551,7 +555,7 @@ export function TablesBrowserPage({
     history: "replace",
   });
   const deferredSearch = useDeferredValue(query.q);
-  const [mobileInspectOpen, setMobileInspectOpen] = useState(false);
+  const [mobileInspectId, setMobileInspectId] = useState<string | null>(null);
   const [pinnedTableId, setPinnedTableId] = useState<string | null>(null);
 
   const formatOptions = useMemo<SelectOption[]>(() => {
@@ -675,8 +679,8 @@ export function TablesBrowserPage({
   );
 
   const selectedTable = useMemo(() => {
-    if (query.table) {
-      const match = orderedTables.find((t) => t.id === query.table);
+    if (selectedId) {
+      const match = orderedTables.find((t) => t.id === selectedId);
       if (match) return match;
     }
     if (pinnedTableId) {
@@ -684,7 +688,7 @@ export function TablesBrowserPage({
       if (pinned) return pinned;
     }
     return orderedTables[0] ?? null;
-  }, [orderedTables, query.table, pinnedTableId]);
+  }, [orderedTables, selectedId, pinnedTableId]);
 
   useEffect(() => {
     if (selectedTable && pinnedTableId !== selectedTable.id) {
@@ -704,12 +708,12 @@ export function TablesBrowserPage({
   const handleSelect = useCallback(
     (table: TableSummary) => {
       setPinnedTableId(table.id);
-      void setQuery({ table: table.id });
+      onSelectTable(table.id);
       if (layout === "compact") {
-        setMobileInspectOpen(true);
+        setMobileInspectId(table.id);
       }
     },
-    [setQuery, layout],
+    [onSelectTable, layout],
   );
 
   const hasTables = orderedTables.length > 0;
@@ -761,6 +765,7 @@ export function TablesBrowserPage({
         <ActionButton
           emphasis="primary"
           treatment="toolbar"
+          className={s.toolbarAction}
           icon={hostDisabled ? undefined : <Plus size={16} />}
           disabled={hostDisabled}
           title={
@@ -768,6 +773,7 @@ export function TablesBrowserPage({
               ? "Leave your active lobby before creating another table"
               : undefined
           }
+          data-ui-sound="menu"
           onClick={onOpenHostDialog}
         >
           {hostDisabled ? "In active lobby" : "Create table"}
@@ -938,8 +944,7 @@ export function TablesBrowserPage({
                 ? {
                     action: (
                       <ActionButton
-                        emphasis="primary"
-                        treatment="toolbar"
+                        treatment="compact-form"
                         onClick={onRetryLoad}
                       >
                         Retry
@@ -950,9 +955,8 @@ export function TablesBrowserPage({
                   ? {
                       action: (
                         <ActionButton
-                          emphasis="primary"
-                          treatment="toolbar"
-                          icon={<Plus size={16} />}
+                          treatment="compact-form"
+                          data-ui-sound="menu"
                           onClick={onOpenHostDialog}
                         >
                           Create table
@@ -967,9 +971,11 @@ export function TablesBrowserPage({
 
       {layout === "compact" && selectedTable && (
         <Dialog
-          open={mobileInspectOpen}
+          open={mobileInspectId === selectedTable.id && selectedId === selectedTable.id}
+          chrome="bare"
           title={selectedTable.title}
-          onClose={() => setMobileInspectOpen(false)}
+          className={`${eventDialog.shell} ${s.inspectDialog}`}
+          onClose={() => setMobileInspectId(null)}
         >
           <TableInspectorContent
             table={selectedTable}
@@ -982,15 +988,15 @@ export function TablesBrowserPage({
             joiningId={joiningId}
             leavingId={leavingId}
             onJoin={(t) => {
-              setMobileInspectOpen(false);
+              setMobileInspectId(null);
               onJoinTable(t);
             }}
             onReturn={(t) => {
-              setMobileInspectOpen(false);
+              setMobileInspectId(null);
               onReturnToLobby(t);
             }}
             onLeave={(t) => {
-              setMobileInspectOpen(false);
+              setMobileInspectId(null);
               onLeaveLobby(t);
             }}
           />

@@ -46,7 +46,13 @@ pub(super) async fn read(
                 return Err(Box::new(unavailable()));
             };
             let repository = delivery::repository(config, "spellwake-native-replay")?;
-            let _ = runtime.flush_live_game(&repository, query.game_id);
+            if let Err(error) = runtime.flush_live_game(&repository, query.game_id) {
+                return delivery::guard(
+                    &actor,
+                    auth.resolve(&token),
+                    delivery::source_error(&error),
+                );
+            }
             let response = match runtime.replay_frame(&repository, &actor, &query) {
                 Ok(NativeReadOutcome::Ready(NativeReplayRead::Frame(frame))) => {
                     if query.mode == PlayerReplayMode::CompletedFullInformation {

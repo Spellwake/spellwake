@@ -1428,26 +1428,46 @@ fn crucible_curated_seed_feed(out: &mut Vec<Value>) {
     }
 }
 
-pub(super) fn sync(
-    client: &Client,
+/// A failed refresh must not undo a successful publication. The import RPC
+/// independently validates each candidate against the authoritative rules.
+pub(super) fn reconcile(
     backend: &BackendClient,
     release: Option<&crate::native_game::CommanderRelease>,
-) -> Result<Option<String>, String> {
-    if let Ok(reconciled) = backend.rpc::<Value>(
+    domain: &'static str,
+) {
+    match backend.rpc_diagnostic::<Value>(
         "reconcile_ai_system_pool_legality",
         &json!({
             "p_commander_legality": release.map(|r| r.legality_revision_id),
         }),
     ) {
-        tracing::info!(
-            ?reconciled,
-            "reconciled existing ai_system_pool legality before sync"
-        );
+        Ok(_) => tracing::info!(domain, "reconciled ai_system_pool legality"),
+        Err(err) => tracing::warn!(
+            domain,
+            reason = %err.safe_tag(),
+            "reconcile_ai_system_pool_legality failed"
+        ),
     }
+}
+
+fn load_rules(backend: &BackendClient) -> Result<BracketRules, String> {
+    backend
+        .rpc_diagnostic("ai_pool_bracket_rules", &json!({}))
+        .map_err(|err| {
+            let reason = err.safe_tag();
+            tracing::warn!(%reason, "ai_pool_bracket_rules failed");
+            format!("ai_pool_bracket_rules_unavailable:{reason}")
+        })
+}
+
+pub(super) fn sync(
+    client: &Client,
+    backend: &BackendClient,
+    release: Option<&crate::native_game::CommanderRelease>,
+) -> Result<Option<String>, String> {
+    reconcile(backend, release, "ai_system_pool");
+    let rules = load_rules(backend)?;
     let mut candidates = Vec::new();
-    let rules: BracketRules = backend
-        .rpc("ai_pool_bracket_rules", &json!({}))
-        .map_err(|_| "ai_pool_bracket_rules_unavailable")?;
 
     crucible_curated_seed_feed(&mut candidates);
     commander_feed(client, &rules, &mut candidates);
@@ -1484,7 +1504,7 @@ pub(super) fn sync(
 
     for candidate in &candidates {
         let is_commander = candidate.get("formatKey").and_then(Value::as_str) == Some("commander");
-        let outcome = match backend.rpc::<ImportOutcome>(
+        let outcome = match backend.rpc_diagnostic::<ImportOutcome>(
             "import_ai_pool_deck_v2",
             &json!({
                 "p_candidate": candidate,
@@ -1498,13 +1518,8 @@ pub(super) fn sync(
                 *rejections_by_reason
                     .entry("rpc_error".to_owned())
                     .or_default() += 1;
-                let source_ref = candidate
-                    .get("sourceDeckRef")
-                    .and_then(Value::as_str)
-                    .unwrap_or("unknown");
                 tracing::warn!(
-                    source_ref,
-                    error = ?err,
+                    reason = %err.safe_tag(),
                     "import_ai_pool_deck_v2 rpc failed; continuing remaining candidates"
                 );
                 continue;
@@ -1547,6 +1562,68 @@ pub(super) fn sync(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{
+        backend::BackendConfig,
+        test_http::{Mock, Step},
+    };
+
+    fn mock_backend(mock: &Mock) -> BackendClient {
+        BackendClient::new(
+            BackendConfig::new(&mock.base, "sb_secret_test_only").unwrap(),
+            "ai-pool-test",
+            Duration::from_secs(2),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn pool_sync_reports_the_rules_failure_even_if_reconciliation_failed() {
+        let mut reconcile = Step::json(
+            "/rest/v1/rpc/reconcile_ai_system_pool_legality",
+            json!({"code": "42501", "message": "private detail"}),
+        );
+        reconcile.status = 403;
+        let mut rules = Step::json(
+            "/rest/v1/rpc/ai_pool_bracket_rules",
+            json!({"code": "57014", "message": "private query", "details": "private row"}),
+        );
+        rules.status = 500;
+        let mock = Mock::new(vec![reconcile, rules]);
+        let err = sync(&Client::new(), &mock_backend(&mock), None).unwrap_err();
+        assert_eq!(err, "ai_pool_bracket_rules_unavailable:http_500_pg_57014");
+        mock.finish();
+    }
+
+    #[test]
+    fn missing_publications_use_embedded_rules_but_malformed_rules_fail_closed() {
+        let path = "/rest/v1/rpc/ai_pool_bracket_rules";
+        let mock = Mock::new(vec![
+            Step::json(
+                path,
+                json!({
+                    "manifest": null, "gameChangers": ["example"],
+                    "canlanderPoints": {}, "poolInventory": []
+                }),
+            ),
+            Step::json(
+                path,
+                json!({"canlanderPoints": {"private card": "invalid"}}),
+            ),
+        ]);
+        let backend = mock_backend(&mock);
+        let rules = load_rules(&backend).unwrap();
+        assert_eq!(rules.floor_for_cards(&[("Armageddon".into(), 1)]), 5);
+        assert_eq!(rules.floor_for_cards(&[("Example".into(), 1)]), 3);
+        assert_eq!(
+            rules.canlander_points_total(&[("Black Lotus".into(), 1)]),
+            7
+        );
+        assert_eq!(
+            load_rules(&backend).err().unwrap(),
+            "ai_pool_bracket_rules_unavailable:decode_json"
+        );
+        mock.finish();
+    }
 
     #[test]
     fn consumes_canonical_counts_and_partner_commanders() {

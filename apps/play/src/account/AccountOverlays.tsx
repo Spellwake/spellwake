@@ -8,6 +8,7 @@ import {
   type RefObject,
 } from "react";
 import { atom, useAtom, useSetAtom } from "jotai";
+import { useMenuOpening } from "../audio/use-interface-audio";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
   parseAsString,
@@ -263,7 +264,9 @@ function AccountProfile({
 /** Mounted once by the application frame, for every signed-in screen. */
 export function AccountOverlays({
   accountButton,
+  playMenu,
 }: {
+  playMenu: () => void;
   /** The header's account control, where focus returns when a dialog closes. */
   accountButton: RefObject<HTMLElement | null>;
 }): ReactElement {
@@ -272,6 +275,8 @@ export function AccountOverlays({
   const [open, setOpen] = useQueryState("account", section);
   const [player, setPlayer] = useQueryState("player", parseAsString);
   const [view, setView] = useQueryState("cosmetics", cosmeticView);
+  useMenuOpening(open !== null, playMenu);
+  useMenuOpening(view !== null, playMenu);
   const [policy, setPolicy] = useQueryState("policy", policySection);
   const [reportBug, setReportBug] = useAtom(reportBugStateAtom);
   useEffect(() => {

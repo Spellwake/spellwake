@@ -1,5 +1,10 @@
-import { useRef, type ChangeEvent, type ReactElement } from "react";
-import { Upload } from "@spellwake/ui/icons";
+import {
+  useRef,
+  type ChangeEvent,
+  type CSSProperties,
+  type ReactElement,
+} from "react";
+import { Upload, X } from "@spellwake/ui/icons";
 import { ActionButton, Dialog, TextField } from "@spellwake/ui";
 import type {
   CustomTokenRule,
@@ -11,7 +16,9 @@ import {
   PICKER_BUILTIN_SET_ICONS,
   type BuiltinSetIconId,
 } from "./custom-sets-store";
-import * as s from "./custom-cards.css";
+import * as stage from "../../components/stage-dialog.css";
+import * as cards from "./custom-cards.css";
+import * as s from "./custom-set-editor.css";
 
 export interface CustomSetEditorDialogProps {
   open: boolean;
@@ -47,6 +54,78 @@ const RARITY_PREVIEW_ITEMS = [
   { key: "mythic", label: "M", fill: "#dc5e28" },
 ] as const;
 
+/** A set symbol in the surrounding ink, from an uploaded file or a built-in path. */
+function SetSymbol({
+  uploadUrl,
+  path,
+  fill,
+}: {
+  uploadUrl: string | null;
+  path: string;
+  fill?: string;
+}): ReactElement {
+  const ink: CSSProperties = fill ? { color: fill } : {};
+  return uploadUrl ? (
+    <span
+      aria-hidden="true"
+      className={s.symbolMask}
+      style={{
+        ...ink,
+        WebkitMaskImage: `url("${uploadUrl}")`,
+        maskImage: `url("${uploadUrl}")`,
+      }}
+    />
+  ) : (
+    <svg
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      className={s.symbol}
+      style={ink}
+      aria-hidden="true"
+    >
+      <path d={path} fillRule="evenodd" />
+    </svg>
+  );
+}
+
+function PluginRule({
+  kind,
+  text,
+  removeLabel,
+  onRemove,
+}: {
+  kind: string;
+  text: string;
+  removeLabel: string;
+  onRemove: () => void;
+}): ReactElement {
+  return (
+    <div className={s.rule}>
+      <span className={s.ruleText}>
+        <span className={s.ruleKind}>{kind}</span>
+        {text}
+      </span>
+      <button
+        type="button"
+        className={s.removeRule}
+        aria-label={removeLabel}
+        onClick={onRemove}
+      >
+        <X size={13} aria-hidden="true" />
+      </button>
+    </div>
+  );
+}
+
+function engineHookSummary(hook: EngineHookRule): string {
+  return hook.kind === "spliceOntoActivatedAbility"
+    ? `${hook.keyword || "splice"} onto ${hook.sourceSubtype || "ability"}`
+    : hook.kind === "tableActionTrigger"
+      ? `${hook.clausePrefix || "trigger"}${hook.effectOracle ? ` -> ${hook.effectOracle}` : ""}`
+      : `${hook.clausePrefix || "win_replacement"}${hook.matchCardType ? ` (${hook.matchCardType})` : ""}`;
+}
+
+/** New and edit custom set: the set as it will print, beside the fields that name it. */
 export function CustomSetEditorDialog({
   open,
   isEditing,
@@ -85,6 +164,7 @@ export function CustomSetEditorDialog({
     BUILTIN_SET_ICONS.find((entry) => entry.id === builtinIcon) ??
     PICKER_BUILTIN_SET_ICONS[0]!;
   const activeBuiltinPath = activeBuiltinIcon.svgPath;
+  const activeUpload = iconKind === "upload" ? uploadedIcon : null;
   const canSave =
     name.trim().length > 0 &&
     code.trim().replace(/[^A-Z0-9]/gi, "").length > 0;
@@ -92,76 +172,79 @@ export function CustomSetEditorDialog({
   return (
     <Dialog
       open={open}
+      chrome="bare"
+      className={s.dialog}
       title={isEditing ? "Edit custom set" : "New custom set"}
       onClose={onClose}
-      actions={
-        <>
-          <ActionButton treatment="compact-form" onClick={onClose}>
-            Cancel
-          </ActionButton>
-          <ActionButton
-            treatment="compact-form"
-            emphasis="primary"
-            disabled={!canSave}
-            onClick={onSave}
-          >
-            {isEditing ? "Save" : "Create"}
-          </ActionButton>
-        </>
-      }
     >
-      <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-        <div className={s.fieldRow2}>
-          <div className={s.fieldGroup}>
-            <label className={s.fieldLabel} htmlFor="cs-name">
-              Set name
-            </label>
+      <div className={s.split}>
+        <div className={s.showcase}>
+          <span className={stage.glow} aria-hidden="true" />
+          <div className={s.hero}>
+            <SetSymbol uploadUrl={activeUpload} path={activeBuiltinPath} />
+          </div>
+          {/* The fields beside it already announce the name and code. */}
+          <div className={s.identity} aria-hidden="true">
+            <div
+              className={s.setName}
+              data-empty={name.trim() ? undefined : "true"}
+            >
+              {name.trim() || "Untitled"}
+            </div>
+            <div className={`${stage.eyebrow} ${s.setCode}`}>{code}</div>
+          </div>
+          <div className={s.rarities} role="group" aria-label="Rarity preview">
+            {RARITY_PREVIEW_ITEMS.map((r) => (
+              <span key={r.key} className={s.rarity} title={r.key}>
+                <SetSymbol
+                  uploadUrl={activeUpload}
+                  path={activeBuiltinPath}
+                  fill={r.fill}
+                />
+                <span className={s.rarityLabel}>{r.label}</span>
+              </span>
+            ))}
+          </div>
+        </div>
+
+        <div className={s.controls}>
+          {/* The dialog already carries this name for assistive technology. */}
+          <div className={stage.title} aria-hidden="true">
+            {isEditing ? "Edit custom set" : "New custom set"}
+          </div>
+          <div className={s.names}>
             <TextField
               id="cs-name"
               label="Set name"
-              hideLabel
-              treatment="compact-form"
               placeholder="Quzzar's Horizons"
               value={name}
               onValueChange={onNameChange}
             />
-          </div>
-          <div className={s.fieldGroup}>
-            <label className={s.fieldLabel} htmlFor="cs-code">
-              Set code
-            </label>
             <TextField
               id="cs-code"
               label="Set code"
-              hideLabel
-              treatment="compact-form"
               placeholder="QZH"
               value={code}
               onValueChange={(v) => onCodeChange(v.toUpperCase().slice(0, 5))}
             />
           </div>
-        </div>
 
-        <div className={s.fieldGroup}>
-          <span className={s.fieldLabel}>Set symbol</span>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/svg+xml,image/png,image/webp"
-            hidden
-            onChange={onUploadIconChange}
-          />
-          <div className={s.setSymbolBlock}>
-            <div className={s.iconPickerGrid}>
+          <div className={s.section}>
+            <span className={s.sectionLabel}>Set symbol</span>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/svg+xml,image/png,image/webp"
+              hidden
+              onChange={onUploadIconChange}
+            />
+            <div className={s.symbols} role="group" aria-label="Set symbol">
               <button
                 type="button"
-                className={s.iconUploadChoice}
+                className={cards.iconUploadChoice}
                 data-has-upload={uploadedIcon ? "true" : "false"}
-                data-selected={
-                  iconKind === "upload" && Boolean(uploadedIcon)
-                    ? "true"
-                    : "false"
-                }
+                data-selected={activeUpload ? "true" : "false"}
+                aria-pressed={uploadedIcon ? Boolean(activeUpload) : undefined}
                 aria-label={
                   uploadedIcon
                     ? iconKind === "upload"
@@ -186,25 +269,9 @@ export function CustomSetEditorDialog({
               >
                 {uploadedIcon ? (
                   <>
+                    <SetSymbol uploadUrl={uploadedIcon} path="" />
                     <span
-                      aria-hidden="true"
-                      style={{
-                        width: "24px",
-                        height: "24px",
-                        backgroundColor: "#e8dcc4",
-                        WebkitMaskImage: `url("${uploadedIcon}")`,
-                        maskImage: `url("${uploadedIcon}")`,
-                        WebkitMaskRepeat: "no-repeat",
-                        maskRepeat: "no-repeat",
-                        WebkitMaskPosition: "center",
-                        maskPosition: "center",
-                        WebkitMaskSize: "contain",
-                        maskSize: "contain",
-                        display: "block",
-                      }}
-                    />
-                    <span
-                      className={s.iconUploadHoverOverlay}
+                      className={cards.iconUploadHoverOverlay}
                       aria-hidden="true"
                     >
                       <Upload size={16} />
@@ -221,172 +288,94 @@ export function CustomSetEditorDialog({
                   <button
                     key={icon.id}
                     type="button"
-                    className={s.iconChoice}
+                    className={cards.iconChoice}
                     data-selected={selected}
+                    aria-pressed={selected}
                     aria-label={icon.label}
                     onClick={() => {
                       onIconKindChange("builtin");
                       onBuiltinIconChange(icon.id);
                     }}
                   >
-                    <svg
-                      viewBox="0 0 24 24"
-                      width={24}
-                      height={24}
-                      fill="#e8dcc4"
-                      aria-hidden="true"
-                    >
-                      <path d={icon.svgPath} fillRule="evenodd" />
-                    </svg>
+                    <SetSymbol uploadUrl={null} path={icon.svgPath} />
                   </button>
                 );
               })}
             </div>
-            <div className={s.customSymbolCard} aria-label="Rarity preview">
-              <div className={s.rarityPreviewGrid}>
-                {RARITY_PREVIEW_ITEMS.map((r) => (
-                  <span
-                    key={r.key}
-                    className={s.rarityPreviewItem}
-                    title={r.key}
-                  >
-                    {iconKind === "upload" && uploadedIcon ? (
-                      <span
-                        style={{
-                          width: "16px",
-                          height: "16px",
-                          backgroundColor: r.fill,
-                          WebkitMaskImage: `url("${uploadedIcon}")`,
-                          maskImage: `url("${uploadedIcon}")`,
-                          WebkitMaskRepeat: "no-repeat",
-                          maskRepeat: "no-repeat",
-                          WebkitMaskPosition: "center",
-                          maskPosition: "center",
-                          WebkitMaskSize: "contain",
-                          maskSize: "contain",
-                          display: "block",
-                          flexShrink: 0,
-                        }}
-                      />
-                    ) : (
-                      <svg
-                        viewBox="0 0 24 24"
-                        width={16}
-                        height={16}
-                        fill={r.fill}
-                        aria-hidden="true"
-                      >
-                        <path fillRule="evenodd" d={activeBuiltinPath} />
-                      </svg>
-                    )}
-                    <span className={s.rarityPreviewLabel}>{r.label}</span>
-                  </span>
-                ))}
-              </div>
-            </div>
           </div>
-        </div>
 
-        {totalPluginRules > 0 && (
-          <div className={s.pluginSection}>
-            <span className={s.fieldLabel}>Rules Engine Plugin</span>
-            <div className={s.pluginWell}>
-              <div className={s.pluginCodeList}>
+          {totalPluginRules > 0 && (
+            <div className={s.section}>
+              <span className={s.sectionLabel}>Rules Engine Plugin</span>
+              <div className={s.rules}>
                 {creatureTypes.map((typeName) => (
-                  <div key={`ct:${typeName}`} className={s.pluginCodeRow}>
-                    <span className={s.pluginCodeText}>
-                      <span className={s.pluginCodeKind}>creature_type</span>
-                      {typeName}
-                    </span>
-                    <button
-                      type="button"
-                      className={s.pluginRowRemove}
-                      aria-label={`Remove creature type ${typeName}`}
-                      onClick={() => onRemoveCreatureType(typeName)}
-                    >
-                      ×
-                    </button>
-                  </div>
+                  <PluginRule
+                    key={`ct:${typeName}`}
+                    kind="creature_type"
+                    text={typeName}
+                    removeLabel={`Remove creature type ${typeName}`}
+                    onRemove={() => onRemoveCreatureType(typeName)}
+                  />
                 ))}
                 {customSubtypes.map((subName) => (
-                  <div key={`sub:${subName}`} className={s.pluginCodeRow}>
-                    <span className={s.pluginCodeText}>
-                      <span className={s.pluginCodeKind}>subtype</span>
-                      {subName}
-                    </span>
-                    <button
-                      type="button"
-                      className={s.pluginRowRemove}
-                      aria-label={`Remove subtype ${subName}`}
-                      onClick={() => onRemoveCustomSubtype(subName)}
-                    >
-                      ×
-                    </button>
-                  </div>
+                  <PluginRule
+                    key={`sub:${subName}`}
+                    kind="subtype"
+                    text={subName}
+                    removeLabel={`Remove subtype ${subName}`}
+                    onRemove={() => onRemoveCustomSubtype(subName)}
+                  />
                 ))}
                 {customTokens.map((tok, idx) => (
-                  <div key={`tok:${idx}`} className={s.pluginCodeRow}>
-                    <span className={s.pluginCodeText}>
-                      <span className={s.pluginCodeKind}>token</span>
-                      {tok.name}
-                      {tok.definition ? ` = ${tok.definition}` : ""}
-                    </span>
-                    <button
-                      type="button"
-                      className={s.pluginRowRemove}
-                      aria-label={`Remove token ${tok.name || idx + 1}`}
-                      onClick={() => onRemoveCustomToken(idx)}
-                    >
-                      ×
-                    </button>
-                  </div>
+                  <PluginRule
+                    key={`tok:${idx}`}
+                    kind="token"
+                    text={`${tok.name}${tok.definition ? ` = ${tok.definition}` : ""}`}
+                    removeLabel={`Remove token ${tok.name || idx + 1}`}
+                    onRemove={() => onRemoveCustomToken(idx)}
+                  />
                 ))}
                 {keywordMacros.map((macro, idx) => (
-                  <div key={`kw:${idx}`} className={s.pluginCodeRow}>
-                    <span className={s.pluginCodeText}>
-                      <span className={s.pluginCodeKind}>keyword</span>
-                      {macro.keyword}
-                      {macro.parameter ? ` ${macro.parameter}` : ""}
-                      {macro.expansion ? ` -> ${macro.expansion}` : ""}
-                    </span>
-                    <button
-                      type="button"
-                      className={s.pluginRowRemove}
-                      aria-label={`Remove keyword ${macro.keyword || idx + 1}`}
-                      onClick={() => onRemoveKeywordMacro(idx)}
-                    >
-                      ×
-                    </button>
-                  </div>
+                  <PluginRule
+                    key={`kw:${idx}`}
+                    kind="keyword"
+                    text={`${macro.keyword}${macro.parameter ? ` ${macro.parameter}` : ""}${macro.expansion ? ` -> ${macro.expansion}` : ""}`}
+                    removeLabel={`Remove keyword ${macro.keyword || idx + 1}`}
+                    onRemove={() => onRemoveKeywordMacro(idx)}
+                  />
                 ))}
-                {engineHooks.map((hook, idx) => {
-                  const summary =
-                    hook.kind === "spliceOntoActivatedAbility"
-                      ? `${hook.keyword || "splice"} onto ${hook.sourceSubtype || "ability"}`
-                      : hook.kind === "tableActionTrigger"
-                        ? `${hook.clausePrefix || "trigger"}${hook.effectOracle ? ` -> ${hook.effectOracle}` : ""}`
-                        : `${hook.clausePrefix || "win_replacement"}${hook.matchCardType ? ` (${hook.matchCardType})` : ""}`;
-                  return (
-                    <div key={`hook:${idx}`} className={s.pluginCodeRow}>
-                      <span className={s.pluginCodeText}>
-                        <span className={s.pluginCodeKind}>hook</span>
-                        {summary}
-                      </span>
-                      <button
-                        type="button"
-                        className={s.pluginRowRemove}
-                        aria-label={`Remove engine hook ${idx + 1}`}
-                        onClick={() => onRemoveEngineHook(idx)}
-                      >
-                        ×
-                      </button>
-                    </div>
-                  );
-                })}
+                {engineHooks.map((hook, idx) => (
+                  <PluginRule
+                    key={`hook:${idx}`}
+                    kind="hook"
+                    text={engineHookSummary(hook)}
+                    removeLabel={`Remove engine hook ${idx + 1}`}
+                    onRemove={() => onRemoveEngineHook(idx)}
+                  />
+                ))}
               </div>
             </div>
+          )}
+
+          <div className={stage.actions}>
+            <ActionButton
+              treatment="form"
+              emphasis="primary"
+              className={stage.action}
+              disabled={!canSave}
+              onClick={onSave}
+            >
+              {isEditing ? "Save" : "Create"}
+            </ActionButton>
+            <ActionButton
+              treatment="form"
+              className={stage.action}
+              onClick={onClose}
+            >
+              Cancel
+            </ActionButton>
           </div>
-        )}
+        </div>
       </div>
     </Dialog>
   );

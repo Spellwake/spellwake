@@ -90,3 +90,18 @@ test("multiple targets may repeat across copies only when allowed and never with
     { mode: 5, target: null, targets: [first] },
   ]);
 });
+
+test("optional trigger-modes allows declining with zero chosen modes", () => {
+  const optionalDomain: Extract<PlayerDomain, { kind: "trigger-modes" }> = {
+    ...domain,
+    minimum: 1,
+    maximum: 1,
+    optional: true,
+  };
+  expect(modesReady(domain, [])).toBe(false);
+  expect(modesReady(optionalDomain, [])).toBe(true);
+  expect(playerChoiceSchema.parse(modesReply(optionalDomain, []))).toEqual({
+    kind: "trigger-modes",
+    modes: [],
+  });
+});

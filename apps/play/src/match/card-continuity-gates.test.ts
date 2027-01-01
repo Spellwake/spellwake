@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import {
   evaluateContinuityReport,
+  isSoftwareRenderer,
   parseContinuityCliArgs,
   summarizeDistributionMs,
   type CardContinuityReport,
@@ -11,6 +12,8 @@ function phase0BaselineReport(): CardContinuityReport {
     viewport: { width: 800, height: 600 },
     renderer: "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device))",
     isSoftwareRenderer: true,
+    webgl2ContextsDelta: 1,
+    webgl2ContextLost: false,
     handHoverSweep: {
       cardsSwept: 7,
       fullSceneRebuildsDelta: 14,
@@ -308,6 +311,8 @@ function strictPassingReport(): CardContinuityReport {
     viewport: { width: 800, height: 600 },
     renderer: "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device))",
     isSoftwareRenderer: true,
+    webgl2ContextsDelta: 0,
+    webgl2ContextLost: false,
     handHoverSweep: {
       cardsSwept: 7,
       fullSceneRebuildsDelta: 0,
@@ -316,6 +321,7 @@ function strictPassingReport(): CardContinuityReport {
       actorsDisposedDelta: 0,
       frameTimesMs: { samples: 28, medianMs: 16.5, p95Ms: 24.0, worstMs: 30.1 },
       inputToRenderLatencyMs: { samples: 7, medianMs: 14.2, p95Ms: 19.0, worstMs: 22.0 },
+      rapidSweepInputToRenderLatencyMs: { samples: 12, medianMs: 14.5, p95Ms: 20.0, worstMs: 24.0 },
     },
     midLiftInterruption: {
       handHover: {
@@ -458,6 +464,7 @@ function strictPassingReport(): CardContinuityReport {
       inspectDismissToFanLatencyMs: 15.0,
       graveyardActorCount: 3,
       inspectedActorPreserved: true,
+      emergedFromBoardPile: true,
     },
     libraryOpenScrub: {
       foldedStackDialogMounted: false,
@@ -468,9 +475,11 @@ function strictPassingReport(): CardContinuityReport {
       captureTotalMsDelta: 0,
       clickToOpenLatencyMs: 18.0,
       scrubCompleted: true,
-      scrubSteps: 3,
+      scrubSteps: 5,
       hiddenCardsConcealed: true,
       libraryCardCount: 40,
+      scrubActorsMoved: true,
+      scrubFrameTimesMs: { samples: 12, medianMs: 14, p95Ms: 22, worstMs: 32 },
     },
     dragCastStackResolve: {
       sourceHandHandle: "obj-hand-6",
@@ -488,6 +497,7 @@ function strictPassingReport(): CardContinuityReport {
       originatingActorSurvivedToDestination: true,
       actorsCreatedDelta: 0,
       actorsDisposedDelta: 0,
+      inputResponsiveWhileHeld: true,
     },
     castWhileStackOccupied: {
       existingStackBeforeHandle: "stack-existing-1",
@@ -618,6 +628,51 @@ describe("card-continuity-gates", () => {
       soakCycles: 10,
     });
     expect(() => parseContinuityCliArgs(["--phase=9"])).toThrow();
+    expect(parseContinuityCliArgs(["--strict", "--swiftshader"]).swiftShader).toBe(true);
+  });
+
+  it("recognizes CPU renderers without classifying ANGLE itself as software", () => {
+    expect(isSoftwareRenderer("ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)))")).toBe(true);
+    expect(isSoftwareRenderer("llvmpipe (LLVM 18.1.8, 256 bits)")).toBe(true);
+    expect(isSoftwareRenderer("ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 Ti, D3D11)")).toBe(false);
+    expect(isSoftwareRenderer(null)).toBe(false);
+  });
+
+  it("accepts measured SwiftShader timings only on software and still rejects stalled draws", () => {
+    const report = strictPassingReport();
+    const hover = report.handHoverSweep;
+    hover.frameTimesMs = { samples: 87, medianMs: 640.2, p95Ms: 1249.9, worstMs: 2002.6 };
+    hover.inputToRenderLatencyMs = { samples: 7, medianMs: 646.9, p95Ms: 660.6, worstMs: 663.6 };
+    hover.rapidSweepInputToRenderLatencyMs = { samples: 12, medianMs: 647.3, p95Ms: 689.3, worstMs: 728.2 };
+    report.libraryOpenScrub.scrubFrameTimesMs = {
+      samples: 7, medianMs: 1807.8, p95Ms: 1837.2, worstMs: 1854.1,
+    };
+    const failures = () => evaluateContinuityReport(report, {
+      mode: "strict", phases: ["3", "4"], soakCycles: 50,
+    }).filter((gate) => !gate.pass).map((gate) => gate.id);
+    const hoverGate = "strict.phase3.hand-hover-zero-rebuilds";
+    const scrubGate = "strict.phase4.library-zero-gpu-readback";
+    expect(failures()).toEqual([]);
+    report.isSoftwareRenderer = false;
+    expect(failures()).toEqual([hoverGate, scrubGate]);
+
+    report.isSoftwareRenderer = true;
+    hover.fullSceneRebuildsDelta = 1;
+    report.libraryOpenScrub.gpuReadbackCountDelta = 1;
+    expect(failures()).toEqual([hoverGate, scrubGate]);
+    hover.fullSceneRebuildsDelta = 0;
+    report.libraryOpenScrub.gpuReadbackCountDelta = 0;
+    hover.inputToRenderLatencyMs.worstMs = 3_001;
+    expect(failures()).toEqual([hoverGate]);
+    hover.inputToRenderLatencyMs.worstMs = 663.6;
+    hover.frameTimesMs = { samples: 87, medianMs: 1_501, p95Ms: 1_800, worstMs: 2_003 };
+    const scrub = report.libraryOpenScrub.scrubFrameTimesMs;
+    scrub.medianMs = 2_500;
+    scrub.p95Ms = 3_000;
+    scrub.worstMs = 3_500;
+    expect(failures()).toEqual([hoverGate]);
+    scrub.worstMs = 3_501;
+    expect(failures()).toEqual([hoverGate, scrubGate]);
   });
 
   it("summarizes timing distributions accurately", () => {
@@ -650,7 +705,7 @@ describe("card-continuity-gates", () => {
       phases: ["3", "4", "5", "6"],
       soakCycles: 50,
     });
-    expect(strictAll.length).toBe(20);
+    expect(strictAll.length).toBe(21);
     expect(strictAll.every((o) => !o.pass)).toBe(true);
   });
 
@@ -661,7 +716,7 @@ describe("card-continuity-gates", () => {
       phases: ["3", "4", "5", "6"],
       soakCycles: 50,
     });
-    expect(strictAll.length).toBe(20);
+    expect(strictAll.length).toBe(21);
     expect(strictAll.every((o) => o.pass)).toBe(true);
 
     const phase4Only = evaluateContinuityReport(report, {
@@ -701,5 +756,147 @@ describe("card-continuity-gates", () => {
       soakCycles: 50,
     }).find((o) => o.id === "strict.phase3.hand-hover-zero-rebuilds");
     expect(hwStallOutcome?.pass).toBe(false);
+  });
+
+  it("enforces single WebGL2 context, input-to-render latency, graveyard emergence, library scrub frames, and non-blocking cast input", () => {
+    const extraCtx = strictPassingReport();
+    extraCtx.webgl2ContextsDelta = 1;
+    expect(
+      evaluateContinuityReport(extraCtx, { mode: "strict", phases: ["3"], soakCycles: 50 }).find(
+        (o) => o.id === "strict.phase3.single-webgl2-context",
+      )?.pass,
+    ).toBe(false);
+
+    const slowInput = strictPassingReport();
+    slowInput.isSoftwareRenderer = false;
+    slowInput.handHoverSweep.inputToRenderLatencyMs = {
+      samples: 7,
+      medianMs: 45,
+      p95Ms: 85,
+      worstMs: 140,
+    };
+    expect(
+      evaluateContinuityReport(slowInput, { mode: "strict", phases: ["3"], soakCycles: 50 }).find(
+        (o) => o.id === "strict.phase3.hand-hover-zero-rebuilds",
+      )?.pass,
+    ).toBe(false);
+
+    // Missing or insufficient rapid-sweep coverage must fail even if initial pass succeeded.
+    const missingRapid = strictPassingReport();
+    missingRapid.handHoverSweep.rapidSweepInputToRenderLatencyMs = undefined;
+    expect(
+      evaluateContinuityReport(missingRapid, { mode: "strict", phases: ["3"], soakCycles: 50 }).find(
+        (o) => o.id === "strict.phase3.hand-hover-zero-rebuilds",
+      )?.pass,
+    ).toBe(false);
+
+    const shortRapid = strictPassingReport();
+    shortRapid.handHoverSweep.rapidSweepInputToRenderLatencyMs = {
+      samples: 3,
+      medianMs: 12,
+      p95Ms: 15,
+      worstMs: 18,
+    };
+    expect(
+      evaluateContinuityReport(shortRapid, { mode: "strict", phases: ["3"], soakCycles: 50 }).find(
+        (o) => o.id === "strict.phase3.hand-hover-zero-rebuilds",
+      )?.pass,
+    ).toBe(false);
+
+    const noEmerge = strictPassingReport();
+    noEmerge.graveyardBrowseInspect.emergedFromBoardPile = false;
+    expect(
+      evaluateContinuityReport(noEmerge, { mode: "strict", phases: ["4"], soakCycles: 50 }).find(
+        (o) => o.id === "strict.phase4.graveyard-physical-fan",
+      )?.pass,
+    ).toBe(false);
+
+    const frozenCast = strictPassingReport();
+    frozenCast.dragCastStackResolve.inputResponsiveWhileHeld = false;
+    expect(
+      evaluateContinuityReport(frozenCast, { mode: "strict", phases: ["5"], soakCycles: 50 }).find(
+        (o) => o.id === "strict.phase5.casting-and-stack-continuity",
+      )?.pass,
+    ).toBe(false);
+
+    // Context loss must fail strict WebGL2 gate.
+    const ctxLost = strictPassingReport();
+    ctxLost.webgl2ContextLost = true;
+    expect(
+      evaluateContinuityReport(ctxLost, { mode: "strict", phases: ["3"], soakCycles: 50 }).find(
+        (o) => o.id === "strict.phase3.single-webgl2-context",
+      )?.pass,
+    ).toBe(false);
+
+    // Omitted optional measurements must fail strict gates (never default to pass).
+    const missingMetrics = strictPassingReport();
+    missingMetrics.webgl2ContextsDelta = undefined;
+    missingMetrics.webgl2ContextLost = undefined;
+    missingMetrics.graveyardBrowseInspect.emergedFromBoardPile = undefined;
+    missingMetrics.libraryOpenScrub.scrubFrameTimesMs = undefined;
+    missingMetrics.libraryOpenScrub.scrubActorsMoved = undefined;
+    missingMetrics.dragCastStackResolve.inputResponsiveWhileHeld = undefined;
+    const missingOutcomes = evaluateContinuityReport(missingMetrics, {
+      mode: "strict",
+      phases: ["3", "4", "5"],
+      soakCycles: 50,
+    });
+    expect(
+      missingOutcomes.find((o) => o.id === "strict.phase3.single-webgl2-context")?.pass,
+    ).toBe(false);
+    expect(
+      missingOutcomes.find((o) => o.id === "strict.phase4.graveyard-physical-fan")?.pass,
+    ).toBe(false);
+    expect(
+      missingOutcomes.find((o) => o.id === "strict.phase4.library-zero-gpu-readback")?.pass,
+    ).toBe(false);
+    expect(
+      missingOutcomes.find((o) => o.id === "strict.phase5.casting-and-stack-continuity")?.pass,
+    ).toBe(false);
+
+    // Insufficient scrub steps, frozen scrub actors, and excessive scrub frame times must fail.
+    const zeroScrubSteps = strictPassingReport();
+    zeroScrubSteps.libraryOpenScrub.scrubSteps = 0;
+    expect(
+      evaluateContinuityReport(zeroScrubSteps, { mode: "strict", phases: ["4"], soakCycles: 50 }).find(
+        (o) => o.id === "strict.phase4.library-zero-gpu-readback",
+      )?.pass,
+    ).toBe(false);
+
+    const frozenScrub = strictPassingReport();
+    frozenScrub.libraryOpenScrub.scrubActorsMoved = false;
+    expect(
+      evaluateContinuityReport(frozenScrub, { mode: "strict", phases: ["4"], soakCycles: 50 }).find(
+        (o) => o.id === "strict.phase4.library-zero-gpu-readback",
+      )?.pass,
+    ).toBe(false);
+
+    const slowScrub = strictPassingReport();
+    slowScrub.isSoftwareRenderer = false;
+    slowScrub.libraryOpenScrub.scrubFrameTimesMs = {
+      samples: 10,
+      medianMs: 40,
+      p95Ms: 70,
+      worstMs: 120,
+    };
+    expect(
+      evaluateContinuityReport(slowScrub, { mode: "strict", phases: ["4"], soakCycles: 50 }).find(
+        (o) => o.id === "strict.phase4.library-zero-gpu-readback",
+      )?.pass,
+    ).toBe(false);
+
+    // Verify --report-out CLI flag parsing.
+    expect(
+      parseContinuityCliArgs([
+        "--strict",
+        "--soak-cycles=10",
+        "--report-out=target/card-continuity-report.json",
+      ]),
+    ).toEqual({
+      mode: "strict",
+      phases: ["3", "4", "5", "6"],
+      soakCycles: 10,
+      reportOut: "target/card-continuity-report.json",
+    });
   });
 });

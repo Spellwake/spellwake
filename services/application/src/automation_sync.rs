@@ -71,8 +71,10 @@ pub(crate) fn run_domain_sync(
         }
         "mtgjson_sealed" => sync_mtgjson_sealed(&client, backend),
         "sealed_msrp" => sync_sealed_msrp(&client),
-        "commander_brackets" => sync_commander_brackets(&client, backend, release),
-        "canlander_points" => sync_canlander_points(&client, backend, release),
+        "commander_brackets" => sync_commander_brackets(&client, backend, release)
+            .inspect_err(|reason| tracing::warn!(domain, %reason, "Commander bracket sync failed")),
+        "canlander_points" => sync_canlander_points(&client, backend, release)
+            .inspect_err(|reason| tracing::warn!(domain, %reason, "CanLander points sync failed")),
         "crucible_releases" => sync_crucible_releases(backend),
         "ai_system_pool" => ai_pool::sync(&client, backend, release),
         _ => Err(format!("unsupported_sync_domain:{domain}")),
@@ -1640,17 +1642,7 @@ fn sync_scryfall_catalog(
         );
     }
 
-    if let Ok(reconciled) = backend.rpc::<Value>(
-        "reconcile_ai_system_pool_legality",
-        &json!({
-            "p_commander_legality": release.map(|r| r.legality_revision_id),
-        }),
-    ) {
-        tracing::info!(
-            ?reconciled,
-            "reconciled ai_system_pool after scryfall catalog sync"
-        );
-    }
+    ai_pool::reconcile(backend, release, "scryfall_catalog");
 
     Ok(Some(format!(
         "{fingerprint}|rulings:{rulings_updated}|sets:{}|supported:{supported_count}|unsupported:{unsupported_count}|printings:{total_printings}|legality_rows:{legality_rows_published}|members:{}",
@@ -2671,18 +2663,23 @@ fn sync_commander_brackets(
 ) -> Result<Option<String>, String> {
     // Sequential paced Scryfall queries (respecting Scryfall's 50-100ms policy).
     // Publish the complete Game Changer list before unrelated tag or combo queries.
-    let game_changers = membership::sync_game_changers(client, backend)?;
+    let game_changers = membership::sync_game_changers(client, backend)
+        .map_err(|reason| format!("game_changers:{reason}"))?;
     std::thread::sleep(Duration::from_millis(SCRYFALL_PACE_MS));
-    let mld = fetch_scryfall_query_names(client, "otag:mass-land-denial f:commander")?;
+    let mld = fetch_scryfall_query_names(client, "otag:mass-land-denial f:commander")
+        .map_err(|reason| format!("scryfall_mld:{reason}"))?;
     std::thread::sleep(Duration::from_millis(SCRYFALL_PACE_MS));
-    let extra_turns = fetch_scryfall_query_names(client, "otag:extra-turn f:commander")?;
+    let extra_turns = fetch_scryfall_query_names(client, "otag:extra-turn f:commander")
+        .map_err(|reason| format!("scryfall_extra_turns:{reason}"))?;
     std::thread::sleep(Duration::from_millis(SCRYFALL_PACE_MS));
-    let tutors = fetch_scryfall_query_names(client, "otag:tutor -t:land f:commander")?;
+    let tutors = fetch_scryfall_query_names(client, "otag:tutor -t:land f:commander")
+        .map_err(|reason| format!("scryfall_tutors:{reason}"))?;
     let permanent_fast_mana = crate::commander_brackets::default_permanent_fast_mana_card_names();
 
     // Query Commander Spellbook's filtered 2-card API (~4k combos, <5 MiB RAM)
     // instead of buffering the 800+ MiB full variants.json bulk file.
-    let combos_map = fetch_spellbook_two_card_combos(client)?;
+    let combos_map = fetch_spellbook_two_card_combos(client)
+        .map_err(|reason| format!("spellbook_combos:{reason}"))?;
 
     if mld.len() < 15 || extra_turns.len() < 15 || tutors.len() < 20 || combos_map.len() < 10 {
         return Err("commander_bracket_manifest_below_sanity_floor".to_owned());
@@ -2719,7 +2716,7 @@ fn sync_commander_brackets(
     let now_iso = Utc::now().to_rfc3339();
 
     let _: uuid::Uuid = backend
-        .rpc(
+        .rpc_diagnostic(
             "publish_commander_bracket_manifest",
             &json!({
                 "p_source_digest": source_digest,
@@ -2733,19 +2730,14 @@ fn sync_commander_brackets(
                 "p_permanent_fast_mana": permanent_fast_mana,
             }),
         )
-        .map_err(|_| "rpc_publish_commander_bracket_manifest_failed".to_owned())?;
+        .map_err(|err| {
+            format!(
+                "rpc_publish_commander_bracket_manifest_failed:{}",
+                err.safe_tag()
+            )
+        })?;
 
-    if let Ok(reconciled) = backend.rpc::<Value>(
-        "reconcile_ai_system_pool_legality",
-        &json!({
-            "p_commander_legality": release.map(|r| r.legality_revision_id),
-        }),
-    ) {
-        tracing::info!(
-            ?reconciled,
-            "reconciled ai_system_pool after commander bracket manifest publish"
-        );
-    }
+    ai_pool::reconcile(backend, release, "commander_brackets");
 
     Ok(Some(source_digest))
 }
@@ -2875,8 +2867,8 @@ fn sync_canlander_points(
         })
         .collect();
 
-    let published: Value = backend
-        .rpc(
+    let _: Value = backend
+        .rpc_diagnostic(
             "publish_canlander_points_manifest",
             &json!({
                 "p_source_url": manifest.source_url,
@@ -2884,20 +2876,15 @@ fn sync_canlander_points(
                 "p_entries": entries_json,
             }),
         )
-        .map_err(|_| "rpc_publish_canlander_points_manifest_failed".to_owned())?;
-    tracing::info!(?published, "published canlander points manifest");
+        .map_err(|err| {
+            format!(
+                "rpc_publish_canlander_points_manifest_failed:{}",
+                err.safe_tag()
+            )
+        })?;
+    tracing::info!("published canlander points manifest");
 
-    if let Ok(reconciled) = backend.rpc::<Value>(
-        "reconcile_ai_system_pool_legality",
-        &json!({
-            "p_commander_legality": release.map(|r| r.legality_revision_id),
-        }),
-    ) {
-        tracing::info!(
-            ?reconciled,
-            "reconciled ai_system_pool after canlander points sync"
-        );
-    }
+    ai_pool::reconcile(backend, release, "canlander_points");
 
     Ok(Some(manifest.content_digest))
 }

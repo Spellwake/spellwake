@@ -36,6 +36,8 @@ export type PackStageOptions = {
   /** The page rectangle of the wrapper that was opened, for the lift off the shelf. */
   from?: Rect | undefined;
   signal?: AbortSignal;
+  /** Fires when the tear begins, never when skipping to the dealt cards. */
+  onOpeningStart?: () => void;
 };
 
 /** A mounted opening stage. */
@@ -779,7 +781,10 @@ export async function mountPackStage(
       // Keep auto-opening until the player actually pulls on the seam.
       if (phase === "wait" && pendingSlots) {
         idle = Math.max(0, idle - dt / 0.16);
-        if (idle === 0 && phaseTime > 0.09) startOpening(pendingSlots);
+        if (idle === 0 && phaseTime > 0.09) {
+          startOpening(pendingSlots);
+          options.onOpeningStart?.();
+        }
       }
     }
 

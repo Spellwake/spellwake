@@ -3855,7 +3855,8 @@
         "inventory_asset_id",
         "recipe_id",
         "operation_id",
-        "result_ref"
+        "result_ref",
+        "sealed_product_id"
       ],
       "supabase_auth_admin": []
     }
@@ -4680,7 +4681,8 @@
         "is_fixed",
         "balance_colors",
         "allow_duplicates",
-        "reveal_chapter"
+        "reveal_chapter",
+        "entries_qualified"
       ],
       "supabase_auth_admin": []
     }

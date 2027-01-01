@@ -47,7 +47,8 @@ describe("match controls schema & persistence", () => {
     expect(readMatchControls("broken")).toEqual(DEFAULT_MATCH_CONTROLS);
 
     const parsed = readMatchControls({
-      seatCameraBehavior: "hold",
+      gamepadGlyphOverride: "playstation",
+      gamepadVibration: false,
       bindings: {
         toggle_overview: {
           keyboard: { code: "Tab" },
@@ -61,7 +62,8 @@ describe("match controls schema & persistence", () => {
         },
       },
     });
-    expect(parsed.seatCameraBehavior).toBe("hold");
+    expect(parsed.gamepadGlyphOverride).toBe("playstation");
+    expect(parsed.gamepadVibration).toBe(false);
     expect(parsed.bindings.toggle_overview.keyboard).toEqual({ code: "Tab" });
     expect(parsed.bindings.toggle_overview.gamepad).toEqual({
       button: "menu",
@@ -72,6 +74,18 @@ describe("match controls schema & persistence", () => {
       shift: true,
     });
     expect(parsed.bindings.undo_mana.keyboard).toBeNull();
+  });
+
+  it("ignores retired camera modes and defaults to automatic button prompts", () => {
+    for (const seatCameraBehavior of ["toggle", "hold", "smart"]) {
+      const controls = readMatchControls({ seatCameraBehavior });
+      expect(controls).toEqual(DEFAULT_MATCH_CONTROLS);
+      expect(controls.gamepadGlyphOverride).toBe("auto");
+      expect(hasCustomMatchControls(controls)).toBe(false);
+    }
+    const custom = readMatchControls({ seatCameraBehavior: "hold", gamepadGlyphOverride: "nintendo" });
+    expect(custom.gamepadGlyphOverride).toBe("nintendo");
+    expect(hasCustomMatchControls(custom)).toBe(true);
   });
 
   it("matches physical codes across Shift+Digit symbols and formats human labels", () => {
@@ -306,7 +320,7 @@ describe("multi-controller gamepad profiles & native Web Gamepad normalization",
     const next1 = handleCameraHotkeyDown(
       { ...baseEvent, key: "]", code: "BracketRight" },
       {
-        controls: { ...DEFAULT_MATCH_CONTROLS, seatCameraBehavior: "toggle" },
+        controls: DEFAULT_MATCH_CONTROLS,
         seats,
         viewerSeatId: "seat-you",
         currentView: { kind: "seat", seatId: "seat-you" },
@@ -320,7 +334,7 @@ describe("multi-controller gamepad profiles & native Web Gamepad normalization",
     const next2 = handleCameraHotkeyDown(
       { ...baseEvent, key: "]", code: "BracketRight" },
       {
-        controls: { ...DEFAULT_MATCH_CONTROLS, seatCameraBehavior: "toggle" },
+        controls: DEFAULT_MATCH_CONTROLS,
         seats,
         viewerSeatId: "seat-you",
         currentView: { kind: "seat", seatId: "seat-left" },
@@ -334,7 +348,7 @@ describe("multi-controller gamepad profiles & native Web Gamepad normalization",
     const prev = handleCameraHotkeyDown(
       { ...baseEvent, key: "[", code: "BracketLeft" },
       {
-        controls: { ...DEFAULT_MATCH_CONTROLS, seatCameraBehavior: "toggle" },
+        controls: DEFAULT_MATCH_CONTROLS,
         seats,
         viewerSeatId: "seat-you",
         currentView: { kind: "seat", seatId: "seat-you" },
@@ -395,7 +409,7 @@ describe("table camera hotkeys (tap-to-focus & hold-to-peek)", () => {
   ];
   const home: TableView = { kind: "seat", seatId: "seat-you" };
 
-  it("supports smart mode: quick tap locks seat, tap again returns home, hold >= 185ms peeks and restores", () => {
+  it("a quick tap switches seats, a second tap returns home and a hold peeks", () => {
     // Quick tap Shift+2 -> stays on seat-left.
     const tapDown = handleCameraHotkeyDown(
       { ...baseEvent, key: "@", code: "Digit2", shiftKey: true },
@@ -415,7 +429,6 @@ describe("table camera hotkeys (tap-to-focus & hold-to-peek)", () => {
     const tapUp = handleCameraHotkeyUp(
       { ...baseEvent, key: "2", code: "Digit2", shiftKey: false },
       {
-        controls: DEFAULT_MATCH_CONTROLS,
         viewerSeatId: "seat-you",
         currentPeek: tapDown.nextPeek,
         now: 1080,
@@ -440,7 +453,6 @@ describe("table camera hotkeys (tap-to-focus & hold-to-peek)", () => {
     const secondTapUp = handleCameraHotkeyUp(
       { ...baseEvent, key: "2", code: "Digit2", shiftKey: false },
       {
-        controls: DEFAULT_MATCH_CONTROLS,
         viewerSeatId: "seat-you",
         currentPeek: secondTapDown.nextPeek,
         now: 2070,
@@ -464,7 +476,6 @@ describe("table camera hotkeys (tap-to-focus & hold-to-peek)", () => {
     const holdUp = handleCameraHotkeyUp(
       { ...baseEvent, key: "3", code: "Digit3", shiftKey: false },
       {
-        controls: DEFAULT_MATCH_CONTROLS,
         viewerSeatId: "seat-you",
         currentPeek: holdDown.nextPeek,
         now: 3000 + CAMERA_PEEK_HOLD_MS + 25,
@@ -474,15 +485,11 @@ describe("table camera hotkeys (tap-to-focus & hold-to-peek)", () => {
     expect(holdUp.nextPeek).toBeNull();
   });
 
-  it("supports hold-only mode, toggle-only mode, overview peek, blur cancel, and eliminated seat guard", () => {
-    const holdOnly = {
-      ...DEFAULT_MATCH_CONTROLS,
-      seatCameraBehavior: "hold" as const,
-    };
+  it("restores the camera on blur and ignores unavailable seats", () => {
     const down = handleCameraHotkeyDown(
       { ...baseEvent, key: "@", code: "Digit2", shiftKey: true },
       {
-        controls: holdOnly,
+        controls: DEFAULT_MATCH_CONTROLS,
         seats,
         viewerSeatId: "seat-you",
         currentView: home,
@@ -490,18 +497,6 @@ describe("table camera hotkeys (tap-to-focus & hold-to-peek)", () => {
         now: 100,
       },
     );
-    // Even a 30ms release returns to previous view in hold-only mode.
-    const up = handleCameraHotkeyUp(
-      { ...baseEvent, key: "2", code: "Digit2" },
-      {
-        controls: holdOnly,
-        viewerSeatId: "seat-you",
-        currentPeek: down.nextPeek,
-        now: 130,
-      },
-    );
-    expect(up.nextView).toEqual(home);
-
     // Window blur cancels an active peek and restores prior view.
     expect(cancelActiveCameraPeek(down.nextPeek)).toEqual(home);
 
@@ -531,12 +526,13 @@ describe("table camera hotkeys (tap-to-focus & hold-to-peek)", () => {
       },
     );
     expect(outOfRange.matched).toBe(false);
+  });
 
-    // Toggle overview with KeyO and return home with Shift+0.
+  it("peeks at the overview on hold and switches to it on tap", () => {
     const toggleOverview = handleCameraHotkeyDown(
       { ...baseEvent, key: "o", code: "KeyO" },
       {
-        controls: { ...DEFAULT_MATCH_CONTROLS, seatCameraBehavior: "toggle" },
+        controls: DEFAULT_MATCH_CONTROLS,
         seats,
         viewerSeatId: "seat-you",
         currentView: home,
@@ -545,6 +541,16 @@ describe("table camera hotkeys (tap-to-focus & hold-to-peek)", () => {
       },
     );
     expect(toggleOverview.nextView).toEqual({ kind: "overview" });
+    const release = (duration: number) => handleCameraHotkeyUp(
+      { ...baseEvent, key: "o", code: "KeyO" },
+      {
+        viewerSeatId: "seat-you",
+        currentPeek: toggleOverview.nextPeek,
+        now: 600 + duration,
+      },
+    );
+    expect(release(CAMERA_PEEK_HOLD_MS - 1).nextView).toBeNull();
+    expect(release(CAMERA_PEEK_HOLD_MS).nextView).toEqual(home);
 
     const returnHome = handleCameraHotkeyDown(
       { ...baseEvent, key: ")", code: "Digit0", shiftKey: true },

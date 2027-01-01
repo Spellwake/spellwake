@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type WheelEvent as ReactWheelEvent } from "react";
+import { ChevronLeft, ChevronRight } from "@spellwake/ui/icons";
 import { decisionManaCost } from "../../match/decision-mana";
 import { CastPrice } from "./CastSteps";
 import { orderedSearchChoices } from "../../match/decision-display";
@@ -36,6 +37,10 @@ import * as p from "./prompt-choice.css";
 import * as l from "./library-answers.css";
 import * as ui from "./decision-fields.css";
 
+function choosePileZoneId(index: number): string {
+  return `pile-${index}`;
+}
+
 function PhysicalPilePreviewCard({
   zoneId,
   zoneLabel,
@@ -43,6 +48,10 @@ function PhysicalPilePreviewCard({
   handle,
   name,
   src,
+  backFaceUrl,
+  visualId,
+  faceDown,
+  print,
   rulesText,
   selected,
 }: {
@@ -52,28 +61,44 @@ function PhysicalPilePreviewCard({
   handle: string;
   name: string;
   src?: string | null | undefined;
+  backFaceUrl?: string | undefined;
+  visualId?: string | undefined;
+  faceDown?: boolean | undefined;
+  print?: import("@spellwake/booster-pack/table-foil").TablePrint | undefined;
   rulesText?: string | undefined;
   selected: boolean;
 }) {
   const host = usePhysicalDecisionHost();
+  const hostActive = Boolean(host?.active);
+  const registerCard = host?.registerCard;
+  const defaultDeck = host?.defaultDeck;
   const key = `choose-pile:${zoneId}:${handle}`;
-  const slot = host?.active ? host.layout?.slotsByKey.get(key) : undefined;
+  const slot = hostActive ? host?.layout?.slotsByKey.get(key) : undefined;
+  const printSig = print
+    ? `${print.finish}|${print.borderColor ?? ""}|${print.neonColor ?? ""}|${print.patternKind ?? ""}|${print.originalFrame ?? ""}|${print.squareCorners ? "1" : "0"}|${print.serialNumber ?? ""}`
+    : "";
+  const printRef = useRef(print);
+  printRef.current = print;
   useEffect(() => {
-    if (!host?.active) return;
-    return host.registerCard({
+    if (!hostActive || !registerCard) return;
+    return registerCard({
       zoneId,
       zoneLabel,
       index,
       card: {
         key,
-        faceUrl: src ?? undefined,
+        visualId: faceDown ? undefined : visualId,
+        faceUrl: faceDown ? undefined : (src ?? undefined),
+        backFaceUrl: faceDown ? undefined : backFaceUrl,
+        faceDown: Boolean(faceDown),
+        print: faceDown ? undefined : printRef.current,
         fallback: { name, rulesText },
-        deck: host.defaultDeck,
+        deck: defaultDeck,
         selected,
         rim: selected ? "gold" : null,
       },
     });
-  }, [host, zoneId, zoneLabel, index, key, src, name, rulesText, selected]);
+  }, [hostActive, registerCard, defaultDeck, zoneId, zoneLabel, index, key, visualId, faceDown, src, backFaceUrl, printSig, name, rulesText, selected]);
   return (
     <span
       className={ui.piece}
@@ -83,8 +108,8 @@ function PhysicalPilePreviewCard({
       style={
         slot
           ? {
-              left: `${slot.stageCenterX - slot.stageWidth / 2}px`,
-              top: `${slot.stageCenterY - slot.stageHeight / 2}px`,
+              left: `${(host?.stageOffset.left ?? 0) + slot.stageCenterX - slot.stageWidth / 2}px`,
+              top: `${(host?.stageOffset.top ?? 0) + slot.stageCenterY - slot.stageHeight / 2}px`,
               width: `${slot.stageWidth}px`,
               height: `${slot.stageHeight}px`,
               zIndex: slot.depthOrder,
@@ -115,42 +140,69 @@ function ChoosePileZoneButton({
   onSelect: () => void;
 }) {
   const host = usePhysicalDecisionHost();
-  const zoneId = `pile-${index}`;
+  const hostActive = Boolean(host?.active);
+  const registerZone = host?.registerZone;
+  const zoneId = choosePileZoneId(index);
   const zoneLabel = index === 0 ? "Pile one" : "Pile two";
   useEffect(() => {
-    if (!host?.active) return;
-    return host.registerZone(zoneId, zoneLabel);
-  }, [host, zoneId, zoneLabel]);
+    if (!hostActive || !registerZone) return;
+    return registerZone(zoneId, zoneLabel);
+  }, [hostActive, registerZone, zoneId, zoneLabel]);
   const zoneRect = host?.hasPhysicalCards
     ? host.layout?.zonesById.get(zoneId)
     : undefined;
+  const currentScroll = host?.getZoneScroll(zoneId) ?? 0;
+  const nudgeScroll = (delta: number) => {
+    if (!host || !zoneRect || zoneRect.maxScroll <= 0) return;
+    host.setZoneScroll(
+      zoneId,
+      Math.max(0, Math.min(zoneRect.maxScroll, Math.round(currentScroll + delta))),
+    );
+  };
+  const handleWheel = (event: ReactWheelEvent<HTMLDivElement>) => {
+    if (!host || !zoneRect || zoneRect.maxScroll <= 0 || event.ctrlKey) return;
+    event.stopPropagation();
+    const raw =
+      Math.abs(event.deltaX) > Math.abs(event.deltaY)
+        ? event.deltaX
+        : event.deltaY;
+    const px = raw * (event.deltaMode ? 32 : 1);
+    host.setZoneScroll(
+      zoneId,
+      Math.max(0, Math.min(zoneRect.maxScroll, host.getZoneScroll(zoneId) + px / 120)),
+    );
+  };
   return (
-    <button
-      type="button"
-      data-choice={index + 1}
+    <div
       data-physical-zone={zoneRect ? "true" : undefined}
       style={
         zoneRect
           ? {
-              left: `${zoneRect.left}px`,
-              top: `${zoneRect.top}px`,
+              left: `${(host?.stageOffset.left ?? 0) + zoneRect.left}px`,
+              top: `${(host?.stageOffset.top ?? 0) + zoneRect.top}px`,
               width: `${zoneRect.width}px`,
               height: `${zoneRect.height}px`,
             }
           : undefined
       }
       className={ui.zone}
-      disabled={pending}
-      aria-pressed={selected}
-      onClick={onSelect}
+      onWheel={zoneRect && zoneRect.maxScroll > 0 ? handleWheel : undefined}
     >
-      <span className={ui.zoneTitle}>
-        {zoneLabel} · {pile.length}
-      </span>
-      <span className={ui.cards}>
+      <button
+        type="button"
+        data-choice={index + 1}
+        className={ui.zoneTitle}
+        style={{ background: "transparent", border: 0, cursor: pending ? "default" : "pointer", color: "inherit", font: "inherit" }}
+        disabled={pending}
+        aria-pressed={selected}
+        onClick={onSelect}
+      >
+        {zoneLabel}
+      </button>
+      <span className={ui.cards} onClick={pending ? undefined : onSelect}>
         {pile.length === 0 && <span className={l.direction}>No cards</span>}
         {pile.map((handle, cardIdx) => {
-          const { name, src, rulesText } = cardFace(handle);
+          const { name, src, backFaceUrl, visualId, faceDown, print, rulesText } = cardFace(handle);
           return (
             <PhysicalPilePreviewCard
               key={handle}
@@ -160,13 +212,49 @@ function ChoosePileZoneButton({
               handle={handle}
               name={name}
               src={src}
+              backFaceUrl={backFaceUrl}
+              visualId={visualId}
+              faceDown={faceDown}
+              print={print}
               rulesText={rulesText}
               selected={selected}
             />
           );
         })}
       </span>
-    </button>
+      {zoneRect && zoneRect.maxScroll > 0 && (
+        <>
+          {currentScroll > 0.05 && (
+            <button
+              type="button"
+              className={ui.zoneScrollBtn}
+              data-dir="prev"
+              aria-label={`Scroll ${zoneLabel} left`}
+              onClick={(event) => {
+                event.stopPropagation();
+                nudgeScroll(-1);
+              }}
+            >
+              <ChevronLeft size={18} aria-hidden="true" />
+            </button>
+          )}
+          {currentScroll < zoneRect.maxScroll - 0.05 && (
+            <button
+              type="button"
+              className={ui.zoneScrollBtn}
+              data-dir="next"
+              aria-label={`Scroll ${zoneLabel} right`}
+              onClick={(event) => {
+                event.stopPropagation();
+                nudgeScroll(1);
+              }}
+            >
+              <ChevronRight size={18} aria-hidden="true" />
+            </button>
+          )}
+        </>
+      )}
+    </div>
   );
 }
 
@@ -180,7 +268,13 @@ export function ChoosePile({
   piles: NonNullable<Domain<"number">["piles"]>;
   cardFace: NonNullable<Shared["cardFace"]>;
 } & Pick<Shared, "pending" | "onChoose">) {
+  const host = usePhysicalDecisionHost();
+  const setSelectedZone = host?.setSelectedZone;
   const [selected, select, undo] = useDecisionHistory<number | null>(() => null);
+  useEffect(() => {
+    setSelectedZone?.(selected !== null ? choosePileZoneId(selected) : null);
+    return () => setSelectedZone?.(null);
+  }, [setSelectedZone, selected]);
   return (
     <DecisionWorkspace
       wide
@@ -251,7 +345,7 @@ export function LibraryTop({
     const destination = key === "other" ? "top" : surveil ? "graveyard" : "bottom";
     return (
       <CardZone
-        title={label + " · " + cards.length}
+        title={label}
         zone={key}
         controls={sortable && <span className={l.direction}>Draw order · first to last</span>}
       >
@@ -403,12 +497,12 @@ export function LibrarySearch({
     return (
       <DecisionWorkspace
         title={casts ? "Search library" : "Search complete"}
+        toolbar={casts || undefined}
         pending={pending}
         enabled={ready}
         onUndo={undo}
         onConfirm={confirm}
       >
-        {casts}
         <div className={l.empty} role="status">
           <strong>No eligible cards</strong>
           {domain.inspected.length > 0 && (
@@ -424,6 +518,7 @@ export function LibrarySearch({
     return (
       <DecisionStage
         title="Explore"
+        toolbar={casts || undefined}
         face={display(entry)}
         pending={pending}
         choices={[
@@ -450,9 +545,7 @@ export function LibrarySearch({
           zone={first ? "one" : "two"}
           title={
             (first ? "Pile one" : "Pile two") +
-            " · " +
-            cards.length +
-            (first && max < domain.eligible.length ? " / " + max : "")
+            (first && max < domain.eligible.length ? ` (max ${max})` : "")
           }
         >
           {cards.length
@@ -477,8 +570,10 @@ export function LibrarySearch({
       <DecisionWorkspace
         wide
         title={title}
+        toolbar={casts || undefined}
         enabled={ready}
         pending={pending}
+        onUndo={undo}
         onConfirm={confirm}
       >
         {pile(true)}
@@ -495,13 +590,13 @@ export function LibrarySearch({
             ? "Choose a card for hand and one for graveyard"
             : "Choose a card for hand"
         }
+        toolbar={casts || undefined}
         wide
         pending={pending}
         enabled={ready}
         onUndo={undo}
         onConfirm={confirm}
       >
-        {casts}
         {(["hand", "graveyard"] as const).slice(0, both ? 2 : 1).map((slot) => (
           <CardZone key={slot} zone={slot} title={slot === "hand" ? "Hand" : "Graveyard"}>
             {domain.eligible.map((opt, idx) => (
@@ -569,11 +664,13 @@ export function LibrarySearch({
               : "Choose up to one card"
             : domain.sharedLandType
               ? "Two lands must share a land type"
-              : domain.forestAndPlains
-                ? "Up to one Forest and one Plains"
-                : null;
-  const heading =
-    domain.eligible.length > 5 ? (
+              : domain.distinctLandTypes
+                ? `Up to one ${domain.distinctLandTypes[0]} and one ${domain.distinctLandTypes[1]}`
+                : domain.forestAndPlains
+                  ? "Up to one Forest and one Plains"
+                  : null;
+  const searchField =
+    domain.eligible.length > 12 ? (
       <TextField
         label="Search library"
         hideLabel
@@ -583,13 +680,68 @@ export function LibrarySearch({
         disabled={pending}
         onValueChange={setFilter}
       />
-    ) : (
-      instructions
-    );
+    ) : null;
+  const entryControls =
+    offers.length > 0 || reveals.length > 0 ? (
+      <div className={l.entries}>
+        {offers.map((offer) => (
+          <div key={offer.object} className={l.entry}>
+            Entry color for {name(offer.object)}
+            <ColorChoices
+              options={offer.colors.map((color) => ({
+                id: color,
+                label: color,
+              }))}
+              value={draft.colors[offer.object]}
+              disabled={pending}
+              onChange={(id) => {
+                const color = offer.colors.find((c) => c === id);
+                if (color)
+                  setDraft((curr) => ({
+                    ...curr,
+                    colors: { ...curr.colors, [offer.object]: color },
+                  }));
+              }}
+            />
+          </div>
+        ))}
+        {reveals.map((offer) => (
+          <div key={offer.object} className={l.entry}>
+            Reveal for {name(offer.object)}
+            {[null, ...offer.cards].map((handle) => (
+              <ActionButton
+                key={handle ?? "none"}
+                disabled={pending}
+                aria-pressed={
+                  (draft.reveals[offer.object] ?? null) === handle
+                }
+                onClick={() =>
+                  setDraft((curr) => ({
+                    ...curr,
+                    reveals: { ...curr.reveals, [offer.object]: handle },
+                  }))
+                }
+              >
+                {handle ? nameOf(handle) : "Don’t reveal"}
+              </ActionButton>
+            ))}
+          </div>
+        ))}
+      </div>
+    ) : null;
+  const searchToolbar =
+    searchField || casts || entryControls ? (
+      <>
+        {searchField}
+        {casts}
+        {entryControls}
+      </>
+    ) : undefined;
   return (
     <DecisionWorkspace
       wide
       title={title}
+      toolbar={searchToolbar}
       pending={pending}
       enabled={ready}
       onUndo={undo}
@@ -597,12 +749,9 @@ export function LibrarySearch({
       onConfirm={confirm}
     >
       <CardZone
-        title={casts ? <div className={ui.controls}>{heading}{casts}</div> : heading}
+        title={instructions}
         controls={
           <>
-            {domain.eligible.length > 5 && instructions && (
-              <span>{instructions}</span>
-            )}
             {others.length > 0 && (
               <span className={p.promptHint}>
                 Ineligible · {others.join(", ")}
@@ -662,53 +811,6 @@ export function LibrarySearch({
             ))
           : "No matches"}
       </CardZone>
-      {(offers.length > 0 || reveals.length > 0) && (
-        <div className={l.entries}>
-          {offers.map((offer) => (
-            <div key={offer.object} className={l.entry}>
-              Entry color for {name(offer.object)}
-              <ColorChoices
-                options={offer.colors.map((color) => ({
-                  id: color,
-                  label: color,
-                }))}
-                value={draft.colors[offer.object]}
-                disabled={pending}
-                onChange={(id) => {
-                  const color = offer.colors.find((c) => c === id);
-                  if (color)
-                    setDraft((curr) => ({
-                      ...curr,
-                      colors: { ...curr.colors, [offer.object]: color },
-                    }));
-                }}
-              />
-            </div>
-          ))}
-          {reveals.map((offer) => (
-            <div key={offer.object} className={l.entry}>
-              Reveal for {name(offer.object)}
-              {[null, ...offer.cards].map((handle) => (
-                <ActionButton
-                  key={handle ?? "none"}
-                  disabled={pending}
-                  aria-pressed={
-                    (draft.reveals[offer.object] ?? null) === handle
-                  }
-                  onClick={() =>
-                    setDraft((curr) => ({
-                      ...curr,
-                      reveals: { ...curr.reveals, [offer.object]: handle },
-                    }))
-                  }
-                >
-                  {handle ? nameOf(handle) : "Don’t reveal"}
-                </ActionButton>
-              ))}
-            </div>
-          ))}
-        </div>
-      )}
     </DecisionWorkspace>
   );
 }

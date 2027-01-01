@@ -1,5 +1,6 @@
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -17,6 +18,7 @@ import {
   type LiveMatchSceneHandle,
   type LivePhysicalDecisionCard,
   type LivePhysicalDecisionDrag,
+  type LivePhysicalDecisionTrayBounds,
   type LivePhysicalDecisionTrayState,
   type LivePhysicalDecisionZone,
   type LiveSceneCard,
@@ -46,6 +48,7 @@ export type PhysicalDecisionHostValue = {
   readonly active: boolean;
   readonly hasPhysicalCards: boolean;
   readonly layout: PhysicalDecisionTrayLayout | null;
+  readonly stageOffset: { readonly left: number; readonly top: number };
   readonly activeDragKey: string | null;
   readonly interaction: CardInteractionController;
   readonly sceneRef: React.RefObject<LiveMatchSceneHandle | null>;
@@ -57,6 +60,9 @@ export type PhysicalDecisionHostValue = {
   getZoneScroll: (zoneId: string) => number;
   setPeeking: (peeking: boolean) => void;
   setHover: (key: string | null) => void;
+  setFocus: (key: string | null) => void;
+  setSelectedZone: (zoneId: string | null) => void;
+  setTrayBounds: (bounds: LivePhysicalDecisionTrayBounds | null) => void;
   setDrag: (drag: LivePhysicalDecisionDrag | null) => void;
 };
 
@@ -101,6 +107,11 @@ export function usePhysicalDecisionTrayHost(options: {
   const [version, setVersion] = useState(0);
   const [peeking, setPeeking] = useState(false);
   const [hoveredKey, setHoveredKey] = useState<string | null>(null);
+  const [focusedKey, setFocusedKey] = useState<string | null>(null);
+  const [selectedZoneId, setSelectedZoneId] = useState<string | null>(null);
+  const [trayBounds, setTrayBounds] = useState<LivePhysicalDecisionTrayBounds | null>(
+    null,
+  );
   const [activeDrag, setActiveDrag] = useState<LivePhysicalDecisionDrag | null>(
     null,
   );
@@ -108,26 +119,70 @@ export function usePhysicalDecisionTrayHost(options: {
   const zoneScrollsRef = useRef(zoneScrolls);
   zoneScrollsRef.current = zoneScrolls;
   const hoverKeyRef = useRef<string | null>(null);
+  const focusKeyRef = useRef<string | null>(null);
 
-  const [viewport, setViewport] = useState(() => ({
-    width: typeof window !== "undefined" ? window.innerWidth : 1280,
-    height: typeof window !== "undefined" ? window.innerHeight : 720,
-  }));
+  const readStageRect = () => {
+    if (typeof window === "undefined") {
+      return { left: 0, top: 0, width: 1280, height: 720 };
+    }
+    const rect = document
+      .querySelector("[data-match-table]")
+      ?.getBoundingClientRect();
+    if (rect && rect.width >= 100 && rect.height >= 100) {
+      return {
+        left: rect.left,
+        top: rect.top,
+        width: rect.width,
+        height: rect.height,
+      };
+    }
+    return {
+      left: 0,
+      top: 0,
+      width: window.innerWidth,
+      height: window.innerHeight,
+    };
+  };
+  const [stageRect, setStageRect] = useState(readStageRect);
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const onResize = () =>
-      setViewport({ width: window.innerWidth, height: window.innerHeight });
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, []);
+    const sync = () => {
+      const next = readStageRect();
+      setStageRect((prev) =>
+        Math.abs(prev.left - next.left) < 0.5 &&
+        Math.abs(prev.top - next.top) < 0.5 &&
+        Math.abs(prev.width - next.width) < 0.5 &&
+        Math.abs(prev.height - next.height) < 0.5
+          ? prev
+          : next,
+      );
+    };
+    sync();
+    window.addEventListener("resize", sync);
+    const table = document.querySelector("[data-match-table]");
+    const ro =
+      table && typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(sync)
+        : null;
+    if (table && ro) ro.observe(table);
+    return () => {
+      window.removeEventListener("resize", sync);
+      ro?.disconnect();
+    };
+  }, [decisionId]);
 
   useEffect(() => {
     setPeeking(false);
     setHoveredKey(null);
+    setFocusedKey(null);
+    setSelectedZoneId(null);
+    setTrayBounds(null);
     setActiveDrag(null);
     setZoneScrolls({});
     hoverKeyRef.current = null;
+    focusKeyRef.current = null;
     sceneRef.current?.setDecisionHover(null);
+    sceneRef.current?.setDecisionFocus(null);
     sceneRef.current?.setDecisionDrag(null);
   }, [decisionId, sceneRef]);
 
@@ -158,7 +213,20 @@ export function usePhysicalDecisionTrayHost(options: {
 
   const decisionTray = useMemo((): LivePhysicalDecisionTrayState | null => {
     void version;
-    if (!decisionId || registrationsRef.current.size === 0) return null;
+    if (!decisionId) return null;
+    if (registrationsRef.current.size === 0) {
+      return {
+        decisionId,
+        peeking,
+        originPileKey,
+        zones: [],
+        hoveredKey: null,
+        focusedKey: null,
+        selectedZoneId,
+        draggedCard: null,
+        bounds: trayBounds,
+      };
+    }
     const byZone = new Map<
       string,
       { label: string; order: number; entries: PhysicalDecisionCardRegistration[] }
@@ -209,7 +277,10 @@ export function usePhysicalDecisionTrayHost(options: {
       originPileKey,
       zones,
       hoveredKey: hoverKeyRef.current,
+      focusedKey,
+      selectedZoneId,
       draggedCard: activeDrag,
+      bounds: trayBounds,
     };
   }, [
     decisionId,
@@ -219,7 +290,10 @@ export function usePhysicalDecisionTrayHost(options: {
     zoneScrolls,
     triggerCacheKeyByCardKey,
     triggerFaceUrls,
+    focusedKey,
     activeDrag,
+    selectedZoneId,
+    trayBounds,
   ]);
 
   const layout = useMemo((): PhysicalDecisionTrayLayout | null => {
@@ -228,15 +302,118 @@ export function usePhysicalDecisionTrayHost(options: {
     }
     return computeDecisionTrayLayout({
       zones: decisionTray.zones,
-      viewportWidth: viewport.width,
-      viewportHeight: viewport.height,
+      viewportWidth: stageRect.width,
+      viewportHeight: stageRect.height,
       hoveredKey,
       draggedCard: activeDrag,
+      bounds: trayBounds,
     });
-  }, [decisionTray, viewport.width, viewport.height, hoveredKey, activeDrag]);
+  }, [
+    decisionTray,
+    stageRect.width,
+    stageRect.height,
+    hoveredKey,
+    activeDrag,
+    trayBounds,
+  ]);
 
   const hasPhysicalCards = Boolean(
     decisionTray && decisionTray.zones.some((z) => z.cards.length > 0),
+  );
+
+  const registerZone = useCallback((zoneId: string, label: string) => {
+    const existing = zoneRegistryRef.current.get(zoneId);
+    const order = existing?.order ?? ++zoneOrderSeqRef.current;
+    const entry = { label, order };
+    zoneRegistryRef.current.set(zoneId, entry);
+    setVersion((v) => v + 1);
+    return () => {
+      if (zoneRegistryRef.current.get(zoneId) === entry) {
+        zoneRegistryRef.current.delete(zoneId);
+        setVersion((v) => v + 1);
+      }
+    };
+  }, []);
+
+  const registerCard = useCallback((entry: PhysicalDecisionCardRegistration) => {
+    const regKey = `${entry.zoneId}::${entry.card.key}`;
+    registrationsRef.current.set(regKey, entry);
+    setVersion((v) => v + 1);
+    return () => {
+      const current = registrationsRef.current.get(regKey);
+      if (current === entry) {
+        registrationsRef.current.delete(regKey);
+        setVersion((v) => v + 1);
+      }
+    };
+  }, []);
+
+  const setZoneScroll = useCallback((zoneId: string, offset: number) => {
+    setZoneScrolls((prev) => {
+      const next = Math.max(0, offset);
+      if (Math.abs((prev[zoneId] ?? 0) - next) < 1e-4) return prev;
+      return { ...prev, [zoneId]: next };
+    });
+  }, []);
+
+  const getZoneScroll = useCallback((zoneId: string) => {
+    return zoneScrollsRef.current[zoneId] ?? 0;
+  }, []);
+
+  const setPeekingStable = useCallback((next: boolean) => {
+    setPeeking(next);
+  }, []);
+
+  const setHoverStable = useCallback(
+    (key: string | null) => {
+      if (hoverKeyRef.current === key) return;
+      hoverKeyRef.current = key;
+      setHoveredKey(key);
+      sceneRef.current?.setDecisionHover(key);
+    },
+    [sceneRef],
+  );
+
+  const setFocusStable = useCallback(
+    (key: string | null) => {
+      if (focusKeyRef.current === key) return;
+      focusKeyRef.current = key;
+      setFocusedKey(key);
+      sceneRef.current?.setDecisionFocus(key);
+    },
+    [sceneRef],
+  );
+
+  const setSelectedZoneStable = useCallback((zoneId: string | null) => {
+    setSelectedZoneId((prev) => (prev === zoneId ? prev : zoneId));
+  }, []);
+
+  const setTrayBoundsStable = useCallback(
+    (next: LivePhysicalDecisionTrayBounds | null) => {
+      setTrayBounds((prev) => {
+        if (!prev && !next) return prev;
+        if (
+          prev &&
+          next &&
+          Math.abs(prev.left - next.left) < 1 &&
+          Math.abs(prev.top - next.top) < 1 &&
+          Math.abs(prev.width - next.width) < 1 &&
+          Math.abs(prev.height - next.height) < 1
+        ) {
+          return prev;
+        }
+        return next;
+      });
+    },
+    [],
+  );
+
+  const setDragStable = useCallback(
+    (drag: LivePhysicalDecisionDrag | null) => {
+      setActiveDrag(drag);
+      sceneRef.current?.setDecisionDrag(drag);
+    },
+    [sceneRef],
   );
 
   const contextValue = useMemo<PhysicalDecisionHostValue>(
@@ -244,69 +421,44 @@ export function usePhysicalDecisionTrayHost(options: {
       active: Boolean(decisionId),
       hasPhysicalCards,
       layout,
+      stageOffset: { left: stageRect.left, top: stageRect.top },
       activeDragKey: activeDrag?.key ?? null,
       interaction,
       sceneRef,
       defaultDeck,
       originPileKey,
-      registerZone(zoneId, label) {
-        const existing = zoneRegistryRef.current.get(zoneId);
-        const order = existing?.order ?? ++zoneOrderSeqRef.current;
-        const entry = { label, order };
-        zoneRegistryRef.current.set(zoneId, entry);
-        setVersion((v) => v + 1);
-        return () => {
-          if (zoneRegistryRef.current.get(zoneId) === entry) {
-            zoneRegistryRef.current.delete(zoneId);
-            setVersion((v) => v + 1);
-          }
-        };
-      },
-      registerCard(entry) {
-        const regKey = `${entry.zoneId}::${entry.card.key}`;
-        registrationsRef.current.set(regKey, entry);
-        setVersion((v) => v + 1);
-        return () => {
-          const current = registrationsRef.current.get(regKey);
-          if (current === entry) {
-            registrationsRef.current.delete(regKey);
-            setVersion((v) => v + 1);
-          }
-        };
-      },
-      setZoneScroll(zoneId, offset) {
-        setZoneScrolls((prev) => {
-          const next = Math.max(0, offset);
-          if (Math.abs((prev[zoneId] ?? 0) - next) < 1e-4) return prev;
-          return { ...prev, [zoneId]: next };
-        });
-      },
-      getZoneScroll(zoneId) {
-        return zoneScrollsRef.current[zoneId] ?? 0;
-      },
-      setPeeking(next) {
-        setPeeking(next);
-      },
-      setHover(key) {
-        if (hoverKeyRef.current === key) return;
-        hoverKeyRef.current = key;
-        setHoveredKey(key);
-        sceneRef.current?.setDecisionHover(key);
-      },
-      setDrag(drag) {
-        setActiveDrag(drag);
-        sceneRef.current?.setDecisionDrag(drag);
-      },
+      registerZone,
+      registerCard,
+      setZoneScroll,
+      getZoneScroll,
+      setPeeking: setPeekingStable,
+      setHover: setHoverStable,
+      setFocus: setFocusStable,
+      setSelectedZone: setSelectedZoneStable,
+      setTrayBounds: setTrayBoundsStable,
+      setDrag: setDragStable,
     }),
     [
       decisionId,
       hasPhysicalCards,
       layout,
+      stageRect.left,
+      stageRect.top,
       activeDrag?.key,
       interaction,
       sceneRef,
       defaultDeck,
       originPileKey,
+      registerZone,
+      registerCard,
+      setZoneScroll,
+      getZoneScroll,
+      setPeekingStable,
+      setHoverStable,
+      setFocusStable,
+      setSelectedZoneStable,
+      setTrayBoundsStable,
+      setDragStable,
     ],
   );
 

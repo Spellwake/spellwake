@@ -20,13 +20,13 @@ test("lifting starts gently and settles consistently across refresh rates", () =
   for (const fps of [30, 60, 120]) {
     let remaining = 1;
     for (let i = 0; i / fps < .19; i++) {
-      remaining *= 1 - handLiftAlpha(i / fps, 1 / fps, true, false);
+      remaining *= 1 - handLiftAlpha(i / fps, 1 / fps, true);
       if ((i + 1) / fps < .09) expect(remaining).toBeGreaterThan(.5);
     }
     expect(remaining).toBeCloseTo(0);
   }
-  expect(handLiftAlpha(0, 1 / 60, true, false)).toBeLessThan(.04);
-  expect(handLiftAlpha(0, .095, true, false)).toBeCloseTo(.5);
-  expect(handLiftAlpha(.11, .026, false, false)).toBe(1);
-  expect(handLiftAlpha(0, .14, true, true)).toBe(1);
+  expect(handLiftAlpha(0, 1 / 60, true)).toBeLessThan(.04);
+  expect(handLiftAlpha(0, .095, true)).toBeCloseTo(.5);
+  expect(handLiftAlpha(.11, .026, false)).toBe(1);
+  expect(handLiftAlpha(0, .14, true)).toBeLessThan(1);
 });

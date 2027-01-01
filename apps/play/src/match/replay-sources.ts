@@ -37,6 +37,8 @@ export type ReplaySource =
       /** Full replay visibility. Null when the viewer cannot change disclosure. */
       everyHand: boolean | null;
       setEveryHand: (on: boolean) => void;
+      /** Authoritative disclosure scope key for movement continuity reconciliation. */
+      disclosureKey?: string | undefined;
       /** Set when part of the replay could not be read. */
       notice: string | null;
     });

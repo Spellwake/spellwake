@@ -27,7 +27,10 @@ export function SideboardDialog({
   const pool = useMemo(() => registeredPool(cards ?? [], (card) => {
     const id = card.key.split("/")[1];
     const print = id ? (sideboard.prints?.get(id) ?? prints.get(id)) : undefined;
-    return print?.url ?? faceByName?.get(card.name) ?? null;
+    return {
+      faceUrl: print?.url ?? faceByName?.get(card.name) ?? null,
+      print,
+    };
   }), [cards, sideboard.prints, prints, faceByName]);
   if (!cards) return <span role="status">Reading match deck…</span>;
   return (

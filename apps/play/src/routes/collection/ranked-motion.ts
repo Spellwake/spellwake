@@ -1,11 +1,8 @@
-import { useAtomValue } from "jotai";
 import { useAllowsControlMotion } from "@spellwake/ui";
 import { cssEase, motionLanguage as m } from "../../lib/motion";
-import { matchPreferences, readPreferences } from "../../match/table-panels";
 
 export function useRankedMotion(): boolean {
-  const { spikeFastMode } = readPreferences(useAtomValue(matchPreferences));
-  return useAllowsControlMotion() && !spikeFastMode;
+  return useAllowsControlMotion();
 }
 
 // Both surfaces render the same seal and cached deck box at different sizes.

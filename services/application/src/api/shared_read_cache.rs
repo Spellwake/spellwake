@@ -7,6 +7,8 @@ use std::num::NonZeroUsize;
 
 const SUPPLY_SHOP_FRESH_TTL: Duration = Duration::from_secs(60);
 const SUPPLY_SHOP_STALE_TTL: Duration = Duration::from_secs(600);
+const CRUCIBLE_MANIFEST_FRESH_TTL: Duration = Duration::from_secs(60);
+const CRUCIBLE_MANIFEST_STALE_TTL: Duration = Duration::from_secs(600);
 const CARD_ITEM_CAPACITY: usize = 8_192;
 const CARD_ITEM_TTL: Duration = Duration::from_secs(600);
 const SHARED_JSON_CAPACITY: usize = 2_048;
@@ -23,7 +25,87 @@ const PRESENTATION_CACHE_TTL: Duration = Duration::from_secs(120);
 
 type JsonItemCache = Arc<Mutex<lru::LruCache<Uuid, (Instant, Value)>>>;
 type SharedJsonCache = Arc<Mutex<lru::LruCache<String, (Instant, Value)>>>;
-type AccountJsonCache = Arc<Mutex<lru::LruCache<(Uuid, String), (Instant, Instant, Value)>>>;
+type AccountJsonCache = Arc<Mutex<lru::LruCache<(Uuid, String), AccountEntry>>>;
+type EventFillLocks = lru::LruCache<(Uuid, String), Arc<tokio::sync::Mutex<()>>>;
+type EventChanges = tokio::sync::broadcast::Receiver<EventChange>;
+
+struct AccountEntry {
+    fresh_until: Instant,
+    stale_until: Instant,
+    value: Value,
+    changes: Option<EventChanges>,
+}
+
+pub(super) struct EventFill {
+    key: (Uuid, String),
+    _guard: tokio::sync::OwnedMutexGuard<()>,
+    changes: EventChanges,
+}
+
+// Supervisors outlive routers during catalog reloads. Only invalidations, never
+// viewer data or credentials, travel on this bounded process-local channel.
+#[derive(Clone, Debug)]
+pub(crate) enum EventChange {
+    Key(Arc<str>),
+    Message(Uuid),
+    Running,
+    Sweep { scheduled: bool, expired: bool },
+}
+
+static EVENT_CHANGES: std::sync::LazyLock<tokio::sync::broadcast::Sender<EventChange>> =
+    std::sync::LazyLock::new(|| tokio::sync::broadcast::channel(256).0);
+
+impl EventChange {
+    pub(crate) fn event(id: Uuid) -> Self {
+        Self::Key(format!("event:{id}").into())
+    }
+
+    pub(crate) fn publish(self) {
+        let _ = EVENT_CHANGES.send(self);
+    }
+
+    fn affects(&self, key: &str, view: &Value) -> bool {
+        let event = &view["event"];
+        match self {
+            Self::Key(target) => target.as_ref() == key,
+            // The reaction RPC identifies the message, not its event.
+            Self::Message(message) => {
+                let id = message.to_string();
+                view["messages"]
+                    .as_array()
+                    .is_some_and(|messages| messages.iter().any(|m| m["id"] == id))
+            }
+            Self::Running => event["state"] == "running",
+            // The scheduled RPC also sweeps running tournaments, without
+            // including those changes in its collection and expiry counters.
+            Self::Sweep { scheduled, expired } => {
+                (*scheduled && event["origin"] == "system_scheduled")
+                    || (*expired
+                        && event["state"] == "lobby"
+                        && !event["lobby_expires_at"].is_null())
+                    || (event["state"] == "running"
+                        && event["tournament_structure"] != "single_match")
+            }
+        }
+    }
+}
+
+impl AccountEntry {
+    fn invalidated(&mut self, key: &str) -> bool {
+        use tokio::sync::broadcast::error::TryRecvError;
+        let Some(changes) = &mut self.changes else {
+            return false;
+        };
+        loop {
+            match changes.try_recv() {
+                Ok(change) if !change.affects(key, &self.value) => continue,
+                Err(TryRecvError::Empty) => return false,
+                // A lagging reader must refresh if it missed any invalidations.
+                Ok(_) | Err(_) => return true,
+            }
+        }
+    }
+}
 
 pub(super) enum AccountJsonLookup {
     Fresh(Value),
@@ -48,18 +130,33 @@ pub(super) enum SupplyShopLookup {
     Miss,
 }
 
+struct CrucibleManifestEntry {
+    fresh_until: Instant,
+    stale_until: Instant,
+    value: Value,
+}
+
+pub(super) enum CrucibleManifestLookup {
+    Fresh(Value),
+    Stale(Value),
+    Miss,
+}
+
 #[derive(Clone)]
 pub(super) struct SharedReadCache {
     enabled: bool,
     verified_tokens: Option<crate::actor::VerifiedActorCache>,
     supply_shop: Arc<Mutex<Option<SupplyShopEntry>>>,
     supply_shop_fill: Arc<Mutex<()>>,
+    crucible_manifest: Arc<Mutex<Option<CrucibleManifestEntry>>>,
+    crucible_manifest_fill: Arc<Mutex<()>>,
     metadata_printings: JsonItemCache,
     metadata_definitions: JsonItemCache,
     catalogue_cards: CardSummaryCache,
     catalogue_printings: PrintingSummaryCache,
     shared_json: SharedJsonCache,
     account_json: AccountJsonCache,
+    event_fills: Arc<Mutex<EventFillLocks>>,
     lobby_read_permits: Arc<tokio::sync::Semaphore>,
     presence_writes: PresenceDedupCache,
     presence_write_permits: Arc<tokio::sync::Semaphore>,
@@ -87,12 +184,15 @@ impl SharedReadCache {
             },
             supply_shop: Arc::new(Mutex::new(None)),
             supply_shop_fill: Arc::new(Mutex::new(())),
+            crucible_manifest: Arc::new(Mutex::new(None)),
+            crucible_manifest_fill: Arc::new(Mutex::new(())),
             metadata_printings: Arc::new(Mutex::new(lru::LruCache::new(item_cap))),
             metadata_definitions: Arc::new(Mutex::new(lru::LruCache::new(item_cap))),
             catalogue_cards: Arc::new(Mutex::new(lru::LruCache::new(item_cap))),
             catalogue_printings: Arc::new(Mutex::new(lru::LruCache::new(item_cap))),
             shared_json: Arc::new(Mutex::new(lru::LruCache::new(json_cap))),
             account_json: Arc::new(Mutex::new(lru::LruCache::new(account_json_cap))),
+            event_fills: Arc::new(Mutex::new(lru::LruCache::new(account_json_cap))),
             lobby_read_permits: Arc::new(tokio::sync::Semaphore::new(LOBBY_READ_MAX_CONCURRENT)),
             presence_writes: Arc::new(Mutex::new(lru::LruCache::new(presence_cap))),
             presence_write_permits: Arc::new(tokio::sync::Semaphore::new(
@@ -242,10 +342,73 @@ impl SharedReadCache {
         if let Ok(mut guard) = self.supply_shop.lock() {
             *guard = None;
         }
+        if let Ok(mut guard) = self.crucible_manifest.lock() {
+            *guard = None;
+        }
     }
 
     pub(super) fn supply_shop_fill_lock(&self) -> Arc<Mutex<()>> {
         Arc::clone(&self.supply_shop_fill)
+    }
+
+    pub(super) fn lookup_crucible_manifest(&self) -> CrucibleManifestLookup {
+        if !self.enabled {
+            return CrucibleManifestLookup::Miss;
+        }
+        let now = Instant::now();
+        let Ok(mut guard) = self.crucible_manifest.lock() else {
+            return CrucibleManifestLookup::Miss;
+        };
+        match guard.as_ref() {
+            Some(entry) if entry.fresh_until > now => {
+                CrucibleManifestLookup::Fresh(entry.value.clone())
+            }
+            Some(entry) if entry.stale_until > now => {
+                CrucibleManifestLookup::Stale(entry.value.clone())
+            }
+            Some(_) => {
+                *guard = None;
+                CrucibleManifestLookup::Miss
+            }
+            None => CrucibleManifestLookup::Miss,
+        }
+    }
+
+    pub(super) fn put_crucible_manifest(&self, value: Value) {
+        self.put_crucible_manifest_with_ttl(
+            value,
+            CRUCIBLE_MANIFEST_FRESH_TTL,
+            CRUCIBLE_MANIFEST_STALE_TTL,
+        );
+    }
+
+    pub(super) fn put_crucible_manifest_with_ttl(
+        &self,
+        value: Value,
+        fresh_ttl: Duration,
+        stale_ttl: Duration,
+    ) {
+        if !self.enabled {
+            return;
+        }
+        let now = Instant::now();
+        if let Ok(mut guard) = self.crucible_manifest.lock() {
+            *guard = Some(CrucibleManifestEntry {
+                fresh_until: now + fresh_ttl,
+                stale_until: now + stale_ttl.max(fresh_ttl),
+                value,
+            });
+        }
+    }
+
+    pub(super) fn invalidate_crucible_manifest(&self) {
+        if let Ok(mut guard) = self.crucible_manifest.lock() {
+            *guard = None;
+        }
+    }
+
+    pub(super) fn crucible_manifest_fill_lock(&self) -> Arc<Mutex<()>> {
+        Arc::clone(&self.crucible_manifest_fill)
     }
 
     pub(super) fn get_metadata_printings(&self, ids: &[Uuid]) -> (Vec<(Uuid, Value)>, Vec<Uuid>) {
@@ -321,12 +484,12 @@ impl SharedReadCache {
             return AccountJsonLookup::Miss;
         };
         let lookup = (account_id, key.to_owned());
-        if let Some((fresh_until, stale_until, value)) = guard.get(&lookup) {
-            if *fresh_until > now {
-                return AccountJsonLookup::Fresh(value.clone());
-            }
-            if *stale_until > now {
-                return AccountJsonLookup::Stale(value.clone());
+        if let Some(entry) = guard.get_mut(&lookup) {
+            if entry.stale_until > now && !entry.invalidated(key) {
+                if entry.fresh_until > now {
+                    return AccountJsonLookup::Fresh(entry.value.clone());
+                }
+                return AccountJsonLookup::Stale(entry.value.clone());
             }
             guard.pop(&lookup);
         }
@@ -365,8 +528,8 @@ impl SharedReadCache {
         self.acquire_lobby_read_slots(1).await
     }
 
-    /// Detail issues two pairs of reads, then at most three standings reads. Take
-    /// the peak as a unit so concurrent polls cannot deadlock on partial grants.
+    /// Detail issues up to three concurrent PostgREST reads per wave. Take the
+    /// peak as a unit so concurrent polls cannot deadlock on partial grants.
     pub(super) async fn acquire_event_detail_permit(
         &self,
     ) -> Result<Option<tokio::sync::OwnedSemaphorePermit>, ()> {
@@ -398,14 +561,29 @@ impl SharedReadCache {
         value: Value,
         ttl: Duration,
     ) {
+        self.store_account_json((account_id, key), value, ttl, None);
+    }
+
+    fn store_account_json(
+        &self,
+        key: (Uuid, String),
+        value: Value,
+        ttl: Duration,
+        changes: Option<EventChanges>,
+    ) {
         if !self.enabled || ttl.is_zero() {
             return;
         }
-        let now = Instant::now();
+        let fresh_until = Instant::now() + ttl;
         if let Ok(mut guard) = self.account_json.lock() {
             guard.put(
-                (account_id, key),
-                (now + ttl, now + ttl + ACCOUNT_JSON_STALE_GRACE, value),
+                key,
+                AccountEntry {
+                    fresh_until,
+                    stale_until: fresh_until + ACCOUNT_JSON_STALE_GRACE,
+                    value,
+                    changes,
+                },
             );
         }
     }
@@ -424,6 +602,62 @@ impl SharedReadCache {
             .collect();
         for key in keys {
             guard.pop(&key);
+        }
+    }
+
+    /// Only the leader reserves database slots. Dropping a failed or canceled
+    /// leader releases its waiter, including when blocking work outlives HTTP.
+    pub(super) async fn acquire_event_fill(
+        &self,
+        account: Uuid,
+        key: &str,
+    ) -> Result<EventFill, ()> {
+        let key = (account, key.to_owned());
+        let lock = {
+            let mut fills = self.event_fills.lock().map_err(|_| ())?;
+            fills
+                .get_or_insert(key.clone(), || Arc::new(tokio::sync::Mutex::new(())))
+                .clone()
+        };
+        let guard = tokio::time::timeout(LOBBY_READ_ACQUIRE_TIMEOUT, lock.lock_owned())
+            .await
+            .map_err(|_| ())?;
+        // Subscribe before the first database read. A write racing this fill
+        // invalidates even a snapshot that has not been published yet.
+        Ok(EventFill {
+            key,
+            _guard: guard,
+            changes: EVENT_CHANGES.subscribe(),
+        })
+    }
+
+    pub(super) fn put_event_detail(
+        &self,
+        fill: EventFill,
+        account: Uuid,
+        value: Value,
+        ttl: Duration,
+    ) {
+        if account == fill.key.0 {
+            self.store_account_json(fill.key, value, ttl, Some(fill.changes));
+        }
+    }
+
+    pub(super) fn invalidate_all_accounts_key(&self, key: &str) {
+        if !self.enabled {
+            return;
+        }
+        EventChange::Key(key.into()).publish();
+        let Ok(mut guard) = self.account_json.lock() else {
+            return;
+        };
+        let keys: Vec<(Uuid, String)> = guard
+            .iter()
+            .filter(|((_, k), _)| k == key)
+            .map(|((id, k), _)| (*id, k.clone()))
+            .collect();
+        for entry in keys {
+            guard.pop(&entry);
         }
     }
 
@@ -529,12 +763,17 @@ impl SharedReadCache {
         {
             *guard = None;
         }
+        if let Ok(mut guard) = self.crucible_manifest.lock()
+            && guard.as_ref().is_some_and(|entry| entry.stale_until <= now)
+        {
+            *guard = None;
+        }
         purge_expired_map(&self.metadata_printings, now, |(exp, _)| *exp <= now);
         purge_expired_map(&self.metadata_definitions, now, |(exp, _)| *exp <= now);
         purge_expired_map(&self.catalogue_cards, now, |(exp, _)| *exp <= now);
         purge_expired_map(&self.catalogue_printings, now, |(exp, _)| *exp <= now);
         purge_expired_map(&self.shared_json, now, |(exp, _)| *exp <= now);
-        purge_expired_map(&self.account_json, now, |(_, stale, _)| *stale <= now);
+        purge_expired_map(&self.account_json, now, |entry| entry.stale_until <= now);
         purge_expired_map(&self.presence_writes, now, |(exp, _)| *exp <= now);
         purge_expired_map(&self.match_presentations, now, |(exp, _, _)| *exp <= now);
     }
@@ -548,11 +787,15 @@ impl SharedReadCache {
         if let Ok(mut guard) = self.supply_shop.lock() {
             *guard = None;
         }
+        if let Ok(mut guard) = self.crucible_manifest.lock() {
+            *guard = None;
+        }
         clear_map(&self.metadata_printings);
         clear_map(&self.metadata_definitions);
         clear_map(&self.catalogue_cards);
         clear_map(&self.catalogue_printings);
         clear_map(&self.shared_json);
+        clear_map(&self.event_fills);
         clear_map(&self.account_json);
         clear_map(&self.presence_writes);
         clear_map(&self.match_presentations);
@@ -638,6 +881,115 @@ fn put_many<V: Clone>(
 mod tests {
     use super::*;
     use chrono::Utc;
+
+    #[test]
+    fn event_change_overflow_forces_refresh_even_for_stale_fallback() {
+        let cache = SharedReadCache::new(true, None);
+        let account = Uuid::new_v4();
+        let key = "event:lagged";
+        let (changes, receiver) = tokio::sync::broadcast::channel(1);
+        cache.store_account_json(
+            (account, key.to_owned()),
+            json!({}),
+            Duration::from_secs(5),
+            Some(receiver),
+        );
+        changes.send(EventChange::Key(key.into())).unwrap();
+        changes.send(EventChange::Running).unwrap();
+        assert!(cache.get_account_json_any(account, key).is_none());
+    }
+
+    #[tokio::test]
+    async fn event_fills_serialize_only_the_same_view_and_release_on_cancel() {
+        let cache = SharedReadCache::new(true, None);
+        let (a, b) = (Uuid::new_v4(), Uuid::new_v4());
+        let key = "event:one";
+        let leader = cache.acquire_event_fill(a, key).await.unwrap();
+        let mut waiter = Box::pin(cache.acquire_event_fill(a, key));
+        assert!(futures::poll!(&mut waiter).is_pending());
+        let other = cache.acquire_event_fill(b, key).await.unwrap();
+        let independent = cache.acquire_event_fill(a, "event:two").await.unwrap();
+        drop(independent);
+        drop(leader);
+        let next = waiter.await.unwrap();
+        let ttl = Duration::from_secs(5);
+        cache.put_event_detail(next, a, json!({"ownPodSeats": [1]}), ttl);
+        cache.put_event_detail(other, b, json!({"ownPodSeats": [2]}), ttl);
+        assert_eq!(
+            cache.get_account_json(a, key).unwrap()["ownPodSeats"],
+            json!([1])
+        );
+        assert_eq!(
+            cache.get_account_json(b, key).unwrap()["ownPodSeats"],
+            json!([2])
+        );
+    }
+
+    #[tokio::test]
+    async fn event_write_prevents_stale_repopulation() {
+        let cache = SharedReadCache::new(true, None);
+        let account = Uuid::new_v4();
+        let key = "event:racing";
+        let stale = cache.acquire_event_fill(account, key).await.unwrap();
+        cache.invalidate_all_accounts_key(key);
+        let ttl = Duration::from_secs(5);
+        cache.put_event_detail(stale, account, json!("old"), ttl);
+        assert!(cache.get_account_json_any(account, key).is_none());
+        let new = cache.acquire_event_fill(account, key).await.unwrap();
+        cache.put_event_detail(new, account, json!("new"), ttl);
+        assert_eq!(cache.get_account_json(account, key), Some(json!("new")));
+    }
+
+    #[tokio::test]
+    async fn event_reactions_and_supervisor_writes_invalidate_affected_views() {
+        let cache = SharedReadCache::new(true, None);
+        let message = Uuid::new_v4();
+        let event = Uuid::new_v4();
+        let key = format!("event:{event}");
+        let accounts = [Uuid::new_v4(), Uuid::new_v4()];
+        for account in accounts {
+            for (k, view) in [
+                ("event:chat", json!({"messages": [{"id": message}]})),
+                (
+                    "event:other",
+                    json!({"event":{"state":"lobby","origin":"player"}}),
+                ),
+                (
+                    "event:scheduled",
+                    json!({"event":{"state":"lobby","origin":"system_scheduled"}}),
+                ),
+                (
+                    "event:running",
+                    json!({"event":{"state":"running","tournament_structure":"single_match"}}),
+                ),
+                (&key, json!({"event":{"state":"drafting"}})),
+            ] {
+                let fill = cache.acquire_event_fill(account, k).await.unwrap();
+                cache.put_event_detail(fill, account, view, Duration::from_secs(60));
+            }
+        }
+        EventChange::Message(message).publish();
+        EventChange::event(event).publish();
+        EventChange::Sweep {
+            scheduled: true,
+            expired: false,
+        }
+        .publish();
+        for account in accounts {
+            for k in ["event:chat", "event:scheduled", &key] {
+                assert!(cache.get_account_json_any(account, k).is_none());
+            }
+            assert!(cache.get_account_json(account, "event:running").is_some());
+            assert!(cache.get_account_json(account, "event:other").is_some());
+        }
+        EventChange::Running.publish();
+        assert!(
+            cache
+                .get_account_json(accounts[0], "event:running")
+                .is_none()
+        );
+        assert!(cache.get_account_json(accounts[0], "event:other").is_some());
+    }
 
     #[tokio::test]
     async fn eight_event_details_fit_without_increasing_the_database_budget() {
@@ -779,5 +1131,81 @@ mod tests {
         cache.shed_under_pressure();
         assert!(cache.shared_json.lock().unwrap().is_empty());
         assert!(cache.account_json.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn invalidate_all_accounts_key_only_removes_matching_key_across_accounts() {
+        let cache = SharedReadCache::new(true, None);
+        let acct_a = Uuid::new_v4();
+        let acct_b = Uuid::new_v4();
+        let target = format!("event:{}", Uuid::new_v4());
+        let other = format!("event:{}", Uuid::new_v4());
+
+        cache.put_account_json(
+            acct_a,
+            target.clone(),
+            json!({"v": 1}),
+            Duration::from_secs(60),
+        );
+        cache.put_account_json(
+            acct_b,
+            target.clone(),
+            json!({"v": 2}),
+            Duration::from_secs(60),
+        );
+        cache.put_account_json(
+            acct_a,
+            other.clone(),
+            json!({"v": 3}),
+            Duration::from_secs(60),
+        );
+        cache.put_account_json(
+            acct_b,
+            "events:*:*:50".to_owned(),
+            json!({"events": []}),
+            Duration::from_secs(60),
+        );
+
+        cache.invalidate_all_accounts_key(&target);
+
+        assert!(cache.get_account_json_any(acct_a, &target).is_none());
+        assert!(cache.get_account_json_any(acct_b, &target).is_none());
+        assert!(cache.get_account_json_any(acct_a, &other).is_some());
+        assert!(
+            cache
+                .get_account_json_any(acct_b, "events:*:*:50")
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn crucible_manifest_cache_transitions_from_fresh_to_stale_to_miss() {
+        let cache = SharedReadCache::new(true, None);
+        assert!(matches!(
+            cache.lookup_crucible_manifest(),
+            CrucibleManifestLookup::Miss
+        ));
+
+        cache.put_crucible_manifest_with_ttl(
+            json!({ "formatKey": "crucible", "rev": 1 }),
+            Duration::from_millis(15),
+            Duration::from_secs(60),
+        );
+        assert!(matches!(
+            cache.lookup_crucible_manifest(),
+            CrucibleManifestLookup::Fresh(v) if v["rev"] == 1
+        ));
+
+        std::thread::sleep(Duration::from_millis(25));
+        assert!(matches!(
+            cache.lookup_crucible_manifest(),
+            CrucibleManifestLookup::Stale(v) if v["rev"] == 1
+        ));
+
+        cache.invalidate_crucible_manifest();
+        assert!(matches!(
+            cache.lookup_crucible_manifest(),
+            CrucibleManifestLookup::Miss
+        ));
     }
 }
