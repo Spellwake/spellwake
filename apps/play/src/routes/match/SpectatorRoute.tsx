@@ -87,7 +87,7 @@ function AuthorizedConnectedSpectator({
         <EmptyState
           title="Spectator unavailable"
           action={
-            <ActionButton onClick={() => void navigate("/open-play/tables")}>
+            <ActionButton treatment="compact-form" onClick={() => void navigate("/open-play/tables")}>
               Back
             </ActionButton>
           }
@@ -201,7 +201,7 @@ function ConnectedSpectator({ matchId }: { matchId: string }): ReactElement {
         <EmptyState
           title="Spectator unavailable"
           action={
-            <ActionButton onClick={() => void navigate("/open-play/tables")}>
+            <ActionButton treatment="compact-form" onClick={() => void navigate("/open-play/tables")}>
               Back
             </ActionButton>
           }
@@ -229,7 +229,7 @@ export function SpectatorRoute(): ReactElement {
         <EmptyState
           title="Choose a match to spectate"
           action={
-            <ActionButton onClick={() => void navigate("/open-play/tables")}>
+            <ActionButton treatment="compact-form" onClick={() => void navigate("/open-play/tables")}>
               Back
             </ActionButton>
           }

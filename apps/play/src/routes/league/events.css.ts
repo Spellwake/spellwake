@@ -33,14 +33,19 @@ export const page = style({
   display: "flex",
   flexDirection: "column",
   gap: "18px",
-  overflowY: "auto",
+  overflowY: "hidden",
   overscrollBehavior: "contain",
   scrollbarWidth: "thin",
   scrollbarColor: "#71674f transparent",
-  padding: `${shellTokens.stagePadTop} ${shellTokens.stagePadInline} 32px`,
+  padding: `${shellTokens.stagePadTop} ${shellTokens.stagePadInline} 28px`,
   selectors: {
-    [compact]: { paddingBottom: "130px" },
-    [phone]: { padding: "18px 16px 140px", gap: "14px" },
+    [compact]: { overflowY: "auto", paddingBottom: "130px" },
+    [phone]: { overflowY: "auto", padding: "18px 16px 140px", gap: "14px" },
+  },
+  "@container": {
+    [COMPACT_CAL]: {
+      overflowY: "auto",
+    },
   },
 });
 
@@ -491,8 +496,8 @@ export const tzLabel = style({
  * -------------------------------------------------------------------------- */
 export const calendarShell = style({
   position: "relative",
-  flex: "1 0 auto",
-  minHeight: "420px",
+  flex: "1 1 0",
+  minHeight: "320px",
   display: "flex",
   flexDirection: "column",
   borderRadius: t.radius.xl,
@@ -504,6 +509,7 @@ export const calendarShell = style({
   overflow: "hidden",
   "@container": {
     [COMPACT_CAL]: {
+      flex: "0 0 auto",
       minHeight: "auto",
     },
   },
@@ -512,13 +518,15 @@ export const calendarShell = style({
 export const calendarGrid = style({
   flex: 1,
   width: "100%",
-  minHeight: "420px",
+  height: "100%",
+  minHeight: 0,
   display: "grid",
   gridTemplateColumns: "repeat(7, minmax(0, 1fr))",
   willChange: "transform, opacity",
   "@container": {
     [COMPACT_CAL]: {
       gridTemplateColumns: "minmax(0, 1fr)",
+      height: "auto",
       minHeight: "auto",
     },
   },
@@ -529,6 +537,9 @@ export const dayColumn = style({
   display: "flex",
   flexDirection: "column",
   minWidth: 0,
+  minHeight: 0,
+  height: "100%",
+  overflow: "hidden",
   selectors: {
     "&::after": {
       content: '""',
@@ -550,6 +561,8 @@ export const dayColumn = style({
   },
   "@container": {
     [COMPACT_CAL]: {
+      height: "auto",
+      overflow: "visible",
       selectors: {
         "&::after": {
           top: "auto",
@@ -570,6 +583,7 @@ export const dayColumn = style({
 
 export const dayHeader = style({
   position: "relative",
+  flexShrink: 0,
   display: "flex",
   alignItems: "baseline",
   justifyContent: "space-between",
@@ -620,6 +634,16 @@ export const dayEvents = style({
   gap: "10px",
   padding: "12px 10px 16px",
   flex: 1,
+  minHeight: 0,
+  overflowY: "auto",
+  overscrollBehavior: "contain",
+  scrollbarWidth: "thin",
+  scrollbarColor: "rgba(180, 165, 130, 0.32) transparent",
+  "@container": {
+    [COMPACT_CAL]: {
+      overflowY: "visible",
+    },
+  },
 });
 
 export const dayEmpty = style({
@@ -646,6 +670,7 @@ export const dayEmpty = style({
 
 export const eventCell = style({
   appearance: "none",
+  flexShrink: 0,
   width: "100%",
   minHeight: "124px",
   textAlign: "left",

@@ -65,12 +65,14 @@ export const splitGridSolo = style({
   gap: "24px",
   alignItems: "stretch",
 });
-/** Cancel `page`'s flex gap so empty states align at the exact same height as ObjectShelfLayout (Decks / Cubes). */
+/** Cancel `page`'s flex gap + bottom padding so empty states align at the exact same height as ObjectShelfLayout (Decks / Cubes / Formats). */
 globalStyle(`${splitGridSolo} > ${stageEmpty}`, {
   marginTop: "-20px",
+  marginBottom: "-28px",
 });
 globalStyle(`:root[data-device="phone"] ${splitGridSolo} > ${stageEmpty}`, {
   marginTop: "-14px",
+  marginBottom: "-24px",
 });
 
 export const scroll = style({

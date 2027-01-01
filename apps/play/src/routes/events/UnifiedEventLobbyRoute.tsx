@@ -1044,11 +1044,11 @@ export function UnifiedEventLobbyRoute({
               title="Couldn’t load this table"
               action={
                 <div style={{ display: "flex", gap: "10px" }}>
-                  <ActionButton treatment="form" onClick={leave}>
+                  <ActionButton treatment="compact-form" onClick={leave}>
                     Back to tables
                   </ActionButton>
                   <ActionButton
-                    treatment="form"
+                    treatment="compact-form"
                     emphasis="primary"
                     pending={previewQuery.isFetching}
                     onClick={() => void previewQuery.refetch()}
@@ -1074,7 +1074,7 @@ export function UnifiedEventLobbyRoute({
             illustration={blocked.illustration}
             title={blocked.title}
             action={
-              <ActionButton treatment="form" onClick={leave}>
+              <ActionButton treatment="compact-form" onClick={leave}>
                 Back to tables
               </ActionButton>
             }
@@ -1102,11 +1102,11 @@ export function UnifiedEventLobbyRoute({
             title="Couldn’t load this table"
             action={
               <div style={{ display: "flex", gap: "10px" }}>
-                <ActionButton treatment="form" onClick={leave}>
+                <ActionButton treatment="compact-form" onClick={leave}>
                   Back to tables
                 </ActionButton>
                 <ActionButton
-                  treatment="form"
+                  treatment="compact-form"
                   emphasis="primary"
                   onClick={() => void eventDetailQuery.refetch()}
                   pending={eventDetailQuery.isFetching}

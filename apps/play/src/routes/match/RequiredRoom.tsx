@@ -124,9 +124,10 @@ export function RequiredRoom({
           illustration="tables"
           action={
             <div className={s.decisionRow}>
-              <ActionButton onClick={onBack}>Back</ActionButton>
+              <ActionButton treatment="compact-form" onClick={onBack}>Back</ActionButton>
               {catalog && pinned && (
                 <ActionButton
+                  treatment="compact-form"
                   onClick={() => {
                     void select("auto").then(() => {
                       setSkipped([]);

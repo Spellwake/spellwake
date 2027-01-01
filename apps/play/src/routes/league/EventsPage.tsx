@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -49,6 +50,7 @@ import { formatCoinText } from "../../lib/coin-text";
 import {
   eventsCalendarWindow,
   formatEventEntrySummary,
+  initialDayColumnScrollTop,
   setDisplayName,
   startOfLocalWeek,
   SYSTEM_EVENT_OPEN_WINDOW_MS,
@@ -1318,6 +1320,35 @@ export function EventsPage(): ReactElement {
   const selectedHold = selectedEvent ? effectiveHoldFor(selectedEvent) : undefined;
   const isJoining = Boolean(joinTargetEvent && busyId === joinTargetEvent.id);
 
+  // Auto-scroll each overflowing day column based on local time of day
+  // (top earlier in the day, bottom later in the day) whenever the week loads.
+  const dayScrollRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  const setDayScrollRef = useCallback(
+    (dayKey: string) => (el: HTMLDivElement | null) => {
+      if (el) dayScrollRefs.current.set(dayKey, el);
+      else dayScrollRefs.current.delete(dayKey);
+    },
+    [],
+  );
+  const weekKey = weekMonday.getTime();
+  const renderedEventCount = eventsByDay.size;
+  useLayoutEffect(() => {
+    if (calendarQuery.isPending) return;
+    const apply = () => {
+      const now = new Date();
+      for (const el of dayScrollRefs.current.values()) {
+        el.scrollTop = initialDayColumnScrollTop(
+          el.scrollHeight,
+          el.clientHeight,
+          now,
+        );
+      }
+    };
+    apply();
+    const raf = window.requestAnimationFrame(apply);
+    return () => window.cancelAnimationFrame(raf);
+  }, [weekKey, renderedEventCount, calendarQuery.isPending, calendarQuery.dataUpdatedAt]);
+
   return (
     <div className={s.page}>
       {featuredEvent ? (
@@ -1488,7 +1519,10 @@ export function EventsPage(): ReactElement {
                       <span className={s.dayName}>{day.weekdayShort}</span>
                       <span className={s.dayDate}>{day.dayNum}</span>
                     </header>
-                    <div className={s.dayEvents}>
+                    <div
+                      className={s.dayEvents}
+                      ref={setDayScrollRef(day.key)}
+                    >
                       {list.length === 0 ? (
                         <p className={s.dayEmpty}>No events</p>
                       ) : (

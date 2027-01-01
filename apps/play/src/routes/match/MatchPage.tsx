@@ -2924,7 +2924,7 @@ export function MatchPage({ source }: { source: MatchSource }): ReactElement {
         <EmptyState
           illustration="tables"
           title="Table canceled. Not everyone loaded within two minutes."
-          action={<ActionButton onClick={leave ?? (() => void navigate("/open-play/tables"))}>Back</ActionButton>}
+          action={<ActionButton treatment="compact-form" onClick={leave ?? (() => void navigate("/open-play/tables"))}>Back</ActionButton>}
         />
       </section>
     );
@@ -2963,7 +2963,7 @@ export function MatchPage({ source }: { source: MatchSource }): ReactElement {
   if (source.status === "idle") {
     return (
       <section className={s.emptyShell} aria-label="No active match">
-        <EmptyState title="No active match" action={<ActionButton onClick={() => void navigate("/open-play/tables")}>Tables</ActionButton>} />
+        <EmptyState title="No active match" action={<ActionButton treatment="compact-form" onClick={() => void navigate("/open-play/tables")}>Tables</ActionButton>} />
       </section>
     );
   }
@@ -2977,6 +2977,7 @@ export function MatchPage({ source }: { source: MatchSource }): ReactElement {
           action={source.status === "unavailable" || source.status === "superseded" ? (
             <div className={s.decisionRow}>
               <ActionButton
+                treatment="compact-form"
                 onClick={() => {
                   const id = source.status === "superseded"
                     ? source.matchId : new URLSearchParams(window.location.search).get("match");
