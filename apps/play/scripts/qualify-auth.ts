@@ -469,7 +469,10 @@ await withPlayE2eRuntime(
             });
             await dialog.getByRole("button", { name: "Danger zone" }).click();
 
-            const confirm = dialog.getByRole("alert").filter({ hasText: "This cannot be undone." });
+            const confirm = page.getByRole("dialog", {
+              name: "Delete account",
+              exact: true,
+            });
             await dialog
               .getByRole("button", { name: "Delete account" })
               .click();
