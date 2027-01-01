@@ -4,6 +4,7 @@ import { matchPreferences, readPreferences } from "../../match/table-panels";
 import {
   playMatchOneShot,
   preloadMatchSamples,
+  warmMatchOneShot,
 } from "../../match/match-audio";
 import { Model3D } from "@spellwake/stage-3d";
 import {
@@ -95,6 +96,7 @@ export function CosmeticDice3D({ spec }: { spec: CosmeticDice3DSpec }) {
         }
         onPointerDown={(event) => {
           if (!event.isPrimary || event.button !== 0) return;
+          warmMatchOneShot((master * effects) / 10000);
           event.currentTarget.setPointerCapture(event.pointerId);
           press.current = { x: event.clientX, y: event.clientY, moved: false };
         }}

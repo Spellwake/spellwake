@@ -849,6 +849,19 @@ export function preloadMatchSamples(ids: readonly MatchSampleId[]): void {
   }
 }
 
+/**
+ * Unlock and pre-warm the shared one-shot AudioContext inside a direct user
+ * gesture (e.g. pointerdown on a 3D die) so the RAF-triggered roll plays with
+ * zero resume/decode jitter on the first click.
+ */
+export function warmMatchOneShot(volume: number): void {
+  if (typeof window === "undefined" || volume <= 0) return;
+  if (!sharedOneShotEngine) {
+    sharedOneShotEngine = createMatchAudioEngine();
+  }
+  sharedOneShotEngine.setVolume(volume);
+}
+
 /** Lightweight shared SFX trigger for out-of-match previews (Audio settings) and opening dice rolls. */
 export function playMatchOneShot(cue: MatchSoundCue, volume: number): void {
   if (typeof window === "undefined" || volume <= 0) return;

@@ -138,16 +138,15 @@ function startToss(piece: PreviewPiece): void {
   const angle =
     2 * Math.acos(THREE.MathUtils.clamp(turn.w, -1, 1)) +
     Math.PI * (key === "coin" ? 4 : 2);
-  // Match the approved release -> contact -> settle audio stems seamlessly:
-  // dice-release (0.292s) + dice-contact (0.334s) -> settle at ~0.63s;
-  // coin-release (0.372s) + coin-contact (0.193s) -> settle at ~0.56s.
+  // Match the approved Soft Bone Roll (dice, settle +0.305s after contact)
+  // and High Crown (coin, settle +0.19s after contact) stems seamlessly.
   piece.toss = {
     from,
     to,
     axis,
     angle,
     elapsed: 0,
-    duration: key === "coin" ? 0.38 : 0.31,
+    duration: key === "coin" ? 0.3 : 0.23,
   };
 }
 
@@ -156,8 +155,8 @@ function stepToss(piece: PreviewPiece, dt: number, reduced: boolean): void {
   if (!toss) return;
   toss.elapsed += dt;
   const isCoin = piece.key === "coin";
-  const bounceSpan = isCoin ? 0.34 : 0.72;
-  const lastSpan = isCoin ? 0.14 : 0.31;
+  const bounceSpan = isCoin ? 0.42 : 0.88;
+  const lastSpan = isCoin ? 0.2 : 0.42;
   const time = reduced ? 3 : Math.max(0, toss.elapsed / toss.duration);
   const t = Math.min(time, 1);
   const bounce = THREE.MathUtils.clamp((time - 1) / bounceSpan, 0, 1);
@@ -351,8 +350,8 @@ export async function createDicePreview(
         if (target) {
           startToss(target);
           const isCoin = target.key === "coin";
-          const contact = reduced.matches ? 0.1 : isCoin ? 0.37 : 0.3;
-          const settle = reduced.matches ? 0.18 : isCoin ? 0.56 : 0.63;
+          const contact = reduced.matches ? 0.1 : isCoin ? 0.29 : 0.22;
+          const settle = reduced.matches ? 0.18 : isCoin ? 0.48 : 0.525;
           input.onToss?.(target.key, contact, settle);
           if (!reduced.matches) built.shake(SIDES_BY_PIECE[target.key]);
         }

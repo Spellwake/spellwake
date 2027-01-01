@@ -40,6 +40,12 @@ export const modalShell = style({
       backdropFilter: "none",
       WebkitBackdropFilter: "none",
     },
+    "&&::backdrop": {
+      // Avoid live full-viewport Gaussian blur behind the 60fps 3D stage.
+      backdropFilter: "none",
+      WebkitBackdropFilter: "none",
+      background: "rgba(6, 9, 14, 0.76)" /* token-allow: modal backdrop scrim */,
+    },
     '&&[data-presentation="dialog"]': {
       width: "min(1080px, 92vw)",
       height: "min(760px, calc(100dvh - 36PX))",
