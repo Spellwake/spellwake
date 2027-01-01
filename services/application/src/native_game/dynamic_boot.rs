@@ -5,10 +5,11 @@ use serde_json::Value;
 use std::time::{Duration, Instant};
 use uuid::Uuid;
 
-// Share a single deadline across source compilation, both releases and every additions page.
-// Leave headroom in the 60s health grace period for the rest of startup.
-const BOOT_BUDGET: Duration = Duration::from_secs(45);
-const ATTEMPT_LIMIT: Duration = Duration::from_secs(15);
+// The input lookup and the two post-compilation refreshes use separate budgets.
+// Both refreshes share one deadline across all pages, registrations and retries.
+const BOOT_BUDGET: Duration = Duration::from_secs(180);
+const READ_ATTEMPT_LIMIT: Duration = Duration::from_secs(30);
+const REGISTER_ATTEMPT_LIMIT: Duration = Duration::from_secs(90);
 const BACKOFF_MS: [u64; 3] = [250, 500, 1000];
 
 pub(super) struct DynamicBoot<'a> {
@@ -34,7 +35,7 @@ impl<'a> DynamicBoot<'a> {
         if delay < self.deadline.saturating_duration_since(Instant::now()) {
             std::thread::sleep(delay);
         }
-        self.rpc(name, payload)
+        self.call(name, payload, REGISTER_ATTEMPT_LIMIT)
     }
 
     pub(super) fn rpc<T: DeserializeOwned>(
@@ -42,9 +43,19 @@ impl<'a> DynamicBoot<'a> {
         name: &'static str,
         payload: &Value,
     ) -> Result<T, RpcDiagnosticError> {
+        self.call(name, payload, READ_ATTEMPT_LIMIT)
+    }
+
+    fn call<T: DeserializeOwned>(
+        &self,
+        name: &'static str,
+        payload: &Value,
+        attempt_limit: Duration,
+    ) -> Result<T, RpcDiagnosticError> {
         retry(
             name,
             self.deadline,
+            attempt_limit,
             |timeout| {
                 self.backend
                     .rpc_diagnostic_with_timeout(name, payload, timeout)
@@ -73,6 +84,7 @@ fn retryable(error: &RpcDiagnosticError) -> bool {
 fn retry<T>(
     name: &'static str,
     deadline: Instant,
+    attempt_limit: Duration,
     mut call: impl FnMut(Duration) -> Result<T, RpcDiagnosticError>,
     mut sleep: impl FnMut(Duration),
 ) -> Result<T, RpcDiagnosticError> {
@@ -82,7 +94,7 @@ fn retry<T>(
         if remaining.is_zero() {
             return Err(RpcDiagnosticError::Transport("boot_deadline"));
         }
-        let error = match call(remaining.min(ATTEMPT_LIMIT)) {
+        let error = match call(remaining.min(attempt_limit)) {
             Ok(value) => return Ok(value),
             Err(error) => error,
         };
@@ -153,6 +165,18 @@ mod tests {
     }
 
     #[test]
+    fn read_and_registration_attempts_have_distinct_limits_within_the_boot_budget() {
+        assert_eq!(BOOT_BUDGET, Duration::from_secs(180));
+        for (limit, seconds) in [(READ_ATTEMPT_LIMIT, 30), (REGISTER_ATTEMPT_LIMIT, 90)] {
+            let timeout = retry("fixture", Instant::now() + BOOT_BUDGET, limit, Ok, |_| {
+                panic!("unexpected backoff")
+            })
+            .unwrap();
+            assert_eq!(timeout, Duration::from_secs(seconds));
+        }
+    }
+
+    #[test]
     fn deterministic_errors_return_immediately() {
         for error in [
             RpcDiagnosticError::Configuration,
@@ -166,6 +190,7 @@ mod tests {
             let result = retry::<()>(
                 "fixture",
                 Instant::now() + BOOT_BUDGET,
+                READ_ATTEMPT_LIMIT,
                 |_| {
                     calls += 1;
                     Err(error.clone())
@@ -197,8 +222,9 @@ mod tests {
             let result = retry::<()>(
                 "fixture",
                 Instant::now() + BOOT_BUDGET,
+                REGISTER_ATTEMPT_LIMIT,
                 |timeout| {
-                    assert_eq!(timeout, ATTEMPT_LIMIT);
+                    assert_eq!(timeout, REGISTER_ATTEMPT_LIMIT);
                     calls += 1;
                     Err(error.clone())
                 },
@@ -220,6 +246,7 @@ mod tests {
         let result = retry::<()>(
             "fixture",
             Instant::now() + remaining,
+            REGISTER_ATTEMPT_LIMIT,
             |timeout| {
                 assert!(timeout <= remaining);
                 Err(http(503, ""))
@@ -227,14 +254,15 @@ mod tests {
             |_| panic!("backoff would exceed deadline"),
         );
         assert_eq!(result, Err(http(503, "")));
-        assert!(
+        assert_eq!(
             retry::<()>(
                 "fixture",
                 Instant::now(),
+                READ_ATTEMPT_LIMIT,
                 |_| panic!("expired budget"),
                 |_| panic!("expired budget"),
-            )
-            .is_err()
+            ),
+            Err(RpcDiagnosticError::Transport("boot_deadline"))
         );
     }
 }

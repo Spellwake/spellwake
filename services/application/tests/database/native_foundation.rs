@@ -1047,6 +1047,17 @@ async fn replacement_controller_recovers_original_without_reusing_revoked_author
         .await?
         .get(0);
     assert_eq!(stopped["status"], "success");
+    c.batch_execute("RESET ROLE").await?;
+    assert!(
+        !c.query_one(
+            "SELECT EXISTS (SELECT FROM app.ai_pending_stop WHERE stop_id=$1)",
+            &[&stop],
+        )
+        .await?
+        .get::<_, bool>(0),
+        "the matching acknowledgement must retire just this stop"
+    );
+    c.batch_execute("SET ROLE service_role").await?;
     let start: Value = c
         .query_one(
             "SELECT coalesce(app.read_ai_start_work($1,$2::text::numeric),'null'::jsonb)",

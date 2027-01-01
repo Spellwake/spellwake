@@ -39,6 +39,8 @@ async fn request_inner(state: ApiState, input: Request) -> Response {
         match response {
             Ok(ApiResponse::Success{data:ack}) if ack.resource_id==account=>{
                 cache.invalidate_token(&token);
+                EventChange::Player(account).publish();
+                EventChange::Directory.publish();
                 (StatusCode::ACCEPTED,Json(ApiResponse::Success{data:ack})).into_response()
             }
             Ok(ApiResponse::Fail{data}) if data==BTreeMap::from([("session".into(),"unauthorized".into())])=>fail(StatusCode::UNAUTHORIZED,"session","unauthorized"),

@@ -28,6 +28,16 @@
     }
   },
   {
+    "relation": "account_deletion_proof",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [],
+      "service_role": [],
+      "supabase_auth_admin": []
+    }
+  },
+  {
     "relation": "account_milestone",
     "kind": "table",
     "reads": {
@@ -259,6 +269,16 @@
         "state",
         "loss_coins"
       ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "ai_pending_stop",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [],
+      "service_role": [],
       "supabase_auth_admin": []
     }
   },

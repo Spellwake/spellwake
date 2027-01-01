@@ -2,6 +2,7 @@
 use super::*;
 use crate::native_game::CommanderRelease;
 use crate::native_game::MAX_NATIVE_ARTIFACT_BYTES;
+use crate::native_game::dynamic_boot::DynamicBoot;
 use std::{fs::File, io::Read, time::Duration};
 
 /// Safe startup failure retaining the underlying private source/IO cause.
@@ -132,9 +133,8 @@ impl NativeGameRuntime {
                 )
             })
             .map_err(ConfigError::Backend)?;
-        let boot = crate::native_game::dynamic_boot::DynamicBoot::new(&backend);
         if let Some(parent) = release.as_deref() {
-            let saved: BootRules = boot
+            let saved: BootRules = DynamicBoot::new(&backend)
                 .rpc(
                     "dynamic_commander_input_for_boot",
                     &serde_json::json!({"p_parent":parent.release_id}),
@@ -173,6 +173,8 @@ impl NativeGameRuntime {
                 );
                 ConfigError::Initial(err)
             })?;
+        // Compiling the catalogue must not consume the release refresh deadline.
+        let boot = DynamicBoot::new(&backend);
         if let Some(release) = release {
             release.refresh_dynamic(&boot, &programs).map_err(|code| {
                 tracing::error!(code, "Commander release refresh rejected");
