@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactElement } from "react";
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactElement } from "react";
 import { RankedSearch, type QueuePlayer } from "./RankedSearch";
 import { PlayDeckBox } from "./PlayDeckBox";
 import type { PlayProps } from "./DeckShelfPage";
@@ -48,6 +48,52 @@ export function PlayDialog({
   const [origin, setOrigin] = useState<PlayOrigin>();
   const motion = useRankedMotion();
   const [chosenLength, setChosenLength] = useState<MatchLength>("single");
+  const [sealHoverTilt, setSealHoverTilt] = useState<{
+    readonly x: number;
+    readonly y: number;
+  } | null>(null);
+  const sealPendingTiltRef = useRef<{
+    readonly x: number;
+    readonly y: number;
+  } | null>(null);
+  const sealTiltRafRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (sealTiltRafRef.current !== null) {
+        window.cancelAnimationFrame(sealTiltRafRef.current);
+      }
+    };
+  }, []);
+
+  const handleSealPointerMove = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      if (event.pointerType === "touch") return;
+      const rect = event.currentTarget.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const x = (((event.clientX - rect.left) / rect.width) * 2 - 1) * 0.62;
+      const y = (((event.clientY - rect.top) / rect.height) * 2 - 1) * 0.62;
+      sealPendingTiltRef.current = { x, y };
+      if (sealTiltRafRef.current === null) {
+        sealTiltRafRef.current = window.requestAnimationFrame(() => {
+          sealTiltRafRef.current = null;
+          if (sealPendingTiltRef.current) {
+            setSealHoverTilt(sealPendingTiltRef.current);
+          }
+        });
+      }
+    },
+    [],
+  );
+
+  const handleSealPointerLeave = useCallback(() => {
+    if (sealTiltRafRef.current !== null) {
+      window.cancelAnimationFrame(sealTiltRafRef.current);
+      sealTiltRafRef.current = null;
+    }
+    sealPendingTiltRef.current = null;
+    setSealHoverTilt(null);
+  }, []);
   useToastFeedback(
     find.failure
       ? [{ id: "find-match-failure", tone: "error", text: find.failure }]
@@ -128,11 +174,18 @@ export function PlayDialog({
         </div>
         <div className={s.controls}>
           <div className={s.rank}>
-            <div className={s.seal}>
+            <div
+              className={s.seal}
+              onPointerMove={handleSealPointerMove}
+              onPointerLeave={handleSealPointerLeave}
+              onPointerCancel={handleSealPointerLeave}
+            >
               <Portrait
                 portrait={player?.portrait ?? null}
                 sealId={seal}
                 diameter={184}
+                interactive3D={isStarting ? false : "preview"}
+                hoverTilt={isStarting ? null : sealHoverTilt}
               />
             </div>
             <div className={s.rankMeta}>

@@ -584,6 +584,11 @@ export type LiveMatchSceneHandle = {
   seatAt(x: number, y: number): string | null;
   /** Update live normalized pointer coordinates `[-1, 1]` for physical 3D inspection tilt without React re-renders. */
   setInspectionPointer(nx: number, ny: number): void;
+  /** Update normalized cursor hover tilt `[-1, 1]` for an in-game tabletop 3D seat badge without React re-renders. */
+  setSeatSealHover(
+    seatId: string,
+    tilt: { readonly x: number; readonly y: number } | null,
+  ): void;
   /** Continuously scrub the active physical 3D pile fan without rebuilding the tabletop scene. */
   setPileScroll(scrollPosition: number): void;
   /** Update the hovered card index inside the active physical 3D pile fan without rebuilding the scene. */
@@ -10872,7 +10877,7 @@ export function mountLiveMatchScene(
     let handMoved = false;
     let boardMoved = false;
     let cameraMoved = false;
-    if (seatSealsRig?.update(now * 0.001, reducedMotion)) {
+    if (seatSealsRig?.update(now * 0.001, reducedMotion, dt)) {
       animating = true;
       boardMoved = true;
     }
@@ -13885,6 +13890,15 @@ export function mountLiveMatchScene(
     },
     getProjectedCardRect(key: string): ProjectedCardRect | null {
       return lastProjectedRects.get(key) ?? null;
+    },
+    setSeatSealHover(
+      seatId: string,
+      tilt: { readonly x: number; readonly y: number } | null,
+    ): void {
+      if (lifetime.disposed || !seatSealsRig) return;
+      if (seatSealsRig.setHoverTilt(seatId, tilt)) {
+        scheduleRender();
+      }
     },
     getCameraState(): LiveCameraSnapshot {
       return {

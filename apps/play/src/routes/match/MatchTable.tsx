@@ -2228,6 +2228,9 @@ export function MatchTable({
                         : `View ${name}’s board`
                       : undefined
                 }
+                onHoverTilt={(tilt) =>
+                  renderer?.scene.setSeatSealHover(player.seatId, tilt)
+                }
                 onClick={
                   canTarget
                     ? () => onTargetSeat?.(player.seatId)
