@@ -15,6 +15,7 @@ import { CoinPayoutRowsView } from "../events/PrizeBreakdown";
 import * as prizeCss from "../events/prize-breakdown.css";
 import type { LimitedPackOption } from "../events/HostTableDialog";
 import { JoinTableDialog } from "../events/JoinTableDialog";
+import { removeUnavailableTable, unavailableTableToast } from "../events/table-directory";
 
 import {
   computeCoinPayoutRows,
@@ -41,6 +42,7 @@ import {
 } from "@spellwake/ui";
 import { useAccount } from "../../auth/AccountProvider";
 import { ownerBearer, useAccountSummary } from "../../data/account";
+import { isTableUnavailable } from "../../data/application-api";
 import { refreshEconomyQueries } from "../../data/economy-cache";
 import {
   friendlyErrorMessage,
@@ -1301,6 +1303,11 @@ export function EventsPage(): ReactElement {
         toast.success(`Entered ${ev.title}.`);
         await refreshAfterEventMutation();
         navigate(`/events/${ev.unifiedEventId}`);
+      } else if (isTableUnavailable(res)) {
+        setJoinTargetEvent(null);
+        removeUnavailableTable(queries, ev.unifiedEventId);
+        toast.error(...unavailableTableToast);
+        void refreshAfterEventMutation();
       } else {
         toast.error(
           formatCoinText(

@@ -4,6 +4,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@spellwake/ui";
 import { useAccount } from "../../auth/AccountProvider";
 import { ownerBearer, useAccountSummary } from "../../data/account";
+import { isTableUnavailable } from "../../data/application-api";
+import { removeUnavailableTable, unavailableTableToast } from "../../routes/events/table-directory";
 import { friendlyFailMessage } from "../../lib/friendly-errors";
 import {
   JoinTableDialog,
@@ -39,10 +41,17 @@ export function SystemEventJoinOverlay({
       ? state.session
       : null;
 
+  function dismissUnavailableTable() {
+    onClose();
+    removeUnavailableTable(queryClient, event.id);
+    void queryClient.invalidateQueries({ queryKey: ["shell-active-system-event"] });
+    toast.error(...unavailableTableToast);
+  }
+
   const previewQuery = useQuery({
     queryKey: ["shell-system-event-preview", event.id, owner?.accountId],
     enabled: Boolean(owner && services),
-    staleTime: 15_000,
+    gcTime: 0,
     retry: false,
     queryFn: async ({ signal }): Promise<TableSummary | null> => {
       if (!owner || !services) return null;
@@ -50,7 +59,10 @@ export function SystemEventJoinOverlay({
         { eventId: event.id, inviteCode: null },
         signal,
       );
-      if (!preview) return null;
+      if (!preview) {
+        dismissUnavailableTable();
+        return null;
+      }
       if (preview.state === "available") {
         return parseTableSummary(preview.event);
       }
@@ -73,7 +85,7 @@ export function SystemEventJoinOverlay({
     },
   });
 
-  const table = previewQuery.data ?? event.table ?? null;
+  const table = previewQuery.data === undefined ? event.table ?? null : previewQuery.data;
 
   const formatsQuery = useQuery({
     queryKey: ["table-formats", owner?.accountId ?? "anon"],
@@ -204,6 +216,8 @@ export function SystemEventJoinOverlay({
         void queryClient.invalidateQueries({ queryKey: ["active-session"] });
         void queryClient.invalidateQueries({ queryKey: ["account-summary"] });
         void navigate(`/events/${target.id}`);
+      } else if (isTableUnavailable(res)) {
+        dismissUnavailableTable();
       } else {
         const message =
           res.status === "fail"
