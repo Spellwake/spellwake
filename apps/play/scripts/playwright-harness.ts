@@ -105,6 +105,38 @@ export function assertCondition(
   if (!condition) throw new Error(message);
 }
 
+/**
+ * Buffer a cast reply immediately so slow software-rendered frames cannot
+ * outlast the network deadline. Release it after measuring the physical card.
+ */
+export function holdCastResponse(page: Page, batchUrl: string) {
+  return page.evaluateHandle((url) => {
+    const original = window.fetch;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const gate = {
+      buffered: false,
+      release,
+      restore: () => {
+        window.fetch = original;
+        release();
+      },
+    };
+    const fetchCast = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const response = await original(input, init);
+      if (response.url !== url || init?.method !== "POST") return response;
+      const body = await response.arrayBuffer();
+      gate.buffered = true;
+      await held;
+      return new Response(body, response);
+    };
+    Object.assign(window, { fetch: fetchCast });
+    return gate;
+  }, batchUrl);
+}
+
 export async function launchBrowser(swiftShader = false): Promise<Browser> {
   const useSwiftShader = swiftShader ||
     (process.platform === "linux" && process.env["GITHUB_ACTIONS"] === "true");
