@@ -75,6 +75,7 @@ mod quest_reroll_routes;
 mod reconcile_routes;
 mod room_control_routes;
 mod shared_read_cache;
+pub(crate) use shared_read_cache::EventChange;
 mod social_routes;
 mod ui_surface_routes;
 
@@ -2079,6 +2080,9 @@ fn fail(status: StatusCode, field: &str, reason: &str) -> Response {
 }
 fn unavailable() -> Response {
     tracing::warn!(code = "unavailable", "application_api service unavailable");
+    unavailable_response()
+}
+fn unavailable_response() -> Response {
     (
         StatusCode::SERVICE_UNAVAILABLE,
         Json(ApiResponse::<Value>::Error {

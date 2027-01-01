@@ -1169,17 +1169,30 @@ async fn event_detail_caches_per_account_skips_lending_for_collection_and_invali
     let app = router(config(&format!("http://{addr}")).with_read_cache(true));
 
     // 1. Caller A misses on Collection lobby: 1 wave, 0 lent-deck RPCs, dropped seat filtered, B's deck redacted
-    let r_a1 = app
-        .clone()
-        .oneshot(
+    let polls = (0..12).map(|_| {
+        app.clone().oneshot(
             Request::builder()
                 .uri(format!("/v1/events/{event_collection}"))
                 .header(header::AUTHORIZATION, format!("Bearer {token_a}"))
                 .body(Body::empty())
                 .unwrap(),
         )
-        .await
-        .unwrap();
+    });
+    let mut responses = futures::future::join_all(polls).await.into_iter();
+    let r_a1 = responses.next().unwrap().unwrap();
+    for response in responses {
+        let response = response.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let snapshot = body(response).await;
+        assert_eq!(
+            snapshot["data"]["participants"][0]["deck_revision_id"],
+            json!(deck_rev_a)
+        );
+        assert_eq!(
+            snapshot["data"]["participants"][1]["deck_revision_id"],
+            Value::Null
+        );
+    }
     assert_eq!(r_a1.status(), StatusCode::OK);
     let b_a1 = body(r_a1).await;
     let parts_a1 = b_a1["data"]["participants"].as_array().unwrap();

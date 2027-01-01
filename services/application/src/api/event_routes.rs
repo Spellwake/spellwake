@@ -5,8 +5,30 @@ use super::shared_read_cache::SharedReadCache;
 use super::*;
 
 const MAX_EVENT_BODY_BYTES: usize = 64 * 1024;
+const EVENT_DETAIL_IDLE_LOBBY_TTL: Duration = Duration::from_secs(8);
 const EVENT_DETAIL_ACTIVE_TTL: Duration = Duration::from_secs(5);
 const EVENT_DETAIL_TERMINAL_TTL: Duration = Duration::from_secs(60);
+
+fn event_detail_ttl(payload: &Value) -> Duration {
+    let event = &payload["event"];
+    match event["state"].as_str() {
+        Some("completed" | "canceled") => EVENT_DETAIL_TERMINAL_TTL,
+        // Only extend idle player lobbies. Scheduled deadlines, ready votes,
+        // spectator hosts and match launches have faster client polling.
+        Some("lobby")
+            if event["origin"] == "player"
+                && event["countdown_ends_at"].is_null()
+                && event["host_is_spectator"] != true
+                && event["allReady"] != true
+                && payload["participants"]
+                    .as_array()
+                    .is_some_and(|seats| seats.iter().all(|seat| seat["is_ready"] != true)) =>
+        {
+            EVENT_DETAIL_IDLE_LOBBY_TTL
+        }
+        _ => EVENT_DETAIL_ACTIVE_TTL,
+    }
+}
 
 fn event_detail_cache_key(event_id: Uuid) -> String {
     format!("event:{event_id}")
@@ -284,6 +306,48 @@ pub(super) async fn public_format(
         .await
 }
 
+fn card_pool_action(params: &Value) -> &str {
+    match params.get("action").and_then(Value::as_str) {
+        Some(
+            action @ ("list" | "remember" | "browse" | "archive" | "read" | "search" | "check"
+            | "outside" | "preview" | "save"),
+        ) => action,
+        _ => "unknown",
+    }
+}
+
+fn card_pool_failure(
+    result: &Result<ApiResponse<Value>, ActorError>,
+) -> Option<(&'static str, Option<u16>)> {
+    match result {
+        Err(ActorError::Configuration) => Some(("configuration", None)),
+        Err(ActorError::UnavailableCause { source }) => {
+            if let Some(http) = source.downcast_ref::<crate::actor::RpcHttpFailure>() {
+                let stage = if http.query_canceled {
+                    "query_canceled"
+                } else {
+                    "http"
+                };
+                Some((stage, Some(http.status)))
+            } else if let Some(err) = source.downcast_ref::<reqwest::Error>() {
+                Some((
+                    if err.is_timeout() {
+                        "timeout"
+                    } else {
+                        "transport"
+                    },
+                    None,
+                ))
+            } else {
+                Some(("decode", None))
+            }
+        }
+        Err(ActorError::Unavailable) => Some(("rpc", None)),
+        Ok(ApiResponse::Error { .. }) => Some(("envelope", None)),
+        Err(ActorError::Unauthorized) | Ok(_) => None,
+    }
+}
+
 pub(super) async fn card_pools(State(state): State<ApiState>, request: Request) -> Response {
     let (token, params): (String, Value) = match parse_event_body(request, 32 * 1024).await {
         Ok(value) => value,
@@ -291,13 +355,22 @@ pub(super) async fn card_pools(State(state): State<ApiState>, request: Request) 
     };
     state
         .blocking(move |config| {
-            relay_event_rpc(
-                config.actor().and_then(|c| {
-                    c.authenticated_rpc(&token, "card_pools", &json!({ "p_params": params }))
-                }),
-                &[],
-                StatusCode::OK,
-            )
+            let started = Instant::now();
+            let result = config.actor().and_then(|c| {
+                c.authenticated_rpc(&token, "card_pools", &json!({ "p_params": params }))
+            });
+            if let Some((stage, status)) = card_pool_failure(&result) {
+                tracing::warn!(
+                    code = "unavailable",
+                    action = card_pool_action(&params),
+                    stage,
+                    upstream_status = status,
+                    latency_ms = started.elapsed().as_millis() as u64,
+                    "card_pools RPC failed"
+                );
+                return unavailable_response();
+            }
+            relay_event_rpc(result, &[], StatusCode::OK)
         })
         .await
 }
@@ -440,11 +513,52 @@ pub(super) async fn detail(
     };
     let cache_key = event_detail_cache_key(event_id);
     let cache = state.read_cache.clone();
-    if let Some(account_id) = cache.cached_account_id(&token)
-        && let Some(cached) = cache.get_account_json(account_id, &cache_key)
-    {
-        return (StatusCode::OK, Json(ApiResponse::Success { data: cached })).into_response();
+    // Resolve cold bearers under the lobby budget before joining an account's
+    // fill. Never hold a session read slot while waiting for another poll.
+    let mut account = cache.cached_account_id(&token);
+    if cache.is_enabled() && account.is_none() {
+        let Ok(permit) = cache.acquire_lobby_read_permit().await else {
+            return unavailable();
+        };
+        let auth = cache.clone();
+        let bearer = token.clone();
+        match state
+            .blocking_value(move |config| {
+                let _permit = permit;
+                auth.resolve_actor_result(config, &bearer)
+            })
+            .await
+        {
+            Ok(Ok(actor)) => {
+                if let Err(error) = actor.ensure_unexpired() {
+                    return actor_error(error);
+                }
+                if actor.state() == ActorState::Active {
+                    account = actor.account();
+                }
+            }
+            Ok(Err(error)) => return actor_error(error),
+            Err(()) => return unavailable(),
+        }
     }
+    let fill = if let Some(account) = account {
+        if let Some(cached) = cache.get_account_json(account, &cache_key) {
+            return success(cached);
+        }
+        let fill = cache.acquire_event_fill(account, &cache_key).await;
+        // Recheck both the verified bearer and the result after queueing.
+        if cache.cached_account_id(&token) == Some(account)
+            && let Some(cached) = cache.get_account_json(account, &cache_key)
+        {
+            return success(cached);
+        }
+        let Ok(fill) = fill else {
+            return unavailable();
+        };
+        Some(fill)
+    } else {
+        None
+    };
     // Detail fans out into up to three concurrent PostgREST reads per wave. Queue
     // before entering spawn_blocking and hold capacity through caller cancellation.
     let lobby_permit = match cache.acquire_event_detail_permit().await {
@@ -470,7 +584,7 @@ pub(super) async fn detail(
                 Ok(a) => a,
                 Err(response) => return response,
             };
-            let cached_account = if cache.is_enabled() {
+            let cached_account = if cache.is_enabled() && actor.state() == ActorState::Active {
                 actor.account().and_then(|account_id| {
                     actor.ensure_unexpired().ok()?;
                     Some(account_id)
@@ -856,13 +970,8 @@ pub(super) async fn detail(
                 "podSeats": pod_seats,
                 "myDeck": my_deck,
             });
-            if let Some(account_id) = cached_account {
-                let ttl = if matches!(ev_state.as_str(), "completed" | "canceled") {
-                    EVENT_DETAIL_TERMINAL_TTL
-                } else {
-                    EVENT_DETAIL_ACTIVE_TTL
-                };
-                cache.put_account_json(account_id, cache_key, payload.clone(), ttl);
+            if let (Some(account_id), Some(fill)) = (cached_account, fill) {
+                cache.put_event_detail(fill, account_id, payload.clone(), event_detail_ttl(&payload));
             }
             success(payload)
         })
@@ -882,6 +991,28 @@ fn take_event_collections(event: &mut Value) -> Option<(Value, Value)> {
 #[cfg(test)]
 mod event_collections_tests {
     use super::*;
+
+    #[test]
+    fn event_ttl_only_extends_idle_player_lobbies() {
+        let mut payload = json!({"event":{"state":"lobby","origin":"player"},
+            "participants":[{"is_ready":false}]});
+        assert_eq!(event_detail_ttl(&payload), Duration::from_secs(8));
+        payload["participants"][0]["is_ready"] = json!(true);
+        assert_eq!(event_detail_ttl(&payload), Duration::from_secs(5));
+        payload["participants"][0]["is_ready"] = json!(false);
+        for event in [
+            json!({"state":"lobby","origin":"player","countdown_ends_at":"soon"}),
+            json!({"state":"lobby","origin":"player","host_is_spectator":true}),
+            json!({"state":"lobby","origin":"system_scheduled"}),
+            json!({"state":"drafting"}),
+            json!({"state":"running"}),
+        ] {
+            payload["event"] = event;
+            assert_eq!(event_detail_ttl(&payload), Duration::from_secs(5));
+        }
+        payload["event"]["state"] = json!("completed");
+        assert_eq!(event_detail_ttl(&payload), Duration::from_secs(60));
+    }
 
     #[test]
     fn embedded_collections_keep_the_public_shape_and_chat_order() {
@@ -2750,6 +2881,27 @@ pub(super) async fn send_message(
             relay_event_rpc(res, &["event"], StatusCode::CREATED)
         })
         .await
+}
+
+#[cfg(test)]
+#[test]
+fn card_pool_diagnostics_only_admit_known_actions_and_failure_classes() {
+    assert_eq!(card_pool_action(&json!({"action":"preview"})), "preview");
+    assert_eq!(
+        card_pool_action(&json!({"action":"private input"})),
+        "unknown"
+    );
+    assert_eq!(card_pool_failure(&Err(ActorError::Unauthorized)), None);
+    let failure = ActorError::UnavailableCause {
+        source: Arc::new(crate::actor::RpcHttpFailure {
+            status: 500,
+            query_canceled: true,
+        }),
+    };
+    assert_eq!(
+        card_pool_failure(&Err(failure)),
+        Some(("query_canceled", Some(500)))
+    );
 }
 
 #[cfg(test)]

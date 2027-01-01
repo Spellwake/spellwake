@@ -739,7 +739,10 @@ export function CubeBuilderRoute(): ReactElement {
         queryKey: ["cube-detail", targetCubeId],
       });
       if (isNew) {
-        void navigate(`/cubes/${targetCubeId}`, { replace: true });
+        void navigate(`/cubes/${targetCubeId}`, {
+          replace: true,
+          state: { savedDraftCubeId: targetCubeId },
+        });
       }
       return { ok: true as const };
     },
