@@ -22,8 +22,7 @@ pub(super) async fn handle(
             Ok(actor) => actor,
             Err(error) => return actor_error(error),
         };
-        let backend = match BackendConfig::new(&config.base,&config.secret_key)
-            .and_then(|config| BackendClient::new(config,"spellwake-opening-choice",Duration::from_secs(60))) {
+        let backend = match config.backend("spellwake-opening-choice") {
             Ok(backend) => backend, Err(_) => return unavailable(),
         };
         match backend.rpc_object::<ApiResponse<Selection>>("native_opening_human_choice",&json!({

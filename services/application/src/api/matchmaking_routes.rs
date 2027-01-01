@@ -62,7 +62,7 @@ async fn write(state: ApiState, entry: Option<Uuid>, request: Request) -> Respon
     state.blocking(move|config|{
   let actor=match cache.resolve_actor(config,&token){Ok(a)=>a,Err(resp)=>return resp};
   if actor.account().is_none(){return fail(StatusCode::CONFLICT,"account","unavailable");}
-  let backend=match BackendConfig::new(&config.base,&config.secret_key).and_then(|c|BackendClient::new(c,"spellwake-matchmaking",Duration::from_secs(60))){Ok(c)=>c,Err(_)=>return unavailable()};
+  let backend=match config.backend("spellwake-matchmaking"){Ok(c)=>c,Err(_)=>return unavailable()};
   match input{
    Intent::Enqueue(i)=>{
     let params = json!({"p_subject":actor.subject(),"p_session":actor.session(),"p_request":i.request_id,"p_mode":i.mode,"p_competitive":i.competitive,"p_alternatives":i.alternatives});
