@@ -4,6 +4,7 @@ import type {
 } from "@spellwake/application-contracts";
 import type { VfxImpactTier } from "@spellwake/game-scene";
 import { combatStrikes, confirmedLines } from "./combat-lines";
+import { collectPlayerCounters } from "./seat-counters";
 import type { ReconciledMovementFrame } from "./movement-reconciler";
 
 export type MatchOutcomeSound = "victory" | "defeat" | "draw" | "no-result";
@@ -48,6 +49,7 @@ export type MatchFeedbackEvent =
       colorHex: number;
       isViewer: boolean;
     }
+  | { kind: "counter-change" }
   | { kind: "dice-roll" }
   | { kind: "coin-flip" }
   | { kind: "game-end"; outcome: MatchOutcomeSound };
@@ -55,11 +57,13 @@ export type MatchFeedbackEvent =
 type BattlefieldDamageRecord = {
   handle: string;
   visualId?: string | undefined;
+  counters: string;
   damageMarked: number;
   power: number;
 };
 
 type SeatLifeRecord = {
+  counters: string;
   life: number;
 };
 
@@ -91,6 +95,11 @@ export function objectColorHex(object: PlayerObject | undefined): number {
   if (colors.length === 0) return GOLD_HEX;
   if (colors.length === 1) return COLOR_HEX[colors[0]!] ?? COLORLESS_HEX;
   return GOLD_HEX;
+}
+
+function counterKey(counters: readonly { name: string; count: string }[]): string {
+  if (!counters.length) return "";
+  return JSON.stringify(counters.map(({ name, count }) => [name, count]).sort());
 }
 
 function parseIntSafe(value: string | null | undefined): number {
@@ -131,6 +140,7 @@ function buildCursor(
   for (const seat of snapshot.players) {
     seats.set(seat.seatId, {
       life: parseIntSafe(seat.life),
+      counters: counterKey(collectPlayerCounters(seat).map(c => ({ name: c.key, count: c.count }))),
     });
   }
 
@@ -141,6 +151,7 @@ function buildCursor(
       handle: obj.handle,
       visualId: movementFrame?.objectVisualIds.get(obj.handle),
       damageMarked: parseIntSafe(obj.damageMarked),
+      counters: counterKey(obj.counters),
       power: parseIntSafe(obj.publicProperties?.power),
     });
   }
@@ -167,6 +178,21 @@ function buildCursor(
     battlefield,
     confirmedCombat,
   };
+}
+
+// The match record is delivered separately from movement history. An opponent
+// conceding can end a live game with a final snapshot reset and no forward events.
+export function liveResultArrived(
+  previous: MatchEventCursor | null,
+  current: MatchEventCursor,
+  snapshot: PlayerSnapshot,
+  frame?: ReconciledMovementFrame,
+): boolean {
+  return !!previous && previous.sessionKey === current.sessionKey &&
+    !previous.hasResult && current.hasResult && current.sequence >= previous.sequence &&
+    snapshot.movements?.continuityMode !== "replay-seek" &&
+    frame?.continuityMode !== "replay-seek" &&
+    frame?.delivery !== "replay" && frame?.delivery !== "reconnect";
 }
 
 /**
@@ -374,9 +400,11 @@ export function diffMatchFeedback(
   }
 
   // 3. Seat life loss / life gain & surviving creature marked damage.
+  let countersChanged = false;
   for (const [seatId, nextSeat] of next.seats) {
     const prevSeat = prev.seats.get(seatId);
     if (!prevSeat) continue;
+    if (nextSeat.counters !== prevSeat.counters) countersChanged = true;
     const delta = nextSeat.life - prevSeat.life;
     if (delta < 0) {
       const amount = -delta;
@@ -395,6 +423,7 @@ export function diffMatchFeedback(
   for (const [handle, rec] of next.battlefield) {
     const old = matchPrevBf(rec);
     if (!old) continue;
+    if (rec.counters !== old.counters) countersChanged = true;
     const delta = rec.damageMarked - old.damageMarked;
     if (delta > 0) {
       events.push({
@@ -407,5 +436,9 @@ export function diffMatchFeedback(
     }
   }
 
+  // One accent for the entire update. Damage, strikes and results already own their hit.
+  if (countersChanged && !outcome && !events.some(e => e.kind === "damage-hit" || e.kind === "combat-strikes")) {
+    events.push({ kind: "counter-change" });
+  }
   return { cursor: next, events };
 }

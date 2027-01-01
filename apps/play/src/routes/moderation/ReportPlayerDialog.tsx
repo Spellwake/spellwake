@@ -1,8 +1,10 @@
 import { useState, type ReactElement } from "react";
 import { ActionButton, Dialog, SelectMenu, toast } from "@spellwake/ui";
+import { Lock } from "@spellwake/ui/icons";
 import { useAccount } from "../../auth/AccountProvider";
 import { ownerBearer } from "../../data/account";
-import * as s from "./moderation.css";
+import * as u from "../../components/utility-dialog.css";
+import * as s from "./moderation-dialogs.css";
 
 export type ReportSourceSurface =
   | "lobby_seat"
@@ -39,6 +41,15 @@ const REPORT_REASONS: ReadonlyArray<{ value: ReportReason; label: string }> = [
   { value: "lobby_disruption", label: "Intentional lobby disruption" },
   { value: "other_misconduct", label: "Other misconduct" },
 ];
+
+const SURFACE_LABELS: Record<ReportSourceSurface, string> = {
+  lobby_seat: "Lobby",
+  lobby_chat: "Lobby chat",
+  game_seat: "Match",
+  table_chat: "Table chat",
+  direct_message: "Direct messages",
+  profile: "Profile",
+};
 
 export function ReportPlayerDialog({
   open,
@@ -121,7 +132,7 @@ export function ReportPlayerDialog({
     return (
       <Dialog
         open={open}
-        size="compact"
+        className={u.shell}
         title="Report received"
         subtitle="Your report is private and will be reviewed."
         onClose={handleClose}
@@ -129,7 +140,8 @@ export function ReportPlayerDialog({
           <>
             {onBlockSeparately && (
               <ActionButton
-                treatment="compact-form"
+                treatment="form"
+                className={u.secondaryAction}
                 onClick={() => {
                   handleClose();
                   onBlockSeparately();
@@ -141,6 +153,7 @@ export function ReportPlayerDialog({
             <ActionButton
               emphasis="primary"
               treatment="form"
+              className={u.primaryAction}
               onClick={handleClose}
             >
               Done
@@ -148,16 +161,14 @@ export function ReportPlayerDialog({
           </>
         }
       >
-        <div className={s.stack}>
-          <div className={s.previewBox}>
-            <span>Reference</span>
-            <span className={s.receiptCode}>{receipt.referenceCode}</span>
-            {receipt.deduplicated && (
-              <span>
-                Matches a report you recently submitted for this table.
-              </span>
-            )}
-          </div>
+        <div className={s.receipt}>
+          <span className={u.label}>Reference</span>
+          <span className={s.receiptCode}>{receipt.referenceCode}</span>
+          {receipt.deduplicated && (
+            <p className={u.note}>
+              Matches a report you recently submitted for this table.
+            </p>
+          )}
         </div>
       </Dialog>
     );
@@ -167,13 +178,16 @@ export function ReportPlayerDialog({
     <Dialog
       open={open}
       size="standard"
+      className={u.shell}
       title={`Report ${reportedUsername}`}
+      subtitle={SURFACE_LABELS[sourceSurface]}
       busy={submitting}
       onClose={handleClose}
       actions={
         <>
           <ActionButton
-            treatment="compact-form"
+            treatment="form"
+            className={u.secondaryAction}
             disabled={submitting}
             onClick={handleClose}
           >
@@ -182,6 +196,7 @@ export function ReportPlayerDialog({
           <ActionButton
             emphasis="primary"
             treatment="form"
+            className={u.primaryAction}
             pending={submitting}
             disabled={submitting || !owner}
             onClick={() => void handleSubmit()}
@@ -191,9 +206,9 @@ export function ReportPlayerDialog({
         </>
       }
     >
-      <div className={s.stack}>
-        <div className={s.fieldGroup}>
-          <span className={s.label}>Reason</span>
+      <div className={u.stack}>
+        <div className={u.field}>
+          <span className={u.label}>Reason</span>
           <SelectMenu
             label="Reason"
             value={reason}
@@ -202,10 +217,12 @@ export function ReportPlayerDialog({
           />
         </div>
 
-        <label className={s.fieldGroup}>
-          <span className={s.label}>Details (optional)</span>
+        <label className={u.field}>
+          <span className={u.label}>
+            Details <span className={u.optional}>(optional)</span>
+          </span>
           <textarea
-            className={s.textarea}
+            className={u.textarea}
             maxLength={1000}
             value={explanation}
             onChange={(e) => setExplanation(e.target.value)}
@@ -213,17 +230,20 @@ export function ReportPlayerDialog({
           />
         </label>
 
-        <div className={s.disclosure}>
-          {recentMessageIds.length > 0 ? (
-            <span>
-              {eventId
-                ? "Includes recent chat and lobby activity."
-                : "Includes recent messages from this chat."}
-            </span>
-          ) : eventId ? (
-            <span>Includes lobby readiness and countdown activity.</span>
-          ) : null}
-          <span>Your identity is never shown to the reported player.</span>
+        <div className={s.privacy}>
+          <Lock aria-hidden="true" />
+          <div className={s.privacyText}>
+            {recentMessageIds.length > 0 ? (
+              <span>
+                {eventId
+                  ? "Includes recent chat and lobby activity."
+                  : "Includes recent messages from this chat."}
+              </span>
+            ) : eventId ? (
+              <span>Includes lobby readiness and countdown activity.</span>
+            ) : null}
+            <span>Your identity is never shown to the reported player.</span>
+          </div>
         </div>
       </div>
     </Dialog>

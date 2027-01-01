@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useId,
   useLayoutEffect,
@@ -15,10 +16,15 @@ import {
   ChevronLeft,
   ChevronRight,
 } from "@spellwake/ui/icons";
-import { Dialog, EmptyState, RadioGroup, TextField } from "@spellwake/ui";
+import {
+  ActionButton,
+  Dialog,
+  EmptyState,
+  RadioGroup,
+  TextField,
+} from "@spellwake/ui";
 import { SetBadge } from "../../components/SetBadge";
 import { useToastFeedback } from "../../lib/use-toast-feedback";
-import { visibleFinishLabel } from "../../cosmetics/card-foils";
 import { resolveCardDisplayName } from "../../data/card-display-name";
 import { useScryfallSets } from "../../data/scryfall-sets";
 import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
@@ -38,7 +44,8 @@ import {
   type ReadyPredictions,
   type Schedule,
 } from "../../market/prediction-sources";
-import { formatDisplayTreatment, SplitShowcase } from "./ListingDialogs";
+import { ItemShowcase, StepHeader } from "./BuyOrderDialog";
+import { formatDisplayTreatment } from "./order-draft";
 import {
   shouldBlurContentWarningCard,
   useContentWarningRevision,
@@ -86,14 +93,17 @@ const shiftMonth = (month: string, by: number) => {
   return utcDay(date).slice(0, 7);
 };
 
-function toShowcaseCard(card: PrintingLabel): ListingItem {
+function toShowcaseCard(
+  card: PrintingLabel,
+  setName: string | null,
+): ListingItem {
   return {
     kind: "card",
     cardId: card.printingId,
     name: card.name,
     ...(card.flavorName ? { flavorName: card.flavorName } : {}),
     setCode: card.setCode,
-    setName: card.setName ?? card.setCode ?? "",
+    setName: card.setName ?? setName ?? card.setCode ?? "",
     number: card.collectorNumber ?? null,
     finish: card.finish,
     ...(card.promoTypes ? { promoTypes: card.promoTypes } : {}),
@@ -311,9 +321,8 @@ function Calendar({
 }
 
 /**
- * Create prediction modal — Split Card Showcase mirroring CreateListingDialog
- * and BuyOrderDialog 1-to-1 (Two-Tone Split Stage, interactive SplitShowcase
- * chamber, dark-glass controls, and warm-ivory pill CTA).
+ * Create a prediction in the same split stage as Create listing and Place bid:
+ * select the card, then word the question, which the heading reads back live.
  */
 export function CreatePredictionDialog({
   open,
@@ -387,6 +396,15 @@ export function CreatePredictionDialog({
     dateError === null &&
     !source.publishPending;
 
+  const currentPrice =
+    price?.state === "ready"
+      ? price.currentUsd
+        ? usd(price.currentUsd)
+        : "—"
+      : price?.state === "failed" || price?.state === "unavailable"
+        ? "Unavailable"
+        : "Checking…";
+
   const enterTerms = (chosen: PrintingLabel) => {
     setPick(chosen);
     setCard(chosen);
@@ -436,10 +454,11 @@ export function CreatePredictionDialog({
       ),
     [scryfallSets],
   );
-  const setNameOf = (setCode: string | null | undefined): string | null => {
-    if (!setCode) return null;
-    return setNameByCode.get(setCode.toLowerCase()) ?? null;
-  };
+  const setNameOf = useCallback(
+    (setCode: string | null | undefined): string | null =>
+      setCode ? (setNameByCode.get(setCode.toLowerCase()) ?? null) : null,
+    [setNameByCode],
+  );
   const activePick = useMemo(() => {
     if (pick && cards.items.some((item) => item.printingId === pick.printingId)) {
       return pick;
@@ -447,12 +466,15 @@ export function CreatePredictionDialog({
     return cards.items[0] ?? pick;
   }, [pick, cards.items]);
   const activePickShowcase = useMemo(
-    () => (activePick ? toShowcaseCard(activePick) : null),
-    [activePick],
+    () =>
+      activePick
+        ? toShowcaseCard(activePick, setNameOf(activePick.setCode))
+        : null,
+    [activePick, setNameOf],
   );
   const selectedCardShowcase = useMemo(
-    () => (card ? toShowcaseCard(card) : null),
-    [card],
+    () => (card ? toShowcaseCard(card, setNameOf(card.setCode)) : null),
+    [card, setNameOf],
   );
 
   return (
@@ -460,7 +482,7 @@ export function CreatePredictionDialog({
       open={open}
       title="Create prediction"
       chrome="bare"
-      className={stage === "pick" ? m.splitDialogWide : m.splitDialog}
+      className={m.splitDialog}
       busy={source.publishPending}
       returnFocusRef={returnFocusRef}
       onClose={() => {
@@ -469,12 +491,10 @@ export function CreatePredictionDialog({
     >
       {stage === "pick" ? (
         <div className={m.splitStageGrid}>
-          <SplitShowcase item={activePickShowcase} />
+          <ItemShowcase item={activePickShowcase} />
 
           <div className={m.splitControls}>
-            <div className={m.splitHeader}>
-              <h3 className={m.splitTitle}>Select card</h3>
-            </div>
+            <StepHeader title="Select card" />
 
             <div className={m.modalPickerSearch}>
               <TextField
@@ -586,125 +606,112 @@ export function CreatePredictionDialog({
             </div>
 
             <div className={m.splitFooter}>
-              <button
-                type="button"
-                className={m.splitPrimaryBtn}
+              <ActionButton
+                emphasis="primary"
+                treatment="form"
+                className={m.splitAction}
                 disabled={!activePick}
                 onClick={() => activePick && enterTerms(activePick)}
               >
                 Continue
-              </button>
+              </ActionButton>
             </div>
           </div>
         </div>
       ) : card ? (
         <div className={m.splitStageGrid}>
-          <SplitShowcase item={selectedCardShowcase} />
+          <ItemShowcase item={selectedCardShowcase} />
 
           <div className={m.splitControls}>
-            <div className={m.splitTopNav}>
-              <button
-                type="button"
-                className={m.splitBackBtn}
-                disabled={source.publishPending}
-                onClick={() => {
-                  setIsCalendarOpen(false);
-                  setStage("pick");
-                }}
-              >
-                <ChevronLeft aria-hidden="true" />
-                Change card
-              </button>
-            </div>
-
-            <div className={m.splitHeader}>
-              <p className={m.splitSubtitle}>
-                <SetBadge
-                  setCode={card.setCode}
-                  setName={setNameOf(card.setCode)}
-                  variant="full"
-                  size="sm"
-                />
-                {visibleFinishLabel(card.finish) && (
-                  <span>{`· ${visibleFinishLabel(card.finish)}`}</span>
-                )}
-              </p>
-              <h3 className={`${m.splitTitle} ${s.createQuestionTitle}`}>
-                {liveQuestion}
-              </h3>
-            </div>
-
-            <RadioGroup
-              treatment="segmented"
-              label="Prediction rule"
-              value={condition}
-              disabled={source.publishPending}
-              onValueChange={setCondition}
-              options={CONDITIONS}
+            <StepHeader
+              title={liveQuestion}
+              titleClassName={s.createQuestionTitle}
+              backLabel="Change card"
+              backDisabled={source.publishPending}
+              onBack={() => {
+                setIsCalendarOpen(false);
+                setStage("pick");
+              }}
             />
 
-            <div className={s.createFieldPair}>
-              <div className={m.splitPriceField}>
-                <label className={m.splitFieldLabel} htmlFor={targetId}>
-                  Target price
-                </label>
-                <div
-                  className={m.splitPriceInputWrap}
-                  data-invalid={
-                    touched.target && targetError !== null ? "true" : undefined
+            <div className={m.splitFields}>
+              <RadioGroup
+                treatment="segmented"
+                label="Prediction rule"
+                value={condition}
+                disabled={source.publishPending}
+                onValueChange={setCondition}
+                options={CONDITIONS}
+              />
+
+              <div className={s.createFieldPair}>
+                <TextField
+                  id={targetId}
+                  label="Target price"
+                  className={m.splitPriceField}
+                  leading={
+                    <span className={s.createCurrencyPrefix} aria-hidden="true">
+                      $
+                    </span>
                   }
-                >
-                  <span className={s.createCurrencyPrefix} aria-hidden="true">
-                    $
+                  inputMode="decimal"
+                  autoComplete="off"
+                  placeholder={
+                    price?.state === "ready" && price.currentUsd
+                      ? usd(price.currentUsd).replace(/^\$/, "")
+                      : "0.00"
+                  }
+                  value={target}
+                  disabled={source.publishPending}
+                  aria-invalid={
+                    touched.target && targetError !== null ? true : undefined
+                  }
+                  onValueChange={setTarget}
+                  onBlur={() =>
+                    setTouched((current) => ({ ...current, target: true }))
+                  }
+                />
+
+                <div className={s.createDateField}>
+                  <span className={m.splitFieldLabel} id={`${targetId}-date`}>
+                    End date
                   </span>
-                  <input
-                    id={targetId}
-                    className={m.modalPriceInput}
-                    inputMode="decimal"
-                    autoComplete="off"
-                    placeholder={
-                      price?.state === "ready" && price.currentUsd
-                        ? usd(price.currentUsd).replace(/^\$/, "")
-                        : "0.00"
+                  <button
+                    ref={dateButton}
+                    type="button"
+                    className={s.createDateTrigger}
+                    aria-labelledby={`${targetId}-date ${targetId}-date-value`}
+                    aria-expanded={isCalendarOpen}
+                    data-invalid={
+                      touched.date && dateError !== null ? "true" : undefined
                     }
-                    value={target}
                     disabled={source.publishPending}
-                    aria-invalid={
-                      touched.target && targetError !== null ? true : undefined
-                    }
-                    onChange={(event) => setTarget(event.currentTarget.value)}
-                    onBlur={() =>
-                      setTouched((current) => ({ ...current, target: true }))
-                    }
-                  />
+                    onClick={() => setIsCalendarOpen((value) => !value)}
+                  >
+                    <CalendarDays aria-hidden="true" />
+                    <span
+                      id={`${targetId}-date-value`}
+                      className={s.createDateValue}
+                      data-empty={!deadline ? "true" : undefined}
+                    >
+                      {deadline ? longDay(deadline) : "Choose date"}
+                    </span>
+                  </button>
                 </div>
               </div>
 
-              <div className={m.splitPriceField}>
-                <span className={m.splitFieldLabel} id={`${targetId}-date`}>
-                  End date
-                </span>
-                <button
-                  ref={dateButton}
-                  type="button"
-                  className={s.createDateTrigger}
-                  aria-labelledby={`${targetId}-date ${targetId}-date-value`}
-                  aria-expanded={isCalendarOpen}
-                  data-invalid={
-                    touched.date && dateError !== null ? "true" : undefined
-                  }
-                  disabled={source.publishPending}
-                  onClick={() => setIsCalendarOpen((value) => !value)}
-                >
-                  <CalendarDays aria-hidden="true" />
-                  <span
-                    id={`${targetId}-date-value`}
-                    className={s.createDateValue}
-                    data-empty={!deadline ? "true" : undefined}
-                  >
-                    {deadline ? longDay(deadline) : "Choose date"}
+              <div className={m.splitLedger}>
+                <div className={m.splitLedgerRow}>
+                  <span>Current price</span>
+                  <span className={m.splitLedgerVal}>{currentPrice}</span>
+                </div>
+                <div className={m.splitLedgerDivider} aria-hidden="true" />
+                <div className={m.splitLedgerRow}>
+                  <span>Trading closes</span>
+                  <span className={m.splitLedgerVal}>
+                    {formatCloseDateTime(schedule.closesAt)}
                   </span>
-                </button>
+                </div>
               </div>
             </div>
 
@@ -726,14 +733,13 @@ export function CreatePredictionDialog({
               />
             )}
 
-            <p className={s.createMetaNote}>
-              {`Trading closes ${formatCloseDateTime(schedule.closesAt)}`}
-            </p>
-
             <div className={m.splitFooter}>
-              <button
-                type="button"
-                className={m.splitPrimaryBtn}
+              <ActionButton
+                emphasis="primary"
+                treatment="form"
+                className={m.splitAction}
+                pending={source.publishPending}
+                pendingPlacement="start"
                 disabled={!canCreate}
                 onClick={() => {
                   setTouched({ target: true, date: true });
@@ -748,7 +754,7 @@ export function CreatePredictionDialog({
                 }}
               >
                 {source.publishPending ? "Creating…" : "Create prediction"}
-              </button>
+              </ActionButton>
             </div>
           </div>
         </div>

@@ -274,6 +274,30 @@ export type LivePhysicalDecisionTrayState = {
   readonly bounds?: LivePhysicalDecisionTrayBounds | null | undefined;
 };
 
+/** Compare committed slots only. Drag previews, scrolling and search filters are silent. */
+export function decisionTrayMotion(
+  previous: LivePhysicalDecisionTrayState | null,
+  next: LivePhysicalDecisionTrayState,
+): "pile-expand" | "reorder" | null {
+  if (next.peeking || !next.zones.some(z => z.cards.length)) return null;
+  if (!previous || previous.decisionId !== next.decisionId) return "pile-expand";
+  if (previous.zones === next.zones || previous.peeking || next.draggedCard) return null;
+  const slots = new Map<string, { zone: string; index: number }>();
+  for (const zone of previous.zones) {
+    zone.cards.forEach((card, index) => slots.set(card.key, { zone: zone.id, index }));
+  }
+  let moved = false;
+  for (const zone of next.zones) {
+    for (const [index, card] of zone.cards.entries()) {
+      const slot = slots.get(card.key);
+      if (!slot) return null;
+      slots.delete(card.key);
+      if (slot.zone !== zone.id || slot.index !== index) moved = true;
+    }
+  }
+  return moved && slots.size === 0 ? "reorder" : null;
+}
+
 export type PhysicalDecisionSlotPose = {
   readonly key: string;
   readonly zoneId: string;

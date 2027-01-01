@@ -33,6 +33,8 @@ const ivoryInk = "#111113";
 const ivoryEdge = "rgba(239, 233, 216, 0.72)";
 const eyebrowInk = "#9a958a";
 const mutedInk = "#b8b3a6";
+const tint = (color: string, amount: number) =>
+  `color-mix(in srgb, ${color} ${amount}%, transparent)`;
 
 /**
  * Frosted Glass Ledger page shell: preserves the app's top + side glassmorphic
@@ -1270,57 +1272,48 @@ export const modalItemMeta = style({
   fontVariantNumeric: "tabular-nums",
 });
 
+/* -------------------------------------------------------------------------- */
+/* Item picker rows inside Market dialogs                                     */
+/* -------------------------------------------------------------------------- */
+
 export const modalPickerSearch = style({
   width: "100%",
-});
-globalStyle(`${modalPickerSearch} > div > div`, {
-  height: t.size.compact,
-  minHeight: t.size.compact,
-  borderRadius: "10px",
-  backgroundColor: "rgba(8, 10, 15, 0.72)",
-  borderColor: glassEdge,
-  boxShadow: "none",
-});
-globalStyle(`${modalPickerSearch} input`, {
-  height: "100%",
-  border: 0,
-  backgroundColor: "transparent",
-  fontFamily: t.font.face,
-  fontSize: t.type.md,
-  boxShadow: "none",
 });
 
 export const modalPickerRow = style({
   appearance: "none",
   display: "grid",
-  gridTemplateColumns: "48px minmax(0, 1fr) auto",
+  gridTemplateColumns: "44px minmax(0, 1fr) auto",
   alignItems: "center",
-  gap: "12px",
+  gap: "14px",
+  flexShrink: 0,
   width: "100%",
-  padding: "10px 12px",
-  borderRadius: "12px",
-  border: `1px solid rgba(255, 255, 255, 0.08)`,
-  backgroundColor: "rgba(255, 255, 255, 0.03)",
-  color: "#f2ede2",
+  padding: "8px 12px 8px 8px",
+  borderRadius: t.radius.md,
+  border: "1px solid transparent",
+  backgroundColor: "transparent",
+  color: t.ink.primary,
   textAlign: "left",
   fontFamily: t.font.face,
   cursor: "pointer",
   selectors: {
     '&[aria-selected="true"]': {
-      borderColor: ivoryEdge,
-      backgroundColor: "rgba(239, 233, 216, 0.1)",
+      borderColor: tint(t.ink.goldBright, 46),
+      background: `linear-gradient(90deg, ${tint(t.ink.gold, 15)}, ${tint(t.ink.gold, 5)})`,
     },
     "&:focus-visible": {
       outline: `2px solid ${t.color.focus}`,
-      outlineOffset: "2px",
+      outlineOffset: "-2px",
     },
   },
   "@media": {
+    [standardMotion]: {
+      transition: "background-color 140ms ease, border-color 140ms ease",
+    },
     "(hover: hover)": {
       selectors: {
         '&:hover:not([aria-selected="true"])': {
-          borderColor: glassEdgeHover,
-          backgroundColor: "rgba(255, 255, 255, 0.06)",
+          backgroundColor: t.color.surface,
         },
       },
     },
@@ -1331,12 +1324,8 @@ export const modalPickerThumb = style({
   display: "flex",
   alignItems: "center",
   justifyContent: "center",
-  width: "48px",
-  height: "64px",
-  padding: "3px",
-  borderRadius: "7px",
-  backgroundColor: "rgba(7, 8, 12, 0.72)",
-  border: "1px solid rgba(255, 255, 255, 0.06)",
+  width: "44px",
+  height: "60px",
   overflow: "hidden",
 });
 globalStyle(`${modalPickerThumb} > *`, {
@@ -1359,45 +1348,22 @@ globalStyle(`${modalPickerThumb} [data-pack-wrapper]`, {
 export const modalPickerEnd = style({
   display: "inline-flex",
   alignItems: "center",
-  gap: "5px",
+  gap: "6px",
   fontSize: t.type.sm,
-  fontWeight: 500,
-  color: mutedInk,
+  fontWeight: 600,
+  color: t.ink.gold,
   fontVariantNumeric: "tabular-nums",
   whiteSpace: "nowrap",
 });
 
 export const pickerQtyBadge = style({
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  minWidth: "38px",
-  height: "30px",
-  padding: "0 10px",
-  borderRadius: "7px",
-  border: "1px solid rgba(255, 255, 255, 0.12)",
-  backgroundColor: "rgba(255, 255, 255, 0.05)",
-  color: "#e8e3d8",
   fontFamily: t.font.face,
-  fontSize: t.type.xs,
+  fontSize: t.type.sm,
   fontWeight: 600,
   fontVariantNumeric: "tabular-nums",
   lineHeight: 1,
+  color: t.ink.secondary,
   flexShrink: 0,
-});
-
-export const modalPriceInput = style({
-  appearance: "none",
-  border: 0,
-  background: "transparent",
-  color: "#f7f3e8",
-  fontFamily: t.font.face,
-  fontSize: t.type.md,
-  fontWeight: 600,
-  fontVariantNumeric: "tabular-nums",
-  width: "100%",
-  minWidth: 0,
-  outline: "none",
 });
 
 export const modalHint = style({
@@ -1422,69 +1388,92 @@ export const activityScroll = style({
   scrollbarColor: "#6f695c transparent",
 });
 
-/**
- * Cohesive Two-Tone Split Stage modal system:
- * - Deep charcoal-gray left showcase chamber (#10131a) with warm ambient glow
- * - Lighter smoked-obsidian right controls pane (#191d27) separated by 1px hairline
- * - Proportional sizing on large screens and locked identical width/height across
- *   Step 2 (Select product) and Step 3 (Set price & confirm) so modals never shrink.
- */
+/* -------------------------------------------------------------------------- */
+/* Market dialogs: one Obsidian Glass split stage                             */
+/*                                                                            */
+/* The item's own chamber on the left, named at its foot, and the decision on */
+/* the right. Every step of a flow shares one frame, so it never changes size */
+/* between choosing an item and setting its price.                            */
+/* -------------------------------------------------------------------------- */
+
+const sideways =
+  ':root[data-shell="compact"][data-orientation="landscape"] &';
+
+const splitShell = {
+  "&&": {
+    background: stage.shellBg,
+    backgroundColor: stage.shellBg,
+    borderColor: stage.shellBorder,
+    backdropFilter: "none",
+    WebkitBackdropFilter: "none",
+  },
+} as const;
+
 export const splitDialog = style({
-  width: "min(760px, 90vw)",
-  minWidth: "680px",
-  backgroundColor: stage.shellBg,
-  background: stage.shellBg,
-  border: `1px solid ${stage.shellBorder}`,
-  borderRadius: stage.shellRadius,
-  boxShadow: stage.shellShadow,
-  padding: 0,
   selectors: {
-    [compact]: { width: "min(460px, calc(100% - 24px))", minWidth: 0 },
+    ...splitShell,
+    '&&[data-presentation="dialog"]': {
+      width: "min(840px, 92vw)",
+      minWidth: 0,
+      borderRadius: stage.shellRadius,
+      boxShadow: stage.shellShadow,
+    },
+    ':root[data-shell="compact"] &&&[data-presentation="dialog"]': {
+      width: "min(540px, calc(100% - 24px))",
+    },
   },
 });
-
-export const splitDialogWide = splitDialog;
 
 export const intentDialog = style({
-  width: "min(560px, 90vw)",
-  minWidth: "500px",
-  backgroundColor: stage.shellBg,
-  background: stage.shellBg,
-  border: `1px solid ${stage.shellBorder}`,
-  borderRadius: stage.shellRadius,
-  boxShadow: stage.shellShadow,
-  padding: 0,
   selectors: {
-    [compact]: { width: "min(440px, calc(100% - 24px))", minWidth: 0 },
+    ...splitShell,
+    '&&[data-presentation="dialog"]': {
+      width: "min(700px, 92vw)",
+      minWidth: 0,
+      borderRadius: stage.shellRadius,
+      boxShadow: stage.shellShadow,
+    },
+    ':root[data-shell="compact"] &&&[data-presentation="dialog"]': {
+      width: "min(540px, calc(100% - 24px))",
+    },
   },
 });
 
 globalStyle(
-  `${splitDialog} [data-dialog-body], ${splitDialogWide} [data-dialog-body], ${intentDialog} [data-dialog-body]`,
-  {
-    padding: 0,
-    overflow: "hidden",
-  },
+  `${splitDialog} > [data-dialog-body], ${intentDialog} > [data-dialog-body]`,
+  { padding: 0, overflow: "hidden" },
 );
-
 globalStyle(
-  `:root[data-shell="compact"] ${splitDialog} [data-dialog-body], :root[data-shell="compact"] ${splitDialogWide} [data-dialog-body], :root[data-shell="compact"] ${intentDialog} [data-dialog-body]`,
-  {
-    overflowY: "auto",
-    overscrollBehavior: "contain",
-  },
+  `:root[data-shell="compact"] ${splitDialog} > [data-dialog-body], :root[data-shell="compact"] ${intentDialog} > [data-dialog-body]`,
+  { overflowY: "auto", overscrollBehavior: "contain" },
 );
 
 export const splitStageGrid = style({
   display: "grid",
-  gridTemplateColumns: "minmax(0, 44%) minmax(0, 56%)",
-  height: "548px",
-  minHeight: "548px",
+  gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)",
+  // A short window keeps the frame on screen and scrolls the controls instead.
+  height: "min(608px, calc(100dvh - 32PX))",
   selectors: {
-    [compact]: {
-      gridTemplateColumns: "minmax(0, 1fr)",
-      height: "auto",
-      minHeight: "auto",
+    [compact]: { gridTemplateColumns: "minmax(0, 1fr)", height: "auto" },
+    [sideways]: {
+      gridTemplateColumns: "minmax(0, 42%) minmax(0, 58%)",
+    },
+  },
+});
+
+/** Holds the showcase and the item's name laid over its foot. */
+export const splitPane = style({
+  position: "relative",
+  display: "grid",
+  minWidth: 0,
+  minHeight: 0,
+  selectors: {
+    // On its side a phone scrolls the controls past an item that stays put.
+    [sideways]: {
+      position: "sticky",
+      top: 0,
+      alignSelf: "start",
+      height: "calc(100dvh - 48PX - env(safe-area-inset-bottom, 0px))",
     },
   },
 });
@@ -1497,6 +1486,8 @@ export const splitShowcase = style({
   alignItems: "center",
   justifyContent: "center",
   gap: "14px",
+  minWidth: 0,
+  minHeight: 0,
   padding: "28px 22px",
   backgroundColor: stage.showcaseBg,
   background: stage.showcaseFallbackBg,
@@ -1515,9 +1506,10 @@ export const splitShowcase = style({
       background: dividerTokens.cutY,
       pointerEvents: "none",
     },
-    [compact]: {
-      padding: "20px",
-      minHeight: "220px",
+    [`${splitPane} > &`]: { padding: "26px 24px 122px" },
+    [compact]: { minHeight: "220px" },
+    [`:root[data-shell="compact"] ${splitPane} > &`]: {
+      padding: "20px 20px 94px",
     },
     [`${compact}::after`]: {
       top: "auto",
@@ -1528,26 +1520,24 @@ export const splitShowcase = style({
       height: "1px",
       background: dividerTokens.cutX,
     },
+    [`${sideways}::after`]: {
+      top: "4px",
+      bottom: "4px",
+      left: "auto",
+      right: 0,
+      width: "1px",
+      height: "auto",
+      background: dividerTokens.cutY,
+    },
   },
 });
 
 export const splitShowcaseGlow = style({
   position: "absolute",
   zIndex: 1,
-  width: "210px",
-  height: "270px",
-  borderRadius: "28px",
-  background:
-    "radial-gradient(circle, rgba(215, 183, 124, 0.18) 0%, rgba(168, 86, 62, 0.08) 48%, transparent 74%)",
-  filter: "blur(24px)",
+  inset: "0 0 18%",
+  background: `radial-gradient(ellipse 58% 52% at 50% 52%, ${tint(t.ink.gold, 17)}, ${tint(t.ink.gold, 5)} 52%, transparent)`,
   pointerEvents: "none",
-});
-
-export const splitShowcaseFoil = style({
-  position: "absolute",
-  top: "14px",
-  right: "14px",
-  zIndex: 4,
 });
 
 export const splitShowcaseArt = style({
@@ -1559,7 +1549,9 @@ export const splitShowcaseArt = style({
   width: "100%",
   height: "332px",
   selectors: {
+    [`${splitPane} &`]: { flexShrink: 1, minHeight: 0, height: "384px" },
     [compact]: { height: "216px" },
+    [`:root[data-shell="compact"] ${splitPane} &`]: { height: "224px" },
   },
 });
 
@@ -1595,7 +1587,7 @@ export const splitShowcaseCaption = style({
   margin: 0,
   fontFamily: t.font.face,
   fontSize: t.type.xs,
-  color: mutedInk,
+  color: t.ink.muted,
   textAlign: "center",
   maxWidth: "100%",
   whiteSpace: "nowrap",
@@ -1603,141 +1595,197 @@ export const splitShowcaseCaption = style({
   textOverflow: "ellipsis",
 });
 
+/** The item's name and printing, as Collection Play names its deck. */
+export const splitIdentity = style({
+  position: "absolute",
+  zIndex: 3,
+  insetInline: "24px",
+  bottom: "26px",
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
+  gap: "8px",
+  minWidth: 0,
+  textAlign: "center",
+  pointerEvents: "none",
+  selectors: {
+    [compact]: { insetInline: "20px", bottom: "20px", gap: "6px" },
+  },
+});
+export const splitIdentityTitle = style({
+  color: t.ink.primary,
+  font: `500 ${t.type.xl}/1.18 ${t.font.display}`,
+  letterSpacing: "-0.01em",
+  textShadow: `0 2px 18px ${stage.showcaseBg}`,
+  textWrap: "balance",
+  overflowWrap: "anywhere",
+  display: "-webkit-box",
+  WebkitLineClamp: 2,
+  WebkitBoxOrient: "vertical",
+  // The clamp clips at the box, so it has to leave room for descenders.
+  paddingBottom: "0.14em",
+  marginBottom: "-0.14em",
+  overflow: "hidden",
+  selectors: { [compact]: { fontSize: t.type.lg, WebkitLineClamp: 1 } },
+});
+export const splitIdentityMeta = style({
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: "8px",
+  maxWidth: "100%",
+  minWidth: 0,
+  color: t.ink.gold,
+  font: `600 ${t.type.xs}/1.2 ${t.font.face}`,
+  letterSpacing: "0.06em",
+  textTransform: "uppercase",
+  whiteSpace: "nowrap",
+});
+
 export const splitControls = style({
   display: "flex",
   flexDirection: "column",
-  gap: "16px",
-  padding: "26px 26px 20px",
-  backgroundColor: "#191d27",
+  gap: "20px",
+  padding: "28px 32px 26px",
+  backgroundColor: stage.controlsBg,
   minWidth: 0,
   minHeight: 0,
   overflowY: "auto",
+  overscrollBehavior: "contain",
   scrollbarWidth: "thin",
+  scrollbarColor: `${t.chrome.scrollbar} transparent`,
   fontFamily: t.font.face,
+  selectors: {
+    [compact]: { padding: "22px 22px 20px", gap: "18px", overflowY: "visible" },
+  },
 });
 
-export const splitTopNav = style({
+/** Back, then what this step is. The end is kept clear for the close button. */
+export const splitHeaderRow = style({
   display: "flex",
   alignItems: "center",
-  justifyContent: "space-between",
-  gap: "8px",
-  marginBottom: "-6px",
+  gap: "14px",
+  minWidth: 0,
 });
 
 export const splitBackBtn = style({
   appearance: "none",
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "5px",
-  padding: "4px 2px",
-  border: 0,
-  background: "transparent",
-  color: mutedInk,
-  fontFamily: t.font.face,
-  fontSize: t.type.sm,
-  fontWeight: 500,
+  display: "grid",
+  placeItems: "center",
+  flexShrink: 0,
+  width: "38px",
+  height: "38px",
+  padding: 0,
+  borderRadius: t.radius.md,
+  border: `1px solid ${t.glass.border}`,
+  backgroundColor: t.color.surface,
+  color: t.ink.secondary,
   cursor: "pointer",
   selectors: {
-    "&:hover:not(:disabled)": { color: "#f6f2e8" },
+    "&:hover:not(:disabled)": {
+      backgroundColor: t.color.hover,
+      color: t.ink.primary,
+    },
     "&:disabled": { opacity: 0.45, cursor: "default" },
     "&:focus-visible": {
       outline: `2px solid ${t.color.focus}`,
       outlineOffset: "2px",
-      borderRadius: "4px",
     },
   },
+  "@media": {
+    "(pointer: coarse)": { width: "44PX", height: "44PX", marginTop: 0 },
+  },
 });
-globalStyle(`${splitBackBtn} svg`, { width: "17px", height: "17px" });
+globalStyle(`${splitBackBtn} svg`, { width: "18px", height: "18px" });
 
 export const splitHeader = style({
   display: "flex",
   flexDirection: "column",
-  gap: "5px",
+  gap: "6px",
   minWidth: 0,
+  flex: "0 1 auto",
   paddingRight: "36px",
 });
 
 export const splitTitle = style({
   margin: 0,
-  fontFamily: shellTokens.serif,
-  fontSize: "28px",
-  fontWeight: 500,
-  lineHeight: 1.15,
-  color: "#f6f2e8",
+  font: `500 ${t.type.display}/1.15 ${t.font.display}`,
+  letterSpacing: "-0.01em",
+  textWrap: "balance",
+  overflowWrap: "anywhere",
+  color: t.ink.primary,
+  selectors: { [compact]: { fontSize: t.type.xl } },
 });
 
 export const splitSubtitle = style({
   margin: 0,
   fontFamily: t.font.face,
   fontSize: t.type.sm,
-  color: mutedInk,
+  lineHeight: 1.3,
+  color: t.ink.muted,
   display: "inline-flex",
   alignItems: "center",
   gap: "5px",
   fontVariantNumeric: "tabular-nums",
 });
 
-export const splitPriceField = style({
+/** Centres a step's fields between its heading and its actions. */
+export const splitFields = style({
+  flex: "1 0 auto",
   display: "flex",
   flexDirection: "column",
-  gap: "7px",
+  justifyContent: "center",
+  gap: "20px",
+  minWidth: 0,
 });
 
+export const splitPriceGroup = style({
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "stretch",
+  gap: "10px",
+});
+
+export const splitPriceField = style({ gap: "8px" });
 export const splitFieldLabel = style({
   fontSize: t.type.sm,
   fontWeight: 500,
-  color: "#d4cfc2",
+  lineHeight: 1.25,
+  color: t.ink.muted,
+});
+globalStyle(`${splitPriceField} > label`, {
+  fontSize: t.type.sm,
+  color: t.ink.muted,
+});
+globalStyle(`${splitPriceField} input`, {
+  fontWeight: 600,
+  fontVariantNumeric: "tabular-nums",
+});
+globalStyle(`${splitPriceField} > div:has(input[aria-invalid="true"])`, {
+  borderColor: t.status.dangerInk,
 });
 
-export const splitFieldLabelRow = style({
-  display: "flex",
-  alignItems: "baseline",
-  justifyContent: "space-between",
-  gap: "8px",
-});
-
-export const splitFieldRangeHint = style({
-  fontSize: t.type.xs,
-  fontWeight: 500,
-  color: t.status.dangerInk,
-});
-
-export const splitPriceInputWrap = style({
-  display: "flex",
-  alignItems: "center",
-  gap: "8px",
-  width: "100%",
-  height: "44px",
-  paddingInline: "14px",
-  borderRadius: "10px",
-  border: "1px solid rgba(255, 255, 255, 0.13)",
-  backgroundColor: "rgba(7, 8, 12, 0.72)",
-  selectors: {
-    "&:focus-within": { borderColor: ivoryEdge },
-    '&[data-invalid="true"]': {
-      borderColor: danger,
-      boxShadow: "0 0 0 1px rgba(233, 138, 122, 0.42)",
-    },
-  },
-});
-
-export const splitQuickChips = style({
+/** Quotes to take and what the price will do, in one row that holds its place. */
+export const splitPriceAside = style({
   display: "flex",
   flexWrap: "wrap",
-  gap: "6px",
+  alignItems: "center",
+  gap: "8px",
+  minHeight: "20px",
 });
+export const splitPriceQuotes = style({ minHeight: "34px" });
 
 export const splitQuickChip = style({
   appearance: "none",
   display: "inline-flex",
   alignItems: "center",
-  gap: "4px",
-  height: "32px",
-  padding: "0 12px",
-  borderRadius: "999px",
-  border: "1px solid rgba(255, 255, 255, 0.10)",
-  backgroundColor: "rgba(255, 255, 255, 0.04)",
-  color: "#cdc6b6",
+  gap: "6px",
+  height: "34px",
+  padding: "0 14px",
+  borderRadius: t.radius.pill,
+  border: `1px solid ${t.glass.border}`,
+  backgroundColor: t.color.surface,
+  color: t.ink.secondary,
   fontFamily: t.font.face,
   fontSize: t.type.xs,
   fontWeight: 500,
@@ -1745,33 +1793,40 @@ export const splitQuickChip = style({
   cursor: "pointer",
   selectors: {
     "&:hover:not(:disabled)": {
-      borderColor: glassEdgeHover,
-      backgroundColor: "rgba(255, 255, 255, 0.09)",
-      color: "#f6f2e8",
+      borderColor: tint(t.ink.goldBright, 46),
+      backgroundColor: tint(t.ink.gold, 10),
+      color: t.ink.goldBright,
     },
     "&:disabled": { opacity: 0.4, cursor: "default" },
+    "&:focus-visible": {
+      outline: `2px solid ${t.color.focus}`,
+      outlineOffset: "2px",
+    },
   },
+  "@media": { "(pointer: coarse)": { height: "44PX" } },
 });
 
-export const splitAutoCrossPill = style({
+export const splitAutoCross = style({
   display: "inline-flex",
   alignItems: "center",
+  flexWrap: "wrap",
   gap: "5px",
-  padding: "6px 10px",
-  borderRadius: "8px",
-  border: "1px solid rgba(215, 183, 124, 0.28)",
-  backgroundColor: "rgba(215, 183, 124, 0.09)",
-  color: "#e6c98e",
+  color: t.ink.gold,
   fontSize: t.type.xs,
   fontWeight: 500,
+  lineHeight: 1.3,
   fontVariantNumeric: "tabular-nums",
 });
 
+/** What the terms come to, set into the pane as its own recessed glass. */
 export const splitLedger = style({
   display: "flex",
   flexDirection: "column",
-  gap: "8px",
-  paddingTop: "4px",
+  gap: "10px",
+  padding: "15px 18px",
+  borderRadius: t.radius.md,
+  border: `1px solid ${t.glass.divider}`,
+  backgroundColor: t.glass.recessed,
 });
 
 export const splitLedgerRow = style({
@@ -1780,7 +1835,8 @@ export const splitLedgerRow = style({
   justifyContent: "space-between",
   gap: "10px",
   fontSize: t.type.sm,
-  color: mutedInk,
+  lineHeight: 1.3,
+  color: t.ink.muted,
   fontVariantNumeric: "tabular-nums",
 });
 
@@ -1788,15 +1844,16 @@ export const splitLedgerVal = style({
   display: "inline-flex",
   alignItems: "center",
   gap: "5px",
-  color: "#e8e3d8",
+  color: t.ink.secondary,
   fontWeight: 500,
+  textAlign: "end",
 });
 
 export const splitLedgerDivider = style({
   height: "1px",
   width: "100%",
   background: dividerTokens.cutX,
-  marginBlock: "4px",
+  marginBlock: "2px",
 });
 
 export const splitTotalRow = style({
@@ -1806,7 +1863,8 @@ export const splitTotalRow = style({
   gap: "10px",
   fontSize: t.type.md,
   fontWeight: 600,
-  color: "#f6f2e8",
+  lineHeight: 1.2,
+  color: t.ink.primary,
   fontVariantNumeric: "tabular-nums",
 });
 
@@ -1814,18 +1872,28 @@ export const splitTotalVal = style({
   display: "inline-flex",
   alignItems: "center",
   gap: "6px",
-  fontSize: t.type.md,
+  fontSize: t.type.lg,
   fontWeight: 600,
-  color: "#f6f2e8",
+  color: t.ink.gold,
 });
+export const splitTotalCoins = style({ fontSize: t.type.xl });
 
-export const splitFooter = style({
-  marginTop: "auto",
-  paddingTop: "8px",
-  display: "flex",
-  flexDirection: "column",
-  alignItems: "center",
-  gap: "8px",
+export const splitFooter = style([
+  dividerTop,
+  {
+    flexShrink: 0,
+    marginTop: "auto",
+    paddingTop: "20px",
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    gap: "8px",
+  },
+]);
+
+export const splitAction = style({
+  width: "100%",
+  fontVariantNumeric: "tabular-nums",
 });
 
 export const splitPrimaryBtn = style({
@@ -1835,9 +1903,9 @@ export const splitPrimaryBtn = style({
   justifyContent: "center",
   gap: "7px",
   width: "100%",
-  minBlockSize: "48px",
+  minBlockSize: t.size.control,
   padding: "0 18px",
-  borderRadius: "999px",
+  borderRadius: t.radius.pill,
   border: `1px solid ${ivory}`,
   backgroundColor: ivory,
   color: ivoryInk,
@@ -1869,128 +1937,153 @@ export const splitCancelLink = style({
   appearance: "none",
   border: 0,
   background: "transparent",
-  color: mutedInk,
+  color: t.ink.muted,
   fontFamily: t.font.face,
   fontSize: t.type.sm,
   fontWeight: 500,
-  padding: "7px 16px",
+  padding: "8px 20px",
+  marginBottom: "-10px",
   cursor: "pointer",
   textDecoration: "none",
   selectors: {
-    "&:hover:not(:disabled)": { color: "#f6f2e8" },
+    "&:hover:not(:disabled)": { color: t.ink.primary },
     "&:disabled": { opacity: 0.4, cursor: "default" },
     "&:focus-visible": {
       outline: `2px solid ${t.color.focus}`,
       outlineOffset: "2px",
-      borderRadius: "6px",
+      borderRadius: t.radius.sm,
     },
   },
+  "@media": { "(pointer: coarse)": { minHeight: "44PX" } },
 });
 
-/** Step 1 of + New listing: B · Atmospheric Cards (Buy | Sell) using real Spellwake assets. */
+/* Create listing opens on two full-height chambers: Buy beside Sell. */
 export const intentBody = style({
   display: "flex",
   flexDirection: "column",
-  gap: "22px",
-  padding: "28px 28px 28px",
-  backgroundColor: "#191d27",
+  backgroundColor: stage.controlsBg,
   fontFamily: t.font.face,
 });
+
+export const intentHeader = style([
+  dividerBottom,
+  {
+    padding: "24px 32px 22px",
+    selectors: { [compact]: { padding: "20px 22px 18px" } },
+  },
+]);
 
 export const intentGrid = style({
   display: "grid",
   gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-  gap: "16px",
 });
 
 export const intentCard = style({
   position: "relative",
+  isolation: "isolate",
   appearance: "none",
   display: "flex",
   flexDirection: "column",
   alignItems: "center",
-  justifyContent: "space-between",
-  gap: "12px",
-  minHeight: "268px",
-  padding: "20px 18px 24px",
-  borderRadius: "14px",
-  border: "1px solid rgba(255, 255, 255, 0.10)",
-  backgroundColor: "#10131a",
-  color: "#f6f2e8",
+  minWidth: 0,
+  minHeight: "372px",
+  padding: "28px 20px 32px",
+  border: 0,
+  backgroundColor: stage.showcaseBg,
+  background: stage.showcaseFallbackBg,
+  color: t.ink.primary,
   textAlign: "center",
   fontFamily: t.font.face,
   overflow: "hidden",
   cursor: "pointer",
   userSelect: "none",
   WebkitUserSelect: "none",
-  transition:
-    "border-color 160ms ease, background-color 160ms ease, box-shadow 160ms ease",
   selectors: {
-    "&:hover:not(:disabled)": {
-      borderColor: ivoryEdge,
-      backgroundColor: "#131720",
-      boxShadow: "0 16px 36px rgba(0, 0, 0, 0.48)",
+    "&:first-child::after": {
+      content: '""',
+      position: "absolute",
+      top: "4px",
+      bottom: "4px",
+      right: 0,
+      width: "1px",
+      zIndex: 4,
+      background: dividerTokens.cutY,
+      pointerEvents: "none",
     },
-    "&:disabled": { opacity: 0.4, cursor: "default" },
+    "&:disabled": { cursor: "default" },
     "&:focus-visible": {
       outline: `2px solid ${t.color.focus}`,
-      outlineOffset: "2px",
+      outlineOffset: "-4px",
+      borderRadius: t.radius.lg,
     },
+    [compact]: { minHeight: "284px", padding: "18px 12px 24px" },
+    [sideways]: { minHeight: "236px", padding: "10px 12px 18px" },
   },
 });
 
 export const intentStage = style({
   position: "relative",
+  zIndex: 2,
+  flex: 1,
   display: "flex",
   alignItems: "center",
   justifyContent: "center",
   width: "100%",
-  height: "146px",
+  minHeight: "152px",
   pointerEvents: "none",
+  selectors: {
+    [`${intentCard}:disabled &`]: { opacity: 0.35 },
+    [compact]: { scale: "0.8" },
+  },
 });
 
 export const intentGlow = style({
   position: "absolute",
-  width: "170px",
-  height: "140px",
-  borderRadius: "999px",
-  background:
-    "radial-gradient(circle, rgba(215, 183, 124, 0.24) 0%, rgba(182, 134, 72, 0.08) 52%, transparent 74%)",
-  filter: "blur(18px)",
+  zIndex: 1,
+  inset: 0,
+  background: `radial-gradient(ellipse 62% 48% at 50% 40%, ${tint(t.ink.gold, 22)}, ${tint(t.ink.gold, 6)} 54%, transparent)`,
+  opacity: 0.6,
   pointerEvents: "none",
+  selectors: {
+    [`${intentCard}:hover:not(:disabled) &`]: { opacity: 1 },
+    [`${intentCard}:focus-visible &`]: { opacity: 1 },
+    [`${intentCard}:disabled &`]: { opacity: 0 },
+  },
+  "@media": { [standardMotion]: { transition: "opacity 220ms ease" } },
 });
 
-/** Buy card silhouette + real Spellwake coins composition. */
+const fan = "transform 220ms cubic-bezier(0.22, 1, 0.36, 1)";
+
+/** Buy: an unnamed card and the coins offered for it. */
 export const intentBuyCardSilhouette = style({
   position: "relative",
   zIndex: 1,
-  width: "78px",
-  height: "108px",
-  borderRadius: "7px",
-  border: "1px solid rgba(255, 255, 255, 0.16)",
+  width: "118px",
+  height: "164px",
+  borderRadius: t.radius.sm,
+  border: `1px solid ${tint(t.ink.ivory, 20)}`,
   background:
-    "linear-gradient(155deg, rgba(36, 40, 52, 0.92) 0%, rgba(16, 18, 25, 0.96) 100%)",
-  boxShadow: "0 14px 28px rgba(0, 0, 0, 0.58)",
+    "linear-gradient(155deg, rgba(36, 40, 52, 0.96) 0%, rgba(16, 18, 25, 0.98) 100%)",
+  boxShadow: t.shadow.card,
   transform: "rotate(-6deg)",
   display: "flex",
   flexDirection: "column",
-  padding: "7px",
-  gap: "6px",
-  transition: "transform 220ms cubic-bezier(0.22, 1, 0.36, 1)",
+  padding: "10px",
+  gap: "8px",
   selectors: {
-    [`${intentCard}:hover &`]: {
-      transform: "rotate(-9deg) translateY(-3px)",
+    [`${intentCard}:hover:not(:disabled) &`]: {
+      transform: "rotate(-9deg) translateY(-4px)",
     },
   },
+  "@media": { [standardMotion]: { transition: fan } },
 });
 
 export const intentSilhouetteArt = style({
   width: "100%",
-  height: "52px",
+  height: "78px",
   borderRadius: "4px",
-  background:
-    "linear-gradient(180deg, rgba(215, 183, 124, 0.14) 0%, rgba(8, 10, 14, 0.72) 100%)",
-  border: "1px solid rgba(255, 255, 255, 0.08)",
+  background: `linear-gradient(180deg, ${tint(t.ink.gold, 18)} 0%, rgba(8, 10, 14, 0.72) 100%)`,
+  border: `1px solid ${t.glass.divider}`,
 });
 
 export const intentSilhouetteLines = style({
@@ -1998,73 +2091,78 @@ export const intentSilhouetteLines = style({
   flex: 1,
   borderRadius: "4px",
   backgroundColor: "rgba(255, 255, 255, 0.04)",
-  border: "1px solid rgba(255, 255, 255, 0.05)",
+  border: `1px solid ${t.glass.divider}`,
 });
 
 export const intentBuyCoinPrimary = style({
   position: "absolute",
   zIndex: 2,
-  right: "calc(50% - 56px)",
-  bottom: "12px",
-  width: "40px",
-  height: "40px",
+  right: "calc(50% - 86px)",
+  top: "calc(50% + 22px)",
+  width: "60px",
+  height: "60px",
   filter: "drop-shadow(0 8px 16px rgba(0, 0, 0, 0.6))",
   transform: "rotate(10deg)",
-  transition: "transform 220ms cubic-bezier(0.22, 1, 0.36, 1)",
   selectors: {
-    [`${intentCard}:hover &`]: {
-      transform: "rotate(16deg) translate(3px, -4px) scale(1.06)",
+    [`${intentCard}:hover:not(:disabled) &`]: {
+      transform: "rotate(16deg) translate(4px, -5px) scale(1.06)",
     },
   },
+  "@media": { [standardMotion]: { transition: fan } },
 });
 
 export const intentBuyCoinEcho = style({
   position: "absolute",
   zIndex: 0,
-  left: "calc(50% - 62px)",
-  top: "14px",
-  width: "26px",
-  height: "26px",
+  left: "calc(50% - 94px)",
+  top: "calc(50% - 92px)",
+  width: "38px",
+  height: "38px",
   opacity: 0.42,
   filter: "blur(1.2px) drop-shadow(0 6px 12px rgba(0, 0, 0, 0.5))",
   transform: "rotate(-14deg)",
 });
 
-/** Sell card real-collection fan (real card + real pack wrapper). */
+/** Sell: a real card and pack from the seller's own collection. */
 export const intentSellBackCard = style({
   position: "absolute",
   zIndex: 1,
-  width: "76px",
-  height: "106px",
-  borderRadius: "6px",
+  width: "116px",
+  height: "162px",
+  borderRadius: t.radius.sm,
   overflow: "hidden",
-  border: "1px solid rgba(255, 255, 255, 0.16)",
-  boxShadow: "0 12px 26px rgba(0, 0, 0, 0.56)",
-  transform: "translateX(-22px) rotate(-11deg)",
-  transition: "transform 220ms cubic-bezier(0.22, 1, 0.36, 1)",
+  boxShadow: t.shadow.card,
+  transform: "rotate(-6deg)",
   selectors: {
-    [`${intentCard}:hover &`]: {
-      transform: "translateX(-27px) translateY(-3px) rotate(-14deg)",
+    "&:not(:last-child)": { transform: "translateX(-34px) rotate(-11deg)" },
+    [`${intentCard}:hover:not(:disabled) &`]: {
+      transform: "translateY(-4px) rotate(-9deg)",
+    },
+    [`${intentCard}:hover:not(:disabled) &:not(:last-child)`]: {
+      transform: "translateX(-41px) translateY(-4px) rotate(-14deg)",
     },
   },
+  "@media": { [standardMotion]: { transition: fan } },
 });
 
 export const intentSellFrontPack = style({
   position: "relative",
   zIndex: 2,
-  width: "66px",
-  height: "116px",
-  transform: "translateX(14px) rotate(7deg)",
+  // The pack's picture carries its own margin.
+  width: "150px",
+  height: "264px",
+  marginBlock: "-44px",
+  transform: "translateX(24px) rotate(7deg)",
   filter: "drop-shadow(0 14px 26px rgba(0, 0, 0, 0.62))",
-  transition: "transform 220ms cubic-bezier(0.22, 1, 0.36, 1)",
   display: "flex",
   alignItems: "center",
   justifyContent: "center",
   selectors: {
-    [`${intentCard}:hover &`]: {
-      transform: "translateX(19px) translateY(-4px) rotate(10deg)",
+    [`${intentCard}:hover:not(:disabled) &`]: {
+      transform: "translateX(31px) translateY(-5px) rotate(10deg)",
     },
   },
+  "@media": { [standardMotion]: { transition: fan } },
 });
 
 globalStyle(`${intentSellFrontPack} [data-pack-wrapper]`, {
@@ -2076,31 +2174,30 @@ globalStyle(`${intentSellFrontPack} [data-pack-wrapper]`, {
 
 export const intentCardCopy = style({
   position: "relative",
-  zIndex: 2,
+  zIndex: 3,
   display: "flex",
   flexDirection: "column",
   alignItems: "center",
-  gap: "6px",
+  gap: "7px",
+  selectors: { [`${intentCard}:disabled &`]: { opacity: 0.5 } },
 });
 
 export const intentCardTitle = style({
-  fontFamily: shellTokens.serif,
-  fontSize: "26px",
-  fontWeight: 500,
-  lineHeight: 1.1,
-  color: "#f6f2e8",
+  font: `500 ${t.type.display}/1.15 ${t.font.display}`,
+  letterSpacing: "-0.01em",
+  color: t.ink.primary,
+  textShadow: `0 2px 18px ${stage.showcaseBg}`,
 });
 
 export const intentCardSub = style({
   fontSize: t.type.sm,
   lineHeight: 1.35,
-  color: mutedInk,
-  maxWidth: "210px",
+  color: t.ink.secondary,
 });
 
 /** Prevent accidental text selection across all Market buttons and steppers. */
 globalStyle(
-  `${ledgerPage} button, ${splitDialog} button, ${splitDialogWide} button, ${intentDialog} button`,
+  `${ledgerPage} button, ${splitDialog} button, ${intentDialog} button`,
   {
     userSelect: "none",
     WebkitUserSelect: "none",
@@ -2110,17 +2207,24 @@ globalStyle(
 export const splitPickerList = style({
   display: "flex",
   flexDirection: "column",
-  gap: "8px",
+  gap: "2px",
   flex: "1 1 0",
   minHeight: 0,
+  // Rows line their artwork up with the heading and reach past it on hover.
+  marginInline: "-8px",
+  paddingBlock: "2px 18px",
   overflowY: "auto",
   overscrollBehavior: "contain",
-  paddingRight: "4px",
   scrollbarWidth: "thin",
-  scrollbarColor: "#6f695c transparent",
+  scrollbarColor: `${t.chrome.scrollbar} transparent`,
   contain: "content",
+  maskImage: "linear-gradient(180deg, #000 calc(100% - 22px), transparent)",
+  WebkitMaskImage:
+    "linear-gradient(180deg, #000 calc(100% - 22px), transparent)",
+  marginBottom: "-20px",
   selectors: {
-    [compact]: { height: "280px", flex: "none" },
+    [compact]: { height: "320px", flex: "none" },
+    [sideways]: { height: "220px" },
   },
 });
 

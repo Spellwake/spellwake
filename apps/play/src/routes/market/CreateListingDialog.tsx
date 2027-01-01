@@ -11,11 +11,13 @@ import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
 import { formatCoinText } from "../../lib/coin-text";
 import { friendlyErrorMessage } from "../../lib/friendly-errors";
 import { useToastFeedback } from "../../lib/use-toast-feedback";
-import { ChevronLeft } from "@spellwake/ui/icons";
 import {
+  ActionButton,
+  CoinAmount,
   Dialog,
   EmptyState,
   QuantityStepper,
+  SplitStageBackdrop,
   TextField,
   toast,
 } from "@spellwake/ui";
@@ -31,23 +33,25 @@ import { useScryfallCatalogSearch } from "../../market/scryfall-catalog-search";
 import { BidProductRow } from "./BidProductRow";
 import { useContentWarningBlurred } from "../cards/card-preview-policy";
 import { SetBadge } from "../../components/SetBadge";
-import type { BuyOrderTarget } from "./BuyOrderDialog";
+import {
+  ItemShowcase,
+  StepHeader,
+  type BuyOrderTarget,
+} from "./BuyOrderDialog";
 import {
   COIN,
   formatDisplayTreatment,
   formatQuantity,
   ListingArt,
-  SplitShowcase,
 } from "./ListingDialogs";
 import { priceBand, productMatcher, productKey, suggestedOffer } from "./order-draft";
 import * as s from "./market.css";
 
 /**
- * Unified 3-step "+ New order" modal:
- * 1. Choose intent: side-by-side Sell / Buy boxes (minimal, X top-right only)
- * 2. Select product: Two-Tone Split Stage with live 3D preview & single-box search
- * 3. Set price & confirm: Two-Tone Split Stage with auto-cross hint, ledger,
- *    warm-ivory primary CTA, and quiet text-only Cancel.
+ * Create a listing in three steps:
+ * 1. Buy or Sell, as two full-height chambers.
+ * 2. Select the item, previewed live and named in the split stage's chamber.
+ * 3. Set the price and confirm, with what it comes to in a recessed ledger.
  */
 export function CreateListingDialog({
   open,
@@ -179,6 +183,18 @@ export function CreateListingDialog({
   );
   const sampleCardBlurred = useContentWarningBlurred(
     sampleCard?.kind === "card" ? sampleCard.name : "",
+  );
+  const buySampleCard = useMemo(() => {
+    const sampleName = sampleCard?.kind === "card" ? sampleCard.name : null;
+    return (
+      buyTargets.find(
+        ({ item }) =>
+          item.kind === "card" && item.faceUrl && item.name !== sampleName,
+      )?.item ?? null
+    );
+  }, [buyTargets, sampleCard]);
+  const buySampleBlurred = useContentWarningBlurred(
+    buySampleCard?.kind === "card" ? buySampleCard.name : "",
   );
   const samplePack = useMemo(
     () =>
@@ -380,20 +396,13 @@ export function CreateListingDialog({
     }
   };
 
-  const dialogClass =
-    shownStage === "intent"
-      ? s.intentDialog
-      : shownStage === "pick"
-        ? s.splitDialogWide
-        : s.splitDialog;
-
   return (
     <Dialog
       open={open}
       title="Create listing"
       chrome="bare"
       showCloseButton={shownStage !== "terms"}
-      className={dialogClass}
+      className={shownStage === "intent" ? s.intentDialog : s.splitDialog}
       busy={isBusyClosing}
       returnFocusRef={returnFocusRef}
       onClose={() => {
@@ -404,9 +413,8 @@ export function CreateListingDialog({
     >
       {shownStage === "intent" ? (
         <div className={s.intentBody}>
-          <div className={s.splitHeader}>
+          <div className={s.intentHeader}>
             <h3 className={s.splitTitle}>Create listing</h3>
-            <p className={s.splitSubtitle}>What would you like to do?</p>
           </div>
           <div className={s.intentGrid}>
             <button
@@ -415,8 +423,15 @@ export function CreateListingDialog({
               disabled={!canBuyOrder}
               onClick={() => enterPick("buy")}
             >
+              <SplitStageBackdrop
+                artUrl={
+                  buySampleCard?.kind === "card" && !buySampleBlurred
+                    ? buySampleCard.faceUrl
+                    : null
+                }
+              />
+              <span className={s.intentGlow} aria-hidden="true" />
               <span className={s.intentStage} aria-hidden="true">
-                <span className={s.intentGlow} />
                 <img className={s.intentBuyCoinEcho} src={COIN} alt="" />
                 <span className={s.intentBuyCardSilhouette}>
                   <span className={s.intentSilhouetteArt} />
@@ -435,8 +450,15 @@ export function CreateListingDialog({
               disabled={!canTrade}
               onClick={() => enterPick("sell")}
             >
+              <SplitStageBackdrop
+                artUrl={
+                  sampleCard?.kind === "card" && !sampleCardBlurred
+                    ? sampleCard.faceUrl
+                    : null
+                }
+              />
+              <span className={s.intentGlow} aria-hidden="true" />
               <span className={s.intentStage} aria-hidden="true">
-                <span className={s.intentGlow} />
                 {sampleCard && sampleCard.kind === "card" && sampleCard.faceUrl ? (
                   <span className={s.intentSellBackCard}>
                     <img
@@ -472,24 +494,12 @@ export function CreateListingDialog({
         </div>
       ) : shownStage === "pick" ? (
         <div className={s.splitStageGrid}>
-          <SplitShowcase item={activeItem} />
+          <ItemShowcase item={activeItem} />
           <div className={s.splitControls}>
-            {canBuyOrder && (
-              <div className={s.splitTopNav}>
-                <button
-                  type="button"
-                  className={s.splitBackBtn}
-                  onClick={() => setStage("intent")}
-                >
-                  <ChevronLeft aria-hidden="true" />
-                  Back
-                </button>
-              </div>
-            )}
-
-            <div className={s.splitHeader}>
-              <h3 className={s.splitTitle}>Select item</h3>
-            </div>
+            <StepHeader
+              title="Select item"
+              onBack={canBuyOrder ? () => setStage("intent") : undefined}
+            />
 
             <div className={s.modalPickerSearch}>
               <TextField
@@ -626,9 +636,10 @@ export function CreateListingDialog({
             </div>
 
             <div className={s.splitFooter}>
-              <button
-                type="button"
-                className={s.splitPrimaryBtn}
+              <ActionButton
+                emphasis="primary"
+                treatment="form"
+                className={s.splitAction}
                 disabled={
                   query !== deferredQuery || (effectiveMode === "sell" ? !chosenSell : !chosenBuy)
                 }
@@ -641,99 +652,59 @@ export function CreateListingDialog({
                 }}
               >
                 Continue
-              </button>
+              </ActionButton>
             </div>
           </div>
         </div>
       ) : activeItem ? (
         <div className={s.splitStageGrid}>
-          <SplitShowcase item={activeItem} />
+          <ItemShowcase item={activeItem} />
 
           <div className={s.splitControls}>
-            {!isHolding && (
-              <div className={s.splitTopNav}>
-                <button
-                  type="button"
-                  className={s.splitBackBtn}
+            <StepHeader
+              title={effectiveMode === "sell" ? "Set price" : "Place bid"}
+              backDisabled={isFrozen}
+              onBack={
+                isHolding
+                  ? undefined
+                  : () => {
+                      if (stageKind === "rejected") onDismissRejection();
+                      setStage("pick");
+                    }
+              }
+            >
+              {effectiveMode === "sell" && (
+                <p className={s.splitSubtitle}>
+                  {`${formatQuantity(activeItem.kind, available)} owned`}
+                </p>
+              )}
+            </StepHeader>
+
+            <div className={s.splitFields}>
+              {(effectiveMode === "buy" || available > 1) && (
+                <QuantityStepper
+                  label="Quantity"
+                  ariaLabel="Quantity"
+                  size="lg"
+                  value={activeQty}
+                  min={1}
+                  max={effectiveMode === "sell" ? available : undefined}
                   disabled={isFrozen}
-                  onClick={() => {
+                  onChange={(next) => {
                     if (stageKind === "rejected") onDismissRejection();
-                    setStage("pick");
+                    setQuantity(next);
                   }}
-                >
-                  <ChevronLeft aria-hidden="true" />
-                  Back
-                </button>
-              </div>
-            )}
-
-            <div className={s.splitHeader}>
-              <h3 className={s.splitTitle}>{displayListingName(activeItem)}</h3>
-              <p className={s.splitSubtitle}>
-                <SetBadge
-                  setCode={activeItem.setCode}
-                  setName={activeItem.setName}
-                  variant="full"
-                  size="sm"
                 />
-                {effectiveMode === "sell" ? (
-                  <span>
-                    {`· ${formatQuantity(activeItem.kind, available)} owned`}
-                  </span>
-                ) : (
-                  balance !== null && (
-                    <>
-                      <span>· Balance</span>
-                      <img className={s.inlineCoin} src={COIN} alt="" />
-                      <span>{balance.toLocaleString("en-US")}</span>
-                    </>
-                  )
-                )}
-              </p>
-            </div>
+              )}
 
-            {(effectiveMode === "buy" || available > 1) && (
-              <QuantityStepper
-                label="Quantity"
-                ariaLabel="Quantity"
-                size="lg"
-                value={activeQty}
-                min={1}
-                max={effectiveMode === "sell" ? available : undefined}
-                disabled={isFrozen}
-                onChange={(next) => {
-                  if (stageKind === "rejected") onDismissRejection();
-                  setQuantity(next);
-                }}
-              />
-            )}
-
-            <div className={s.splitPriceField}>
-              <div className={s.splitFieldLabelRow}>
-                <label
-                  className={s.splitFieldLabel}
-                  htmlFor="new-order-unit-price"
-                >
-                  {effectiveMode === "sell" ? "Price each" : "Offer each"}
-                </label>
-                {outOfBand && restrictedBand && held?.stage.kind !== "rejected" && (
-                  <span className={s.splitFieldRangeHint}>
-                    {`Allowed: ${restrictedBand.min.toLocaleString("en-US")}–${restrictedBand.max.toLocaleString("en-US")}`}
-                  </span>
-                )}
-              </div>
-              <div
-                className={s.splitPriceInputWrap}
-                data-invalid={
-                  outOfBand || (touched && (unitInvalid || shortOfCoins))
-                    ? "true"
-                    : undefined
-                }
-              >
-                <input
+              <div className={s.splitPriceGroup}>
+                <TextField
                   id="new-order-unit-price"
-                  className={s.modalPriceInput}
+                  label={effectiveMode === "sell" ? "Price each" : "Offer each"}
+                  className={s.splitPriceField}
+                  leading={<img className={s.inlineCoin} src={COIN} alt="" />}
                   inputMode="numeric"
+                  autoComplete="off"
                   placeholder="0"
                   value={
                     isHolding
@@ -743,77 +714,89 @@ export function CreateListingDialog({
                       : unitPrice
                   }
                   disabled={isFrozen}
+                  {...(outOfBand &&
+                  restrictedBand &&
+                  held?.stage.kind !== "rejected"
+                    ? {
+                        error: `Allowed: ${restrictedBand.min.toLocaleString("en-US")}–${restrictedBand.max.toLocaleString("en-US")}`,
+                      }
+                    : {})}
                   aria-invalid={
                     outOfBand || (touched && (unitInvalid || shortOfCoins))
                       ? true
                       : undefined
                   }
-                  onChange={(event) => {
+                  onValueChange={(next) => {
                     if (stageKind === "rejected") onDismissRejection();
-                    setUnitPrice(event.currentTarget.value);
+                    setUnitPrice(next);
                   }}
                   onBlur={() => setTouched(true)}
                 />
-                <img className={s.inlineCoin} src={COIN} alt="" />
+
+                <div className={s.splitPriceAside}>
+                  {!outOfBand && sellCrossesBid && topBid !== null && (
+                    <div className={s.splitAutoCross}>
+                      <span>Top bid</span>
+                      <img className={s.inlineCoin} src={COIN} alt="" />
+                      <span>{topBid.toLocaleString("en-US")}</span>
+                      <span>· fills immediately</span>
+                    </div>
+                  )}
+                  {!outOfBand && buyCrossesAsk && lowestAsk !== null && (
+                    <div className={s.splitAutoCross}>
+                      <span>Matches ask</span>
+                      <img className={s.inlineCoin} src={COIN} alt="" />
+                      <span>{lowestAsk.toLocaleString("en-US")}</span>
+                      <span>· fills immediately</span>
+                    </div>
+                  )}
+                </div>
               </div>
 
-              {!outOfBand && sellCrossesBid && topBid !== null && (
-                <div className={s.splitAutoCrossPill}>
-                  <span>Top bid</span>
-                  <img className={s.inlineCoin} src={COIN} alt="" />
-                  <span>{topBid.toLocaleString("en-US")}</span>
-                  <span>· fills immediately</span>
-                </div>
-              )}
-
-              {!outOfBand && buyCrossesAsk && lowestAsk !== null && (
-                <div className={s.splitAutoCrossPill}>
-                  <span>Matches ask</span>
-                  <img className={s.inlineCoin} src={COIN} alt="" />
-                  <span>{lowestAsk.toLocaleString("en-US")}</span>
-                  <span>· fills immediately</span>
-                </div>
-              )}
-            </div>
-
-            <div className={s.splitLedger}>
-              {effectiveMode === "sell" && fee !== null && fee > 0 && (
-                <div className={s.splitLedgerRow}>
-                  <span>3% fee</span>
-                  <span>{`-${fee.toLocaleString("en-US")}`}</span>
-                </div>
-              )}
-              <div className={s.splitLedgerDivider} aria-hidden="true" />
-              <div className={s.splitTotalRow}>
-                <span>
-                  {effectiveMode === "sell" ? "You receive" : "Total"}
-                </span>
-                <span className={s.splitTotalVal}>
-                  {effectiveMode === "sell" ? (
-                    netProceeds !== null ? (
-                      <>
+              <div className={s.splitLedger}>
+                {effectiveMode === "sell" && fee !== null && fee > 0 && (
+                  <>
+                    <div className={s.splitLedgerRow}>
+                      <span>3% fee</span>
+                      <span className={s.splitLedgerVal}>
+                        {`-${fee.toLocaleString("en-US")}`}
+                      </span>
+                    </div>
+                    <div className={s.splitLedgerDivider} aria-hidden="true" />
+                  </>
+                )}
+                {effectiveMode === "buy" && balance !== null && (
+                  <>
+                    <div className={s.splitLedgerRow}>
+                      <span>Balance</span>
+                      <span className={s.splitLedgerVal}>
                         <img className={s.inlineCoin} src={COIN} alt="" />
-                        {netProceeds.toLocaleString("en-US")}
-                      </>
-                    ) : (
-                      "—"
-                    )
-                  ) : grossTotal !== null ? (
-                    <>
-                      <img className={s.inlineCoin} src={COIN} alt="" />
-                      {grossTotal.toLocaleString("en-US")}
-                    </>
-                  ) : (
-                    "—"
-                  )}
-                </span>
+                        {balance.toLocaleString("en-US")}
+                      </span>
+                    </div>
+                    <div className={s.splitLedgerDivider} aria-hidden="true" />
+                  </>
+                )}
+                <div className={s.splitTotalRow}>
+                  <span>
+                    {effectiveMode === "sell" ? "You receive" : "Total"}
+                  </span>
+                  <CoinAmount
+                    amount={effectiveMode === "sell" ? netProceeds : grossTotal}
+                    iconSrc={COIN}
+                    className={s.splitTotalCoins}
+                  />
+                </div>
               </div>
             </div>
 
             <div className={s.splitFooter}>
-              <button
-                type="button"
-                className={s.splitPrimaryBtn}
+              <ActionButton
+                emphasis="primary"
+                treatment="form"
+                className={s.splitAction}
+                pending={isBusyClosing}
+                pendingPlacement="start"
                 disabled={
                   isUnconfirmed
                     ? isCheckingUnconfirmed
@@ -861,32 +844,19 @@ export function CreateListingDialog({
                 ) : (
                   "Place bid"
                 )}
-              </button>
-              {isUnconfirmed ? (
-                <button
-                  type="button"
-                  className={s.splitCancelLink}
-                  disabled={isCheckingUnconfirmed}
-                  onClick={() => {
+              </ActionButton>
+              <button
+                type="button"
+                className={s.splitCancelLink}
+                disabled={isUnconfirmed ? isCheckingUnconfirmed : isFrozen}
+                onClick={() => {
+                  if (isUnconfirmed || stageKind === "rejected")
                     onDismissRejection();
-                    onClose();
-                  }}
-                >
-                  Dismiss
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className={s.splitCancelLink}
-                  disabled={isFrozen}
-                  onClick={() => {
-                    if (stageKind === "rejected") onDismissRejection();
-                    onClose();
-                  }}
-                >
-                  Cancel
-                </button>
-              )}
+                  onClose();
+                }}
+              >
+                {isUnconfirmed ? "Dismiss" : "Cancel"}
+              </button>
             </div>
           </div>
         </div>

@@ -7,6 +7,7 @@ import {
 } from "@spellwake/ui/tokens";
 import * as builder from "../builder/builder.css";
 import * as messages from "../messages/messages.css";
+import * as prizes from "./prize-breakdown.css";
 
 const { font, ink, glass, type, radius, shadow } = t;
 const phone = "(max-width: 760px)";
@@ -528,16 +529,21 @@ globalStyle(standing + '[data-self="true"],' + pairing + '[data-self="true"]', {
 export const prizeDialog = style({
   selectors: { '&[data-presentation="dialog"]': { transition: "none" } },
 });
-export const prize = style([
-  dividerBottom,
-  {
-    ...row,
-    paddingBlock: "12px",
-    gap: "18px",
-  },
-]);
+export const prizeRows = style({ ...column, gap: "8px" });
+globalStyle(prizeRows + " ." + prizes.prizeRow, {
+  minHeight: "52px",
+  padding: "10px 14px",
+  borderRadius: radius.lg,
+  fontSize: type.md,
+});
+export const prize = style({
+  minWidth: 0,
+  marginLeft: "auto",
+  textAlign: "right",
+  overflowWrap: "anywhere",
+});
 export const deckDialog = style({
-  selectors: { '&[data-presentation="dialog"]': { width: "min(600PX,96vw)" } },
+  selectors: { '&[data-presentation="dialog"]': { width: "min(640PX,96vw)" } },
 });
 globalStyle(deckDialog + " [data-dialog-body]", { padding: 0 });
 // Give both pickers room for "Mana value", including when sorting by mana.

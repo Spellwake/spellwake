@@ -4,7 +4,7 @@ import type {
   PlayerObject,
   PlayerSnapshot,
 } from "@spellwake/application-contracts";
-import { MovementReconciler } from "./movement-reconciler";
+import { MovementReconciler, movementFrameForDisplay } from "./movement-reconciler";
 
 type PlayerStackEntry = PlayerSnapshot["stack"][number];
 
@@ -151,6 +151,11 @@ describe("MovementReconciler", () => {
     expect(dup2.deduplicated).toBe(true);
     expect(dup2.events).toHaveLength(0);
     expect(dup2.objectVisualIds.get("n1.h2")).toBe(drakeVisualId);
+    expect(movementFrameForDisplay(frame2, dup2)).toBe(frame2);
+    const reconnected = { ...dup2, delivery: "reconnect" as const };
+    expect(movementFrameForDisplay(frame2, reconnected)).toBe(reconnected);
+    const rotated = { ...dup2, objectVisualIds: new Map() };
+    expect(movementFrameForDisplay(frame2, rotated)).toBe(rotated);
 
     // Seq 3: Resolves onto battlefield (H2 -> H3)
     const snap3 = makeSnapshot({

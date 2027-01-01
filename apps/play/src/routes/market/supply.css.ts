@@ -648,10 +648,3 @@ export const stageLine = style({
     '&[data-tone="known"]': { color: shellTokens.ink },
   },
 });
-
-/** Supply vote quiet icon (used in VoteDialog empty/unavailable states). */
-export const voteQuietIcon = style({
-  width: "48px",
-  height: "48px",
-  color: champagne,
-});

@@ -612,6 +612,7 @@ export const caret = style({
 export const popup = style({
   transformOrigin: "var(--radix-select-content-transform-origin)",
   zIndex: 1100,
+  pointerEvents: "auto",
   boxSizing: "border-box",
   display: "flex",
   flexDirection: "column",

@@ -1104,8 +1104,11 @@ export function MatchTable({
       : null;
   const moveHand = (from: number, to: number) => {
     const order = layout.handOrder;
-    if (order && from !== to && to >= 0 && to < hand.length)
-      setHandOrder(moveHandOrder(order, from, to));
+    if (!order) return;
+    const next = moveHandOrder(order, from, to);
+    if (next === order) return;
+    setHandOrder(next);
+    sceneRef.current?.playCardInteraction("reorder");
   };
   const handPreview = draggedCard && !draggedCard.overPlayZone
     ? insertionAt(draggedCard.key, draggedCard.x, draggedCard.y)
@@ -2227,6 +2230,9 @@ export function MatchTable({
                         ? "View your board"
                         : `View ${name}’s board`
                       : undefined
+                }
+                onHoverTilt={(tilt) =>
+                  renderer?.scene.setSeatSealHover(player.seatId, tilt)
                 }
                 onClick={
                   canTarget

@@ -3,24 +3,32 @@ import {
   useRef,
   useState,
   type ReactElement,
+  type ReactNode,
   type RefObject,
 } from "react";
 import { friendlyErrorMessage } from "../../lib/friendly-errors";
 import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
 import { ChevronLeft } from "@spellwake/ui/icons";
 import {
+  ActionButton,
+  CoinAmount,
   Dialog,
   EmptyState,
   QuantityStepper,
   TextField,
   toast,
 } from "@spellwake/ui";
-import { listingName, readWhole } from "../../market/listing-sources";
+import {
+  displayListingName,
+  readWhole,
+  type ListingItem,
+} from "../../market/listing-sources";
 import { BidProductRow } from "./BidProductRow";
 import { SetBadge } from "../../components/SetBadge";
 import { COIN, SplitShowcase } from "./ListingDialogs";
 import {
   type BuyOrderTarget,
+  formatDisplayTreatment,
   initialBidPrice,
   priceBand,
   productMatcher,
@@ -46,6 +54,82 @@ type BuyOrderProps = {
   onClose: () => void;
   returnFocusRef: RefObject<HTMLElement | null>;
 };
+
+/** The left chamber of a Market dialog: the item, named at its foot. */
+export function ItemShowcase({
+  item,
+}: {
+  item: ListingItem | null;
+}): ReactElement {
+  const treatment =
+    item?.kind === "card" ? formatDisplayTreatment(item.finish) : null;
+  const name = item ? displayListingName(item) : "";
+  return (
+    <div className={s.splitPane}>
+      <SplitShowcase item={item} />
+      {item && (
+        <div className={s.splitIdentity}>
+          <div className={s.splitIdentityTitle} title={name}>
+            {name}
+          </div>
+          <div className={s.splitIdentityMeta}>
+            <SetBadge
+              setCode={item.setCode}
+              setName={item.setName}
+              variant="full"
+              size="sm"
+            />
+            {treatment && <span>{`· ${treatment}`}</span>}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** What this step of a Market dialog is, with the way back where there is one. */
+export function StepHeader({
+  title,
+  titleClassName,
+  children,
+  backLabel = "Back",
+  backDisabled = false,
+  onBack,
+}: {
+  title: string;
+  titleClassName?: string;
+  children?: ReactNode;
+  backLabel?: string;
+  backDisabled?: boolean;
+  onBack?: (() => void) | undefined;
+}): ReactElement {
+  return (
+    <div className={s.splitHeaderRow}>
+      {onBack && (
+        <button
+          type="button"
+          className={s.splitBackBtn}
+          aria-label={backLabel}
+          title={backLabel}
+          disabled={backDisabled}
+          onClick={onBack}
+        >
+          <ChevronLeft aria-hidden="true" />
+        </button>
+      )}
+      <div className={s.splitHeader}>
+        <h3
+          className={
+            titleClassName ? `${s.splitTitle} ${titleClassName}` : s.splitTitle
+          }
+        >
+          {title}
+        </h3>
+        {children}
+      </div>
+    </div>
+  );
+}
 
 export function BuyOrderDialog(props: BuyOrderProps): ReactElement | null {
   // A fresh draft belongs to each opening, not each quote update.
@@ -162,26 +246,13 @@ function BidDraft({
     }
   };
 
-  const subtitle = chosen ? (
-    <>
-      <span>{listingName(chosen.item)}</span>
-      <span>·</span>
-      <SetBadge
-        setCode={chosen.item.setCode}
-        setName={chosen.item.setName}
-        variant="full"
-        size="sm"
-      />
-    </>
-  ) : null;
-
   return (
     <Dialog
       open={open}
       title="Place bid"
       chrome="bare"
       showCloseButton={stage !== "terms"}
-      className={stage === "pick" ? s.splitDialogWide : s.splitDialog}
+      className={s.splitDialog}
       busy={pending}
       returnFocusRef={returnFocusRef}
       onClose={() => {
@@ -190,11 +261,9 @@ function BidDraft({
     >
       {stage === "pick" ? (
         <div className={s.splitStageGrid}>
-          <SplitShowcase item={chosen?.item ?? null} />
+          <ItemShowcase item={chosen?.item ?? null} />
           <div className={s.splitControls}>
-            <div className={s.splitHeader}>
-              <h3 className={s.splitTitle}>Select item</h3>
-            </div>
+            <StepHeader title="Select item" />
 
             <div className={s.modalPickerSearch}>
               <TextField
@@ -233,93 +302,66 @@ function BidDraft({
             </div>
 
             <div className={s.splitFooter}>
-              <button
-                type="button"
-                className={s.splitPrimaryBtn}
+              <ActionButton
+                emphasis="primary"
+                treatment="form"
+                className={s.splitAction}
                 disabled={!chosen}
                 onClick={() => chosen && enterTerms(chosen)}
               >
                 Continue
-              </button>
+              </ActionButton>
             </div>
           </div>
         </div>
       ) : chosen ? (
         <div className={s.splitStageGrid}>
-          <SplitShowcase item={chosen.item} />
+          <ItemShowcase item={chosen.item} />
 
           <div className={s.splitControls}>
-            {fromPicker && (
-              <div className={s.splitTopNav}>
-                <button
-                  type="button"
-                  className={s.splitBackBtn}
-                  disabled={pending}
-                  onClick={() => setStage("pick")}
-                >
-                  <ChevronLeft aria-hidden="true" />
-                  Back
-                </button>
-              </div>
-            )}
-
-            <div className={s.splitHeader}>
-              <h3 className={s.splitTitle}>Place bid</h3>
-              <p className={s.splitSubtitle}>{subtitle}</p>
-            </div>
-
-            <QuantityStepper
-              label="Quantity"
-              ariaLabel="Quantity"
-              size="lg"
-              value={quantity}
-              min={1}
-              disabled={pending}
-              onChange={setQuantity}
+            <StepHeader
+              title="Place bid"
+              backDisabled={pending}
+              onBack={fromPicker ? () => setStage("pick") : undefined}
             />
 
-            <div className={s.splitPriceField}>
-              <div className={s.splitFieldLabelRow}>
-                <label
-                  className={s.splitFieldLabel}
-                  htmlFor="buy-order-unit-price"
-                >
-                  Offer each
-                </label>
-                {outOfBand && restrictedBand && (
-                  <span className={s.splitFieldRangeHint}>
-                    {`Allowed: ${restrictedBand.min.toLocaleString("en-US")}–${restrictedBand.max.toLocaleString("en-US")}`}
-                  </span>
-                )}
-              </div>
-              <div
-                className={s.splitPriceInputWrap}
-                data-invalid={
-                  outOfBand || (touched && (unitInvalid || shortOfCoins))
-                    ? "true"
-                    : undefined
-                }
-              >
-                <input
+            <div className={s.splitFields}>
+              <QuantityStepper
+                label="Quantity"
+                ariaLabel="Quantity"
+                size="lg"
+                value={quantity}
+                min={1}
+                disabled={pending}
+                onChange={setQuantity}
+              />
+
+              <div className={s.splitPriceGroup}>
+                <TextField
                   id="buy-order-unit-price"
-                  className={s.modalPriceInput}
+                  label="Offer each"
+                  className={s.splitPriceField}
+                  leading={<img className={s.inlineCoin} src={COIN} alt="" />}
                   inputMode="numeric"
+                  autoComplete="off"
                   placeholder="0"
                   value={unitPrice}
                   disabled={pending}
+                  {...(outOfBand && restrictedBand
+                    ? {
+                        error: `Allowed: ${restrictedBand.min.toLocaleString("en-US")}–${restrictedBand.max.toLocaleString("en-US")}`,
+                      }
+                    : {})}
                   aria-invalid={
                     outOfBand || (touched && (unitInvalid || shortOfCoins))
                       ? true
                       : undefined
                   }
-                  onChange={(event) => setUnitPrice(event.currentTarget.value)}
+                  onValueChange={setUnitPrice}
                   onBlur={() => setTouched(true)}
                 />
-                <img className={s.inlineCoin} src={COIN} alt="" />
-              </div>
 
-              {(showBeatBidChip || showMatchAskChip) && (
-                <div className={s.splitQuickChips}>
+                <div className={`${s.splitPriceAside} ${s.splitPriceQuotes}`}>
                   {showBeatBidChip && effectiveBid !== null && (
                     <button
                       type="button"
@@ -340,42 +382,49 @@ function BidDraft({
                       {`Match ask ${effectiveAsk.toLocaleString("en-US")}`}
                     </button>
                   )}
-                </div>
-              )}
-
-              {!outOfBand && crossesAsk && effectiveAsk !== null && (
-                <div className={s.splitAutoCrossPill}>
-                  <span>Matches ask</span>
-                  <img className={s.inlineCoin} src={COIN} alt="" />
-                  <span>{effectiveAsk.toLocaleString("en-US")}</span>
-                  <span>· fills immediately</span>
-                </div>
-              )}
-            </div>
-
-            <div className={s.splitLedger}>
-              <div className={s.splitLedgerDivider} aria-hidden="true" />
-              <div className={s.splitTotalRow}>
-                <span>Total</span>
-                <span className={s.splitTotalVal}>
-                  {totalCoins !== null ? (
-                    <>
+                  {!outOfBand && crossesAsk && effectiveAsk !== null && (
+                    <div className={s.splitAutoCross}>
+                      <span>Matches ask</span>
                       <img className={s.inlineCoin} src={COIN} alt="" />
-                      {totalCoins.toLocaleString("en-US")}
-                    </>
-                  ) : (
-                    "—"
+                      <span>{effectiveAsk.toLocaleString("en-US")}</span>
+                      <span>· fills immediately</span>
+                    </div>
                   )}
-                </span>
+                </div>
+              </div>
+
+              <div className={s.splitLedger}>
+                {balance !== null && (
+                  <>
+                    <div className={s.splitLedgerRow}>
+                      <span>Balance</span>
+                      <span className={s.splitLedgerVal}>
+                        <img className={s.inlineCoin} src={COIN} alt="" />
+                        {balance.toLocaleString("en-US")}
+                      </span>
+                    </div>
+                    <div className={s.splitLedgerDivider} aria-hidden="true" />
+                  </>
+                )}
+                <div className={s.splitTotalRow}>
+                  <span>Total</span>
+                  <CoinAmount
+                    amount={totalCoins}
+                    iconSrc={COIN}
+                    className={s.splitTotalCoins}
+                  />
+                </div>
               </div>
             </div>
 
             <div className={s.splitFooter}>
-              <button
-                type="button"
-                className={s.splitPrimaryBtn}
+              <ActionButton
+                emphasis="primary"
+                treatment="form"
+                className={s.splitAction}
+                pending={pending}
+                pendingPlacement="start"
                 disabled={
-                  pending ||
                   !current ||
                   outOfBand ||
                   unitInvalid ||
@@ -392,7 +441,7 @@ function BidDraft({
                 ) : (
                   "Place bid"
                 )}
-              </button>
+              </ActionButton>
               <button
                 type="button"
                 className={s.splitCancelLink}

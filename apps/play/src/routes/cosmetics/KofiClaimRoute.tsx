@@ -5,6 +5,8 @@ import { ActionButton, Dialog } from "@spellwake/ui";
 import { useAccount } from "../../auth/AccountProvider";
 import { ownerBearer, useAccountSummary } from "../../data/account";
 import { AccountGate } from "../entry/EntryRoutes";
+import * as u from "../../components/utility-dialog.css";
+import * as s from "./kofi-claim.css";
 
 const storage = "spellwake.kofi.claim";
 const valid = /^[A-Za-z0-9_-]{43}$/;
@@ -118,18 +120,25 @@ function Claim({ token }: { token: string }) {
   const pending = confirm && !claimed && !failed;
   const username = summary.data?.username;
   const error = failed || (!username && summary.isError);
-  const names = preview?.names.join(", ");
+  const message = error
+    ? "We couldn’t verify this order. Reopen the link from your checkout email. Links expire after 24 hours."
+    : !preview || !username
+      ? "Checking your Ko-fi order…"
+      : null;
   return (
     <Dialog
       open
       title="Claim cosmetics"
       size="compact"
+      className={u.shell}
       busy={pending}
       onClose={close}
       actions={
         claimed ? (
           <ActionButton
             emphasis="primary"
+            treatment="form"
+            className={u.primaryAction}
             onClick={() => {
               void navigate("/collection/decks?cosmetics=owned", {
                 replace: true,
@@ -141,6 +150,8 @@ function Claim({ token }: { token: string }) {
         ) : !error && preview && username ? (
           <ActionButton
             emphasis="primary"
+            treatment="form"
+            className={u.primaryAction}
             pending={pending}
             onClick={() => setConfirm(true)}
           >
@@ -149,15 +160,38 @@ function Claim({ token }: { token: string }) {
         ) : null
       }
     >
-      <p role="status">
-        {error
-          ? "We couldn’t verify this order. Reopen the link from your checkout email. Links expire after 24 hours."
-          : !preview || !username
-            ? "Checking your Ko-fi order…"
-            : claimed
-              ? `Added to ${username}’s cosmetics — ${names}.`
-              : `Add ${names} to ${username}? You can only claim this order once. To use a different account, sign in to it and reopen your email link.`}
-      </p>
+      <div role="status" className={s.order}>
+        {message ? (
+          <p className={u.lead}>{message}</p>
+        ) : (
+          <>
+            <p className={u.lead}>
+              {claimed ? (
+                <>
+                  Added to <strong>{username}</strong>’s cosmetics.
+                </>
+              ) : (
+                <>
+                  Add to <strong>{username}</strong>?
+                </>
+              )}
+            </p>
+            <ul role="list" className={s.items}>
+              {preview?.names.map((name, index) => (
+                <li key={`${index}:${name}`} className={s.item}>
+                  {name}
+                </li>
+              ))}
+            </ul>
+            {!claimed && (
+              <p className={u.note}>
+                You can only claim this order once. To use a different account,
+                sign in to it and reopen your email link.
+              </p>
+            )}
+          </>
+        )}
+      </div>
     </Dialog>
   );
 }

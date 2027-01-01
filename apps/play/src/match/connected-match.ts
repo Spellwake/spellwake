@@ -91,6 +91,7 @@ import {
 } from "./connected-match-recovery";
 import {
   MovementReconciler,
+  movementFrameForDisplay,
   type MovementDeliveryKind,
   type ReconciledMovementFrame,
 } from "./movement-reconciler";
@@ -359,7 +360,7 @@ export function useConnectedMatch(
       latestSnapshot.current = next;
       latestMovementFrameRef.current = frame;
       setSnapshot(next);
-      setMovementFrame(frame);
+      setMovementFrame(prior => movementFrameForDisplay(prior, frame));
       const pending = awaitingView.current;
       if (pending && coversBasis(next, pending.basis)) {
         pending.onCovered?.();

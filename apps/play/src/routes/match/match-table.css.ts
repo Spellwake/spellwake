@@ -376,7 +376,6 @@ export const seatCrestHitbox = style({
   selectors: {
     [`${seatCrest}[data-inert="true"] &`]: {
       cursor: "default",
-      pointerEvents: "none",
     },
   },
 });

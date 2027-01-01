@@ -4,6 +4,7 @@ import { Dialog } from "@spellwake/ui";
 import { readOffer, requestInstall, watchOffer } from "./install-offer";
 import { InstallSteps } from "./InstallSteps";
 import { mobilePlatform, standalone, webHost } from "./runtime";
+import * as u from "../components/utility-dialog.css";
 import * as s from "./mobile-install.css";
 
 export function useMobileInstall() {
@@ -33,7 +34,9 @@ export function useMobileInstall() {
       <Dialog
         open={location.state?.installDrawer === id}
         title="Install Spellwake"
+        subtitle={platform === "iphone" ? "iPhone and iPad" : "Android"}
         size="compact"
+        className={u.shell}
         onClose={() => void navigate(-1)}
       >
         <div className={s.steps}>

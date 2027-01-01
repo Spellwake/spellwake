@@ -475,41 +475,6 @@ export const iconUploadHoverOverlay = style({
   },
 });
 
-export const customSymbolCard = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "12px",
-  padding: "10px 12px",
-  borderRadius: t.radius.md,
-  border: `1px solid ${t.glass.border}`,
-  backgroundColor: t.glass.recessed,
-});
-
-export const rarityPreviewGrid = style({
-  display: "grid",
-  gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
-  gap: "8px",
-  width: "100%",
-});
-
-export const rarityPreviewItem = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "center",
-  gap: "6px",
-  padding: "6px 8px",
-  borderRadius: t.radius.sm,
-  backgroundColor: t.glass.control,
-  border: `1px solid ${t.glass.divider}`,
-});
-
-export const rarityPreviewLabel = style({
-  fontFamily: t.font.face,
-  fontSize: t.type.xs,
-  color: t.ink.muted,
-});
-
 export const formSection = style({
   display: "flex",
   flexDirection: "column",
@@ -1105,82 +1070,5 @@ export const colorIndicatorBtn = style({
     '&[data-color="B"][data-active="true"]': { background: "#9b8eaa" },
     '&[data-color="R"][data-active="true"]': { background: "#e27152" },
     '&[data-color="G"][data-active="true"]': { background: "#5cb27a" },
-  },
-});
-
-/* Unified Set Symbol + Rules Engine Plugin controls inside Edit Custom Set dialog */
-
-export const setSymbolBlock = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "10px",
-});
-
-export const pluginSection = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "8px",
-});
-
-export const pluginWell = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "6px",
-  padding: "10px 12px",
-  maxHeight: "184px",
-  overflowY: "auto",
-  scrollbarWidth: "thin",
-  scrollbarColor: `${t.chrome.scrollbar} transparent`,
-  borderRadius: t.radius.md,
-  border: `1px solid ${t.glass.border}`,
-  backgroundColor: t.glass.recessed,
-});
-
-export const pluginCodeList = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "6px",
-});
-
-export const pluginCodeRow = style({
-  display: "flex",
-  alignItems: "flex-start",
-  justifyContent: "space-between",
-  gap: "8px",
-  padding: "6px 8px",
-  borderRadius: t.radius.sm,
-  backgroundColor: t.glass.control,
-  border: `1px solid ${t.glass.divider}`,
-});
-
-export const pluginCodeText = style({
-  fontFamily: t.font.mono,
-  fontSize: t.type.xs,
-  lineHeight: 1.4,
-  color: t.ink.primary,
-  wordBreak: "break-word",
-  minWidth: 0,
-  flex: 1,
-});
-
-export const pluginCodeKind = style({
-  color: t.ink.gold,
-  marginRight: "6px",
-});
-
-export const pluginRowRemove = style({
-  appearance: "none",
-  border: "none",
-  background: "transparent",
-  color: t.ink.muted,
-  cursor: "pointer",
-  padding: "0 4px",
-  lineHeight: 1.2,
-  fontSize: t.type.sm,
-  flexShrink: 0,
-  selectors: {
-    "&:hover": {
-      color: t.ink.primary,
-    },
   },
 });

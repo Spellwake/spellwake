@@ -105,15 +105,17 @@ export function assertCondition(
   if (!condition) throw new Error(message);
 }
 
-export async function launchBrowser(): Promise<Browser> {
-  const linuxWebGlArgs =
-    process.platform === "linux"
+export async function launchBrowser(swiftShader = false): Promise<Browser> {
+  const useSwiftShader = swiftShader ||
+    (process.platform === "linux" && process.env["GITHUB_ACTIONS"] === "true");
+  const webGlArgs =
+    process.platform === "linux" || useSwiftShader
       ? [
           "--enable-webgl",
           "--ignore-gpu-blocklist",
           // Hosted Linux workers have no hardware GPU. Request the software
           // WebGL backend explicitly for these local, intercepted test pages.
-          ...(process.env["GITHUB_ACTIONS"] === "true" ? ["--use-angle=swiftshader"] : []),
+          ...(useSwiftShader ? ["--use-angle=swiftshader"] : []),
         ]
       : [];
   const explicitChannel = process.env["PLAYWRIGHT_CHANNEL"];
@@ -121,16 +123,16 @@ export async function launchBrowser(): Promise<Browser> {
     return chromium.launch({
       channel: explicitChannel,
       headless: true,
-      args: linuxWebGlArgs,
+      args: webGlArgs,
     });
   }
   const attempts: Array<{ channel?: string; headless: boolean; args: string[] }> = [
-    { channel: "chromium", headless: true, args: linuxWebGlArgs },
-    { headless: true, args: linuxWebGlArgs },
+    { channel: "chromium", headless: true, args: webGlArgs },
+    { headless: true, args: webGlArgs },
     ...(process.platform === "win32"
       ? [
-          { channel: "chrome", headless: true, args: linuxWebGlArgs },
-          { channel: "msedge", headless: true, args: linuxWebGlArgs },
+          { channel: "chrome", headless: true, args: webGlArgs },
+          { channel: "msedge", headless: true, args: webGlArgs },
         ]
       : []),
   ];
@@ -195,13 +197,13 @@ export type PlayE2eRuntime = {
 
 export async function withPlayE2eRuntime(
   suiteName: string,
-  ports: { authPort: number; apiPort: number },
+  options: { authPort: number; apiPort: number; swiftShader?: boolean | undefined },
   run: (runtime: PlayE2eRuntime) => Promise<void>,
   base: "/" | "/play/" = "/play/",
   target: "web" | "desktop" = "web",
 ): Promise<void> {
-  const authOrigin = `http://127.0.0.1:${ports.authPort}`;
-  const apiOrigin = `http://127.0.0.1:${ports.apiPort}`;
+  const authOrigin = `http://127.0.0.1:${options.authPort}`;
+  const apiOrigin = `http://127.0.0.1:${options.apiPort}`;
   const tempDir = await mkdtemp(join(tmpdir(), `spellwake-qualify-${suiteName}-`));
   const appRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -226,7 +228,7 @@ export async function withPlayE2eRuntime(
       throw new Error("Could not resolve Vite server port.");
     }
     const origin = `http://127.0.0.1:${address.port}${base.slice(0, -1)}`;
-    browser = await launchBrowser();
+    browser = await launchBrowser(options.swiftShader);
 
     const checks: CheckResult[] = [];
     const runCheck = async (

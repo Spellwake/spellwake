@@ -40,6 +40,7 @@ import {
   totalPrizePoolCoins,
   type TableSummary,
 } from "./tables-types";
+import * as eventDialog from "./event-dialog.css";
 import * as s from "./tables.css";
 
 const TYPE_OPTIONS: readonly SelectOption[] = [
@@ -968,7 +969,9 @@ export function TablesBrowserPage({
       {layout === "compact" && selectedTable && (
         <Dialog
           open={mobileInspectOpen}
+          chrome="bare"
           title={selectedTable.title}
+          className={`${eventDialog.shell} ${s.inspectDialog}`}
           onClose={() => setMobileInspectOpen(false)}
         >
           <TableInspectorContent
