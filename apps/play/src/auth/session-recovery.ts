@@ -1,3 +1,4 @@
+import type { ApiResponse } from "../data/application-api";
 import {
   isAuthApiError,
   isAuthSessionMissingError,
@@ -11,8 +12,16 @@ export function credentialFailure(error: unknown): "unavailable" | "rejected" {
   return "unavailable";
 }
 
-export function recoveryDelay(attempt: number): number {
-  return Math.min(30_000, 2_000 * 2 ** Math.min(attempt, 4));
+/** During an outage only the recovery timer, a new token, or a manual
+ * reconnect should trigger another check. */
+export function canRevalidateSession(previous: ApiResponse<unknown> | undefined) {
+  return previous?.status !== "error";
+}
+
+/** Spread automatic reconnects even once every client has reached the cap. */
+export function recoveryDelay(attempt: number, random = Math.random): number {
+  const floor = Math.min(24_000, 2_000 * 2 ** Math.min(attempt, 4));
+  return Math.round(floor * (1 + random() * 0.25));
 }
 
 /** Bound each token refresh. The SDK owns refresh retries and token rotation.

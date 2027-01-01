@@ -70,8 +70,7 @@ async fn read(state: ApiState, request: Request, seasons: bool) -> Response {
         }
     };
     state
-        .blocking(move |config| {
-            let _lobby_permit = lobby_permit;
+        .blocking_lobby(lobby_permit, move |config| {
             if seasons {
                 let cache_key = format!("seasons:{:?}:{limit}", query.after);
                 if let Some(mut cached) = cache.get_shared_json(&cache_key) {
@@ -166,8 +165,7 @@ pub(super) async fn ranks(State(state): State<ApiState>, request: Request) -> Re
         }
     };
     state
-        .blocking(move |config| {
-            let _lobby_permit = lobby_permit;
+        .blocking_lobby(lobby_permit, move |config| {
             let cached_account = if cache.is_enabled() {
                 match cache.verify_active_caller_account(config, &token) {
                     Ok(account_id) => {

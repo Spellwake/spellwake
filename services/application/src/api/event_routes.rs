@@ -494,8 +494,7 @@ pub(super) async fn detail(
         }
     };
     state
-        .blocking(move |config| {
-            let _lobby_permit = lobby_permit;
+        .blocking_lobby(lobby_permit, move |config| {
             let client = match config.actor() {
                 Ok(c) => c.with_lobby_pins(config.commander_admission.as_deref(), config.admission.as_deref()),
                 Err(e) => return actor_error(e),
@@ -1469,7 +1468,9 @@ pub(super) async fn start(
                 tracing::warn!(%event_id, "start_event response missing formatKey");
                 return unavailable();
             };
-            let Ok(backend) = config.backend("spellwake-event-start") else {
+            let Ok(backend) = config.backend_config().and_then(|cfg| {
+                BackendClient::new(cfg, "spellwake-event-start", Duration::from_secs(60))
+            }) else {
                 return unavailable();
             };
 

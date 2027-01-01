@@ -11,10 +11,10 @@ use crate::{
     backend::{BackendClient, BackendConfig},
     decks::PlayMode,
     native_game::{
-        AdmissionManifest, CommanderRelease, NativeGameRuntime, NativeHostOwner,
-        open_commander_game_with_runtime, open_qualified_game_with_runtime,
-        preparation_source::NativePreparationRepository, sweep_anti_rope_timeouts_with_runtime,
-        sweep_due_response_clocks_with_runtime,
+        AdmissionManifest, CommanderRelease, EventStartError, NativeGameRuntime, NativeHostOwner,
+        OpenGameOutcome, open_commander_game_with_runtime, open_qualified_game_with_runtime,
+        preparation_source::{NativePreparationRepository, NativeRoomSource},
+        sweep_anti_rope_timeouts_with_runtime, sweep_due_response_clocks_with_runtime,
     },
     rooms::configuration::MatchStructure,
 };
@@ -128,20 +128,104 @@ impl PendingEventPairingItem {
 }
 
 #[derive(Default)]
-struct PairingRetries(HashMap<PairingKey, (Instant, Duration)>);
+struct Retries<K>(HashMap<K, (Instant, Duration)>);
 
-impl PairingRetries {
-    fn due(&self, key: PairingKey, now: Instant) -> bool {
+impl<K: Eq + std::hash::Hash> Retries<K> {
+    // A limited page can temporarily omit a pending item. Never lose a live
+    // deadline on page churn, but expire abandoned entries after a retry window.
+    fn prune(&mut self, now: Instant) {
+        self.0
+            .retain(|_, (next, _)| now.saturating_duration_since(*next) < MAX_RETRY);
+    }
+
+    fn due(&self, key: K, now: Instant) -> bool {
         self.0.get(&key).is_none_or(|(next, _)| now >= *next)
     }
 
-    fn defer(&mut self, key: PairingKey, now: Instant, transient: bool) -> Duration {
+    fn defer(&mut self, key: K, now: Instant, transient: bool) -> Duration {
         let initial = Duration::from_secs(if transient { 5 } else { 120 });
-        let delay = self.0.get(&key).map_or(initial, |(_, last)| {
-            (*last * 2).clamp(initial, Duration::from_secs(900))
-        });
+        let delay = self
+            .0
+            .get(&key)
+            .map_or(initial, |(_, last)| (*last * 2).clamp(initial, MAX_RETRY));
         self.0.insert(key, (now + delay, delay));
         delay
+    }
+}
+
+const MAX_RETRY: Duration = Duration::from_secs(900);
+
+struct PairingPlan {
+    profile: Option<Uuid>,
+    legality: Uuid,
+    release: Uuid,
+    structure: &'static str,
+}
+
+#[derive(Debug)]
+struct LaunchFailure {
+    stage: &'static str,
+    reason: String,
+    transient: bool,
+    room_id: Option<Uuid>,
+}
+
+impl LaunchFailure {
+    fn rejected(stage: &'static str, reason: &'static str) -> Self {
+        Self {
+            stage,
+            reason: reason.into(),
+            transient: false,
+            room_id: None,
+        }
+    }
+
+    fn source(
+        stage: &'static str,
+        error: crate::native_game::preparation_source::NativePreparationError,
+    ) -> Self {
+        // NativePreparationError's Debug implementation only exposes redacted categories.
+        Self {
+            stage,
+            reason: format!("{error:?}"),
+            transient: true,
+            room_id: None,
+        }
+    }
+
+    fn admission(error: EventStartError) -> Self {
+        match error {
+            EventStartError::Rejected(reason) => Self::rejected("prepare_event_start", reason),
+            EventStartError::Source(error) => Self::source("prepare_event_start", error),
+        }
+    }
+}
+
+fn pairing_rpc<T: serde::de::DeserializeOwned>(
+    backend: &BackendClient,
+    stage: &'static str,
+    payload: Value,
+) -> Result<T, LaunchFailure> {
+    match backend.rpc_diagnostic::<ApiResponse<T>>(stage, &payload) {
+        Ok(ApiResponse::Success { data }) => Ok(data),
+        Ok(ApiResponse::Fail { data }) => {
+            let reason = if data.contains_key("deck") || data.contains_key("botDeck") {
+                "deck_rejected"
+            } else {
+                "rejected"
+            };
+            Err(LaunchFailure::rejected(stage, reason))
+        }
+        Ok(ApiResponse::Error { .. }) => Err(LaunchFailure {
+            transient: true,
+            ..LaunchFailure::rejected(stage, "rpc_error")
+        }),
+        Err(error) => Err(LaunchFailure {
+            stage,
+            reason: error.safe_tag(),
+            transient: error.is_retryable(),
+            room_id: None,
+        }),
     }
 }
 
@@ -198,7 +282,8 @@ impl NativeLifecycleTickSummary {
 /// reserved game openings, match/rank settlement handoffs, and scheduled events.
 pub struct NativeLifecycleSupervisor {
     config: NativeLifecycleSupervisorConfig,
-    pairing_retries: Mutex<PairingRetries>,
+    pairing_retries: Mutex<Retries<PairingKey>>,
+    opening_retries: Mutex<Retries<Uuid>>,
 }
 
 impl NativeLifecycleSupervisor {
@@ -207,6 +292,7 @@ impl NativeLifecycleSupervisor {
         Self {
             config,
             pairing_retries: Mutex::default(),
+            opening_retries: Mutex::default(),
         }
     }
 
@@ -449,49 +535,80 @@ impl NativeLifecycleSupervisor {
                 return 0;
             }
         };
+        self.opening_retries
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .prune(Instant::now());
         let mut opened = 0usize;
         for item in page.items {
-            let result = if item.format_key == "commander" {
-                let Some(manifest) = &self.config.commander_admission else {
-                    continue;
-                };
-                open_commander_game_with_runtime(backend.clone(), runtime, manifest, item.game_id)
-            } else {
-                let (Some(manifest), Some(owner)) =
-                    (&self.config.admission, &self.config.host_owner)
-                else {
-                    continue;
-                };
-                open_qualified_game_with_runtime(
-                    backend.clone(),
-                    runtime,
-                    manifest,
-                    owner,
-                    item.game_id,
-                )
-            };
-            match result {
-                Ok(crate::native_game::OpenGameOutcome::Opened { context_id }) => {
+            match self.open_game(backend, runtime, item.game_id, &item.format_key, true) {
+                Ok(Some(OpenGameOutcome::Opened { context_id })) => {
                     opened += 1;
-                    tracing::info!(
-                        game_id = %item.game_id,
-                        format = %item.format_key,
-                        %context_id,
-                        "lifecycle supervisor opened reserved game"
-                    );
+                    tracing::info!(game_id = %item.game_id, %context_id, "lifecycle supervisor opened reserved game");
                 }
-                Ok(_) => {}
-                Err(err) => {
-                    tracing::warn!(
-                        game_id = %item.game_id,
-                        format = %item.format_key,
-                        ?err,
-                        "lifecycle supervisor failed to open reserved game"
-                    );
+                Err(error) => {
+                    tracing::warn!(game_id = %item.game_id, reason = %error.reason, "lifecycle supervisor failed to open reserved game");
                 }
+                _ => {}
             }
         }
         opened
+    }
+
+    fn open_game(
+        &self,
+        backend: &BackendClient,
+        runtime: &NativeGameRuntime,
+        game_id: Uuid,
+        format: &str,
+        starter_selected: bool,
+    ) -> Result<Option<OpenGameOutcome>, LaunchFailure> {
+        self.try_open(game_id, starter_selected, || {
+            if format == "commander" {
+                let manifest = self
+                    .config
+                    .commander_admission
+                    .as_deref()
+                    .ok_or("missing_commander_release")?;
+                open_commander_game_with_runtime(backend.clone(), runtime, manifest, game_id)
+            } else {
+                let manifest = self.config.admission.as_deref().ok_or("missing_manifest")?;
+                let owner = self.config.host_owner.as_ref().ok_or("missing_owner")?;
+                open_qualified_game_with_runtime(backend.clone(), runtime, manifest, owner, game_id)
+            }
+        })
+    }
+
+    // Finalization removes the pairing from the launch page. Carry failed
+    // hydration forward by game ID into the independent opening sweep.
+    fn try_open(
+        &self,
+        game_id: Uuid,
+        starter_selected: bool,
+        open: impl FnOnce() -> Result<OpenGameOutcome, Box<dyn std::error::Error>>,
+    ) -> Result<Option<OpenGameOutcome>, LaunchFailure> {
+        let retries = || {
+            self.opening_retries
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+        };
+        if !retries().due(game_id, Instant::now()) {
+            return Ok(None);
+        }
+        let reason = match open() {
+            // Only the pending-openings RPC guarantees a chosen starter.
+            Ok(OpenGameOutcome::PendingStarter) if starter_selected => "opening_unavailable",
+            Ok(outcome) => {
+                retries().0.remove(&game_id);
+                return Ok(Some(outcome));
+            }
+            Err(_) => "hydration_failed",
+        };
+        retries().defer(game_id, Instant::now(), true);
+        Err(LaunchFailure {
+            transient: true,
+            ..LaunchFailure::rejected("open_game", reason)
+        })
     }
 
     fn sweep_pending_handoffs(&self, backend: &BackendClient) -> usize {
@@ -597,32 +714,25 @@ impl NativeLifecycleSupervisor {
                 return 0;
             }
         };
-        // Keep retry state bounded by the pending page. The database owns recovery.
         self.pairing_retries
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .0
-            .retain(|key, _| page.items.iter().any(|item| item.key() == *key));
-        let mut launched = 0usize;
-        for item in page.items {
-            if self.launch_tournament_pairing(backend, runtime, &item) {
-                launched += 1;
-            }
-            // Provisioning may commit before a subsequent launch step fails.
-            crate::api::EventChange::event(item.event_id).publish();
-        }
-        launched
+            .prune(Instant::now());
+        page.items
+            .iter()
+            .filter(|item| {
+                self.reconcile_pairing(item, || {
+                    self.launch_tournament_pairing(backend, runtime, item)
+                })
+            })
+            .count()
     }
 
-    fn provision_pairing(
+    fn reconcile_pairing(
         &self,
-        backend: &BackendClient,
         item: &PendingEventPairingItem,
-        profile: Option<Uuid>,
-        legality: Uuid,
-        release: Uuid,
-        structure: &str,
-    ) -> Option<TournamentPairingRoom> {
+        launch: impl FnOnce() -> Result<bool, LaunchFailure>,
+    ) -> bool {
         let key = item.key();
         let retries = || {
             self.pairing_retries
@@ -630,43 +740,33 @@ impl NativeLifecycleSupervisor {
                 .unwrap_or_else(|e| e.into_inner())
         };
         if !retries().due(key, Instant::now()) {
-            return None;
+            return false;
         }
-        let result = backend.rpc_diagnostic::<ApiResponse<TournamentPairingRoom>>(
-            "provision_event_pairing_room",
-            &json!({
-                "p_event_id": item.event_id,
-                "p_pairing_id": item.pairing_id,
-                "p_pod_number": item.pod_number,
-                "p_profile_id": profile,
-                "p_legality": legality,
-                "p_release": release,
-                "p_structure": structure,
-            }),
-        );
-        let (tag, transient) = match result {
-            Ok(ApiResponse::Success { data }) => {
+        let result = launch();
+        // Provisioning may commit before a subsequent launch step fails.
+        crate::api::EventChange::event(item.event_id).publish();
+        match result {
+            Ok(true) => {
                 retries().0.remove(&key);
-                return Some(data);
+                true
             }
-            Ok(ApiResponse::Fail { data }) => {
-                let reason = if data.contains_key("deck") || data.contains_key("botDeck") {
-                    "deck_rejected"
-                } else {
-                    "provision_rejected"
-                };
-                (reason.to_owned(), false)
+            Ok(false) => {
+                // An AI seat or a locked event may still be preparing. Avoid
+                // polling indefinitely or clearing a previous failure on this step.
+                retries().defer(key, Instant::now(), true);
+                false
             }
-            Ok(ApiResponse::Error { .. }) => ("rpc_error".to_owned(), true),
-            Err(err) => (err.safe_tag(), err.is_retryable()),
-        };
-        let delay = retries().defer(key, Instant::now(), transient);
-        tracing::warn!(
-            event_id = %item.event_id, round = item.round_number,
-            pairing_id = ?item.pairing_id, pod = item.pod_number,
-            %tag, retry_after_secs = delay.as_secs(), "provision_event_pairing_room failed"
-        );
-        None
+            Err(error) => {
+                let delay = retries().defer(key, Instant::now(), error.transient);
+                tracing::warn!(
+                    event_id = %item.event_id, round = item.round_number,
+                    pairing_id = ?item.pairing_id, pod = item.pod_number,
+                    room_id = ?error.room_id, stage = error.stage, reason = %error.reason,
+                    retry_after_secs = delay.as_secs(), "tournament pairing launch deferred"
+                );
+                false
+            }
+        }
     }
 
     fn launch_tournament_pairing(
@@ -674,233 +774,166 @@ impl NativeLifecycleSupervisor {
         backend: &BackendClient,
         runtime: &NativeGameRuntime,
         item: &PendingEventPairingItem,
-    ) -> bool {
-        if item.format_key == "commander" {
-            let Some(manifest) = &self.config.commander_admission else {
-                return false;
-            };
-            let is_ranked_scheduled = item.origin == "system_scheduled"
-                && item.play_mode == "collection"
-                && item.is_ranked
-                && !item.has_ai;
-            let profile_arg: Option<Uuid> = if is_ranked_scheduled {
-                None
-            } else {
-                manifest.event_profile(item.profile_key.as_deref(), None)
-            };
-            let Some(room) = self.provision_pairing(
-                backend,
-                item,
-                profile_arg,
-                manifest.legality_revision_id,
-                manifest.release_id,
-                "bo1",
-            ) else {
-                return false;
-            };
-            let (match_id, game_id) = match room {
-                TournamentPairingRoom::Preparing
-                | TournamentPairingRoom::AllAi
-                | TournamentPairingRoom::Completed => return false,
-                TournamentPairingRoom::Active { match_id, game_id }
-                | TournamentPairingRoom::Reserved { match_id, game_id } => (match_id, game_id),
-                TournamentPairingRoom::Ready { room_id, revision } => {
-                    let repo = NativePreparationRepository::new(backend.clone());
-                    let Ok(Some(observation)) = repo.room(
-                        room_id,
-                        &revision,
-                        manifest.release_id,
-                        manifest.legality_revision_id,
-                    ) else {
-                        return false;
-                    };
-                    let Some((qualification, inputs)) =
-                        runtime.prepare_commander_event_start(manifest, &observation)
-                    else {
-                        tracing::warn!(event_id = %item.event_id, %room_id, "prepare_commander_event_start rejected pairing");
-                        return false;
-                    };
-                    let started: ApiResponse<TournamentReservation> = match backend.rpc(
-                        "start_room_match",
-                        &json!({
-                            "p_room": room_id,
-                            "p_expected": revision.to_string(),
-                            "p_release": manifest.release_id,
-                            "p_legality": manifest.legality_revision_id,
-                            "p_qualification": qualification,
-                            "p_inputs": inputs,
-                            "p_request": Uuid::new_v4(),
-                        }),
-                    ) {
-                        Ok(v) => v,
-                        Err(err) => {
-                            tracing::warn!(event_id = %item.event_id, %room_id, ?err, "start_room_match (commander pairing) failed");
-                            return false;
-                        }
-                    };
-                    match started {
-                        ApiResponse::Success { data } => (data.resource_id, data.game_id),
-                        other => {
-                            tracing::warn!(event_id = %item.event_id, %room_id, ?other, "start_room_match rejected commander pairing");
-                            return false;
-                        }
-                    }
-                }
-            };
-            let finalized: ApiResponse<Value> = match backend.rpc(
-                "finalize_event_pairing_match",
-                &json!({
-                    "p_event_id": item.event_id,
-                    "p_match_id": match_id,
-                    "p_game_id": game_id,
-                    "p_pairing_id": item.pairing_id,
-                    "p_pod_number": item.pod_number,
-                }),
-            ) {
-                Ok(v) => v,
-                Err(err) => {
-                    tracing::warn!(event_id = %item.event_id, %match_id, ?err, "finalize_event_pairing_match failed");
-                    return false;
-                }
-            };
-            if !matches!(finalized, ApiResponse::Success { .. }) {
-                return false;
-            }
-            let _ = open_commander_game_with_runtime(backend.clone(), runtime, manifest, game_id);
-            tracing::info!(
-                event_id = %item.event_id,
-                round = item.round_number,
-                %match_id,
-                %game_id,
-                "launched Commander tournament match"
-            );
-            return true;
-        }
-
-        // Constructed / Limited tournament pairing via AdmissionManifest.
-        let (Some(manifest), Some(owner)) = (&self.config.admission, &self.config.host_owner)
-        else {
-            return false;
-        };
-        let play_mode = if item.play_mode == "collection" {
-            PlayMode::Collection
-        } else {
-            PlayMode::Open
-        };
+    ) -> Result<bool, LaunchFailure> {
         let competitive = item.origin == "system_scheduled"
-            && play_mode == PlayMode::Collection
+            && item.play_mode == "collection"
             && item.is_ranked
             && !item.has_ai;
-        let Some((profile_id, structure)) = manifest.select_profile_for_event_with_variant(
-            &item.format_key,
-            play_mode,
-            competitive,
-            item.has_ai,
-            item.profile_key.as_deref(),
-        ) else {
-            tracing::debug!(
-                event_id = %item.event_id,
-                format = %item.format_key,
-                ?play_mode,
-                competitive,
-                has_ai = item.has_ai,
-                "no matching AdmissionManifest profile for tournament pairing"
-            );
-            return false;
+        let reservation = if item.format_key == "commander" {
+            let manifest =
+                self.config.commander_admission.as_deref().ok_or_else(|| {
+                    LaunchFailure::rejected("profile", "missing_commander_release")
+                })?;
+            let plan = PairingPlan {
+                profile: if competitive {
+                    None
+                } else {
+                    manifest.event_profile(item.profile_key.as_deref(), None)
+                },
+                legality: manifest.legality_revision_id,
+                release: manifest.release_id,
+                structure: "bo1",
+            };
+            Self::reserve_pairing(backend, item, plan, |_, observation| {
+                runtime
+                    .prepare_commander_event_start(manifest, observation)
+                    .ok_or_else(|| {
+                        LaunchFailure::rejected("prepare_commander_event_start", "rejected")
+                    })
+            })?
+        } else {
+            let (Some(manifest), Some(_)) = (&self.config.admission, &self.config.host_owner)
+            else {
+                return Err(LaunchFailure::rejected(
+                    "profile",
+                    "missing_manifest_or_owner",
+                ));
+            };
+            let play_mode = PlayMode::try_from(item.play_mode.clone())
+                .map_err(|_| LaunchFailure::rejected("profile", "unknown_play_mode"))?;
+            let (profile, structure) = manifest
+                .select_profile_for_event_with_variant(
+                    &item.format_key,
+                    play_mode,
+                    competitive,
+                    item.has_ai,
+                    item.profile_key.as_deref(),
+                )
+                .ok_or_else(|| LaunchFailure::rejected("profile", "no_matching_profile"))?;
+            let plan = PairingPlan {
+                profile: Some(profile),
+                legality: manifest.legality_revision_id(),
+                release: manifest.release_id(),
+                structure: match structure {
+                    MatchStructure::Bo1 => "bo1",
+                    MatchStructure::Bo3 => "bo3",
+                },
+            };
+            Self::reserve_pairing(backend, item, plan, |repo, observation| {
+                manifest
+                    .prepare_event_start_diagnostic(
+                        repo,
+                        runtime.admission_programs(),
+                        observation,
+                        None,
+                    )
+                    .map_err(LaunchFailure::admission)
+            })?
         };
-        let structure_str = match structure {
-            MatchStructure::Bo1 => "bo1",
-            MatchStructure::Bo3 => "bo3",
+        let Some(TournamentReservation {
+            resource_id: match_id,
+            game_id,
+        }) = reservation
+        else {
+            return Ok(false);
         };
-        let Some(room) = self.provision_pairing(
+        pairing_rpc::<Value>(
             backend,
-            item,
-            Some(profile_id),
-            manifest.legality_revision_id(),
-            manifest.release_id(),
-            structure_str,
-        ) else {
-            return false;
-        };
-        let (match_id, game_id) = match room {
-            TournamentPairingRoom::Preparing
-            | TournamentPairingRoom::AllAi
-            | TournamentPairingRoom::Completed => return false,
-            TournamentPairingRoom::Active { match_id, game_id }
-            | TournamentPairingRoom::Reserved { match_id, game_id } => (match_id, game_id),
-            TournamentPairingRoom::Ready { room_id, revision } => {
-                let repo = NativePreparationRepository::new(backend.clone());
-                let Ok(Some(observation)) = repo.room(
-                    room_id,
-                    &revision,
-                    manifest.release_id(),
-                    manifest.legality_revision_id(),
-                ) else {
-                    return false;
-                };
-                let Ok(Some((qualification, inputs))) =
-                    manifest.prepare_event_start(&repo, runtime.admission_programs(), &observation)
-                else {
-                    tracing::warn!(event_id = %item.event_id, %room_id, "AdmissionManifest::prepare_event_start rejected pairing");
-                    return false;
-                };
-                let started: ApiResponse<TournamentReservation> = match backend.rpc(
-                    "start_room_match",
-                    &json!({
-                        "p_room": room_id,
-                        "p_expected": revision.to_string(),
-                        "p_release": manifest.release_id(),
-                        "p_legality": manifest.legality_revision_id(),
-                        "p_qualification": qualification,
-                        "p_inputs": inputs,
-                        "p_request": Uuid::new_v4(),
-                    }),
-                ) {
-                    Ok(v) => v,
-                    Err(err) => {
-                        tracing::warn!(event_id = %item.event_id, %room_id, ?err, "start_room_match (pairing) failed");
-                        return false;
-                    }
-                };
-                match started {
-                    ApiResponse::Success { data } => (data.resource_id, data.game_id),
-                    other => {
-                        tracing::warn!(event_id = %item.event_id, %room_id, ?other, "start_room_match rejected pairing");
-                        return false;
-                    }
-                }
-            }
-        };
-        let finalized: ApiResponse<Value> = match backend.rpc(
             "finalize_event_pairing_match",
-            &json!({
+            json!({
                 "p_event_id": item.event_id,
                 "p_match_id": match_id,
                 "p_game_id": game_id,
                 "p_pairing_id": item.pairing_id,
                 "p_pod_number": item.pod_number,
             }),
-        ) {
-            Ok(v) => v,
-            Err(err) => {
-                tracing::warn!(event_id = %item.event_id, %match_id, ?err, "finalize_event_pairing_match failed");
-                return false;
-            }
-        };
-        if !matches!(finalized, ApiResponse::Success { .. }) {
-            return false;
+        )?;
+        if self
+            .open_game(backend, runtime, game_id, &item.format_key, false)?
+            .is_none()
+        {
+            return Ok(false);
         }
-        let _ =
-            open_qualified_game_with_runtime(backend.clone(), runtime, manifest, owner, game_id);
-        tracing::info!(
-            event_id = %item.event_id,
-            round = item.round_number,
-            format = %item.format_key,
-            %match_id,
-            %game_id,
-            "launched tournament match"
-        );
-        true
+        tracing::info!(event_id = %item.event_id, round = item.round_number, %match_id, %game_id,
+            "launched tournament match");
+        Ok(true)
+    }
+
+    fn reserve_pairing(
+        backend: &BackendClient,
+        item: &PendingEventPairingItem,
+        plan: PairingPlan,
+        prepare: impl FnOnce(
+            &NativePreparationRepository,
+            &NativeRoomSource,
+        ) -> Result<(String, Value), LaunchFailure>,
+    ) -> Result<Option<TournamentReservation>, LaunchFailure> {
+        let room = pairing_rpc(
+            backend,
+            "provision_event_pairing_room",
+            json!({
+                "p_event_id": item.event_id,
+                "p_pairing_id": item.pairing_id,
+                "p_pod_number": item.pod_number,
+                "p_profile_id": plan.profile,
+                "p_legality": plan.legality,
+                "p_release": plan.release,
+                "p_structure": plan.structure,
+            }),
+        )?;
+        let (room_id, revision) = match room {
+            TournamentPairingRoom::Preparing
+            | TournamentPairingRoom::AllAi
+            | TournamentPairingRoom::Completed => return Ok(None),
+            TournamentPairingRoom::Active { match_id, game_id }
+            | TournamentPairingRoom::Reserved { match_id, game_id } => {
+                return Ok(Some(TournamentReservation {
+                    resource_id: match_id,
+                    game_id,
+                }));
+            }
+            TournamentPairingRoom::Ready { room_id, revision } => (room_id, revision),
+        };
+        let repo = NativePreparationRepository::new(backend.clone());
+        let with_room = |error| LaunchFailure {
+            room_id: Some(room_id),
+            ..error
+        };
+        let observation = repo
+            .room(room_id, &revision, plan.release, plan.legality)
+            .map_err(|error| with_room(LaunchFailure::source("read_native_room_source", error)))?
+            .ok_or_else(|| {
+                with_room(LaunchFailure::rejected(
+                    "read_native_room_source",
+                    "source_unavailable",
+                ))
+            })?;
+        let (qualification, inputs) = prepare(&repo, &observation).map_err(with_room)?;
+        pairing_rpc(
+            backend,
+            "start_room_match",
+            json!({
+                "p_room": room_id,
+                "p_expected": revision.to_string(),
+                "p_release": plan.release,
+                "p_legality": plan.legality,
+                "p_qualification": qualification,
+                "p_inputs": inputs,
+                "p_request": Uuid::new_v4(),
+            }),
+        )
+        .map(Some)
+        .map_err(with_room)
     }
 
     /// Run the background supervisor loop until `shutdown` signals `true`.
@@ -994,7 +1027,7 @@ mod tests {
 
     #[test]
     fn retries_are_bounded_and_isolated_by_pairing_pod_and_round() {
-        let mut retries = PairingRetries::default();
+        let mut retries = Retries::<PairingKey>::default();
         let now = Instant::now();
         let event = Uuid::new_v4();
         let pod = (event, 1, None, Some(1));
@@ -1010,19 +1043,7 @@ mod tests {
         assert_eq!(retries.defer(pod, now, true), Duration::from_secs(900));
     }
 
-    #[test]
-    fn provisioning_defers_timeouts_and_deck_rejections_and_resets_after_recovery() {
-        let path = "/rest/v1/rpc/provision_event_pairing_room";
-        let mut timeout = Step::json(path, json!({"code":"57014","message":"private detail"}));
-        timeout.status = 500;
-        let mock = Mock::new(vec![
-            timeout,
-            Step::json(path, json!({"status":"fail","data":{"deck":"unavailable"}})),
-            Step::json(
-                path,
-                json!({"status":"success","data":{"phase":"preparing"}}),
-            ),
-        ]);
+    fn setup(mock: &Mock) -> (NativeLifecycleSupervisor, BackendClient) {
         let backend = BackendClient::new(
             BackendConfig::new(&mock.base, "sb_secret_test_only").unwrap(),
             "pairing-test",
@@ -1038,44 +1059,83 @@ mod tests {
             host_owner: None,
             poll_interval: DEFAULT_POLL_INTERVAL,
         });
-        let event = Uuid::new_v4();
-        let item = |pairing: Uuid| PendingEventPairingItem {
+        (supervisor, backend)
+    }
+
+    fn pairing(event: Uuid) -> PendingEventPairingItem {
+        PendingEventPairingItem {
             event_id: event,
-            pairing_id: Some(pairing),
+            pairing_id: Some(Uuid::new_v4()),
             pod_number: None,
             round_number: 1,
-            format_key: "standard".into(),
+            format_key: "pauper".into(),
             play_mode: "collection".into(),
             origin: "system_scheduled".into(),
             is_ranked: true,
             has_ai: true,
             profile_key: None,
-        };
-        let first = item(Uuid::new_v4());
-        let second = item(Uuid::new_v4());
+        }
+    }
+
+    fn plan() -> PairingPlan {
+        PairingPlan {
+            profile: Some(Uuid::from_u128(4)),
+            release: Uuid::from_u128(6),
+            legality: Uuid::from_u128(7),
+            structure: "bo1",
+        }
+    }
+
+    #[test]
+    fn provisioning_defers_timeouts_and_deck_rejections_and_resets_after_recovery() {
+        let path = "/rest/v1/rpc/provision_event_pairing_room";
+        let mut timeout = Step::json(path, json!({"code":"57014","message":"private detail"}));
+        timeout.status = 500;
+        let mock = Mock::new(vec![
+            timeout,
+            Step::json(path, json!({"status":"fail","data":{"deck":"unavailable"}})),
+            Step::json(
+                path,
+                json!({"status":"success","data":{"phase":"preparing"}}),
+            ),
+            Step::json(
+                path,
+                json!({"status":"success","data":{
+                    "phase":"reserved","matchId":Uuid::new_v4(),"gameId":Uuid::new_v4()
+                }}),
+            ),
+        ]);
+        let (supervisor, backend) = setup(&mock);
+        let event = Uuid::new_v4();
+        let first = pairing(event);
+        let second = pairing(event);
         let provision = |item| {
-            supervisor.provision_pairing(
-                &backend,
-                item,
-                Some(Uuid::new_v4()),
-                Uuid::new_v4(),
-                Uuid::new_v4(),
-                "bo1",
-            )
+            supervisor.reconcile_pairing(item, || {
+                NativeLifecycleSupervisor::reserve_pairing(
+                    &backend,
+                    item,
+                    plan(),
+                    |_, _| unreachable!(),
+                )
+                .map(|r| r.is_some())
+            })
         };
-        assert!(provision(&first).is_none());
-        assert!(provision(&first).is_none());
-        assert!(provision(&second).is_none());
+        assert!(!provision(&first));
+        assert!(!provision(&first));
+        assert!(!provision(&second));
         {
             let mut retries = supervisor.pairing_retries.lock().unwrap();
             assert_eq!(retries.0[&first.key()].1, Duration::from_secs(5));
             assert!(!retries.due(second.key(), Instant::now() + Duration::from_secs(60)));
             retries.0.get_mut(&first.key()).unwrap().0 = Instant::now();
         }
-        assert!(matches!(
-            provision(&first),
-            Some(TournamentPairingRoom::Preparing)
-        ));
+        assert!(!provision(&first));
+        {
+            let mut retries = supervisor.pairing_retries.lock().unwrap();
+            assert_eq!(retries.0[&first.key()].1, Duration::from_secs(10));
+            retries.0.get_mut(&first.key()).unwrap().0 = Instant::now();
+        }
+        assert!(provision(&first));
         assert!(
             !supervisor
                 .pairing_retries
@@ -1085,9 +1145,154 @@ mod tests {
                 .contains_key(&first.key())
         );
         let seen = mock.finish();
-        assert_eq!(seen.len(), 3);
+        assert_eq!(seen.len(), 4);
         let payload: Value = serde_json::from_slice(&seen[1].2).unwrap();
         assert_eq!(payload["p_pairing_id"], json!(second.pairing_id));
         assert_eq!(payload["p_pod_number"], Value::Null);
+    }
+
+    #[test]
+    fn ready_room_failures_back_off_across_successful_provisioning_and_recover() {
+        use crate::native_game::preparation_source::room_fixture;
+        let ready = || {
+            Step::json(
+                "/rest/v1/rpc/provision_event_pairing_room",
+                json!({"status":"success","data":{"phase":"ready","roomId":Uuid::from_u128(1),"revision":"0"}}),
+            )
+        };
+        let room = |data| Step::json("/rest/v1/rpc/read_native_room_source", data);
+        let start = "/rest/v1/rpc/start_room_match";
+        let mock = Mock::new(vec![
+            ready(),
+            room(json!({"status":"fail","data":{"source":"unavailable"}})),
+            ready(),
+            room(room_fixture()),
+            ready(),
+            room(room_fixture()),
+            ready(),
+            room(room_fixture()),
+            Step::json(
+                start,
+                json!({"status":"fail","data":{"deck":"private detail"}}),
+            ),
+            ready(),
+            room(room_fixture()),
+            Step::json(
+                start,
+                json!({"status":"success","data":{"resourceId":Uuid::new_v4(),"gameId":Uuid::new_v4()}}),
+            ),
+        ]);
+        let (supervisor, backend) = setup(&mock);
+        let item = pairing(Uuid::new_v4());
+        let tick = |attempt| {
+            supervisor.reconcile_pairing(&item, || {
+                let result =
+                    NativeLifecycleSupervisor::reserve_pairing(&backend, &item, plan(), |_, _| {
+                        match attempt {
+                            1 => Err(LaunchFailure::admission(EventStartError::Rejected(
+                                "ai_deck_unavailable",
+                            ))),
+                            2 => {
+                                let error = NativePreparationRepository::parse_room_source(
+                                    json!({"private":"private detail"}),
+                                    Uuid::new_v4(),
+                                    &Amount::from(0),
+                                    Uuid::new_v4(),
+                                    Uuid::new_v4(),
+                                )
+                                .err()
+                                .unwrap();
+                                Err(LaunchFailure::admission(EventStartError::Source(error)))
+                            }
+                            3 | 4 => Ok(("qualification".into(), json!([]))),
+                            _ => panic!("unexpected admission attempt"),
+                        }
+                    });
+                if let Err(error) = &result {
+                    assert_eq!(error.room_id, Some(Uuid::from_u128(1)));
+                    assert!(!error.reason.contains("private detail"));
+                    assert_eq!(
+                        error.stage,
+                        [
+                            "read_native_room_source",
+                            "prepare_event_start",
+                            "prepare_event_start",
+                            "start_room_match"
+                        ][attempt]
+                    );
+                }
+                result.map(|reservation| reservation.is_some())
+            })
+        };
+        for (attempt, seconds) in [120, 240, 480, 900].into_iter().enumerate() {
+            assert!(!tick(attempt));
+            assert!(!supervisor.reconcile_pairing(&item, || panic!("retry before deadline")));
+            let mut retries = supervisor.pairing_retries.lock().unwrap();
+            retries.prune(Instant::now() + Duration::from_secs(4));
+            assert_eq!(retries.0[&item.key()].1, Duration::from_secs(seconds));
+            retries.0.get_mut(&item.key()).unwrap().0 = Instant::now();
+        }
+        assert!(tick(4));
+        assert!(supervisor.pairing_retries.lock().unwrap().0.is_empty());
+        assert_eq!(mock.finish().len(), 12);
+    }
+
+    #[test]
+    fn failed_pairing_hydration_is_deferred_in_the_opening_sweep() {
+        let mock = Mock::new(vec![]);
+        let (supervisor, _) = setup(&mock);
+        let game = Uuid::new_v4();
+        let item = pairing(Uuid::new_v4());
+        assert!(!supervisor.reconcile_pairing(&item, || {
+            supervisor
+                .try_open(game, false, || Err("private detail".into()))
+                .map(|_| true)
+        }));
+        assert!(
+            supervisor
+                .pairing_retries
+                .lock()
+                .unwrap()
+                .0
+                .contains_key(&item.key())
+        );
+        assert!(
+            supervisor
+                .try_open(game, true, || panic!("early opening"))
+                .unwrap()
+                .is_none()
+        );
+        supervisor
+            .opening_retries
+            .lock()
+            .unwrap()
+            .0
+            .get_mut(&game)
+            .unwrap()
+            .0 = Instant::now();
+        assert!(
+            supervisor
+                .try_open(game, true, || Ok(OpenGameOutcome::PendingStarter))
+                .is_err()
+        );
+        assert_eq!(
+            supervisor.opening_retries.lock().unwrap().0[&game].1,
+            Duration::from_secs(10)
+        );
+        let other = Uuid::new_v4();
+        assert!(
+            supervisor
+                .try_open(other, false, || Ok(OpenGameOutcome::PendingStarter))
+                .is_ok()
+        );
+        assert!(
+            !supervisor
+                .opening_retries
+                .lock()
+                .unwrap()
+                .0
+                .contains_key(&other)
+        );
+        assert!(mock.finish().is_empty());
     }
 }
