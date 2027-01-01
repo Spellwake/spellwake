@@ -58,11 +58,16 @@ pub(super) async fn status(State(state): State<ApiState>, input: Request) -> Res
     };
     state
         .blocking(move |config| {
-            projection(
-                config
-                    .actor()
-                    .and_then(|client| client.social_status(&token, query.person_id)),
-            )
+            let mut result = config
+                .actor()
+                .and_then(|client| client.social_status(&token, query.person_id));
+            if let Some(batch) = &config.presence
+                && let Ok(ApiResponse::Success { data }) = &mut result
+                && let Some(person) = &mut data.person
+            {
+                batch.overlay(person);
+            }
+            projection(result)
         })
         .await
 }
@@ -88,55 +93,38 @@ pub(super) async fn presence(State(state): State<ApiState>, input: Request) -> R
         Ok(body) => body,
         Err(_) => return private(fail(StatusCode::BAD_REQUEST, "body", "invalid")),
     };
-    let cache = state.read_cache.clone();
-    if cache.is_enabled()
-        && body.status != PresenceStatus::Offline
-        && let Some(account_id) = cache.cached_account_id(&token)
-        && cache.is_recent_presence(account_id, body.status)
-    {
-        return private(success(json!({
-            "accountId": account_id,
-            "status": body.status,
-        })));
-    }
+    let Ok(permit) = state.read_cache.acquire_lobby_read_permit().await else {
+        return private(unavailable());
+    };
     state
-        .blocking(move |config| {
-            let mut presence_permit = None;
-            if cache.is_enabled() && body.status != PresenceStatus::Offline {
-                match cache.resolve_actor(config, &token) {
-                    Ok(actor) => {
-                        if let Some(account_id) = actor.account() {
-                            if cache.is_recent_presence(account_id, body.status) {
-                                return private(success(json!({
-                                    "accountId": account_id,
-                                    "status": body.status,
-                                })));
-                            }
-                            match cache.try_acquire_presence_write_permit() {
-                                Some(permit) => presence_permit = Some(permit),
-                                None => {
-                                    // Shed excess concurrent presence DB writes under burst
-                                    // while preserving verified-caller gating and RAM state.
-                                    cache.record_presence(account_id, body.status);
-                                    return private(success(json!({
-                                        "accountId": account_id,
-                                        "status": body.status,
-                                    })));
-                                }
-                            }
-                        }
-                    }
-                    Err(resp) => return private(resp),
-                }
-            }
-            let result = config
+        .blocking_lobby(permit, move |config| {
+            let Some(batch) = &config.presence else {
+                return projection(
+                    config
+                        .actor()
+                        .and_then(|c| c.report_presence(&token, body.status)),
+                );
+            };
+            let (actor, observed_at) = match config
                 .actor()
-                .and_then(|client| client.report_presence(&token, body.status));
-            drop(presence_permit);
-            if let Ok(ApiResponse::Success { ref data }) = result {
-                cache.record_presence(data.account_id, data.status);
+                .and_then(|c| c.check_presence(&token, body.status == PresenceStatus::Offline))
+            {
+                Ok(value) => value,
+                Err(e) => return private(actor_error(e)),
+            };
+            let Some(account_id) = actor.account() else {
+                return private(fail(StatusCode::CONFLICT, "account", "unavailable"));
+            };
+            if actor.state() != ActorState::Active && body.status != PresenceStatus::Offline {
+                return private(fail(StatusCode::CONFLICT, "account", "unavailable"));
             }
-            projection(result)
+            if !batch.record(account_id, body.status, observed_at) {
+                return private(unavailable());
+            }
+            private(success(crate::social::PresenceAck {
+                account_id,
+                status: body.status,
+            }))
         })
         .await
 }
@@ -161,9 +149,17 @@ async fn read_people(state: ApiState, input: Request, threads: bool) -> Response
     }
     state
         .blocking(move |config| {
-            projection(config.actor().and_then(|client| {
+            let mut result = config.actor().and_then(|client| {
                 client.social_people(&token, query.query.as_deref(), query.after, limit)
-            }))
+            });
+            if let Some(batch) = &config.presence
+                && let Ok(ApiResponse::Success { data }) = &mut result
+            {
+                for person in &mut data.items {
+                    batch.overlay(person);
+                }
+            }
+            projection(result)
         })
         .await
 }
@@ -198,9 +194,15 @@ pub(super) async fn messages(
         .map(|(sent_at, id)| MessageCursor { sent_at, id });
     state
         .blocking(move |config| {
-            projection(config.actor().and_then(|client| {
+            let mut result = config.actor().and_then(|client| {
                 client.direct_messages(&token, conversation, before.as_ref(), limit)
-            }))
+            });
+            if let Some(batch) = &config.presence
+                && let Ok(ApiResponse::Success { data }) = &mut result
+            {
+                batch.overlay(&mut data.person);
+            }
+            projection(result)
         })
         .await
 }

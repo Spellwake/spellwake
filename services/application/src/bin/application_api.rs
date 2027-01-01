@@ -55,6 +55,10 @@ fn main() -> Result<(), &'static str> {
     #[cfg(debug_assertions)]
     let config = config.with_local_developer_tools(bind);
     let rules = config.dynamic_table_rules();
+    let presence = config
+        .presence_batch()
+        .map_err(|_| "presence batch configuration failed")?;
+    let config = config.with_presence_batch(presence.clone());
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     let (app, overload_watchdog) = router_with_watchdog_and_shutdown(config, shutdown_rx.clone());
     // Configure a 16 MiB stack so native custom-card compilation and oracle parsing
@@ -74,8 +78,16 @@ fn main() -> Result<(), &'static str> {
         let listener = tokio::net::TcpListener::bind(bind)
             .await
             .map_err(|_| "application API bind failed")?;
-        let (app, supervisor) =
-            catalog_reload::serve(app.clone(), rules, ai_runtime, shutdown_rx.clone(), bind);
+        let (app, supervisor) = catalog_reload::serve(
+            app.clone(),
+            rules,
+            ai_runtime,
+            shutdown_rx.clone(),
+            bind,
+            presence.clone(),
+        );
+        let (stop_presence, presence_stop) = tokio::sync::oneshot::channel();
+        let presence_handle = tokio::spawn(presence.run(presence_stop));
         let matchmaking_handle =
             tokio::spawn(matchmaking_supervisor.run_supervisor(shutdown_rx.clone()));
         let lifecycle_handle =
@@ -119,6 +131,11 @@ fn main() -> Result<(), &'static str> {
             let _ = shutdown_tx.send(true);
         })
         .await;
+        // Drain after Axum has stopped admitting heartbeats.
+        let _ = stop_presence.send(());
+        if presence_handle.await.is_err() {
+            tracing::warn!("presence worker failed");
+        }
         let _ = supervisor.await;
         let _ = matchmaking_handle.await;
         let _ = lifecycle_handle.await;

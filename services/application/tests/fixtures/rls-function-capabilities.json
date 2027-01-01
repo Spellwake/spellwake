@@ -350,6 +350,13 @@
     ]
   },
   {
+    "name": "check_my_presence",
+    "arguments": "p_offline boolean",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
     "name": "check_restricted_market_sell",
     "arguments": "p_seller uuid, p_asset uuid, p_unit_price numeric, p_order_total numeric",
     "roles": [
@@ -959,6 +966,13 @@
   {
     "name": "finish_stripe_evidence_expiry",
     "arguments": "p_event uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "flush_account_presence",
+    "arguments": "p_updates jsonb",
     "roles": [
       "service_role"
     ]
@@ -2285,6 +2299,13 @@
     ]
   },
   {
+    "name": "read_my_page_projection",
+    "arguments": "p_page text, p_after uuid, p_limit integer, p_format uuid, p_season uuid, p_fill boolean",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
     "name": "read_my_patreon_status",
     "arguments": "",
     "roles": [
@@ -3155,6 +3176,13 @@
   {
     "name": "reconcile_ai_system_pool_legality",
     "arguments": "p_commander_legality uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "reconcile_ai_system_pool_legality_page",
+    "arguments": "p_commander_legality uuid, p_after uuid, p_limit integer",
     "roles": [
       "service_role"
     ]

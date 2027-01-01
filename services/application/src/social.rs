@@ -98,6 +98,8 @@ pub struct SocialPerson {
     pub supporter: bool,
     #[serde(default)]
     pub presence: Option<PresenceStatus>,
+    #[serde(default, skip_serializing)]
+    pub(crate) presence_at: Option<chrono::DateTime<chrono::Utc>>,
 }
 
 impl SocialPerson {
@@ -515,6 +517,7 @@ mod string_enum_contract_tests {
     fn presence_validation_requires_unblocked_friend_and_matching_ack() {
         let id = Uuid::new_v4();
         let friend = SocialPerson {
+            presence_at: None,
             id,
             username: "friend_one".into(),
             is_deleted: false,

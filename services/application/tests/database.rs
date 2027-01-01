@@ -1417,6 +1417,9 @@ mod between_deadline_recovery_integrity;
 #[path = "database/handoff_integrity.rs"]
 mod handoff_integrity;
 
+#[path = "database/scaled_reads.rs"]
+mod scaled_reads;
+
 #[path = "database/whole_access.rs"]
 mod whole_access;
 

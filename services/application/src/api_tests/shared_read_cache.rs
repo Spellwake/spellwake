@@ -614,34 +614,23 @@ async fn shared_static_reads_cache_across_callers_preserve_account_id_and_reject
 }
 
 #[tokio::test]
-async fn presence_deduplicates_unchanged_heartbeats_and_flushes_transitions_and_offline() {
+async fn presence_checks_each_observation_and_offline_cancels_pending_writes() {
     let (token, session) = active_identity();
     let account_id = session["data"]["accountId"].as_str().unwrap().to_owned();
-
-    let ack = |status: &str| {
-        json!({
-            "status": "success",
-            "data": {
-                "accountId": account_id,
-                "status": status
-            }
-        })
-    };
-
-    let backend = Mock::new(vec![
-        // 1. First online -> resolves actor (caches token) + flushes report_my_presence
-        caller_step("/rest/v1/rpc/read_current_session", &token, session.clone()),
-        caller_step("/rest/v1/rpc/report_my_presence", &token, ack("online")),
-        // 2. Second online within 45s -> 0 DB calls!
-        // 3. Transition to away -> flushes immediately to report_my_presence
-        caller_step("/rest/v1/rpc/report_my_presence", &token, ack("away")),
-        // 4. Offline -> always bypasses dedup and flushes immediately
-        caller_step("/rest/v1/rpc/report_my_presence", &token, ack("offline")),
-        caller_step("/rest/v1/rpc/report_my_presence", &token, ack("offline")),
-    ]);
-
-    let app = router(config(&backend.base).with_read_cache(true));
-
+    let path = "/rest/v1/rpc/check_my_presence";
+    let mut steps = Vec::new();
+    for _ in 0..5 {
+        steps.push(caller_step(path,&token,json!({"status":"success","data":{"session":session["data"],"observed_at":chrono::Utc::now()}})));
+    }
+    steps.push(caller_step(
+        path,
+        &token,
+        json!({"status":"fail","data":{"session":"unauthorized"}}),
+    ));
+    let backend = Mock::new(steps);
+    let config = config(&backend.base).with_read_cache(true);
+    let batch = config.presence_batch().unwrap();
+    let app = router(config.with_presence_batch(batch.clone()));
     for status in ["online", "online", "away", "offline", "offline"] {
         let resp = app
             .clone()
@@ -662,7 +651,30 @@ async fn presence_deduplicates_unchanged_heartbeats_and_flushes_transitions_and_
         assert_eq!(parsed["data"]["status"], json!(status));
     }
 
-    assert_eq!(backend.finish().len(), 5);
+    for credential in [&token[..], "invalid"] {
+        let request = Request::builder()
+            .method("POST")
+            .uri("/v1/social/presence")
+            .header(header::AUTHORIZATION, format!("Bearer {credential}"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(r#"{"status":"online"}"#))
+            .unwrap();
+        assert_eq!(
+            app.clone().oneshot(request).await.unwrap().status(),
+            StatusCode::UNAUTHORIZED
+        );
+    }
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    tx.send(()).unwrap();
+    batch.run(rx).await;
+    let calls = backend.finish();
+    assert_eq!(calls.len(), 6);
+    for (i, call) in calls.iter().enumerate() {
+        assert_eq!(
+            serde_json::from_slice::<Value>(&call.2).unwrap(),
+            json!({"p_offline":(3..5).contains(&i)})
+        );
+    }
 }
 
 #[tokio::test]
@@ -690,9 +702,18 @@ async fn actor_client_reuses_verified_session_across_routes_and_session_refreshe
     });
 
     let backend = Mock::new(vec![
-        // 1. /v1/quests resolves session once via ActorClient + reads quests
+        // Warm the verified actor separately. Page validation always uses live authority.
         caller_step("/rest/v1/rpc/read_current_session", &token, session.clone()),
-        caller_step("/rest/v1/rpc/read_my_quests", &token, empty_quests),
+        caller_step(
+            "/rest/v1/rpc/read_my_page_projection",
+            &token,
+            json!({"status":"success","data":{"session":session["data"],"version":"a".repeat(64)}}),
+        ),
+        caller_step(
+            "/rest/v1/rpc/read_my_page_projection",
+            &token,
+            json!({"status":"success","data":{"session":session["data"],"version":"a".repeat(64),"projection":empty_quests["data"]}}),
+        ),
         // 2. /v1/matches reuses cached verified session (0 read_current_session!)
         caller_step("/rest/v1/rpc/read_my_matches", &token, empty_matches),
         // 3. Explicit GET /v1/session always reads fresh from DB and invalidates on 401
@@ -703,7 +724,7 @@ async fn actor_client_reuses_verified_session_across_routes_and_session_refreshe
         ),
         // 4. Subsequent /v1/quests after invalidation must re-check DB and reject 401
         caller_step(
-            "/rest/v1/rpc/read_current_session",
+            "/rest/v1/rpc/read_my_page_projection",
             &token,
             json!({"status":"fail","data":{"session":"unauthorized"}}),
         ),
@@ -711,6 +732,10 @@ async fn actor_client_reuses_verified_session_across_routes_and_session_refreshe
 
     let app = router(config(&backend.base).with_read_cache(true));
 
+    assert_eq!(
+        poll(&app, &token, "/v1/session").await.status(),
+        StatusCode::OK
+    );
     let r1 = app
         .clone()
         .oneshot(
@@ -762,7 +787,7 @@ async fn actor_client_reuses_verified_session_across_routes_and_session_refreshe
         .unwrap();
     assert_eq!(r4.status(), StatusCode::UNAUTHORIZED);
 
-    assert_eq!(backend.finish().len(), 5);
+    assert_eq!(backend.finish().len(), 6);
 }
 
 #[tokio::test]
@@ -1465,7 +1490,7 @@ async fn catalogue_hit_after_remote_revocation_cannot_join_a_dispatched_check() 
 }
 
 #[tokio::test]
-async fn warm_catalogue_distinct_bearers_respect_remaining_lobby_budget() {
+async fn warm_catalogue_and_session_bursts_respect_remaining_lobby_and_auth_budgets() {
     use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
     let callers: Vec<_> = (0..32).map(|_| active_identity()).collect();
     let in_flight = Arc::new(AtomicUsize::new(0));
@@ -1521,6 +1546,17 @@ async fn warm_catalogue_distinct_bearers_respect_remaining_lobby_budget() {
     }
     assert!(peak.load(SeqCst) <= 2);
     assert_eq!(reads.load(SeqCst), 1);
+    for bound in [2, 8] {
+        peak.store(0, SeqCst);
+        let requests = callers
+            .iter()
+            .map(|(token, _)| poll(&app, token, "/v1/session"));
+        for response in futures::future::join_all(requests).await {
+            assert_eq!(response.status(), StatusCode::OK);
+        }
+        assert!((1..=bound).contains(&peak.load(SeqCst)));
+        busy.clear();
+    }
     server.abort();
 }
 
@@ -2185,4 +2221,119 @@ async fn directory_coalesces_canonical_polls_isolates_viewers_and_refreshes_afte
         serde_json::from_slice::<Value>(&calls[1].2).unwrap(),
         json!({"p_play_mode":"open","p_state":null,"p_limit":50})
     );
+}
+
+#[tokio::test]
+async fn session_and_owner_pages_do_not_join_a_pre_revocation_snapshot() {
+    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+    for path in [
+        "/v1/session",
+        "/v1/collection",
+        "/v1/cosmetics",
+        "/v1/quests",
+        "/v1/ranks",
+    ] {
+        let (token, session) = active_identity();
+        let checks = Arc::new(AtomicUsize::new(0));
+        let fills = Arc::new(AtomicUsize::new(0));
+        let freeze = Arc::new(tokio::sync::Notify::new());
+        let release = Arc::new(tokio::sync::Notify::new());
+        let handler = {
+            let checks = checks.clone();
+            let fills = fills.clone();
+            let freeze = freeze.clone();
+            let release = release.clone();
+            move |Path(rpc): Path<String>, Json(args): Json<Value>| {
+                let checks = checks.clone();
+                let fills = fills.clone();
+                let session = session.clone();
+                let freeze = freeze.clone();
+                let release = release.clone();
+                async move {
+                    assert!(matches!(
+                        rpc.as_str(),
+                        "read_current_session" | "read_my_page_projection"
+                    ));
+                    let fill = args["p_fill"] == true;
+                    let n = if fill {
+                        fills.fetch_add(1, SeqCst)
+                    } else {
+                        checks.fetch_add(1, SeqCst)
+                    };
+                    if !fill && n >= 4 {
+                        return Json(json!({"status":"fail","data":{"session":"unauthorized"}}));
+                    }
+                    if !fill && n == 3 {
+                        freeze.notify_one();
+                        release.notified().await;
+                    }
+                    if rpc == "read_current_session" {
+                        return Json(session);
+                    }
+                    let version = if (fill && n == 0) || (!fill && n < 2) {
+                        "a"
+                    } else {
+                        "b"
+                    };
+                    let mut data = json!({"session":session["data"],"version":version.repeat(64)});
+                    if fill {
+                        let mut page = json!({"items":[],"nextCursor":null});
+                        if matches!(args["p_page"].as_str(), Some("ranks" | "quests")) {
+                            page["accountId"] = session["data"]["accountId"].clone();
+                        }
+                        if args["p_page"] == "quests" {
+                            page["utcDay"] = json!("2027-01-01");
+                            page["daily"] = Value::Null;
+                        }
+                        data["projection"] = page;
+                    }
+                    Json(json!({"status":"success","data":data}))
+                }
+            }
+        };
+        let backend = Router::new().route("/rest/v1/rpc/{rpc}", post(handler));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move { axum::serve(listener, backend).await.unwrap() });
+        let app = router(config(&format!("http://{addr}")).with_read_cache(true));
+        for response in futures::future::join_all((0..16).map(|_| poll(&app, &token, path))).await {
+            assert_eq!(response.status(), StatusCode::OK, "{path}");
+        }
+        assert_eq!(checks.load(SeqCst), 1);
+        let alias = if path == "/v1/collection" {
+            "/v1/inventory"
+        } else {
+            path
+        };
+        assert_eq!(poll(&app, &token, alias).await.status(), StatusCode::OK);
+        let page = usize::from(path != "/v1/session");
+        assert_eq!(fills.load(SeqCst), page);
+        // A write on a different machine changes the next validator.
+        assert_eq!(poll(&app, &token, path).await.status(), StatusCode::OK);
+        assert_eq!(fills.load(SeqCst), 2 * page);
+        let mut earlier = Box::pin(poll(&app, &token, path));
+        tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::select! {
+                _ = freeze.notified() => {}
+                _ = &mut earlier => panic!("expected delayed check"),
+            }
+            assert_eq!(
+                poll(&app, &token, path).await.status(),
+                StatusCode::UNAUTHORIZED
+            );
+        })
+        .await
+        .unwrap();
+        release.notify_one();
+        assert_eq!(
+            earlier.await.status(),
+            if page == 0 {
+                StatusCode::SERVICE_UNAVAILABLE
+            } else {
+                StatusCode::OK
+            }
+        );
+        assert_eq!(checks.load(SeqCst), 5);
+        server.abort();
+    }
 }

@@ -1435,18 +1435,44 @@ pub(super) fn reconcile(
     release: Option<&crate::native_game::CommanderRelease>,
     domain: &'static str,
 ) {
-    match backend.rpc_diagnostic::<Value>(
-        "reconcile_ai_system_pool_legality",
-        &json!({
-            "p_commander_legality": release.map(|r| r.legality_revision_id),
-        }),
-    ) {
-        Ok(_) => tracing::info!(domain, "reconciled ai_system_pool legality"),
-        Err(err) => tracing::warn!(
-            domain,
-            reason = %err.safe_tag(),
-            "reconcile_ai_system_pool_legality failed"
-        ),
+    let mut after: Option<uuid::Uuid> = None;
+    let mut limit = 32;
+    loop {
+        let page = backend.rpc_diagnostic::<Value>(
+            "reconcile_ai_system_pool_legality_page",
+            &json!({
+                "p_commander_legality": release.map(|r| r.legality_revision_id),
+                "p_after":after,"p_limit":limit,
+            }),
+        );
+        match page {
+            Ok(value) if value.get("nextCursor") == Some(&Value::Null) => {
+                tracing::info!(domain, "reconciled ai_system_pool legality");
+                return;
+            }
+            Ok(value) => {
+                let cursor = value["nextCursor"]
+                    .as_str()
+                    .and_then(|s| s.parse::<uuid::Uuid>().ok());
+                if cursor <= after {
+                    tracing::warn!(domain, "invalid pool reconciliation cursor");
+                    return;
+                }
+                after = cursor;
+            }
+            // A timed-out PostgreSQL statement rolls back the entire page.
+            // Retry from the last committed cursor with less work.
+            Err(crate::backend::RpcDiagnosticError::Http {
+                pg_code: Some(code),
+                ..
+            }) if code == "57014" && limit > 1 => {
+                limit /= 2;
+            }
+            Err(err) => {
+                tracing::warn!(domain,reason=%err.safe_tag(),"reconcile_ai_system_pool_legality failed");
+                return;
+            }
+        }
     }
 }
 
@@ -1577,9 +1603,35 @@ mod tests {
     }
 
     #[test]
+    fn reconciliation_retries_timeout_at_same_cursor_with_smaller_page() {
+        let path = "/rest/v1/rpc/reconcile_ai_system_pool_legality_page";
+        let cursor = uuid::Uuid::new_v4();
+        let mut timeout = Step::json(path, json!({"code":"57014"}));
+        timeout.status = 500;
+        let mock = Mock::new(vec![
+            Step::json(path, json!({"nextCursor":cursor})),
+            timeout,
+            Step::json(path, json!({"nextCursor":null})),
+        ]);
+        reconcile(&mock_backend(&mock), None, "scryfall_catalog");
+        let calls = mock.finish();
+        for (call, (after, limit)) in
+            calls
+                .iter()
+                .zip([(None, 32), (Some(cursor), 32), (Some(cursor), 16)])
+        {
+            let payload: Value = serde_json::from_slice(&call.2).unwrap();
+            assert_eq!(
+                payload,
+                json!({"p_after":after,"p_limit":limit,"p_commander_legality":null})
+            );
+        }
+    }
+
+    #[test]
     fn pool_sync_reports_the_rules_failure_even_if_reconciliation_failed() {
         let mut reconcile = Step::json(
-            "/rest/v1/rpc/reconcile_ai_system_pool_legality",
+            "/rest/v1/rpc/reconcile_ai_system_pool_legality_page",
             json!({"code": "42501", "message": "private detail"}),
         );
         reconcile.status = 403;

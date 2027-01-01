@@ -69,6 +69,8 @@ mod onboarding_routes;
 mod opening_choice_routes;
 mod patreon_routes;
 mod prediction_routes;
+mod presence_batch;
+pub use presence_batch::PresenceBatch;
 mod profile_routes;
 mod progression_routes;
 mod quest_reroll_routes;
@@ -121,6 +123,7 @@ pub struct ApiConfig {
     ai_runtime: Option<Arc<crate::ai_runtime::AiRuntimeService>>,
     moderation: Option<crate::username_moderation::JevModerationConfig>,
     moderation_alerts: bool,
+    presence: Option<PresenceBatch>,
     read_cache_enabled: bool,
     verified_actors: Option<crate::actor::VerifiedActorCache>,
 }
@@ -235,6 +238,7 @@ impl ApiConfig {
             ai_runtime: None,
             moderation: None,
             moderation_alerts: true,
+            presence: None,
             read_cache_enabled: false,
             verified_actors: None,
         })
@@ -1307,6 +1311,7 @@ fn router_with_state(state: ApiState) -> Router {
         )
         .route("/v1/catalogue/resolve", post(catalogue_routes::resolve))
         .route("/v1/inventory", get(inventory))
+        .route("/v1/collection", get(inventory))
         .route("/v1/packs/products", get(economy_routes::pack_products))
         .route(
             "/v1/packs/products/{recipe}/quote",
@@ -2326,19 +2331,14 @@ async fn inventory(State(state): State<ApiState>, request: Request) -> Response 
         return fail(StatusCode::BAD_REQUEST, "query", "invalid");
     }
     state
-        .blocking(move |config| {
-            match config
-                .actor()
-                .and_then(|client| client.inventory(&token, query.after, limit))
-            {
-                Ok(ApiResponse::Success { data }) => success(data),
-                Ok(ApiResponse::Fail { .. }) => {
-                    fail(StatusCode::CONFLICT, "account", "unavailable")
-                }
-                _result @ Ok(_) => unavailable(),
-                Err(e) => actor_error(e),
-            }
-        })
+        .owner_read(
+            token,
+            crate::actor::OwnerRead::Page {
+                kind: crate::actor::OwnerPage::Inventory,
+                after: query.after,
+                limit,
+            },
+        )
         .await
 }
 
@@ -2401,24 +2401,27 @@ async fn store_page(state: ApiState, request: Request, is_purchase: bool) -> Res
     if !(1..=100).contains(&limit) || query.after.is_some_and(|id| id.is_nil()) {
         return fail(StatusCode::BAD_REQUEST, "query", "invalid");
     }
+    if !is_purchase {
+        return state
+            .owner_read(
+                token,
+                crate::actor::OwnerRead::Page {
+                    kind: crate::actor::OwnerPage::Cosmetics,
+                    after: query.after,
+                    limit,
+                },
+            )
+            .await;
+    }
     state
         .blocking(move |config| {
-            let actor = match config.actor() {
-                Ok(value) => value,
-                Err(error) => return actor_error(error),
-            };
-            if is_purchase {
-                match actor.purchases(&token, query.after, limit) {
-                    Ok(ApiResponse::Success { data }) => success(data),
-                    Err(error) => actor_error(error),
-                    _ => unavailable(),
-                }
-            } else {
-                match actor.cosmetic_catalogue(&token, query.after, limit) {
-                    Ok(ApiResponse::Success { data }) => success(data),
-                    Err(error) => actor_error(error),
-                    _ => unavailable(),
-                }
+            match config
+                .actor()
+                .and_then(|actor| actor.purchases(&token, query.after, limit))
+            {
+                Ok(ApiResponse::Success { data }) => success(data),
+                Err(error) => actor_error(error),
+                _ => unavailable(),
             }
         })
         .await

@@ -691,6 +691,37 @@ async fn ai_system_pool_enforces_hidden_rls_and_prunes_illegal_and_overpointed_d
         entry_ids.push((*name, deck_id));
     }
 
+    // Exercise the actual page under a short timeout without affecting the
+    // legacy all-format checks below. A page must never touch a later deck.
+    c.batch_execute("BEGIN; SET LOCAL statement_timeout='2s'")
+        .await?;
+    c.execute(
+        "UPDATE app.card_definition SET stage2_playable=true WHERE id=ANY($1)",
+        &[&defs],
+    )
+    .await?;
+    let first: Uuid = c
+        .query_one(
+            "SELECT deck_id FROM app.ai_system_pool_entry WHERE active ORDER BY deck_id LIMIT 1",
+            &[],
+        )
+        .await?
+        .get(0);
+    let before:Value=c.query_one("SELECT jsonb_agg(to_jsonb(e) ORDER BY deck_id) FROM app.ai_system_pool_entry e WHERE deck_id>$1",&[&first]).await?.get(0);
+    c.batch_execute("SET LOCAL ROLE service_role").await?;
+    let result: Value = c
+        .query_one(
+            "SELECT app.reconcile_ai_system_pool_legality_page(NULL,NULL,1)",
+            &[],
+        )
+        .await?
+        .get(0);
+    assert_eq!(result["nextCursor"], json!(first));
+    c.batch_execute("RESET ROLE").await?;
+    let after:Value=c.query_one("SELECT jsonb_agg(to_jsonb(e) ORDER BY deck_id) FROM app.ai_system_pool_entry e WHERE deck_id>$1",&[&first]).await?.get(0);
+    assert_eq!(before, after);
+    c.batch_execute("ROLLBACK").await?;
+
     c.batch_execute("SET ROLE service_role").await?;
     // Empty legality revision must refuse to prune and return 0 without deactivating legal decks.
     let pruned_empty: i32 = c

@@ -2,7 +2,7 @@
 //! Every cache hit still enforces a recently verified active caller session;
 //! invalid, expired, or unregistered tokens are never served cached payloads.
 use super::*;
-use crate::actor::OwnerRead;
+use crate::actor::{OwnerPage, OwnerRead};
 use crate::catalogue::{CardSummary, PrintingSummary};
 use axum::body::Bytes;
 use sha2::{Digest, Sha256};
@@ -21,9 +21,6 @@ const ACCOUNT_JSON_STALE_GRACE: Duration = Duration::from_secs(300);
 const LOBBY_READ_MAX_CONCURRENT: usize = 24;
 const EVENT_DETAIL_PEAK: u32 = 3;
 const LOBBY_READ_ACQUIRE_TIMEOUT: Duration = Duration::from_secs(12);
-const PRESENCE_DEDUP_CAPACITY: usize = 8_192;
-const PRESENCE_DEDUP_TTL: Duration = Duration::from_secs(60);
-const PRESENCE_MAX_CONCURRENT_WRITES: usize = 4;
 const PRESENTATION_CACHE_CAPACITY: usize = 2_048;
 const PRESENTATION_CACHE_TTL: Duration = Duration::from_secs(120);
 
@@ -33,7 +30,7 @@ type AccountJsonCache = Arc<Mutex<lru::LruCache<(Uuid, String), AccountEntry>>>;
 type FillLocks = HashMap<(Uuid, String), std::sync::Weak<tokio::sync::Mutex<()>>>;
 type PendingChecks<K, V> =
     Arc<Mutex<HashMap<K, std::sync::Weak<tokio::sync::OnceCell<Result<V, ActorError>>>>>>;
-type OwnerChecks = PendingChecks<([u8; 32], bool), Option<(RequestActor, String)>>;
+type OwnerChecks = PendingChecks<([u8; 32], OwnerRead), Option<(RequestActor, String)>>;
 type EventChanges = tokio::sync::broadcast::Receiver<EventChange>;
 
 const PLAYER_SUMMARY_TTL: Duration = Duration::from_secs(20);
@@ -199,7 +196,7 @@ static LOBBY_POOL: std::sync::LazyLock<std::io::Result<tokio::runtime::Runtime>>
     });
 
 impl ApiState {
-    async fn blocking_lobby_value<T, F>(
+    pub(super) async fn blocking_lobby_value<T, F>(
         &self,
         permit: Option<tokio::sync::OwnedSemaphorePermit>,
         work: F,
@@ -392,7 +389,29 @@ impl ApiState {
     }
 
     async fn uncached_owner_read(&self, token: String, read: OwnerRead) -> Response {
-        self.blocking(move |config| match read {
+        let Ok(permit) = self.read_cache.acquire_lobby_read_permit().await else {
+            return unavailable();
+        };
+        self.blocking_lobby(permit, move |config| match read {
+            OwnerRead::Page { kind, after, limit } => {
+                let client = match config.actor() {
+                    Ok(c) => c,
+                    Err(e) => return actor_error(e),
+                };
+                match kind {
+                    OwnerPage::Inventory => projection(client.inventory(&token, after, limit)),
+                    OwnerPage::Cosmetics => {
+                        projection(client.cosmetic_catalogue(&token, after, limit))
+                    }
+                    OwnerPage::Quests => {
+                        economy_routes::projection(client.quests(&token, after, limit), None)
+                    }
+                    OwnerPage::Ranks { format, season } => economy_routes::projection(
+                        client.ranks(&token, after, limit, format, season),
+                        None,
+                    ),
+                }
+            }
             OwnerRead::Account => projection(config.actor().and_then(|c| c.account(&token))),
             OwnerRead::Decks { after, limit } => projection(
                 config
@@ -412,10 +431,7 @@ impl ApiState {
         let (actor, version) = match self
             .batched_check(
                 cache.pending_proofs.clone(),
-                (
-                    Sha256::digest(token.as_bytes()).into(),
-                    matches!(read, OwnerRead::Decks { .. }),
-                ),
+                (Sha256::digest(token.as_bytes()).into(), read),
                 &token,
                 move |config, bearer| config.actor()?.projection_version(bearer, read),
             )
@@ -610,7 +626,6 @@ pub(super) enum AccountJsonLookup {
     Stale(Value),
     Miss,
 }
-type PresenceDedupCache = Arc<Mutex<lru::LruCache<Uuid, (Instant, crate::social::PresenceStatus)>>>;
 type PresentationCache =
     Arc<Mutex<lru::LruCache<Uuid, (Instant, Vec<Uuid>, crate::player_wire::PlayerPresentation)>>>;
 type CardSummaryCache = Arc<Mutex<lru::LruCache<Uuid, (Instant, CardSummary)>>>;
@@ -662,8 +677,6 @@ pub(super) struct SharedReadCache {
     catalogue_checks: PendingChecks<[u8; 32], RequestActor>,
     event_changes: tokio::sync::broadcast::Sender<EventChange>,
     lobby_read_permits: Arc<tokio::sync::Semaphore>,
-    presence_writes: PresenceDedupCache,
-    presence_write_permits: Arc<tokio::sync::Semaphore>,
     match_presentations: PresentationCache,
 }
 
@@ -676,7 +689,6 @@ impl SharedReadCache {
         let json_cap = NonZeroUsize::new(SHARED_JSON_CAPACITY).unwrap_or(NonZeroUsize::MIN);
         let account_json_cap =
             NonZeroUsize::new(ACCOUNT_JSON_CAPACITY).unwrap_or(NonZeroUsize::MIN);
-        let presence_cap = NonZeroUsize::new(PRESENCE_DEDUP_CAPACITY).unwrap_or(NonZeroUsize::MIN);
         let presentation_cap =
             NonZeroUsize::new(PRESENTATION_CACHE_CAPACITY).unwrap_or(NonZeroUsize::MIN);
         Self {
@@ -709,10 +721,6 @@ impl SharedReadCache {
             pending_proofs: Default::default(),
             catalogue_checks: Default::default(),
             lobby_read_permits: Arc::new(tokio::sync::Semaphore::new(LOBBY_READ_MAX_CONCURRENT)),
-            presence_writes: Arc::new(Mutex::new(lru::LruCache::new(presence_cap))),
-            presence_write_permits: Arc::new(tokio::sync::Semaphore::new(
-                PRESENCE_MAX_CONCURRENT_WRITES,
-            )),
             match_presentations: Arc::new(Mutex::new(lru::LruCache::new(presentation_cap))),
         }
     }
@@ -1110,9 +1118,18 @@ impl SharedReadCache {
         let fresh_until = Instant::now() + ttl;
         // Owner projections and visibility-sensitive reads must never use
         // the overload fallback, even when every lobby slot is occupied.
-        let stale_until = if ["events:", "summary:", "account:", "decks:"]
-            .iter()
-            .any(|prefix| key.1.starts_with(prefix))
+        let stale_until = if [
+            "events:",
+            "summary:",
+            "account:",
+            "decks:",
+            "inventory:",
+            "cosmetics:",
+            "quests:",
+            "ranks:",
+        ]
+        .iter()
+        .any(|prefix| key.1.starts_with(prefix))
         {
             fresh_until
         } else {
@@ -1224,54 +1241,6 @@ impl SharedReadCache {
         }
     }
 
-    pub(super) fn try_acquire_presence_write_permit(
-        &self,
-    ) -> Option<tokio::sync::OwnedSemaphorePermit> {
-        Arc::clone(&self.presence_write_permits)
-            .try_acquire_owned()
-            .ok()
-    }
-
-    /// Returns `true` if `account_id` already flushed the identical non-offline
-    /// presence status to Postgres within the last 45s (well inside Postgres's
-    /// 90s online TTL). Status changes and `offline` always bypass dedup.
-    pub(super) fn is_recent_presence(
-        &self,
-        account_id: Uuid,
-        status: crate::social::PresenceStatus,
-    ) -> bool {
-        if !self.enabled || status == crate::social::PresenceStatus::Offline {
-            return false;
-        }
-        let now = Instant::now();
-        let Ok(mut guard) = self.presence_writes.lock() else {
-            return false;
-        };
-        if let Some((fresh_until, recorded)) = guard.get(&account_id) {
-            if *fresh_until > now && *recorded == status {
-                return true;
-            }
-            if *fresh_until <= now {
-                guard.pop(&account_id);
-            }
-        }
-        false
-    }
-
-    pub(super) fn record_presence(&self, account_id: Uuid, status: crate::social::PresenceStatus) {
-        if !self.enabled {
-            return;
-        }
-        let Ok(mut guard) = self.presence_writes.lock() else {
-            return;
-        };
-        if status == crate::social::PresenceStatus::Offline {
-            guard.pop(&account_id);
-        } else {
-            guard.put(account_id, (Instant::now() + PRESENCE_DEDUP_TTL, status));
-        }
-    }
-
     pub(super) fn get_match_presentation(
         &self,
         match_id: Uuid,
@@ -1353,7 +1322,6 @@ impl SharedReadCache {
             entry.fresh_until <= now
         });
         purge_expired_map(&self.account_json, now, |entry| entry.stale_until <= now);
-        purge_expired_map(&self.presence_writes, now, |(exp, _)| *exp <= now);
         purge_expired_map(&self.match_presentations, now, |(exp, _, _)| *exp <= now);
     }
 
@@ -1383,7 +1351,6 @@ impl SharedReadCache {
         }
         clear_map(&self.account_json);
         clear_map(&self.player_summaries);
-        clear_map(&self.presence_writes);
         clear_map(&self.match_presentations);
     }
 }
@@ -1562,6 +1529,10 @@ mod tests {
             "summary:public",
             "account:v1",
             "decks:None:50:v1",
+            "inventory:None:50:v1",
+            "cosmetics:None:50:v1",
+            "quests:None:50:v1",
+            "ranks:None:50:None:None:v1",
         ];
         for key in keys {
             cache.put_account_json(viewer, key.to_owned(), json!({}), Duration::from_millis(1));
