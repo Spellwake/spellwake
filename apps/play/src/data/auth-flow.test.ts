@@ -12,10 +12,12 @@ import {
   createClient,
 } from "@supabase/supabase-js";
 import {
+  canRevalidateSession,
   credentialFailure,
   recoveryDelay,
   createSessionFetch,
 } from "../auth/session-recovery";
+import { ApplicationApi } from "./application-api";
 import { parsePublicConfiguration } from "../lib/public-config";
 import {
   nativeDevOrigin,
@@ -43,8 +45,34 @@ test("only confirmed credential failures stop automatic recovery", () => {
     new AuthApiError("forbidden", 403, undefined),
   ])
     expect(credentialFailure(error)).toBe("rejected");
-  expect([0, 1, 2, 3, 4, 1000].map(recoveryDelay)).toEqual([
-    2000, 4000, 8000, 16000, 30000, 30000,
+});
+
+test("a session 503 suppresses automatic revalidation until explicit recovery", async () => {
+  let calls = 0;
+  const api = ApplicationApi.create("https://api.example", async () => {
+    calls++;
+    return Response.json(
+      { status: "error", code: "unavailable", message: "Busy" },
+      { status: 503 },
+    );
+  });
+  expect(canRevalidateSession(undefined)).toBe(true);
+  const previous = await api?.session("synthetic-bearer");
+  expect(canRevalidateSession(previous)).toBe(false);
+  expect(calls).toBe(1);
+  // Manual Reconnect can submit immediately, independent of automatic events.
+  await api?.session("synthetic-bearer");
+  expect(calls).toBe(2);
+  expect(canRevalidateSession({ status: "success", data: {} })).toBe(true);
+});
+
+test("session recovery backs off with jitter even after reaching the cap", () => {
+  const attempts = [0, 1, 2, 3, 4, 1000];
+  expect(attempts.map((n) => recoveryDelay(n, () => 0))).toEqual([
+    2000, 4000, 8000, 16000, 24000, 24000,
+  ]);
+  expect(attempts.map((n) => recoveryDelay(n, () => 1))).toEqual([
+    2500, 5000, 10000, 20000, 30000, 30000,
   ]);
 });
 

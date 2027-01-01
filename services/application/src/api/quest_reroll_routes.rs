@@ -38,13 +38,10 @@ pub(super) async fn execute(State(state): State<ApiState>, request: Request) -> 
             if actor.account().is_none() {
                 return fail(StatusCode::CONFLICT, "account", "unavailable");
             }
-            let backend =
-                match BackendConfig::new(&config.base, &config.secret_key).and_then(|config| {
-                    BackendClient::new(config, "spellwake-quest-reroll", Duration::from_secs(60))
-                }) {
-                    Ok(backend) => backend,
-                    Err(_) => return unavailable(),
-                };
+            let backend = match config.backend("spellwake-quest-reroll") {
+                Ok(backend) => backend,
+                Err(_) => return unavailable(),
+            };
             // Never send a client actor, replacement, reward, policy or source day.
             // The facade refreshes session authority after its account lock wait.
             let result = backend.rpc_object::<ApiResponse<CommandResponse<QuestRerollAck>>>(

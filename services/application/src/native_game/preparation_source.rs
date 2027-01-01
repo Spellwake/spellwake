@@ -619,3 +619,5 @@ impl NativePreparationRepository {
 mod live;
 #[cfg(test)]
 pub(in crate::native_game) mod tests;
+#[cfg(test)]
+pub(crate) use tests::fixture as room_fixture;

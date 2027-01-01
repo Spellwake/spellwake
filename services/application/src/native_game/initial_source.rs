@@ -15,7 +15,7 @@ use spellwake_contracts::{
     names::NameRules,
 };
 mod admission_manifest;
-pub(crate) use admission_manifest::AdmissionManifest;
+pub(crate) use admission_manifest::{AdmissionManifest, EventStartError};
 mod catalogue;
 pub(super) mod commander_admission;
 mod constructed_policy;

@@ -126,11 +126,7 @@ pub(super) async fn settings(
     }).await
 }
 fn backend(config: &ApiConfig) -> Result<BackendClient, crate::backend::BackendError> {
-    BackendClient::new(
-        BackendConfig::new(&config.base, &config.secret_key)?,
-        "spellwake-deck-command",
-        Duration::from_secs(60),
-    )
+    config.backend("spellwake-deck-command")
 }
 fn command_response(
     result: Result<ApiResponse<CommandAck>, crate::backend::BackendError>,
@@ -307,8 +303,7 @@ pub(super) async fn formats(State(state): State<ApiState>, request: Request) -> 
         Err(()) => return unavailable(),
     };
     state
-        .blocking(move |config| {
-            let _lobby_permit = lobby_permit;
+        .blocking_lobby(lobby_permit, move |config| {
             if let Some(cached) = cache.get_shared_json(&cache_key) {
                 if let Err(resp) = cache.verify_active_caller(config, &token) {
                     return resp;

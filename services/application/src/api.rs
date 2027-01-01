@@ -74,6 +74,7 @@ mod progression_routes;
 mod quest_reroll_routes;
 mod reconcile_routes;
 mod room_control_routes;
+mod session_flights;
 mod shared_read_cache;
 pub(crate) use shared_read_cache::EventChange;
 mod social_routes;
@@ -558,7 +559,7 @@ impl ApiConfig {
     }
 
     fn actor(&self) -> Result<ActorClient, ActorError> {
-        let client = self.actor_uncached()?;
+        let client = self.actor_with_timeout(INTERACTIVE_TIMEOUT)?;
         Ok(match &self.verified_actors {
             Some(cache) => client.with_verified_cache(cache.clone()),
             None => client,
@@ -566,11 +567,15 @@ impl ApiConfig {
     }
 
     fn actor_uncached(&self) -> Result<ActorClient, ActorError> {
+        self.actor_with_timeout(Duration::from_secs(20))
+    }
+
+    fn actor_with_timeout(&self, timeout: Duration) -> Result<ActorClient, ActorError> {
         ActorClient::new(ActorConfig::with_timeout(
             &self.base,
             &self.public_key,
             &self.issuer,
-            Duration::from_secs(20),
+            timeout,
         )?)
     }
 
@@ -582,11 +587,16 @@ impl ApiConfig {
         &self,
         user_agent: &'static str,
     ) -> Result<BackendClient, crate::backend::BackendError> {
-        BackendClient::new(self.backend_config()?, user_agent, Duration::from_secs(60))
+        BackendClient::new(self.backend_config()?, user_agent, INTERACTIVE_TIMEOUT)
     }
 }
 
-const DEFAULT_MAX_CONCURRENT_REQUESTS: usize = 2048;
+// Finish a stalled interactive RPC before the Play client's 15s deadline.
+const INTERACTIVE_TIMEOUT: Duration = Duration::from_secs(10);
+/// Leave blocking workers for supervisors, DNS and other runtime users even
+/// when an old deployment still requests 2048 concurrent HTTP handlers.
+pub const API_BLOCKING_THREADS: usize = 1024;
+const MAX_CONCURRENT_REQUESTS: usize = API_BLOCKING_THREADS - 64;
 const DEFAULT_MAX_CONCURRENT_STREAMS: usize = 16_384;
 const DEFAULT_MAX_STREAMS_PER_ACCOUNT: usize = 8;
 const MAX_RATE_LIMIT_BUCKETS: usize = 65_536;
@@ -882,8 +892,9 @@ impl ApiState {
         let verified_actors = config.verified_actors.clone();
         let max_requests = configured_limit(
             "SPELLWAKE_API_MAX_CONCURRENT_REQUESTS",
-            DEFAULT_MAX_CONCURRENT_REQUESTS,
-        );
+            MAX_CONCURRENT_REQUESTS,
+        )
+        .min(MAX_CONCURRENT_REQUESTS);
         let max_streams = configured_limit(
             "SPELLWAKE_API_MAX_CONCURRENT_STREAMS",
             DEFAULT_MAX_CONCURRENT_STREAMS,
@@ -946,7 +957,7 @@ impl ApiState {
         }))
         .with_backend(backend_cfg)
     }
-    /// The permit belongs to the actual blocking closure, including after caller cancellation.
+    /// Admission is bounded independently of the lobby read budget.
     async fn blocking_value<T, F>(&self, work: F) -> Result<T, ()>
     where
         T: Send + 'static,
@@ -962,13 +973,32 @@ impl ApiState {
                     return Err(());
                 }
             };
-        let config = self.config.clone();
-        tokio::task::spawn_blocking(move || {
-            let _permit = permit;
-            work(&config)
+        self.run_admitted(&tokio::runtime::Handle::current(), permit, work)
+            .await
+    }
+
+    async fn run_admitted<T, F>(
+        &self,
+        pool: &tokio::runtime::Handle,
+        permit: tokio::sync::OwnedSemaphorePermit,
+        work: F,
+    ) -> Result<T, ()>
+    where
+        T: Send + 'static,
+        F: FnOnce(&ApiConfig) -> T + Send + 'static,
+    {
+        // Only the waiting future owns queued work. Dropping it frees the
+        // permit and captures immediately. Once a worker upgrades the weak
+        // reference, it owns admission until the synchronous work finishes.
+        let queued = Arc::new(Mutex::new(Some((permit, self.config.clone(), work))));
+        let pending = Arc::downgrade(&queued);
+        pool.spawn_blocking(move || {
+            let job = pending.upgrade().ok_or(())?;
+            let (_permit, config, work) = job.lock().map_err(|_| ())?.take().ok_or(())?;
+            Ok(work(&config))
         })
         .await
-        .map_err(|_| ())
+        .map_err(|_| ())?
     }
     async fn blocking<F>(&self, work: F) -> Response
     where
@@ -1657,11 +1687,13 @@ fn router_with_state(state: ApiState) -> Router {
             fail(StatusCode::METHOD_NOT_ALLOWED, "method", "not_allowed")
         })
         .layer(axum::middleware::from_fn({
+            let read_cache = Arc::new(state.read_cache.clone());
             let limiter = RateLimiter::from_env();
             let fly_router = fly_replay::FlyGameRouter::from_env();
             let min_play_version = state.config.min_play_version;
             let issuer = state.config.issuer.clone();
             move |request: Request, next: axum::middleware::Next| {
+                let read_cache = read_cache.clone();
                 let limiter = limiter.clone();
                 let fly_router = fly_router.clone();
                 let issuer = issuer.clone();
@@ -1742,11 +1774,23 @@ fn router_with_state(state: ApiState) -> Router {
                             return limited;
                         }
                     }
+                    let authorization = request.headers().get(header::AUTHORIZATION).cloned();
                     let mut response = if client_version::blocks(min_play_version, &request) {
                         client_version::reject()
                     } else {
                         next.run(request).await
                     };
+                    // A caller-scoped denial also fences any older session
+                    // lookup that has yet to return from the database.
+                    if response.status() == StatusCode::UNAUTHORIZED
+                        && path != "/v1/session" // already handled before notifying waiters
+                        && let Some(token) = authorization
+                            .as_ref()
+                            .and_then(|v| v.to_str().ok())
+                            .and_then(|v| v.strip_prefix("Bearer "))
+                    {
+                        read_cache.invalidate_token(token);
+                    }
                     let status = response.status().as_u16();
                     let latency_ms = started.elapsed().as_millis() as u64;
                     if path != "/health" {
@@ -2140,24 +2184,10 @@ async fn session(State(state): State<ApiState>, request: Request) -> Response {
         Ok(v) => v,
         Err(e) => return actor_error(e),
     };
-    let cache = state.read_cache.clone();
-    state
-        .blocking(move |config| {
-            match config
-                .actor_uncached()
-                .and_then(|client| client.resolve(&token))
-            {
-                Ok(actor) => {
-                    cache.record_actor(&token, &actor);
-                    success(SessionOutput::from(actor))
-                }
-                Err(e) => {
-                    cache.invalidate_token(&token);
-                    actor_error(e)
-                }
-            }
-        })
-        .await
+    match state.resolve_session(token).await {
+        Ok(actor) => success(SessionOutput::from(actor)),
+        Err(error) => actor_error(error),
+    }
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -2358,8 +2388,7 @@ async fn deck_library(State(state): State<ApiState>, request: Request) -> Respon
         }
     };
     state
-        .blocking(move |config| {
-            let _lobby_permit = lobby_permit;
+        .blocking_lobby(lobby_permit, move |config| {
             let cached_account = if cache.is_enabled() {
                 match cache.verify_active_caller_account(config, &token) {
                     Ok(account_id) => {

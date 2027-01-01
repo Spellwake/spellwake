@@ -85,8 +85,7 @@ async fn own(state: ApiState, request: Request, kind: OwnKind) -> Response {
         }
     };
     state
-        .blocking(move |config| {
-            let _lobby_permit = lobby_permit;
+        .blocking_lobby(lobby_permit, move |config| {
             let cached_account = if cache.is_enabled() {
                 match cache.verify_active_caller_account(config, &token) {
                     Ok(account_id) => {
