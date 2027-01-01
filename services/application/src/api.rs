@@ -2242,6 +2242,7 @@ async fn register(State(state): State<ApiState>, request: Request) -> Response {
                         && actor.account().is_none_or(|id| id == data.account_id) =>
                 {
                     cache.invalidate_token(&token);
+                    EventChange::Player(data.account_id).publish();
                     success(data)
                 }
                 Ok(ApiResponse::Fail { data }) if data.len() == 1 => {
