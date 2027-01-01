@@ -203,8 +203,17 @@ async fn command_inner(state: ApiState, input: Request, lookup: bool, kind: Writ
                 Ok(ApiResponse::Success {
                     data: CommandResponse::Ack(ack),
                 }) if !lookup && valid_ack(&command, &ack, actor.account()) => {
-                    if matches!(command, WriteCommand::Economy(EconomyCommand::PackBuy(_))) {
-                        read_cache.invalidate_supply_shop();
+                    match command {
+                        WriteCommand::Economy(EconomyCommand::PackBuy(_)) => {
+                            read_cache.invalidate_supply_shop()
+                        }
+                        WriteCommand::ProfileArt(_) => {
+                            EventChange::Player(ack.resource_id).publish()
+                        }
+                        WriteCommand::Social(
+                            SocialCommand::Friendship(_) | SocialCommand::Block(_),
+                        ) => EventChange::Directory.publish(),
+                        _ => {}
                     }
                     (
                         StatusCode::ACCEPTED,

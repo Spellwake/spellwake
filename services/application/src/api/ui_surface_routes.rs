@@ -525,17 +525,19 @@ pub(super) async fn set_profile_badge(State(state): State<ApiState>, request: Re
     }
     state
         .blocking(move |config| {
-            relay_rpc(
-                config.actor().and_then(|c| {
-                    c.authenticated_rpc(
-                        &token,
-                        "set_my_profile_badge",
-                        &json!({ "p_badge": input.badge }),
-                    )
-                }),
-                &[],
-                StatusCode::OK,
-            )
+            let result = config.actor().and_then(|c| {
+                c.authenticated_rpc(
+                    &token,
+                    "set_my_profile_badge",
+                    &json!({ "p_badge": input.badge }),
+                )
+            });
+            if let Ok(ApiResponse::Success { data }) = &result
+                && let Some(id) = data["accountId"].as_str().and_then(|id| id.parse().ok())
+            {
+                EventChange::Player(id).publish();
+            }
+            relay_rpc(result, &[], StatusCode::OK)
         })
         .await
 }
@@ -717,21 +719,12 @@ pub(super) async fn player_public_summary(
         Ok(v) => v,
         Err(e) => return actor_error(e),
     };
-    state
-        .blocking(move |config| {
-            relay_rpc(
-                config.actor().and_then(|c| {
-                    c.authenticated_rpc(
-                        &token,
-                        "read_player_public_summary",
-                        &json!({ "p_player": player }),
-                    )
-                }),
-                &["player"],
-                StatusCode::OK,
-            )
-        })
-        .await
+    let read = shared_read_cache::LobbyRead::PlayerSummary(player);
+    relay_rpc(
+        state.lobby_rpc(token, read).await,
+        &["player"],
+        StatusCode::OK,
+    )
 }
 
 // ---------------------------------------------------------------------------
