@@ -6,7 +6,7 @@ const PATH: &str = "/rest/v1/rpc/read_native_room_source";
 fn id(value: u128) -> Uuid {
     Uuid::from_u128(value)
 }
-fn fixture() -> Value {
+pub(crate) fn fixture() -> Value {
     json!({"status":"success","data":{"sourceHash":"a".repeat(64),"terms":{
         "version":"native-room-source-v1",
         "room":{"id":id(1),"revision":"0","hostId":id(2),"state":"lobby","configurationId":id(3),"profileId":id(4),"formatId":id(5),"mode":"open","competitive":false,"structure":"bo1","countdownAt":null},
