@@ -42,7 +42,7 @@ async fn execute(state: ApiState, request: Request, operation: Operation) -> Res
     }
     state.blocking(move |config| {
         let actor = match config.actor().and_then(|client|client.resolve(&token)) { Ok(actor)=>actor,Err(error)=>return actor_error(error) };
-        if actor.account().is_none() { return fail(StatusCode::CONFLICT,"account","unavailable"); }
+        let Some(account) = actor.account() else { return fail(StatusCode::CONFLICT,"account","unavailable"); };
         let backend = match BackendConfig::new(&config.base,&config.secret_key).and_then(|config| BackendClient::new(config,"spellwake-profile-defaults",Duration::from_secs(60))) {
             Ok(backend)=>backend,Err(_)=>return unavailable(),
         };
@@ -53,8 +53,10 @@ async fn execute(state: ApiState, request: Request, operation: Operation) -> Res
         let response: Result<ApiResponse<CommandResponse>,_> = backend.rpc(function,&parameters);
         match response {
             Ok(ApiResponse::Success{data:CommandResponse::Ack(ack)})
-                if matches!(operation,Operation::Change) && !ack.resource_id.is_nil() =>
-                    (StatusCode::ACCEPTED,Json(ApiResponse::Success{data:ack})).into_response(),
+                if matches!(operation,Operation::Change) && !ack.resource_id.is_nil() => {
+                    EventChange::Player(account).publish();
+                    (StatusCode::ACCEPTED,Json(ApiResponse::Success{data:ack})).into_response()
+                }
             Ok(ApiResponse::Success{data:CommandResponse::Disposition(disposition)})
                 if matches!(operation,Operation::Disposition) && valid_disposition(&disposition)=>success(disposition),
             Ok(ApiResponse::Fail{data}) if data.len()==1=>match data.iter().next().map(|(key,value)|(key.as_str(),value.as_str())) {

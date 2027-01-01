@@ -166,70 +166,17 @@ pub(super) async fn list(
         Ok(v) => v,
         Err(e) => return actor_error(e),
     };
-    let cache_key = format!(
-        "events:{}:{}:{limit}",
-        query.play_mode.as_deref().unwrap_or("*"),
-        query.state.as_deref().unwrap_or("*")
-    );
-    let cache = state.read_cache.clone();
-    if let Some(account_id) = cache.cached_account_id(&token)
-        && let Some(cached) = cache.get_account_json(account_id, &cache_key)
-    {
-        return (StatusCode::OK, Json(ApiResponse::Success { data: cached })).into_response();
-    }
-    let lobby_permit = match cache.acquire_lobby_read_permit().await {
-        Ok(permit) => permit,
-        Err(()) => {
-            if let Some(account_id) = cache.cached_account_id(&token)
-                && let Some(cached) = cache.get_account_json_any(account_id, &cache_key)
-            {
-                return (StatusCode::OK, Json(ApiResponse::Success { data: cached }))
-                    .into_response();
-            }
-            return unavailable();
-        }
+    // Even open tables contain viewer-specific flags and blind draft redactions.
+    let read = shared_read_cache::LobbyRead::Directory {
+        play_mode: query.play_mode,
+        state: query.state,
+        limit,
     };
-    state
-        .blocking(move |config| {
-            let _lobby_permit = lobby_permit;
-            let cached_account = if cache.is_enabled() {
-                match cache.verify_active_caller_account(config, &token) {
-                    Ok(account_id) => {
-                        if let Some(cached) = cache.get_account_json(account_id, &cache_key) {
-                            return (StatusCode::OK, Json(ApiResponse::Success { data: cached }))
-                                .into_response();
-                        }
-                        Some(account_id)
-                    }
-                    Err(resp) => return resp,
-                }
-            } else {
-                None
-            };
-            let result = config.actor().and_then(|c| {
-                c.authenticated_rpc(
-                    &token,
-                    "read_tables_directory",
-                    &json!({
-                        "p_play_mode": query.play_mode,
-                        "p_state": query.state,
-                        "p_limit": limit,
-                    }),
-                )
-            });
-            if let Some(account_id) = cached_account
-                && let Ok(ApiResponse::Success { ref data }) = result
-            {
-                cache.put_account_json(
-                    account_id,
-                    cache_key,
-                    data.clone(),
-                    Duration::from_secs(30),
-                );
-            }
-            relay_event_rpc(result, &["event"], StatusCode::OK)
-        })
-        .await
+    relay_event_rpc(
+        state.lobby_rpc(token, read).await,
+        &["event"],
+        StatusCode::OK,
+    )
 }
 
 #[derive(Deserialize, Default)]
@@ -424,7 +371,6 @@ pub(super) async fn create(State(state): State<ApiState>, request: Request) -> R
         || pack_mix_label.is_some()
         || pack_mix.as_array().is_some_and(|a| !a.is_empty());
 
-    let cache = state.read_cache.clone();
     state
         .blocking(move |config| {
             match crate::username_moderation::moderate_table_title(
@@ -484,10 +430,8 @@ pub(super) async fn create(State(state): State<ApiState>, request: Request) -> R
                 }
                 Ok(res)
             });
-            if matches!(created, Ok(ApiResponse::Success { .. }))
-                && let Some(account_id) = cache.cached_account_id(&token)
-            {
-                cache.invalidate_account_prefix(account_id, "events:");
+            if matches!(created, Ok(ApiResponse::Success { .. })) {
+                EventChange::Directory.publish();
             }
             relay_event_rpc(created, &["event"], StatusCode::CREATED)
         })
@@ -513,34 +457,10 @@ pub(super) async fn detail(
     };
     let cache_key = event_detail_cache_key(event_id);
     let cache = state.read_cache.clone();
-    // Resolve cold bearers under the lobby budget before joining an account's
-    // fill. Never hold a session read slot while waiting for another poll.
-    let mut account = cache.cached_account_id(&token);
-    if cache.is_enabled() && account.is_none() {
-        let Ok(permit) = cache.acquire_lobby_read_permit().await else {
-            return unavailable();
-        };
-        let auth = cache.clone();
-        let bearer = token.clone();
-        match state
-            .blocking_value(move |config| {
-                let _permit = permit;
-                auth.resolve_actor_result(config, &bearer)
-            })
-            .await
-        {
-            Ok(Ok(actor)) => {
-                if let Err(error) = actor.ensure_unexpired() {
-                    return actor_error(error);
-                }
-                if actor.state() == ActorState::Active {
-                    account = actor.account();
-                }
-            }
-            Ok(Err(error)) => return actor_error(error),
-            Err(()) => return unavailable(),
-        }
-    }
+    let account = match state.lobby_account(&token).await {
+        Ok(account) => account,
+        Err(error) => return actor_error(error),
+    };
     let fill = if let Some(account) = account {
         if let Some(cached) = cache.get_account_json(account, &cache_key) {
             return success(cached);
@@ -1258,13 +1178,6 @@ pub(super) async fn join(
                 )
             });
             invalidate_event_detail_on_reply(&cache, event_id, &res);
-            if matches!(
-                res,
-                Ok(ApiResponse::Success { .. } | ApiResponse::Fail { .. })
-            ) && let Some(account_id) = cache.cached_account_id(&token)
-            {
-                cache.invalidate_account_prefix(account_id, "events:");
-            }
             relay_event_rpc(res, &["event"], StatusCode::OK)
         })
         .await
@@ -1302,13 +1215,6 @@ pub(super) async fn leave(
                 )
             });
             invalidate_event_detail_on_reply(&cache, event_id, &res);
-            if matches!(
-                res,
-                Ok(ApiResponse::Success { .. } | ApiResponse::Fail { .. })
-            ) && let Some(account_id) = cache.cached_account_id(&token)
-            {
-                cache.invalidate_account_prefix(account_id, "events:");
-            }
             relay_event_rpc(res, &["event"], StatusCode::OK)
         })
         .await
@@ -1342,13 +1248,6 @@ pub(super) async fn cancel(
                 )
             });
             invalidate_event_detail_on_reply(&cache, event_id, &res);
-            if matches!(
-                res,
-                Ok(ApiResponse::Success { .. } | ApiResponse::Fail { .. })
-            ) && let Some(account_id) = cache.cached_account_id(&token)
-            {
-                cache.invalidate_account_prefix(account_id, "events:");
-            }
             relay_event_rpc(res, &["event"], StatusCode::OK)
         })
         .await
@@ -1537,7 +1436,6 @@ pub(super) async fn start(
             let mut data = match start_result {
                 Ok(ApiResponse::Success { data }) => {
                     if let Some(account_id) = cache.cached_account_id(&token) {
-                        cache.invalidate_account_prefix(account_id, "events:");
                         cache.invalidate_account_prefix(account_id, "matches:");
                     }
                     data
@@ -2172,13 +2070,6 @@ pub(super) async fn drop_participant(
                 )
             });
             invalidate_event_detail_on_reply(&cache, event_id, &res);
-            if matches!(
-                res,
-                Ok(ApiResponse::Success { .. } | ApiResponse::Fail { .. })
-            ) && let Some(account_id) = cache.cached_account_id(&token)
-            {
-                cache.invalidate_account_prefix(account_id, "events:");
-            }
             relay_event_rpc(res, &["event"], StatusCode::OK)
         })
         .await
@@ -2435,13 +2326,6 @@ pub(super) async fn update_visibility(
                 )
             });
             invalidate_event_detail_on_reply(&cache, event_id, &res);
-            if matches!(
-                res,
-                Ok(ApiResponse::Success { .. } | ApiResponse::Fail { .. })
-            ) && let Some(account_id) = cache.cached_account_id(&token)
-            {
-                cache.invalidate_account_prefix(account_id, "events:");
-            }
             relay_event_rpc(res, &["event"], StatusCode::OK)
         })
         .await

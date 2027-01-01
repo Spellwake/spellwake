@@ -12,6 +12,7 @@ const CRUCIBLE_MANIFEST_STALE_TTL: Duration = Duration::from_secs(600);
 const CARD_ITEM_CAPACITY: usize = 8_192;
 const CARD_ITEM_TTL: Duration = Duration::from_secs(600);
 const SHARED_JSON_CAPACITY: usize = 2_048;
+const PLAYER_SUMMARY_CAPACITY: usize = 4_096;
 const ACCOUNT_JSON_CAPACITY: usize = 8_192;
 const ACCOUNT_JSON_STALE_GRACE: Duration = Duration::from_secs(300);
 const LOBBY_READ_MAX_CONCURRENT: usize = 24;
@@ -28,6 +29,183 @@ type SharedJsonCache = Arc<Mutex<lru::LruCache<String, (Instant, Value)>>>;
 type AccountJsonCache = Arc<Mutex<lru::LruCache<(Uuid, String), AccountEntry>>>;
 type EventFillLocks = lru::LruCache<(Uuid, String), Arc<tokio::sync::Mutex<()>>>;
 type EventChanges = tokio::sync::broadcast::Receiver<EventChange>;
+
+const PLAYER_SUMMARY_TTL: Duration = Duration::from_secs(20);
+const DIRECTORY_TTL: Duration = Duration::from_secs(3);
+
+pub(super) enum LobbyRead {
+    PlayerSummary(Uuid),
+    Directory {
+        play_mode: Option<String>,
+        state: Option<String>,
+        limit: usize,
+    },
+}
+
+impl LobbyRead {
+    fn key(&self, viewer: Uuid) -> (Uuid, String) {
+        match self {
+            // SQL permits self-reads even when the player is no longer public.
+            Self::PlayerSummary(player) => (
+                *player,
+                if *player == viewer {
+                    "summary:self"
+                } else {
+                    "summary:public"
+                }
+                .to_owned(),
+            ),
+            Self::Directory {
+                play_mode,
+                state,
+                limit,
+            } => (
+                viewer,
+                format!(
+                    "events:{}:{}:{limit}",
+                    play_mode.as_deref().unwrap_or("*"),
+                    state.as_deref().unwrap_or("lobby")
+                ),
+            ),
+        }
+    }
+
+    fn fetch(&self, config: &ApiConfig, token: &str) -> Result<ApiResponse<Value>, ActorError> {
+        let client = config.actor()?;
+        match self {
+            Self::PlayerSummary(player) => client.authenticated_rpc(
+                token,
+                "read_player_public_summary",
+                &json!({ "p_player": player }),
+            ),
+            Self::Directory {
+                play_mode,
+                state,
+                limit,
+            } => client.authenticated_rpc(
+                token,
+                "read_tables_directory",
+                &json!({
+                    "p_play_mode": play_mode, "p_state": state, "p_limit": limit,
+                }),
+            ),
+        }
+    }
+
+    fn cached(&self, cache: &SharedReadCache, viewer: Uuid, key: &(Uuid, String)) -> Option<Value> {
+        let mut data = cache.get_account_json(key.0, &key.1)?;
+        if matches!(self, Self::PlayerSummary(_)) {
+            data["viewerAccountId"] = json!(viewer);
+        }
+        Some(data)
+    }
+
+    fn store(&self, cache: &SharedReadCache, fill: EventFill, viewer: Uuid, data: &Value) {
+        let mut value = data.clone();
+        let ttl = match self {
+            Self::PlayerSummary(player) => {
+                // Fail closed on new fields until their viewer semantics are reviewed.
+                if value["viewerAccountId"] != json!(viewer)
+                    || value["person"]["id"] != json!(player)
+                {
+                    return;
+                }
+                let Some(fields) = value.as_object_mut() else {
+                    return;
+                };
+                fields.remove("viewerAccountId");
+                if !fields.keys().all(|field| {
+                    matches!(
+                        field.as_str(),
+                        "person"
+                            | "cardArtProfile"
+                            | "selectedBadge"
+                            | "supporter"
+                            | "supporterTier"
+                            | "highestRank"
+                            | "ranks"
+                            | "record"
+                    )
+                }) {
+                    return;
+                }
+                PLAYER_SUMMARY_TTL
+            }
+            Self::Directory { .. } => DIRECTORY_TTL,
+        };
+        cache.store_account_json(fill.key, value, ttl, Some(fill.changes));
+    }
+}
+
+impl ApiState {
+    /// Resolve cold bearers under the lobby budget, releasing the database
+    /// slot before waiting for another caller's fill.
+    pub(super) async fn lobby_account(&self, token: &str) -> Result<Option<Uuid>, ActorError> {
+        let cache = self.read_cache.clone();
+        let account = cache.cached_account_id(token);
+        if !cache.is_enabled() || account.is_some() {
+            return Ok(account);
+        }
+        let permit = cache
+            .acquire_lobby_read_permit()
+            .await
+            .map_err(|()| ActorError::Unavailable)?;
+        let token = token.to_owned();
+        let actor = self
+            .blocking_value(move |config| {
+                let _permit = permit;
+                cache.resolve_actor_result(config, &token)
+            })
+            .await
+            .map_err(|()| ActorError::Unavailable)??;
+        actor.ensure_unexpired()?;
+        Ok(if actor.state() == ActorState::Active {
+            actor.account()
+        } else {
+            None
+        })
+    }
+
+    pub(super) async fn lobby_rpc(
+        &self,
+        token: String,
+        read: LobbyRead,
+    ) -> Result<ApiResponse<Value>, ActorError> {
+        let cache = self.read_cache.clone();
+        let fill = if let Some(viewer) = self.lobby_account(&token).await? {
+            let key = read.key(viewer);
+            if let Some(data) = read.cached(&cache, viewer, &key) {
+                return Ok(ApiResponse::Success { data });
+            }
+            let fill = cache.acquire_event_fill(key.0, &key.1).await;
+            if cache.cached_account_id(&token) == Some(viewer)
+                && let Some(data) = read.cached(&cache, viewer, &key)
+            {
+                return Ok(ApiResponse::Success { data });
+            }
+            Some((viewer, fill.map_err(|()| ActorError::Unavailable)?))
+        } else {
+            None
+        };
+        let permit = cache
+            .acquire_lobby_read_permit()
+            .await
+            .map_err(|()| ActorError::Unavailable)?;
+        self.blocking_value(move |config| {
+            let _permit = permit;
+            let result = read.fetch(config, &token);
+            if let Some((viewer, fill)) = fill
+                && let Ok(ApiResponse::Success { data }) = &result
+                && cache.cached_account_id(&token) == Some(viewer)
+            {
+                read.store(&cache, fill, viewer, data);
+            }
+            result
+        })
+        .await
+        .map_err(|()| ActorError::Unavailable)?
+    }
+}
 
 struct AccountEntry {
     fresh_until: Instant,
@@ -48,6 +226,9 @@ pub(super) struct EventFill {
 pub(crate) enum EventChange {
     Key(Arc<str>),
     Message(Uuid),
+    Directory,
+    Player(Uuid),
+    Ranks,
     Running,
     Sweep { scheduled: bool, expired: bool },
 }
@@ -64,9 +245,21 @@ impl EventChange {
         let _ = EVENT_CHANGES.send(self);
     }
 
-    fn affects(&self, key: &str, view: &Value) -> bool {
+    fn affects(&self, scope: Uuid, key: &str, view: &Value) -> bool {
+        if key.starts_with("summary:") {
+            return matches!(self, Self::Player(id) if *id == scope) || matches!(self, Self::Ranks);
+        }
+        if key.starts_with("events:") {
+            // Membership, visibility and ordering can change even when the
+            // affected event was absent from this viewer's previous page.
+            return matches!(
+                self,
+                Self::Directory | Self::Key(_) | Self::Running | Self::Sweep { .. }
+            );
+        }
         let event = &view["event"];
         match self {
+            Self::Directory | Self::Player(_) | Self::Ranks => false,
             Self::Key(target) => target.as_ref() == key,
             // The reaction RPC identifies the message, not its event.
             Self::Message(message) => {
@@ -91,14 +284,14 @@ impl EventChange {
 }
 
 impl AccountEntry {
-    fn invalidated(&mut self, key: &str) -> bool {
+    fn invalidated(&mut self, scope: Uuid, key: &str) -> bool {
         use tokio::sync::broadcast::error::TryRecvError;
         let Some(changes) = &mut self.changes else {
             return false;
         };
         loop {
             match changes.try_recv() {
-                Ok(change) if !change.affects(key, &self.value) => continue,
+                Ok(change) if !change.affects(scope, key, &self.value) => continue,
                 Err(TryRecvError::Empty) => return false,
                 // A lagging reader must refresh if it missed any invalidations.
                 Ok(_) | Err(_) => return true,
@@ -156,7 +349,9 @@ pub(super) struct SharedReadCache {
     catalogue_printings: PrintingSummaryCache,
     shared_json: SharedJsonCache,
     account_json: AccountJsonCache,
+    player_summaries: AccountJsonCache,
     event_fills: Arc<Mutex<EventFillLocks>>,
+    event_changes: tokio::sync::broadcast::Sender<EventChange>,
     lobby_read_permits: Arc<tokio::sync::Semaphore>,
     presence_writes: PresenceDedupCache,
     presence_write_permits: Arc<tokio::sync::Semaphore>,
@@ -192,6 +387,10 @@ impl SharedReadCache {
             catalogue_printings: Arc::new(Mutex::new(lru::LruCache::new(item_cap))),
             shared_json: Arc::new(Mutex::new(lru::LruCache::new(json_cap))),
             account_json: Arc::new(Mutex::new(lru::LruCache::new(account_json_cap))),
+            player_summaries: Arc::new(Mutex::new(lru::LruCache::new(
+                NonZeroUsize::new(PLAYER_SUMMARY_CAPACITY).unwrap_or(NonZeroUsize::MIN),
+            ))),
+            event_changes: EVENT_CHANGES.clone(),
             event_fills: Arc::new(Mutex::new(lru::LruCache::new(account_json_cap))),
             lobby_read_permits: Arc::new(tokio::sync::Semaphore::new(LOBBY_READ_MAX_CONCURRENT)),
             presence_writes: Arc::new(Mutex::new(lru::LruCache::new(presence_cap))),
@@ -200,6 +399,12 @@ impl SharedReadCache {
             )),
             match_presentations: Arc::new(Mutex::new(lru::LruCache::new(presentation_cap))),
         }
+    }
+
+    #[cfg(test)]
+    pub(super) fn isolate_event_changes(&mut self) {
+        // Parallel route fixtures model independent backends.
+        self.event_changes = tokio::sync::broadcast::channel(256).0;
     }
 
     #[cfg(test)]
@@ -475,17 +680,25 @@ impl SharedReadCache {
         }
     }
 
+    fn entries_for(&self, key: &str) -> &AccountJsonCache {
+        if key.starts_with("summary:") {
+            &self.player_summaries
+        } else {
+            &self.account_json
+        }
+    }
+
     pub(super) fn lookup_account_json(&self, account_id: Uuid, key: &str) -> AccountJsonLookup {
         if !self.enabled {
             return AccountJsonLookup::Miss;
         }
         let now = Instant::now();
-        let Ok(mut guard) = self.account_json.lock() else {
+        let Ok(mut guard) = self.entries_for(key).lock() else {
             return AccountJsonLookup::Miss;
         };
         let lookup = (account_id, key.to_owned());
         if let Some(entry) = guard.get_mut(&lookup) {
-            if entry.stale_until > now && !entry.invalidated(key) {
+            if entry.stale_until > now && !entry.invalidated(account_id, key) {
                 if entry.fresh_until > now {
                     return AccountJsonLookup::Fresh(entry.value.clone());
                 }
@@ -575,12 +788,19 @@ impl SharedReadCache {
             return;
         }
         let fresh_until = Instant::now() + ttl;
-        if let Ok(mut guard) = self.account_json.lock() {
+        // Never extend a viewer's directory access or public profile visibility
+        // through the overload fallback used by less sensitive account reads.
+        let stale_until = if key.1.starts_with("events:") || key.1.starts_with("summary:") {
+            fresh_until
+        } else {
+            fresh_until + ACCOUNT_JSON_STALE_GRACE
+        };
+        if let Ok(mut guard) = self.entries_for(&key.1).lock() {
             guard.put(
                 key,
                 AccountEntry {
                     fresh_until,
-                    stale_until: fresh_until + ACCOUNT_JSON_STALE_GRACE,
+                    stale_until,
                     value,
                     changes,
                 },
@@ -627,7 +847,7 @@ impl SharedReadCache {
         Ok(EventFill {
             key,
             _guard: guard,
-            changes: EVENT_CHANGES.subscribe(),
+            changes: self.event_changes.subscribe(),
         })
     }
 
@@ -647,7 +867,7 @@ impl SharedReadCache {
         if !self.enabled {
             return;
         }
-        EventChange::Key(key.into()).publish();
+        let _ = self.event_changes.send(EventChange::Key(key.into()));
         let Ok(mut guard) = self.account_json.lock() else {
             return;
         };
@@ -773,6 +993,9 @@ impl SharedReadCache {
         purge_expired_map(&self.catalogue_cards, now, |(exp, _)| *exp <= now);
         purge_expired_map(&self.catalogue_printings, now, |(exp, _)| *exp <= now);
         purge_expired_map(&self.shared_json, now, |(exp, _)| *exp <= now);
+        purge_expired_map(&self.player_summaries, now, |entry| {
+            entry.fresh_until <= now
+        });
         purge_expired_map(&self.account_json, now, |entry| entry.stale_until <= now);
         purge_expired_map(&self.presence_writes, now, |(exp, _)| *exp <= now);
         purge_expired_map(&self.match_presentations, now, |(exp, _, _)| *exp <= now);
@@ -797,6 +1020,7 @@ impl SharedReadCache {
         clear_map(&self.shared_json);
         clear_map(&self.event_fills);
         clear_map(&self.account_json);
+        clear_map(&self.player_summaries);
         clear_map(&self.presence_writes);
         clear_map(&self.match_presentations);
     }
@@ -897,6 +1121,57 @@ mod tests {
         changes.send(EventChange::Key(key.into())).unwrap();
         changes.send(EventChange::Running).unwrap();
         assert!(cache.get_account_json_any(account, key).is_none());
+    }
+
+    #[tokio::test]
+    async fn lobby_writes_during_fills_prevent_repopulation_and_unknown_summary_fields_bypass_cache()
+     {
+        let mut cache = SharedReadCache::new(true, None);
+        cache.isolate_event_changes();
+        let viewer = Uuid::new_v4();
+        let player = Uuid::new_v4();
+        let summary = LobbyRead::PlayerSummary(player);
+        let key = summary.key(viewer);
+        let data = json!({"person":{"id":player},"viewerAccountId":viewer});
+        for change in [EventChange::Player(player), EventChange::Ranks] {
+            let fill = cache.acquire_event_fill(key.0, &key.1).await.unwrap();
+            cache.event_changes.send(change).unwrap();
+            summary.store(&cache, fill, viewer, &data);
+            assert!(summary.cached(&cache, viewer, &key).is_none());
+        }
+        let mut private = data.clone();
+        private["friendship"] = json!("accepted");
+        let fill = cache.acquire_event_fill(key.0, &key.1).await.unwrap();
+        summary.store(&cache, fill, viewer, &private);
+        assert!(summary.cached(&cache, viewer, &key).is_none());
+
+        let directory = LobbyRead::Directory {
+            play_mode: None,
+            state: None,
+            limit: 50,
+        };
+        let key = directory.key(viewer);
+        let fill = cache.acquire_event_fill(key.0, &key.1).await.unwrap();
+        cache.event_changes.send(EventChange::Directory).unwrap();
+        directory.store(&cache, fill, viewer, &json!({"events":[]}));
+        assert!(cache.get_account_json_any(key.0, &key.1).is_none());
+    }
+
+    #[tokio::test]
+    async fn lobby_expiry_is_strict_even_when_all_read_permits_are_busy() {
+        let cache = SharedReadCache::new(true, None);
+        let viewer = Uuid::new_v4();
+        let _busy = cache
+            .acquire_lobby_read_slots(LOBBY_READ_MAX_CONCURRENT as u32)
+            .await
+            .unwrap();
+        for key in ["events:open:lobby:50", "summary:public"] {
+            cache.put_account_json(viewer, key.to_owned(), json!({}), Duration::from_millis(1));
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        for key in ["events:open:lobby:50", "summary:public"] {
+            assert!(cache.get_account_json_any(viewer, key).is_none());
+        }
     }
 
     #[tokio::test]
@@ -1045,7 +1320,7 @@ mod tests {
         let account_id = Uuid::new_v4();
         cache.put_account_json(
             account_id,
-            "events:*:*:20".to_owned(),
+            "matches:20".to_owned(),
             json!({ "events": [] }),
             Duration::from_millis(1),
         );
@@ -1062,11 +1337,7 @@ mod tests {
         }
 
         // While all lobby DB read permits are busy, stale cache serves immediately.
-        assert!(
-            cache
-                .get_account_json(account_id, "events:*:*:20")
-                .is_some()
-        );
+        assert!(cache.get_account_json(account_id, "matches:20").is_some());
 
         // An extra waiter must block until a permit is dropped.
         let waiter_cache = cache.clone();
