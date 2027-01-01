@@ -1014,18 +1014,13 @@ export function UnifiedEventLobbyRoute({
     }
     if (polledEventState === "running" && polledStructure === "single_match") {
       const activeId = polledActiveMatchId ?? sessionMatchId ?? (polledViewerIsSpectator ? null : choosingMatchId);
-      if (activeId) {
+      if (activeId && busyActionRef.current !== "leave") {
         void enterTable(activeId);
       }
       // Single matches go straight to their table, including reserved games.
       return;
     }
-    if (
-      polledEventState === "drafting" ||
-      (polledEventState === "running" &&
-        (polledCardSource === "booster_draft" ||
-          polledCardSource === "cube_draft"))
-    ) {
+    if (polledEventState === "drafting") {
       // Keep the assigned lineup visible while the draft bundle loads.
       let cancelled = false;
       const enter = () => {
@@ -1050,7 +1045,7 @@ export function UnifiedEventLobbyRoute({
     polledActiveMatchId,
     sessionMatchId,
     choosingMatchId,
-    polledCardSource,
+    polledViewerIsSpectator,
     polledEventState,
     polledHostIsSpectator,
     polledPlayMode,
@@ -1726,11 +1721,7 @@ export function UnifiedEventLobbyRoute({
             }
           }}
           onLeave={async () => {
-            const isSeated = Boolean(
-              owner &&
-                participants.some((p) => p.accountId === owner.accountId),
-            );
-            if (!isSeated) {
+            if (!polledViewerIsSeated) {
               navigate(liveReturnPath);
               return;
             }
@@ -1738,6 +1729,10 @@ export function UnifiedEventLobbyRoute({
               toast.error("Could not leave table.");
               return;
             }
+            if (busyActionRef.current === "leave") return;
+            // A pending host retry must not navigate back into a dropped match.
+            launchRef.current?.abort();
+            launchRef.current = null;
             busyActionRef.current = "leave";
             setBusyAction("leave");
             try {
@@ -1757,6 +1752,8 @@ export function UnifiedEventLobbyRoute({
                   toast.error(msg);
                 }
               }
+            } catch {
+              toast.error("Could not leave table. Try again.");
             } finally {
               if (busyActionRef.current === "leave") busyActionRef.current = null;
               setBusyAction(null);
