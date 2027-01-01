@@ -82,11 +82,11 @@ export const sparkBar = style({
 
 export const title = style({
   fontFamily: shellTokens.serif,
-  fontSize: t.type.sm,
+  fontSize: t.type.md,
   fontWeight: 500,
   lineHeight: 1,
-  color: t.ink.ivory,
-  letterSpacing: "0.01em",
+  color: t.ink.primary,
+  letterSpacing: "-0.005em",
   whiteSpace: "nowrap",
   flexShrink: 0,
 });
@@ -96,6 +96,7 @@ export const summaryStats = style({
   alignItems: "center",
   gap: "12px",
   minWidth: 0,
+  paddingBlock: "4px",
   overflow: "hidden",
   fontFamily: shellTokens.sans,
   fontSize: t.type.xs,
@@ -467,9 +468,7 @@ export const kpiLabel = style({
   fontSize: t.type.xs,
   fontWeight: 500,
   lineHeight: 1,
-  textTransform: "uppercase",
-  letterSpacing: "0.04em",
-  color: t.ink.quiet,
+  color: t.ink.muted,
   whiteSpace: "nowrap",
 });
 
@@ -496,9 +495,7 @@ export const pipsHeader = style({
   fontSize: t.type.xs,
   fontWeight: 500,
   lineHeight: 1,
-  textTransform: "uppercase",
-  letterSpacing: "0.04em",
-  color: t.ink.quiet,
+  color: t.ink.muted,
 });
 
 export const pipEmptyNote = style({

@@ -22,12 +22,12 @@ export const provider = style({
       height: t.size.control,
       gap: "12px",
       padding: "0 20px",
-      border: "1px solid rgba(255, 255, 255, 0.11)",
+      border: `1px solid ${t.glass.border}`,
       borderRadius: t.size.radius,
       background: "rgba(255, 255, 255, 0.04)",
       boxShadow: "none",
       font: `500 ${t.font.size}/1.15 ${font}`,
-      color: "#ede6d6",
+      color: t.ink.primary,
       textShadow: "none",
     },
     "&&:enabled:hover": {
@@ -54,7 +54,7 @@ globalStyle(`${provider} img`, {
 export const codeForm = style({
   containerType: "inline-size",
   fontFamily: font,
-  color: "#ede6d6",
+  color: t.ink.primary,
   width: "100%",
   margin: 0,
   WebkitFontSmoothing: "antialiased",
@@ -75,7 +75,7 @@ export const label = style({
   fontWeight: 500,
   letterSpacing: "0.01em",
   lineHeight: 1.25,
-  color: "#9aa3b2",
+  color: t.ink.muted,
   marginBottom: "12px",
 });
 
@@ -93,12 +93,12 @@ export const slot = style({
   placeItems: "center",
   boxSizing: "border-box",
   height: "66px",
-  border: "1px solid rgba(255, 255, 255, 0.12)",
+  border: `1px solid ${t.color.fieldEdge}`,
   borderRadius: t.size.radius,
-  background: "#0d1017",
+  background: t.color.field,
   boxShadow: "none",
-  color: "#f2ece0",
-  font: `600 28px/1 ${t.font.mono}`,
+  color: t.ink.primary,
+  font: `600 ${t.type.xl}/1 ${t.font.mono}`,
   fontVariantNumeric: "tabular-nums",
   textShadow: "none",
   selectors: {
@@ -142,14 +142,14 @@ export const caret = style({
   height: "46%",
   width: 2,
   borderRadius: 1,
-  background: "#ede3cf",
+  background: t.ink.ivory,
 });
 
 export const error = style({
   margin: "10px 0 0",
   fontSize: t.font.small,
   lineHeight: 1.35,
-  color: "#f28e85",
+  color: t.status.dangerInk,
 });
 
 export const verify = style({
@@ -163,19 +163,19 @@ export const verify = style({
       border: "none",
       borderRadius: t.size.radius,
       font: `600 ${t.font.size}/1 ${font}`,
-      color: "#141210",
-      background: "#ede3cf",
+      color: t.ink.inverse,
+      background: t.ink.ivory,
       boxShadow: "none",
       textShadow: "none",
     },
     "&&:enabled:hover": {
-      background: "#f7f0e2",
+      background: t.ink.ivoryHover,
     },
     "&&:disabled": {
-      opacity: 0.42,
-      color: "#9aa3b2",
-      background: "rgba(255, 255, 255, 0.06)",
-      border: "1px solid rgba(255, 255, 255, 0.08)",
+      opacity: 1,
+      color: t.ink.muted,
+      background: "rgba(255, 255, 255, 0.07)",
+      border: `1px solid ${t.glass.divider}`,
       boxShadow: "none",
       cursor: "default",
     },
@@ -197,7 +197,7 @@ export const resend = style({
   marginTop: "18px",
   fontSize: t.font.small,
   lineHeight: 1.35,
-  color: "#8e97a8",
+  color: t.ink.muted,
   selectors: { "&:has(button:disabled)": { opacity: 0.6 } },
 });
 
@@ -211,7 +211,7 @@ globalStyle(`${resend} button`, {
   background: "transparent",
   font: "inherit",
   fontWeight: 500,
-  color: "#ede3cf",
+  color: t.ink.ivory,
   textDecoration: "underline",
   textUnderlineOffset: 3,
 });

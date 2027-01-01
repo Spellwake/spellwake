@@ -47,7 +47,7 @@ export const rail = style({
   maxWidth: "100%",
   flexShrink: 0,
   padding: "28px 0 32px 0",
-  font: `500 22px/1.2 ${t.font.display}`,
+  font: `500 ${t.type.lg}/1.2 ${t.font.display}`,
 });
 export const railBottom = style({
   position: "relative",
@@ -87,16 +87,16 @@ export const link = style({
   padding: "12px 28px 12px 32px",
   borderRadius: 0,
   whiteSpace: "nowrap",
-  color: "#d2cab9",
+  color: t.ink.secondary,
   textDecoration: "none",
   lineHeight: 1.2,
   selectors: {
     "&:focus-visible": focus,
     "&:hover:not([aria-current=page])": {
-      color: "#fff3d2",
+      color: t.ink.goldBright,
     },
     "&[aria-current=page]": {
-      color: "#fff3d2",
+      color: t.ink.goldBright,
       textShadow: "0 0 18px rgba(232, 192, 114, 0.36)",
     },
   },
@@ -124,7 +124,7 @@ export const railIcon = style({
   flexShrink: 0,
   selectors: {
     [`${link}:hover &, ${link}[aria-current=page] &`]: {
-      color: "#fae5b2",
+      color: t.ink.goldBright,
       filter: "drop-shadow(0 0 8px rgba(232, 192, 114, 0.45))",
     },
   },

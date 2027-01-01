@@ -7,12 +7,6 @@ export const stack = style({
   gap: "14px",
 });
 
-export const fieldGroup = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "6px",
-});
-
 export const label = style({
   fontFamily: t.font.face,
   fontSize: t.type.xs,
@@ -70,14 +64,6 @@ export const messageList = style({
   backgroundColor: t.glass.recessed,
 });
 
-export const disclosure = style({
-  display: "grid",
-  gap: "4px",
-  fontFamily: t.font.face,
-  fontSize: t.type.xs,
-  color: t.ink.muted,
-});
-
 export const previewBox = style({
   display: "flex",
   flexDirection: "column",
@@ -89,14 +75,6 @@ export const previewBox = style({
   fontFamily: t.font.face,
   fontSize: t.type.xs,
   color: t.ink.muted,
-});
-
-export const receiptCode = style({
-  fontFamily: t.font.face,
-  fontSize: t.type.md,
-  fontWeight: 600,
-  color: t.ink.gold,
-  letterSpacing: "0.04em",
 });
 
 export const page = style({

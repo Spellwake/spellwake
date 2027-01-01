@@ -1708,7 +1708,7 @@ async function run(browser: Browser, test: Case): Promise<Finding[]> {
     const leave = band.getByRole("button", { name: "Leave table" });
     if (kind === "over") {
       // The match is decided: its score, and the way out.
-      await band.getByText("Match over · 1–2").waitFor();
+      await band.getByText("Final score · 1–2").waitFor();
       await leave.waitFor();
       await expect(nextGame).toHaveCount(0);
     } else {
@@ -1739,7 +1739,7 @@ async function run(browser: Browser, test: Case): Promise<Finding[]> {
     }
     if (state === "match-series-next") {
       // Lifted, the same answer is offered where the turn's actions were.
-      await band.getByRole("button", { name: "View table" }).click();
+      await band.getByRole("button", { name: "Inspect board" }).click();
       await band.waitFor({ state: "detached" });
       const kept = page.getByRole("group", { name: "Game result" });
       await kept.getByText(/Next game in \d:\d\d/).waitFor();
@@ -1772,7 +1772,7 @@ async function run(browser: Browser, test: Case): Promise<Finding[]> {
     await expect(page.getByRole("button", { name: "Next" })).toHaveCount(0);
     await expect(page.getByText(/turn · T\d/)).toHaveCount(0);
     if (state === "match-end-view") {
-      await band.getByRole("button", { name: "View table" }).click();
+      await band.getByRole("button", { name: "Inspect board" }).click();
       await band.waitFor({ state: "detached" });
       const kept = page.getByRole("group", { name: "Game result" });
       await kept.getByText(title, { exact: true }).waitFor();

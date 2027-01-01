@@ -1,7 +1,8 @@
 import { style, globalStyle } from "@vanilla-extract/css";
+import { controlTokens as t } from "../controls.css";
 const text = {
-  color: "#f5efe4",
-  fontFamily: '"Plus Jakarta Sans", system-ui, -apple-system, sans-serif',
+  color: t.ink.primary,
+  fontFamily: t.font.face,
   WebkitFontSmoothing: "antialiased",
 } as const;
 export const identity = style({
@@ -33,7 +34,7 @@ export const tier = style({
 });
 export const rating = style({
   fontSize: 13.5,
-  color: "#b8b1a4",
+  color: t.ink.secondary,
   fontVariantNumeric: "tabular-nums",
 });
 globalStyle(`${identity}[data-presentation="standings"] ${emblem}`, {

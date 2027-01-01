@@ -11,7 +11,7 @@ const glassDialogSurface = {
   backdropFilter: t.glass.blurPanel,
   WebkitBackdropFilter: t.glass.blurPanel,
   border: `1px solid ${t.glass.border}`,
-  boxShadow: "0 28px 72px rgba(0, 0, 0, 0.68)",
+  boxShadow: t.shadow.modal,
   color: t.color.ink,
   fontFamily: t.font.face,
   WebkitFontSmoothing: "antialiased" as const,
@@ -26,15 +26,15 @@ export const dialog = style({
   margin: "auto",
   padding: 0,
   overflow: "hidden",
-  borderRadius: "16px",
+  borderRadius: t.radius.xl,
   selectors: {
     "&[open]": { display: "flex", flexDirection: "column" },
     "&:modal": { overscrollBehavior: "contain" },
     "&[data-size=compact]": { width: "440px" },
     "&[data-size=wide]": { width: "1080px" },
     "&::backdrop": {
-      background: "rgba(6, 9, 14, 0.62)",
-      backdropFilter: "blur(6px)",
+      background: "rgba(6, 9, 14, 0.62)" /* token-allow: modal backdrop scrim */,
+      backdropFilter: t.glass.blurControl,
       overflow: "hidden",
       overscrollBehavior: "contain",
     },
@@ -104,7 +104,7 @@ export const headEnd = style({
 export const title = style({
   margin: 0,
   fontFamily: t.font.display,
-  fontSize: "28px",
+  fontSize: t.type.xl,
   fontWeight: 500,
   lineHeight: 1.2,
   letterSpacing: "-0.01em",
@@ -123,7 +123,7 @@ export const title = style({
 
 export const subtitle = style({
   margin: "5px 0 0",
-  fontSize: "17px",
+  fontSize: t.type.sm,
   color: t.color.muted,
 });
 
@@ -136,7 +136,7 @@ export const close = style({
   height: "34px",
   padding: 0,
   border: "1px solid transparent",
-  borderRadius: "8px",
+  borderRadius: t.radius.sm,
   background: "rgba(255, 248, 232, 0.06)",
   color: t.color.muted,
   cursor: "pointer",
@@ -169,7 +169,7 @@ export const body = style({
   overflow: "auto",
   overscrollBehavior: "contain",
   padding: "22px 26px",
-  fontSize: "18.5px",
+  fontSize: t.type.md,
   lineHeight: 1.5,
   color: t.color.ink,
   scrollbarWidth: "thin",
@@ -205,8 +205,8 @@ export const drawerOverlay = style({
   position: "fixed",
   inset: 0,
   zIndex: 1000,
-  background: "rgba(6, 9, 14, 0.62)",
-  backdropFilter: "blur(6px)",
+  background: "rgba(6, 9, 14, 0.62)" /* token-allow: drawer backdrop scrim */,
+  backdropFilter: t.glass.blurControl,
 });
 
 export const drawer = style({
@@ -221,7 +221,7 @@ export const drawer = style({
   maxHeight: "calc(100dvh - 28PX)",
   paddingBottom: "env(safe-area-inset-bottom, 0px)",
   borderBottom: 0,
-  borderRadius: "20px 20px 0 0",
+  borderRadius: `${t.radius.xl} ${t.radius.xl} 0 0`,
   selectors: {
     "&&&": { width: "100%", maxWidth: "100%" },
     "&:focus-visible": { outline: "none" },
@@ -234,7 +234,7 @@ export const drawerHandle = style({
   width: "44PX",
   height: "5PX",
   marginTop: "10PX",
-  borderRadius: "999px",
+  borderRadius: t.radius.pill,
   background: "rgba(246, 233, 211, 0.28)",
   "@media": {
     "(forced-colors: active)": { background: "CanvasText" },

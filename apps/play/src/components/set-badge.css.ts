@@ -7,7 +7,7 @@ export const root = style({
   justifyContent: "center",
   gap: "6px",
   minWidth: 0,
-  lineHeight: 1,
+  lineHeight: 1.25,
   verticalAlign: "middle",
 });
 
@@ -33,12 +33,13 @@ export const label = style({
   overflow: "hidden",
   textOverflow: "ellipsis",
   whiteSpace: "nowrap",
+  lineHeight: 1.25,
 });
 
 export const fallbackCode = style({
-  font: `600 ${t.type.xs}/1 ${t.font.face}`,
+  font: `600 ${t.type.xs}/1.2 ${t.font.face}`,
   letterSpacing: "0.06em",
-  color: "#efe9d8",
+  color: t.ink.ivory,
   opacity: 0.82,
   flexShrink: 0,
 });

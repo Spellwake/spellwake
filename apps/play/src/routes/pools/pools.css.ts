@@ -7,7 +7,7 @@ import {
   motionLanguage,
   standardMotion,
 } from "@spellwake/ui/motion";
-export const stack = style({
+const stack = style({
   display: "grid",
   gap: 16,
   minWidth: 0,
@@ -48,7 +48,7 @@ export const field = style({
   minWidth: 0,
   color: t.ink.secondary,
 });
-export const error = style({ color: "#ffb5aa", overflowWrap: "anywhere" });
+export const error = style({ color: t.status.dangerInk, overflowWrap: "anywhere" });
 
 const phone = "(max-width: 740px)";
 const rule = `1px solid ${t.color.edge}`;
@@ -261,12 +261,6 @@ export const rarity = style([
   },
 ]);
 export const grow = style({ flex: 1, minWidth: 0, overflowWrap: "anywhere" });
-export const overview = style({
-  display: "grid",
-  alignContent: "center",
-  minWidth: 0,
-  gap: 18,
-});
 export const detailName = style({
   display: "block",
   font: `500 clamp(20px,2vw,26px)/1.25 ${t.font.display}`,
@@ -277,10 +271,9 @@ export const label = style({ color: t.ink.secondary });
 export const details = style({
   display: "grid",
   alignContent: "start",
-  font: `400 17px/1.4 ${t.font.face}`,
+  font: `400 ${t.type.sm}/1.4 ${t.font.face}`,
   color: t.ink.primary,
 });
-export const expand = style({ cursor: "pointer", color: t.ink.gold });
 export const longList = style({
   maxHeight: 144,
   overflowY: "auto",
