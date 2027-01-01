@@ -11,6 +11,7 @@ import {
   strikeContactSeconds,
   strikePose,
   strikeSchedule,
+  strikeVoices,
   strikeTotalSeconds,
   thumpOffset,
   type StrikeProfile,
@@ -82,6 +83,7 @@ import {
 } from "./physical-zone-travel";
 import {
   computeDecisionTrayLayout,
+  decisionTrayMotion,
   computeOpeningHandLayout,
   type LivePhysicalDecisionCard,
   type LivePhysicalDecisionDrag,
@@ -569,7 +571,8 @@ export type LiveMatchSceneHandle = {
   /** Prepare equipped d20s, supply a callback to play, or pass null to clear.
    * A callback on clear runs after the camera reaches the gameplay layout. */
   setOpeningRoll(dice: readonly OpeningDie[] | null, onSettled?: () => void,
-    onReady?: (grip: OpeningGrip) => void, onDeal?: () => void): void;
+    onReady?: (grip: OpeningGrip) => void, onDeal?: () => void,
+    onToss?: (contact: number, settle: number) => void): void;
   openingGesture(gesture: OpeningGesture): boolean;
   /** Roll the real 3D polyhedral d20 seated beside the viewer's playmat. */
   rollDice(seedValue?: number): number;
@@ -583,6 +586,11 @@ export type LiveMatchSceneHandle = {
   seatAt(x: number, y: number): string | null;
   /** Update live normalized pointer coordinates `[-1, 1]` for physical 3D inspection tilt without React re-renders. */
   setInspectionPointer(nx: number, ny: number): void;
+  /** Update normalized cursor hover tilt `[-1, 1]` for an in-game tabletop 3D seat badge without React re-renders. */
+  setSeatSealHover(
+    seatId: string,
+    tilt: { readonly x: number; readonly y: number } | null,
+  ): void;
   /** Continuously scrub the active physical 3D pile fan without rebuilding the tabletop scene. */
   setPileScroll(scrollPosition: number): void;
   /** Update the hovered card index inside the active physical 3D pile fan without rebuilding the scene. */
@@ -600,6 +608,8 @@ export type LiveMatchSceneHandle = {
   ): () => void;
   /** Subscribe to coordinated, polyphony-capped physical card audio cues driven by the lifecycle bus. */
   onLifecycleAudio(listener: LifecycleAudioListener): () => void;
+  /** Only committed local interactions, never hover, aiming, or drag previews. */
+  playCardInteraction(action: "target" | "reorder" | "mana"): void;
   /** Update hovered card inside the physical 3D opening hand without rebuilding the scene. */
   setOpeningHandHover(key: string | null): void;
   /** Update dragged card pose inside the physical 3D opening hand without rebuilding the scene. */
@@ -1133,6 +1143,7 @@ type CardActor = {
   decisionOriginKey?: string | null | undefined;
   /** Live combat strike. Times in ms on the frame clock; lengths in world units. */
   strike?: {
+    playReturn?: boolean;
     start: number;
     /** Frame-clock ms of the hit-stop contact. */
     contactAt?: number | undefined;
@@ -1590,9 +1601,6 @@ export function mountLiveMatchScene(
     decisionZonePanels.clear();
   }
 
-  let prevDeclaredAttackers = new Set<string>();
-  let prevDeclaredBlockers = new Map<string, string>();
-
   const roomContainer = new THREE.Group();
   roomContainer.name = "spellwake-room-container";
   roomContainer.scale.setScalar(ROOM_SCALE);
@@ -1837,6 +1845,7 @@ export function mountLiveMatchScene(
   const pendingImpacts: {
     at: number;
     strikeRef?: NonNullable<CardActor["strike"]> | undefined;
+    strikeVoice?: number | null | undefined;
     seam: ImpactSeam;
     thump: number;
     visualId?: string | undefined;
@@ -4106,6 +4115,22 @@ export function mountLiveMatchScene(
     actor.targetQuaternion.copy(tilt.quaternion).multiply(flip.quaternion).normalize();
   }
 
+  function flipInspectedCard(actor: CardActor, flipped: boolean): void {
+    actor.flipTarget = flipped;
+    if (reducedMotion) actor.flipProgress = flipped ? 1 : 0;
+    if (forceImmediateReconcile || !hasHydratedInitialScene) return;
+    lifecycleBus.emitQuick({
+      phase: "leave",
+      visualId: actor.visualId ?? actor.key,
+      actorInstanceId: actor.actorInstanceId,
+      reason: "inspect-flip",
+      fromSpace: "foreground",
+      toSpace: "foreground",
+      progress: 0,
+      category: "zone",
+    });
+  }
+
   function enterActorInspection(
     actor: CardActor,
     card: LiveSceneCard,
@@ -4154,8 +4179,7 @@ export function mountLiveMatchScene(
         });
       }
     } else if (actor.flipTarget !== inspection.flipped) {
-      actor.flipTarget = inspection.flipped;
-      if (reducedMotion) actor.flipProgress = inspection.flipped ? 1 : 0;
+      flipInspectedCard(actor, inspection.flipped);
     }
     if (syncActorInspectFaces(actor, card)) dirtyLayers = true;
     actor.sourceGlow.visible = false;
@@ -4848,8 +4872,7 @@ export function mountLiveMatchScene(
             });
           }
         } else if (actor.flipTarget !== nextInspect.flipped) {
-          actor.flipTarget = nextInspect.flipped;
-          if (reducedMotion) actor.flipProgress = nextInspect.flipped ? 1 : 0;
+          flipInspectedCard(actor, nextInspect.flipped);
         }
       } else if (actor.inspected) {
         actor.inspected = false;
@@ -5913,8 +5936,7 @@ export function mountLiveMatchScene(
               });
             }
           } else if (actor.flipTarget !== nextInspect.flipped) {
-            actor.flipTarget = nextInspect.flipped;
-            if (reducedMotion) actor.flipProgress = nextInspect.flipped ? 1 : 0;
+            flipInspectedCard(actor, nextInspect.flipped);
           }
         } else if (actor.inspected) {
           actor.inspected = false;
@@ -6631,6 +6653,7 @@ export function mountLiveMatchScene(
     const faceDownPileQuaternion = (zone: string): THREE.Quaternion =>
       cardTargetQuaternion("pile", true, zone === "graveyard" ? 90 : 0);
 
+    const resolvingCombatDamage = planned.journeys.some(journey => journey.reason === "combat-damage");
     for (const journey of planned.journeys) {
       const { kind, source, destination, reason, batchId, batchIndex, batchSize, category, delaySec } = journey;
 
@@ -6670,7 +6693,8 @@ export function mountLiveMatchScene(
         const phase: MovementLifecyclePhase =
           reason === "combat-damage"
             ? "impact"
-            : reason === "remove-from-combat"
+            // The strike itself owns the return when damage removes a creature.
+            : reason === "remove-from-combat" && !resolvingCombatDamage
               ? "settle"
               : "leave";
         lifecycleBus.emitQuick({
@@ -6725,7 +6749,7 @@ export function mountLiveMatchScene(
             flipFaceUp: false,
             ceaseShrink: true,
             breaksContinuity: true,
-            reason: "copy-ceased",
+            reason,
             batchId,
             category,
             visualId: source.visualId ?? source.stackHandle ?? found.mapKey,
@@ -7185,7 +7209,7 @@ export function mountLiveMatchScene(
         continue;
       }
 
-      if (kind === "transient-travel" && source && destination && !reducedMotion) {
+      if (kind === "transient-travel" && source && destination) {
         // Pile-to-pile journey (e.g. mill: library -> graveyard, graveyard -> exile).
         const srcPose = resolveBoardPileWorldPose(
           source.ownerSeatId,
@@ -7200,6 +7224,24 @@ export function mountLiveMatchScene(
           state.stage,
         );
         if (srcPose && dstPose) {
+          if (reducedMotion) {
+            // Preserve pile audio without allocating an invisible transient card.
+            for (const phase of ["pickup", "leave", "impact", "settle"] as const) {
+              lifecycleBus.emitQuick({
+                phase,
+                visualId: destination.visualId ?? source.visualId ?? batchId,
+                actorInstanceId: 0,
+                reason,
+                fromSpace: "world",
+                toSpace: "world",
+                progress: phase === "impact" || phase === "settle" ? 1 : 0,
+                batchId,
+                category,
+                meta: { batchIndex, batchSize },
+              });
+            }
+            continue;
+          }
           const seatDeck = lastCardsByKey.get(`${source.ownerSeatId}:library`)?.deck;
           const { id: surfaceId, surface } = surfaceFor(seatDeck);
           const syntheticCard: LiveSceneCard = {
@@ -7264,6 +7306,9 @@ export function mountLiveMatchScene(
       }
 
       if (kind === "actor-transfer" && source && destination) {
+        // Rotation changes below own taps, including optimistic mana payments.
+        // A server echo must not start a second trip or sound for the same pivot.
+        if (reason === "tap" || reason === "untap") continue;
         // Record lifecycle metadata so when the existing actor transfers spaces
         // (e.g. Stack -> Battlefield on resolve-permanent, or Battlefield -> Hand on bounce),
         // it emits pickup -> leave -> travel -> impact -> settle!
@@ -7671,8 +7716,7 @@ export function mountLiveMatchScene(
             });
           }
         } else if (actor.flipTarget !== nextInspect.flipped) {
-          actor.flipTarget = nextInspect.flipped;
-          if (reducedMotion) actor.flipProgress = nextInspect.flipped ? 1 : 0;
+          flipInspectedCard(actor, nextInspect.flipped);
         }
       } else if (actor.inspected) {
         actor.inspected = false;
@@ -7862,6 +7906,21 @@ export function mountLiveMatchScene(
     const trayClosingOrChanged =
       !nextTray ||
       (prevDecisionId !== null && prevDecisionId !== nextTray.decisionId);
+    if (nextTray && !forceImmediateReconcile && hasHydratedInitialScene) {
+      const reason = decisionTrayMotion(activeDecisionTray, nextTray);
+      if (reason) {
+        lifecycleBus.emitQuick({
+          phase: "leave",
+          visualId: nextTray.decisionId,
+          actorInstanceId: 0,
+          reason,
+          fromSpace: reason === "pile-expand" ? "world" : "foreground",
+          toSpace: "foreground",
+          progress: 0,
+          category: "zone",
+        });
+      }
+    }
     activeDecisionTray = nextTray;
     if (!fastUpdate) {
       activeDecisionHoverKey = nextTray?.hoveredKey ?? null;
@@ -8271,8 +8330,7 @@ export function mountLiveMatchScene(
             });
           }
         } else if (actor.flipTarget !== nextInspect.flipped) {
-          actor.flipTarget = nextInspect.flipped;
-          if (reducedMotion) actor.flipProgress = nextInspect.flipped ? 1 : 0;
+          flipInspectedCard(actor, nextInspect.flipped);
         }
       } else if (actor.inspected) {
         actor.inspected = false;
@@ -9059,7 +9117,11 @@ export function mountLiveMatchScene(
     if (!forceImmediateReconcile) {
       const actorsByVisual = new Map<string, string>();
       for (const [oldKey, actor] of actors) {
-        if (actor.visualId) actorsByVisual.set(actor.visualId, oldKey);
+        // The opponent can still see an exiled card under its new handle.
+        // Reserve its old mesh for the departure instead of rebinding it.
+        if (actor.visualId && !plannedBattlefieldDepartures.has(oldKey)) {
+          actorsByVisual.set(actor.visualId, oldKey);
+        }
       }
       const stagedVisualRebinds: Array<{ oldKey: string; newKey: string; actor: CardActor }> = [];
       const reboundOldKeys = new Set<string>();
@@ -9373,16 +9435,15 @@ export function mountLiveMatchScene(
       }
     }
 
-    // Emit unified combat posture lifecycle events on attacker/blocker selection changes.
-    const nextDeclaredAttackers = new Set<string>();
-    const nextDeclaredBlockers = new Map<string, string>();
+    // Selection previews only control posture. The authoritative combat journeys
+    // above own declaration sounds, including when a seat's card handles rotate.
     const combatBlockerTargetsByKey = new Map<string, string[]>();
     const combatAttackerTargetByKey = new Map<string, { seat?: string; card?: string }>();
     const combatAttackerSet = new Set<string>();
+    const declaringAttack = state.movementFrame?.events.some(event => event.reason === "declare-attacker");
     if (state.combat) {
       for (const entry of state.combat.attackers) {
         combatAttackerSet.add(entry.attacker);
-        nextDeclaredAttackers.add(entry.attacker);
         if (entry.targetObjectHandle || entry.targetSeatId) {
           combatAttackerTargetByKey.set(entry.attacker, {
             ...(entry.targetSeatId ? { seat: entry.targetSeatId } : {}),
@@ -9394,66 +9455,8 @@ export function mountLiveMatchScene(
         const list = combatBlockerTargetsByKey.get(entry.blocker) ?? [];
         list.push(entry.attacker);
         combatBlockerTargetsByKey.set(entry.blocker, list);
-        nextDeclaredBlockers.set(entry.blocker, list.join(","));
       }
     }
-    const newlyDeclaredAttackerKeys = new Set<string>();
-    if (!forceImmediateReconcile) {
-      for (const attacker of nextDeclaredAttackers) {
-        if (!prevDeclaredAttackers.has(attacker)) {
-          newlyDeclaredAttackerKeys.add(attacker);
-          const a = actors.get(attacker);
-          if (a) {
-            lifecycleBus.emitQuick({
-              phase: "pickup",
-              visualId: a.visualId ?? attacker,
-              actorInstanceId: a.actorInstanceId,
-              reason: "declare-attacker",
-              fromSpace: "world",
-              toSpace: "world",
-              progress: 0,
-              category: "combat",
-            });
-          }
-        }
-      }
-      for (const prevAtt of prevDeclaredAttackers) {
-        if (!nextDeclaredAttackers.has(prevAtt)) {
-          const a = actors.get(prevAtt);
-          if (a) {
-            lifecycleBus.emitQuick({
-              phase: "settle",
-              visualId: a.visualId ?? prevAtt,
-              actorInstanceId: a.actorInstanceId,
-              reason: "combat-return",
-              fromSpace: "world",
-              toSpace: "world",
-              progress: 1,
-              category: "combat",
-            });
-          }
-        }
-      }
-      for (const [blocker, targetAtt] of nextDeclaredBlockers) {
-        if (prevDeclaredBlockers.get(blocker) !== targetAtt) {
-          const b = actors.get(blocker);
-          if (b) {
-            lifecycleBus.emitQuick({
-              phase: "pickup",
-              visualId: b.visualId ?? blocker,
-              actorInstanceId: b.actorInstanceId,
-              reason: "declare-blocker",
-              fromSpace: "world",
-              toSpace: "world",
-              progress: 0,
-              category: "combat",
-            });
-          }
-        }
-      }
-    }
-    prevDeclaredAttackers = nextDeclaredAttackers;
-    prevDeclaredBlockers = nextDeclaredBlockers;
     const cardsByKeyForCombat = new Map<string, LiveSceneCard>();
     for (const card of state.cards) cardsByKeyForCombat.set(card.key, card);
     const frameTapEvents: Array<{
@@ -9881,7 +9884,7 @@ export function mountLiveMatchScene(
           if (
             prevTapped !== nextTapped &&
             !forceImmediateReconcile &&
-            !newlyDeclaredAttackerKeys.has(card.key)
+            !(nextTapped && combatAttackerSet.has(card.key) && declaringAttack)
           ) {
             const tapReason: "tap" | "untap" = nextTapped ? "tap" : "untap";
             actor.tappingReason = tapReason;
@@ -10786,6 +10789,7 @@ export function mountLiveMatchScene(
         meta: {
           impactSeam: pending.seam,
           power: pending.power,
+          strikeVoice: pending.strikeVoice,
           batchIndex: pending.batchIndex,
           batchSize: pending.batchSize,
           targetIsSeat: pending.targetIsSeat,
@@ -10871,7 +10875,7 @@ export function mountLiveMatchScene(
     let handMoved = false;
     let boardMoved = false;
     let cameraMoved = false;
-    if (seatSealsRig?.update(now * 0.001, reducedMotion)) {
+    if (seatSealsRig?.update(now * 0.001, reducedMotion, dt)) {
       animating = true;
       boardMoved = true;
     }
@@ -11219,6 +11223,7 @@ export function mountLiveMatchScene(
           actor.strike = undefined;
           lifecycleBus.emitQuick({
             phase: "settle",
+            meta: { strikeVoice: strike.playReturn ? 0 : null },
             visualId: actor.visualId ?? actor.key,
             actorInstanceId: actor.actorInstanceId,
             reason: "combat-strike",
@@ -12468,6 +12473,8 @@ export function mountLiveMatchScene(
     }[],
   ): void {
     if (lifetime.disposed || !strikes.length) return;
+    const powers = strikes.map(({ power }) => power ?? 2);
+    const voices = strikeVoices(powers, fastMode);
     if (reducedMotion) {
       // Under reducedMotion, suppress 3D lunge, impact light, and camera thump
       // while still emitting lifecycle `impact` hooks so contact audio plays.
@@ -12485,6 +12492,7 @@ export function mountLiveMatchScene(
           meta: {
             key: attacker,
             power: Math.max(1, rawPower ?? 2),
+            strikeVoice: voices[i],
             batchIndex: i,
             batchSize: strikes.length,
             targetIsSeat: !("card" in target),
@@ -12495,7 +12503,7 @@ export function mountLiveMatchScene(
     }
     const now = performance.now();
     const speed = fastMode ? 0.55 : 1;
-    const schedule = strikeSchedule(strikes.map(({ power }) => power ?? 2), speed);
+    const schedule = strikeSchedule(powers, speed);
     const touchedCombatActors = new Set<CardActor>();
     const activeStrikeByActor = new Map<
       CardActor,
@@ -12574,6 +12582,7 @@ export function mountLiveMatchScene(
         meta: {
           key: attacker,
           power,
+          strikeVoice: voices[i],
           batchIndex: i,
           batchSize: strikes.length,
           targetIsSeat,
@@ -12601,6 +12610,7 @@ export function mountLiveMatchScene(
         visualId: actor.visualId ?? attacker,
         actorInstanceId: actor.actorInstanceId,
         power,
+        strikeVoice: voices[i],
         batchIndex: i,
         batchSize: strikes.length,
         targetIsSeat,
@@ -12624,6 +12634,15 @@ export function mountLiveMatchScene(
         touchedCombatActors.add(struck);
       }
     }
+    // One landing for the wave, on the last returning card. A destroyed
+    // attacker has its own departure sound instead.
+    let lastReturn: { strike: NonNullable<CardActor["strike"]>; returnSec: number } | undefined;
+    for (const [actor, entry] of activeStrikeByActor) {
+      if (!departing.has(actor) && (!lastReturn || entry.returnSec > lastReturn.returnSec)) {
+        lastReturn = entry;
+      }
+    }
+    if (lastReturn) lastReturn.strike.playReturn = true;
     if (touchedCombatActors.size > 0 && heldDepartures.length > 0) {
       for (const held of heldDepartures) {
         if (!touchedCombatActors.has(held.actor)) continue;
@@ -12742,6 +12761,7 @@ export function mountLiveMatchScene(
         actor.strike = undefined;
         lifecycleBus.emitQuick({
           phase: "settle",
+          meta: { strikeVoice: strike.playReturn ? 0 : null },
           visualId: actor.visualId ?? actor.key,
           actorInstanceId: actor.actorInstanceId,
           reason: "combat-strike",
@@ -13545,7 +13565,7 @@ export function mountLiveMatchScene(
       scheduleRender();
       return true;
     },
-    setOpeningRoll(dice, onSettled, onReady, onDeal) {
+    setOpeningRoll(dice, onSettled, onReady, onDeal, onToss) {
       if (lifetime.disposed) return;
       if (!dice?.length || !openingRoll?.matches(dice)) {
         if (!openingRoll && !dice?.length && !onSettled) return;
@@ -13575,7 +13595,7 @@ export function mountLiveMatchScene(
           }
         }
       }
-      if (onSettled) openingRoll?.play(onSettled, onReady);
+      if (onSettled) openingRoll?.play(onSettled, onReady, onToss);
       scheduleRender();
     },
     triggerEffect(event: SceneEffectEvent): boolean {
@@ -13627,6 +13647,7 @@ export function mountLiveMatchScene(
     },
     rollDice(seedValue?: number): number {
       const value = tabletopProps.rollD20(seedValue);
+      lifecycleFx.tabletopToss("dice-roll", fastMode ? 0.38 : 0.84);
       const pos = tabletopProps.getDiceWorldPosition();
       vfx.trigger({ kind: "card-play", at: pos, colorHex: 0xe7cf9f, impactTier: "subtle" });
       scheduleRender();
@@ -13634,6 +13655,7 @@ export function mountLiveMatchScene(
     },
     rollDie(sides: 4 | 6 | 8 | 10 | 12 | 20, seedValue?: number): number {
       const value = tabletopProps.rollDie(sides, seedValue);
+      lifecycleFx.tabletopToss("dice-roll", fastMode ? 0.38 : 0.84);
       const pos = tabletopProps.getDiceWorldPosition();
       vfx.trigger({ kind: "card-play", at: pos, colorHex: 0xe7cf9f, impactTier: "subtle" });
       scheduleRender();
@@ -13641,6 +13663,7 @@ export function mountLiveMatchScene(
     },
     flipCoin(forced?: "heads" | "tails"): "heads" | "tails" {
       const side = tabletopProps.flipCoin(forced);
+      lifecycleFx.tabletopToss("coin-flip", fastMode ? 0.42 : 0.9);
       const pos = tabletopProps.getCoinWorldPosition();
       vfx.trigger({ kind: "card-play", at: pos, colorHex: 0xf4cf72, impactTier: "subtle" });
       scheduleRender();
@@ -13740,6 +13763,9 @@ export function mountLiveMatchScene(
     },
     onLifecycleAudio(listener: LifecycleAudioListener): () => void {
       return lifecycleFx.onAudioCue(listener);
+    },
+    playCardInteraction(action): void {
+      if (hasHydratedInitialScene && !forceImmediateReconcile) lifecycleFx.playCardInteraction(action);
     },
     setOpeningHandHover(key: string | null): void {
       if (lifetime.disposed || !activeOpeningHand || !latestState) return;
@@ -13881,6 +13907,15 @@ export function mountLiveMatchScene(
     },
     getProjectedCardRect(key: string): ProjectedCardRect | null {
       return lastProjectedRects.get(key) ?? null;
+    },
+    setSeatSealHover(
+      seatId: string,
+      tilt: { readonly x: number; readonly y: number } | null,
+    ): void {
+      if (lifetime.disposed || !seatSealsRig) return;
+      if (seatSealsRig.setHoverTilt(seatId, tilt)) {
+        scheduleRender();
+      }
     },
     getCameraState(): LiveCameraSnapshot {
       return {

@@ -16,7 +16,9 @@ import {
 } from "../../match/match-audio";
 import {
   diffMatchFeedback,
+  liveResultArrived,
   type MatchEventCursor,
+  type MatchOutcomeSound,
   type MatchEventTarget,
 } from "../../match/match-events";
 import type { ReconciledMovementFrame } from "../../match/movement-reconciler";
@@ -36,8 +38,9 @@ export interface MatchFeedbackOptions {
   audible?: boolean | undefined;
   /** Combined effects volume in [0, 1] (`master * effects / 10000`). */
   volume: number;
+  fastMode?: boolean;
   /** Terminal match outcome when the game finishes. */
-  outcome?: "victory" | "defeat" | null | undefined;
+  outcome?: MatchOutcomeSound | null | undefined;
 }
 
 function resolveTargetPoint(
@@ -73,6 +76,7 @@ export function useMatchFeedback({
   active = true,
   audible = true,
   volume,
+  fastMode = false,
   outcome = null,
 }: MatchFeedbackOptions): void {
   const audioRef = useRef<MatchAudioEngine | null>(null);
@@ -126,12 +130,15 @@ export function useMatchFeedback({
       setMatchMusicIntensity(nextIntensity);
     }
 
-    const hadPrevCursor = cursorRef.current !== null;
+    const previous = cursorRef.current;
     const { cursor, events } = diffMatchFeedback(cursorRef.current, snapshot, {
       outcome,
       movementFrame,
     });
     cursorRef.current = cursor;
+    if (outcome && audible && volume > 0 && liveResultArrived(previous, cursor, snapshot, movementFrame)) {
+      audioRef.current?.play({ kind: "game-end", outcome });
+    }
 
     // Replay-seek, reconnects, explicit server resets, and mid-game sequence-gap
     // snapshot-resets must NEVER trigger invented forward combat strikes or audio cues!
@@ -146,7 +153,7 @@ export function useMatchFeedback({
       rawMode === "snapshot-reset" ||
       reconciledMode === "replay-seek" ||
       (frameMatchesSnapshot && movementFrame?.delivery === "reconnect") ||
-      (hadPrevCursor &&
+      (previous &&
         reconciledMode === "snapshot-reset" &&
         snapshot.movements !== undefined)
     ) {
@@ -199,6 +206,9 @@ export function useMatchFeedback({
           break;
         }
 
+        case "counter-change":
+          audio?.play({ kind: "counter-change" });
+          break;
         case "damage-hit": {
           // Combat damage is carried by the strike itself (impact light,
           // sparks, camera thump and slap); only non-combat damage fires here.
@@ -244,16 +254,17 @@ export function useMatchFeedback({
           break;
         }
 
+        case "coin-flip":
         case "dice-roll": {
-          audio?.play({ kind: "dice-roll" });
+          const coin = event.kind === "coin-flip";
+          audio?.play({ kind: event.kind, settle: coin ? (fastMode ? 0.42 : 0.9) : (fastMode ? 0.38 : 0.84) });
           break;
         }
 
-        case "game-end": {
-          audio?.play({ kind: "game-end", outcome: event.outcome });
+        case "game-end":
+          // The independently delivered live result was handled above.
           break;
-        }
       }
     }
-  }, [snapshot, movementFrame, mountedScene, sceneRef, active, audible, volume, outcome]);
+  }, [snapshot, movementFrame, mountedScene, sceneRef, active, audible, volume, fastMode, outcome]);
 }

@@ -1,37 +1,56 @@
-import { style } from "@vanilla-extract/css";
-import { controlTokens as t, dividerTop } from "@spellwake/ui/tokens";
+import { globalStyle, style } from "@vanilla-extract/css";
+import {
+  controlTokens as t,
+  dividerTop,
+  splitStageTokens as stage,
+} from "@spellwake/ui/tokens";
 import { standardMotion } from "@spellwake/ui/motion";
 import { shellTokens } from "../../components/shell/shell.css";
 
+// With room for it, the link and the search stay in view while friends scroll.
+const roomy = "(min-width: 641px) and (min-height: 561px)";
+
 export const body = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "22px",
+  "@media": { [roomy]: { overflow: "hidden" } },
 });
 export const label = style({
   display: "block",
-  margin: "0 0 10px",
-  fontSize: t.type.md,
-  fontWeight: 500,
-  color: t.ink.primary,
+  margin: "0 0 8px",
+  font: `500 ${t.type.sm}/1.25 ${t.font.face}`,
+  color: t.ink.secondary,
 });
 export const friends = style([
   dividerTop,
   {
     display: "flex",
     flexDirection: "column",
-    paddingTop: "18px",
+    gap: "12px",
+    paddingTop: "20px",
   },
 ]);
+globalStyle(`${body} > ${friends}`, {
+  "@media": { [roomy]: { flex: "1 1 0", minHeight: 0 } },
+});
+export const friendsTitle = style({
+  margin: 0,
+  color: t.ink.primary,
+  font: `500 ${t.type.lg}/1.25 ${t.font.display}`,
+  letterSpacing: "-0.005em",
+});
 export const list = style({
   display: "flex",
   flexDirection: "column",
   gap: "8px",
-  overflowY: "auto",
-  maxHeight: "min(40dvh, 340px)",
-  marginTop: "10px",
-  scrollbarWidth: "thin",
-  scrollbarColor: "rgba(255, 255, 255, 0.18) transparent",
+  "@media": {
+    [roomy]: {
+      flex: "1 1 auto",
+      minHeight: 0,
+      overflowY: "auto",
+      overscrollBehavior: "contain",
+      scrollbarWidth: "thin",
+      scrollbarColor: `${t.chrome.scrollbar} transparent`,
+    },
+  },
 });
 export const emptyWell = style({
   display: "grid",
@@ -45,14 +64,15 @@ export const friend = style({
   gap: "12px",
   width: "100%",
   padding: "10px 12px",
-  border: "1px solid rgba(255, 255, 255, 0.08)",
+  flexShrink: 0,
+  border: `1px solid ${stage.paneDivider}`,
   borderRadius: t.radius.lg,
-  background: "rgba(255, 255, 255, 0.035)",
+  background: t.glass.recessed,
   color: t.ink.ivory,
   selectors: {
     "&:hover": {
-      borderColor: "rgba(255, 255, 255, 0.18)",
-      background: "rgba(255, 255, 255, 0.055)",
+      borderColor: t.glass.border,
+      background: t.chrome.hover,
     },
   },
   "@media": {

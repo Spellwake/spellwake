@@ -1,4 +1,10 @@
-import type { ReactElement, RefCallback } from "react";
+import {
+  useCallback,
+  useEffect,
+  type PointerEvent as ReactPointerEvent,
+  type ReactElement,
+  type RefCallback,
+} from "react";
 import { motion } from "motion/react";
 import { useAllowsControlMotion } from "@spellwake/ui";
 import { controlMotion } from "@spellwake/ui/motion";
@@ -25,6 +31,10 @@ export interface BoardSeatCrestProps {
   isTargeted?: boolean;
   ariaLabel?: string | undefined;
   onClick?: (() => void) | undefined;
+  /** Normalized cursor offset `[-1, 1]` while hovering the 3D tabletop seal. */
+  onHoverTilt?:
+    | ((tilt: { readonly x: number; readonly y: number } | null) => void)
+    | undefined;
 }
 
 /**
@@ -48,7 +58,27 @@ export function BoardSeatCrest({
   isTargeted = false,
   ariaLabel,
   onClick,
+  onHoverTilt,
 }: BoardSeatCrestProps): ReactElement {
+  const handlePointerMove = useCallback(
+    (event: ReactPointerEvent<HTMLElement>) => {
+      if (!onHoverTilt || event.pointerType === "touch") return;
+      const rect = event.currentTarget.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+      const y = ((event.clientY - rect.top) / rect.height) * 2 - 1;
+      onHoverTilt({ x, y });
+    },
+    [onHoverTilt],
+  );
+  const handlePointerLeave = useCallback(() => {
+    onHoverTilt?.(null);
+  }, [onHoverTilt]);
+  useEffect(() => {
+    return () => {
+      onHoverTilt?.(null);
+    };
+  }, [onHoverTilt]);
   const { commanderDamage, counters: allCounters, mana } = player
     ? collectSeatResources(player, visibleObjects, focusedSeatId, seatNames, players)
     : { commanderDamage: [], counters: [], mana: [] };
@@ -74,7 +104,12 @@ export function BoardSeatCrest({
   const inner = (
     <>
       {/* Transparent circular hitbox aligned directly over the native 3D seal */}
-      <span className={s.seatCrestHitbox} />
+      <span
+        className={s.seatCrestHitbox}
+        onPointerMove={handlePointerMove}
+        onPointerLeave={handlePointerLeave}
+        onPointerCancel={handlePointerLeave}
+      />
       {turnClock && <SeatSealArcFuse clock={turnClock} />}
       {showDetails && showLife && player && (
         <span

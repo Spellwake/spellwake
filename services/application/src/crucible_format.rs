@@ -974,6 +974,22 @@ pub fn public_manifest_json(backend: Option<&crate::backend::BackendClient>) -> 
     serde_json::to_value(manifest).expect("CruciblePublicManifest must serialize to JSON")
 }
 
+/// Fetch a fresh Crucible manifest including published DB overlays and upcoming calendar
+/// events, returning `Err` on backend failure so callers can serve stale-on-error cache entries.
+/// # Errors
+/// Returns a redacted error tag if either overlay refresh or upcoming calendar RPC fails.
+pub fn fetch_public_manifest_json(
+    backend: &crate::backend::BackendClient,
+) -> Result<Value, String> {
+    refresh_published_overlays(backend, false)?;
+    let events: Vec<CrucibleEvent> = backend
+        .rpc("read_upcoming_crucible_events", &serde_json::json!({}))
+        .map_err(|err| format!("read_upcoming_crucible_events_failed:{err}"))?;
+    let mut manifest = active_public_manifest();
+    manifest.upcoming_events = Some(events);
+    Ok(serde_json::to_value(manifest).expect("CruciblePublicManifest must serialize to JSON"))
+}
+
 /// Stable fingerprint token for the currently active Crucible season, sets and banlist revision
 /// so `scryfall_catalog` automatically publishes a new legality revision on quarter rollover
 /// or banlist updates.

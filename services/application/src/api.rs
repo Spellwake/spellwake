@@ -655,7 +655,7 @@ impl RateLimiter {
         let public_format = std::env::var("SPELLWAKE_API_PUBLIC_FORMAT_RATE_LIMIT_PER_MIN")
             .ok()
             .and_then(|v| v.parse::<u32>().ok())
-            .unwrap_or(1);
+            .unwrap_or(600);
         let capacity = std::num::NonZeroUsize::new(MAX_RATE_LIMIT_BUCKETS)
             .expect("MAX_RATE_LIMIT_BUCKETS is non-zero");
         Self {

@@ -1,26 +1,16 @@
-import {
-  useRef,
-  useState,
-  type DragEvent,
-  type ReactElement,
-} from "react";
-import {
-  ActionButton,
-  Dialog,
-  TabBar,
-  TextField,
-  toast,
-} from "@spellwake/ui";
+import { useRef, useState, type DragEvent, type ReactElement } from "react";
+import { ActionButton, Dialog, TabBar, TextField, toast } from "@spellwake/ui";
+import { Check, Upload } from "@spellwake/ui/icons";
 import { useToastFeedback } from "../lib/use-toast-feedback";
 import { useCommand, useNotice } from "../routes/account/operation";
 import { succeeded } from "../decks/deck-sources";
 import * as s from "../routes/import/import.css";
+import * as stage from "./stage-dialog.css";
 
 export type ImportSourceTab = "paste" | "link" | "file";
 
 export type ImportListOutcome =
-  | { status: "ok" }
-  | { status: "fail"; message: string };
+  { status: "ok" } | { status: "fail"; message: string };
 
 export type ImportLinkResolver = {
   /** Input placeholder shown on the Link tab. */
@@ -82,7 +72,7 @@ export type ImportListDialogProps = {
 
 /**
  * Shared import modal for both Decks and Cubes: tabbed Paste list, optional
- * Link resolver, and File drag-and-drop using the canonical import.css shell.
+ * Link resolver, and File drag-and-drop, each filling one dark chamber.
  */
 export function ImportListDialog({
   title,
@@ -253,14 +243,16 @@ export function ImportListDialog({
       actions={
         <>
           <ActionButton
-            className={s.action}
+            treatment="form"
+            className={stage.footerAction}
             disabled={isBusy}
             onClick={onClose}
           >
             Cancel
           </ActionButton>
           <ActionButton
-            className={s.action}
+            treatment="form"
+            className={stage.footerAction}
             emphasis="primary"
             pending={isBusy}
             disabled={isBusy || !canImport}
@@ -271,22 +263,25 @@ export function ImportListDialog({
         </>
       }
     >
-      <div className={s.body} data-import-source={tab}>
-        <TabBar
-          label={sourceLabel}
-          layout="inline"
-          disabled={isBusy}
-          value={tab}
-          onValueChange={setTab}
-          tabs={tabs}
-        />
+      <div data-import-source={tab}>
+        <div className={s.sources}>
+          <TabBar
+            label={sourceLabel}
+            layout="inline"
+            bordered={false}
+            disabled={isBusy}
+            value={tab}
+            onValueChange={setTab}
+            tabs={tabs}
+          />
+        </div>
 
         <div className={s.panel} role="tabpanel" inert={isBusy || undefined}>
           {tab === "paste" && (
             <textarea
               id="import-list-textarea"
               aria-label={listLabel}
-              className={s.list}
+              className={stage.listText}
               value={pasted}
               placeholder={pastePlaceholder}
               spellCheck={false}
@@ -336,9 +331,17 @@ export function ImportListDialog({
               onDragLeave={() => setIsOver(false)}
               onDrop={onDrop}
             >
+              <span
+                className={s.medallion}
+                data-ready={file ? "true" : undefined}
+                aria-hidden="true"
+              >
+                {file ? <Check /> : <Upload />}
+              </span>
               <p className={s.dropTitle}>{file?.name ?? dropPrompt}</p>
               <p className={s.dropTypes}>{fileExtensions.join(", ")}</p>
               <ActionButton
+                treatment="compact-form"
                 className={s.chooseAction}
                 onClick={() => chooser.current?.click()}
               >

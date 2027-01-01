@@ -111,6 +111,7 @@ export function useTableChoice(
   decision: PlayerDecision | null,
   source: ReadyMatch,
   objects: ReadonlyMap<string, PlayerObject>,
+  onTargetChosen?: () => void,
 ) {
   const decisionId = decision?.decision ?? "";
   const [selection, editSelection, undo, reset] = useDecisionHistory<Selection>(
@@ -228,6 +229,7 @@ export function useTableChoice(
     const key = playerTargetKey(target);
     if (pending || !offered.has(key)) return false;
     if (group && (target.kind !== "object" || !marks.has(target.handle))) return false;
+    if (!active.has(key)) onTargetChosen?.();
     editSelection(() => ({
       id,
       draft:

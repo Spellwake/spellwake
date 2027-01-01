@@ -45,7 +45,7 @@ import { useMessageReactions } from "../messages/use-message-reactions";
 import type { HubStandingRow } from "./event-types";
 import { TournamentDeckDialog } from "./TournamentDeckDialog";
 import { activeEventPath, matchPath } from "./event-paths";
-import { CoinPayoutRowsView } from "./PrizeBreakdown";
+import { CoinPayoutRowsView, medalForRank } from "./PrizeBreakdown";
 import { TableSeatAvatar } from "./TableAvatar";
 import {
   cardSourceLabel,
@@ -69,6 +69,8 @@ import {
   type HubPairingRow,
 } from "./tournament-hub-data";
 
+import * as d from "./event-dialog.css";
+import * as prizeCss from "./prize-breakdown.css";
 import * as s from "./tournament-hub.css";
 type HubStructure = EventTournamentStructure;
 type HubRoundState =
@@ -1031,22 +1033,34 @@ export function TournamentHubPage(): ReactElement {
       <Dialog
         open={dialog === "prizes"}
         title="Prizes"
-        className={s.prizeDialog}
+        className={`${d.shell} ${s.prizeDialog}`}
+        size="compact"
         onClose={() => setDialog(null)}
       >
         {prizes.length ? (
-          prizes.map((p) => (
-            <div key={p.id} className={s.prize}>
-              <span>#{p.targetRank}</span>
-              {p.assetKind === "coin" ? (
-                <CoinAmount amount={p.quantity} iconSrc={COIN_ICON_SRC} />
-              ) : (
-                `${p.quantity} × ${p.label}`
-              )}
-            </div>
-          ))
+          <div className={s.prizeRows}>
+            {prizes.map((p) => (
+              <div key={p.id} className={prizeCss.prizeRow}>
+                <span
+                  className={prizeCss.prizeBadge}
+                  data-medal={medalForRank(p.targetRank)}
+                >
+                  #{p.targetRank}
+                </span>
+                <span className={s.prize}>
+                  {p.assetKind === "coin" ? (
+                    <CoinAmount amount={p.quantity} iconSrc={COIN_ICON_SRC} />
+                  ) : (
+                    `${p.quantity} × ${p.label}`
+                  )}
+                </span>
+              </div>
+            ))}
+          </div>
         ) : prizeRows.length ? (
-          <CoinPayoutRowsView rows={prizeRows} showCoins />
+          <div className={s.prizeRows}>
+            <CoinPayoutRowsView rows={prizeRows} showCoins />
+          </div>
         ) : (
           <EmptyState size="compact" title="No prizes" />
         )}

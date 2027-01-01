@@ -476,6 +476,7 @@ await withPlayE2eRuntime(
             await dialog
               .getByRole("button", { name: "Delete account" })
               .click();
+            await confirm.getByText("This cannot be undone.").waitFor();
             await confirm.getByRole("button", { name: "Cancel" }).click();
             await confirm.waitFor({ state: "hidden" });
             assertCondition(

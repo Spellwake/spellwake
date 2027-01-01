@@ -15,6 +15,7 @@ import {
 } from "./event-card-inspection";
 import { EventMediaZoomOverlay, useOriginZoom } from "./EventMediaZoom";
 import type { EventCard } from "./event-types";
+import * as d from "./event-dialog.css";
 import * as s from "./tournament-hub.css";
 
 type DeckGroupBy = "mana" | "type" | "color";
@@ -274,7 +275,7 @@ export function TournamentDeckDialog({
       open
       title={title}
       subtitle="Registered deck"
-      className={s.deckDialog}
+      className={`${d.shell} ${s.deckDialog}`}
       onClose={() => {
         if (!zoom.isOpen) onClose();
       }}

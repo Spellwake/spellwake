@@ -258,6 +258,11 @@ function limitedOwnershipInfo(ev: DisplayEvent): string | null {
   );
 }
 
+function compactOwnershipLabel(ev: DisplayEvent): string | null {
+  if (!isLimitedEvent(ev)) return null;
+  return ev.requiredProductQty > 0 ? "Keep cards" : "Phantom";
+}
+
 function EventEntryDisplay({
   event,
   compact = false,
@@ -268,34 +273,69 @@ function EventEntryDisplay({
   const hasPacks = Boolean(
     event.requiredProductKind && event.requiredProductQty > 0,
   );
-  const ownership = limitedOwnershipInfo(event);
+  const ownership = compact
+    ? compactOwnershipLabel(event)
+    : limitedOwnershipInfo(event);
   const setLabel = setDisplayName(event.setCode);
   const packPrefix = hasPacks
     ? compact
       ? event.requiredProductKind === "prerelease_pack"
-        ? `${event.requiredProductQty}× Prerelease Kit`
+        ? `${event.requiredProductQty}× Kit`
         : `${event.requiredProductQty}× packs`
       : `${event.requiredProductQty}× ${
           setLabel ? `${setLabel} ` : ""
         }${productDisplayName(event.requiredProductKind!, event.requiredProductQty)}`
     : null;
 
+  const hasCoins = event.entryCoins !== null && event.entryCoins > 0;
+
   if (!packPrefix && event.entryCoins === null) {
+    if (compact && ownership) {
+      return (
+        <span className={s.eventMetaStack}>
+          <span className={s.eventMetaOwnership}>{ownership}</span>
+          <span className={s.eventMetaCost}>—</span>
+        </span>
+      );
+    }
     return <span>{ownership ? `${ownership} · —` : "—"}</span>;
   }
   if (!packPrefix && event.entryCoins !== null && event.entryCoins <= 0) {
+    if (compact && ownership) {
+      return (
+        <span className={s.eventMetaStack}>
+          <span className={s.eventMetaOwnership}>{ownership}</span>
+          <span className={s.eventMetaCost}>Free</span>
+        </span>
+      );
+    }
     return <span>{ownership ? `${ownership} · Free` : "Free entry"}</span>;
   }
+
+  if (compact) {
+    const costRow = (
+      <span className={s.eventMetaCost}>
+        {packPrefix && <span>{packPrefix}</span>}
+        {packPrefix && hasCoins && <span>+</span>}
+        {hasCoins && <InlineCoin amount={event.entryCoins!} />}
+      </span>
+    );
+    if (ownership) {
+      return (
+        <span className={s.eventMetaStack}>
+          <span className={s.eventMetaOwnership}>{ownership}</span>
+          {costRow}
+        </span>
+      );
+    }
+    return costRow;
+  }
+
   return (
     <>
-      {compact && ownership && <span>{ownership} ·</span>}
       {packPrefix && <span>{packPrefix}</span>}
-      {packPrefix && event.entryCoins !== null && event.entryCoins > 0 && (
-        <span>+</span>
-      )}
-      {event.entryCoins !== null && event.entryCoins > 0 && (
-        <InlineCoin amount={event.entryCoins} />
-      )}
+      {packPrefix && hasCoins && <span>+</span>}
+      {hasCoins && <InlineCoin amount={event.entryCoins!} />}
     </>
   );
 }

@@ -225,6 +225,7 @@ export function useCasting(
   escapeBlocked = false,
   decision?: PlayerDecision,
   interrupted = false,
+  onTargetChosen?: () => void,
 ): Casting {
   const { castOffers, sendAction, commandPending, commandError, snapshot } =
     source;
@@ -551,9 +552,10 @@ export function useCasting(
   const dividing = draft?.stage === "divide" && !sending;
   const press = (target: CastTarget): boolean => {
     if (!draft || sending) return false;
-    return draft.stage === "divide"
-      ? apply(toggleShare(offers, draft, target), draft)
-      : apply(chooseCastTarget(offers, draft, target), draft);
+    if (draft.stage === "divide") return apply(toggleShare(offers, draft, target), draft);
+    const accepted = apply(chooseCastTarget(offers, draft, target), draft);
+    if (accepted) onTargetChosen?.();
+    return accepted;
   };
 
   let ui: CombatUi | null = null;

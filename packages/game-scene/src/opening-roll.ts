@@ -100,6 +100,7 @@ export class OpeningRoll {
   private railX = 0;
   private railZ = 0;
   private readonly gripRotation = new THREE.Quaternion();
+  private onToss: ((contact: number, settle: number) => void) | undefined;
   private callback: (() => void) | undefined;
   private landed = false;
 
@@ -263,10 +264,11 @@ export class OpeningRoll {
     };
   }
 
-  play(onSettled: () => void, invite?: (grip: OpeningGrip) => void) {
+  play(onSettled: () => void, invite?: (grip: OpeningGrip) => void, onToss?: (contact: number, settle: number) => void) {
     if (this.landed || this.callback) return;
     this.callback = onSettled;
     this.invite = invite;
+    this.onToss = onToss;
     this.manual = !!invite;
   }
 
@@ -411,9 +413,20 @@ export class OpeningRoll {
       die.contact.position.set(mesh.position.x, 0.017, mesh.position.z);
       die.contact.scale.setScalar(d20Radius * (1 + bounce * 0.32));
       die.contact.material.opacity = 0.82 / (1 + 4.8 * bounce);
-      if (this.callback && launched && !reducedMotion && die.lastPass !== pass) {
+      if (this.callback && launched && (reducedMotion || (time >= 0 && local >= 0)) && die.lastPass !== pass) {
         die.lastPass = pass;
-        assembly.shake(20);
+        if (!reducedMotion) assembly.shake(20);
+        if (reducedMotion) {
+          this.onToss?.(0.1, 0.18);
+        } else if (useFlight && die.flight) {
+          // Manual throws vary with release velocity. Read the actual first bounce.
+          const contact = die.flight.findIndex((point, index) => index > 0 && point.lift <= 0);
+          const seconds = flightMs / 1000;
+          this.onToss?.(contact < 0 ? seconds : seconds * contact / (die.flight.length - 1), seconds);
+        } else {
+          const seconds = rollMs * (fastMode ? 0.65 : 1) / (1000 * die.speed);
+          this.onToss?.(seconds * 0.52, seconds * 0.92);
+        }
       }
       assembly.animate(reducedMotion ? 0 : elapsed / 1000, mesh.quaternion);
     }

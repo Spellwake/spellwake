@@ -172,7 +172,7 @@ export const appending = style({
 });
 
 /* -------------------------------------------------------------------------- */
-/* Create prediction dialog (Split Card Showcase — matches market.css.ts)     */
+/* Create prediction dialog (shares the Market split stage in market.css.ts)  */
 /* -------------------------------------------------------------------------- */
 
 export const createQuestionTitle = style({
@@ -183,66 +183,74 @@ export const createQuestionTitle = style({
 export const createFieldPair = style({
   display: "grid",
   gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)",
-  gap: "12px",
+  gap: "14px",
   "@media": {
-    "(max-width: 560px)": {
+    "(max-width: 360px)": {
       gridTemplateColumns: "minmax(0, 1fr)",
     },
   },
+});
+export const createDateField = style({
+  display: "grid",
+  alignContent: "start",
+  gap: "8px",
+  minWidth: 0,
 });
 
 export const createCurrencyPrefix = style({
   fontFamily: t.font.face,
   fontSize: t.type.md,
-  fontWeight: 500,
-  color: "rgba(246, 242, 232, 0.52)",
+  fontWeight: 600,
+  color: t.ink.gold,
   userSelect: "none",
   WebkitUserSelect: "none",
 });
 
+/** A button drawn as the field beside it, so the pair reads as one row. */
 export const createDateTrigger = style({
   appearance: "none",
   display: "flex",
   alignItems: "center",
-  gap: "9px",
+  gap: "10px",
   width: "100%",
-  height: "44px",
+  minWidth: 0,
+  height: t.size.control,
   padding: "0 14px",
-  borderRadius: t.radius.md,
+  borderRadius: t.size.radius,
   border: `1px solid ${t.color.fieldEdge}`,
   backgroundColor: t.color.field,
+  boxShadow:
+    "inset 0 2px 8px rgba(0, 0, 0, 0.42), 0 1px 0 rgba(255, 248, 228, 0.18)",
   color: t.ink.primary,
   fontFamily: t.font.face,
   fontSize: t.type.sm,
-  fontWeight: 500,
+  fontWeight: 600,
   textAlign: "left",
   cursor: "pointer",
-  transition: "border-color 140ms ease, background-color 140ms ease",
   selectors: {
-    "&:hover:not(:disabled)": {
-      borderColor: t.chrome.selectedBorder,
-      backgroundColor: t.glass.elevated,
-    },
+    "&:hover:not(:disabled)": { borderColor: t.chrome.selectedBorder },
     '&[aria-expanded="true"]': {
-      borderColor: t.chrome.selectedBorder,
+      borderColor: t.color.goldEdge,
       backgroundColor: t.glass.elevated,
     },
-    '&[data-invalid="true"]': {
-      borderColor: danger,
-      boxShadow: "0 0 0 1px rgba(233, 138, 122, 0.42)",
-    },
+    '&[data-invalid="true"]': { borderColor: t.status.dangerInk },
     "&:disabled": {
       opacity: 0.45,
       cursor: "default",
     },
     "&:focus-visible": focus,
   },
+  "@media": {
+    [standardMotion]: {
+      transition: "border-color 140ms ease, background-color 140ms ease",
+    },
+  },
 });
 globalStyle(`${createDateTrigger} svg`, {
   width: "16px",
   height: "16px",
   flexShrink: 0,
-  color: t.ink.muted,
+  color: t.ink.gold,
 });
 
 export const createDateValue = style({
@@ -264,7 +272,7 @@ export const createCalendar = style({
   margin: 0,
   zIndex: 400,
   boxSizing: "border-box",
-  padding: "12px",
+  padding: "14px",
   borderRadius: t.radius.lg,
   border: `1px solid ${t.glass.border}`,
   backgroundColor: t.glass.elevated,
@@ -277,11 +285,9 @@ export const createCalendarHead = style({
   display: "grid",
   gridTemplateColumns: "auto 1fr auto",
   alignItems: "center",
-  marginBottom: "6px",
-  fontFamily: t.font.face,
-  fontSize: t.type.sm,
-  fontWeight: 600,
-  color: "#f6f2e8",
+  marginBottom: "8px",
+  font: `500 ${t.type.lg}/1.2 ${t.font.display}`,
+  color: t.ink.primary,
   textAlign: "center",
 });
 
@@ -292,9 +298,9 @@ export const createMonthBtn = style({
   width: "36px",
   height: "36px",
   border: 0,
-  borderRadius: "8px",
+  borderRadius: t.radius.md,
   backgroundColor: "transparent",
-  color: "#efe9d8",
+  color: t.ink.ivory,
   cursor: "pointer",
   selectors: {
     "&:hover:not(:disabled)": { backgroundColor: "rgba(255, 255, 255, 0.09)" },
@@ -310,11 +316,12 @@ globalStyle(`${createMonthBtn} svg`, {
 export const createWeekdays = style({
   display: "grid",
   gridTemplateColumns: "repeat(7, 1fr)",
-  marginBottom: "4px",
+  paddingBlock: "10px 4px",
+  background: `${dividerTokens.cutX} top / 100% 1px no-repeat`,
   fontFamily: t.font.face,
   fontSize: t.type.xs,
   fontWeight: 500,
-  color: "rgba(246, 242, 232, 0.46)",
+  color: t.ink.muted,
   textAlign: "center",
 });
 
@@ -328,13 +335,13 @@ export const createDay = style({
   appearance: "none",
   height: "36px",
   border: 0,
-  borderRadius: "7px",
+  borderRadius: t.radius.md,
   backgroundColor: "transparent",
   fontFamily: t.font.face,
   fontSize: t.type.sm,
   fontWeight: 500,
   fontVariantNumeric: "tabular-nums",
-  color: "#f2ede2",
+  color: t.ink.primary,
   cursor: "pointer",
   selectors: {
     "&:hover:not(:disabled)": { backgroundColor: "rgba(255, 255, 255, 0.10)" },
@@ -342,18 +349,10 @@ export const createDay = style({
     "&:disabled": { color: "rgba(255, 255, 255, 0.22)", cursor: "default" },
     '&[aria-selected="true"]': {
       backgroundColor: champagne,
-      color: "#15120c",
+      color: t.ink.inverse,
       fontWeight: 600,
     },
   },
-});
-
-export const createMetaNote = style({
-  margin: 0,
-  fontFamily: t.font.face,
-  fontSize: t.type.xs,
-  lineHeight: 1.35,
-  color: "rgba(246, 242, 232, 0.54)",
 });
 
 /* -------------------------------------------------------------------------- */

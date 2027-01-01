@@ -609,3 +609,13 @@ export const fullWidthAction = style({
   width: "100%",
   justifyContent: "center",
 });
+
+/** The same inspector as a dialog, where the page has no room beside the board. */
+export const inspectDialog = style({});
+globalStyle(`${inspectDialog} > [data-dialog-body]`, {
+  padding: "24px 24px 26px",
+});
+// The countdown shares its corner with the close button.
+globalStyle(`${inspectDialog} ${inspectorTopRow}`, {
+  paddingInlineEnd: "calc(44PX + 4px)",
+});

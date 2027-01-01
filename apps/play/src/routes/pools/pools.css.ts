@@ -42,19 +42,6 @@ export const hint = style({
   color: t.ink.muted,
   overflowWrap: "anywhere",
 });
-export const input = style({
-  background: "rgba(9,13,20,.68)",
-  border: "1px solid rgba(215,183,124,.3)",
-  borderRadius: 6,
-  colorScheme: "dark",
-  color: t.ink.primary,
-  padding: "8px 10px",
-  font: "inherit",
-  minWidth: 0,
-  width: "100%",
-  boxSizing: "border-box",
-  ":focus-visible": { outline: `2px solid ${t.color.focus}` },
-});
 export const field = style({
   display: "grid",
   gap: 6,
@@ -65,9 +52,6 @@ export const error = style({ color: "#ffb5aa", overflowWrap: "anywhere" });
 
 const phone = "(max-width: 740px)";
 const rule = `1px solid ${t.color.edge}`;
-export const dialog = style({
-  selectors: { "&[data-size=wide]": { width: 960 } },
-});
 export const split = style({
   display: "grid",
   gridTemplateColumns: "minmax(0,1fr) minmax(0,1.08fr)",
@@ -216,7 +200,10 @@ globalStyle(`${editName} input`, {
   textAlign: "center",
   padding: "5px 0 8px 14px",
 });
-globalStyle(`${editName} input::placeholder`, { color: t.ink.secondary });
+globalStyle(`${editName} input::placeholder`, {
+  color: t.ink.quiet,
+  opacity: 1,
+});
 export const count = style({
   marginTop: 10,
   color: t.ink.gold,
@@ -311,20 +298,8 @@ export const fact = style({
   ":first-child": { borderTop: 0 },
   overflowWrap: "anywhere",
 });
-export const footer = style([
-  row,
-  { width: "100%", justifyContent: "space-between" },
-]);
 globalStyle(`${split} ${stack}`, { alignContent: "start" });
 
-export const settings = style([
-  stack,
-  {
-    minHeight: "calc(clamp(252px,36vh,370px) + 130px)",
-    alignContent: "start",
-    "@media": { [phone]: { minHeight: 350 } },
-  },
-]);
 export const exceptions = style({ maxHeight: 265, overflowY: "auto" });
 export const crop = style({
   position: "absolute",
@@ -422,18 +397,6 @@ const narrowHeader = "(max-width: 600px)";
 export const formatCode = style({
   width: "256px",
   "@media": { [narrowHeader]: { order: 2, width: "100%" } },
-});
-globalStyle(`${dialog} > header:has(${formatCode})`, {
-  alignItems: "center",
-  "@media": {
-    [narrowHeader]: { flexWrap: "wrap", justifyContent: "space-between" },
-  },
-});
-globalStyle(`${dialog} > header > div:has(> ${formatCode})`, {
-  "@media": { [narrowHeader]: { display: "contents" } },
-});
-globalStyle(`${dialog} > header, ${dialog} > footer`, {
-  borderImage: dividerTokens.cutX + " 1",
 });
 
 globalStyle('section[aria-label="Formats"] article h2', {

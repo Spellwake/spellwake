@@ -9,7 +9,10 @@
 //!   are unlinked immediately on return or panic.
 //! - Dedicated per-account sliding-window rate limiter and max concurrency semaphore.
 
-use super::{codex_app_server::HOSTED_CODEX_EXECUTABLE, provider::AiProviderError};
+use super::{
+    codex_app_server::HOSTED_CODEX_EXECUTABLE,
+    provider::{AiProviderError, HOSTED_AGY_EXECUTABLE, extract_agy_json_reply, prepare_agy_home},
+};
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -233,12 +236,35 @@ impl fmt::Display for VisionImportError {
 
 impl Error for VisionImportError {}
 
-/// Startup configuration for the dedicated Vision `CodexVisionClient`.
+/// Backend provider powering Vision OCR, Terra/Oracle phrasing standardization,
+/// and Pass 3 Set Rules Engine Plugin synthesis/audit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VisionBackendKind {
+    Antigravity,
+    Gemini,
+    Codex,
+}
+
+impl VisionBackendKind {
+    fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "antigravity" | "agy" => Some(Self::Antigravity),
+            "gemini" => Some(Self::Gemini),
+            "codex" | "chatgpt" => Some(Self::Codex),
+            _ => None,
+        }
+    }
+}
+
+/// Startup configuration for the dedicated Vision & Studio Standardization client.
 #[derive(Clone)]
 pub struct CodexVisionConfig {
+    pub backend: VisionBackendKind,
     pub cli_path: PathBuf,
     pub codex_home: PathBuf,
     pub seed_auth_json: Option<String>,
+    pub gemini_api_key: Option<String>,
+    pub gemini_base_url: Option<String>,
     pub model: String,
     pub effort: String,
     pub timeout: Duration,
@@ -246,150 +272,318 @@ pub struct CodexVisionConfig {
     pub max_concurrent: usize,
 }
 
-impl CodexVisionConfig {
-    /// Load optional Vision OCR configuration from environment variables.
-    ///
-    /// Returns `Ok(None)` when no Codex executable is configured or installed, allowing the API
-    /// to boot cleanly and return `503 unavailable` only on `/v1/custom-cards/import-vision`.
-    ///
-    /// # Errors
-    /// Fails closed if `SPELLWAKE_VISION_CODEX_CLI` is explicitly set to a missing executable.
-    pub fn from_env() -> Result<Option<Self>, AiProviderError> {
-        let explicit_vision = std::env::var("SPELLWAKE_VISION_CODEX_CLI")
-            .ok()
-            .map(|v| v.trim().to_owned())
-            .filter(|v| !v.is_empty());
-        let explicit_ai = std::env::var("SPELLWAKE_AI_CODEX_CLI")
-            .ok()
-            .map(|v| v.trim().to_owned())
-            .filter(|v| !v.is_empty());
+fn nonempty_env(name: &str) -> Option<String> {
+    std::env::var(name)
+        .ok()
+        .map(|v| v.trim().to_owned())
+        .filter(|v| !v.is_empty())
+}
 
-        let cli_path = if let Some(path) = explicit_vision {
-            let pb = PathBuf::from(path);
-            if !pb.is_file() {
-                return Err(AiProviderError::Configuration(
-                    "SPELLWAKE_VISION_CODEX_CLI points to a missing binary",
-                ));
-            }
-            pb
-        } else if let Some(path) = explicit_ai {
-            let pb = PathBuf::from(path);
-            if !pb.is_file() {
-                return Ok(None);
-            }
-            pb
-        } else if Path::new(HOSTED_CODEX_EXECUTABLE).is_file() {
-            PathBuf::from(HOSTED_CODEX_EXECUTABLE)
-        } else {
-            return Ok(None);
-        };
+#[derive(Debug, Clone, Copy)]
+struct VisionBackendEnvHints {
+    has_agy_auth: bool,
+    has_explicit_vision_agy_cli: bool,
+    has_gemini_key: bool,
+    has_codex_auth_or_cli: bool,
+}
 
-        let base_home = std::env::var("SPELLWAKE_VISION_CODEX_HOME")
-            .ok()
-            .or_else(|| std::env::var("SPELLWAKE_AI_CODEX_HOME").ok())
-            .map(|v| v.trim().to_owned())
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-            .unwrap_or_else(|| std::env::temp_dir().join("spellwake-codex-home"));
-        // Dedicated child directory isolates auth.json refreshes from gameplay workers.
-        let codex_home = base_home.join("vision");
-
-        let seed_auth_json = std::env::var("SPELLWAKE_VISION_CHATGPT_AUTH_JSON")
-            .ok()
-            .or_else(|| std::env::var("SPELLWAKE_AI_CHATGPT_AUTH_JSON").ok())
-            .map(|v| v.trim().to_owned())
-            .filter(|v| !v.is_empty());
-
-        let model = std::env::var("SPELLWAKE_VISION_MODEL")
-            .ok()
-            .map(|v| v.trim().to_owned())
-            .filter(|v| !v.is_empty())
-            .unwrap_or_else(|| "gpt-6.1-terra".to_owned());
-
-        let effort = std::env::var("SPELLWAKE_VISION_EFFORT")
-            .ok()
-            .map(|v| v.trim().to_owned())
-            .filter(|v| matches!(v.as_str(), "none" | "minimal" | "low" | "medium" | "high"))
-            .unwrap_or_else(|| "low".to_owned());
-
-        let timeout_secs = std::env::var("SPELLWAKE_VISION_TIMEOUT_SECS")
-            .ok()
-            .and_then(|v| v.trim().parse::<u64>().ok())
-            .unwrap_or(45)
-            .clamp(10, 90);
-
-        let per_account_per_min = std::env::var("SPELLWAKE_VISION_RATE_LIMIT_PER_MIN")
-            .ok()
-            .and_then(|v| v.trim().parse::<u32>().ok())
-            .unwrap_or(6)
-            .clamp(1, 60);
-
-        let max_concurrent = std::env::var("SPELLWAKE_VISION_MAX_CONCURRENT")
-            .ok()
-            .and_then(|v| v.trim().parse::<usize>().ok())
-            .unwrap_or(2)
-            .clamp(1, 4);
-
-        Ok(Some(Self {
-            cli_path,
-            codex_home,
-            seed_auth_json,
-            model,
-            effort,
-            timeout: Duration::from_secs(timeout_secs),
-            per_account_per_min,
-            max_concurrent,
-        }))
+fn select_auto_vision_backend(hints: VisionBackendEnvHints) -> Option<VisionBackendKind> {
+    if hints.has_agy_auth || hints.has_explicit_vision_agy_cli {
+        Some(VisionBackendKind::Antigravity)
+    } else if hints.has_gemini_key {
+        Some(VisionBackendKind::Gemini)
+    } else if hints.has_codex_auth_or_cli {
+        Some(VisionBackendKind::Codex)
+    } else {
+        None
     }
 }
 
-/// Dedicated rate-limited, concurrency-capped Vision OCR client over `codex app-server`.
+impl CodexVisionConfig {
+    /// Load optional Vision OCR / Studio Standardization configuration from environment variables.
+    ///
+    /// Resolution order (unified on Antigravity / Gemini by default):
+    /// 1. Explicit `SPELLWAKE_VISION_PROVIDER` (`antigravity`, `gemini`, `codex`, or `off`).
+    /// 2. Auto-detect Antigravity when `SPELLWAKE_VISION_ANTIGRAVITY_AUTH_JSON`,
+    ///    `SPELLWAKE_AI_ANTIGRAVITY_AUTH_JSON`, or `SPELLWAKE_VISION_AGY_CLI` is configured.
+    /// 3. Auto-detect Gemini API when `SPELLWAKE_VISION_GEMINI_API_KEY`,
+    ///    `SPELLWAKE_AI_GEMINI_API_KEY`, or `GEMINI_API_KEY` is configured.
+    /// 4. Legacy Codex fallback only when `SPELLWAKE_VISION_CODEX_CLI`,
+    ///    `SPELLWAKE_VISION_CHATGPT_AUTH_JSON`, or `SPELLWAKE_AI_CHATGPT_AUTH_JSON` is set.
+    /// 5. Otherwise returns `Ok(None)` so deterministic standardization runs cleanly without
+    ///    spawning an unauthenticated session.
+    ///
+    /// # Errors
+    /// Fails closed if an explicitly configured provider or binary path is invalid.
+    pub fn from_env() -> Result<Option<Self>, AiProviderError> {
+        let explicit_provider = nonempty_env("SPELLWAKE_VISION_PROVIDER");
+        if let Some(raw) = explicit_provider.as_deref()
+            && matches!(
+                raw.to_ascii_lowercase().as_str(),
+                "off" | "none" | "disabled" | "false" | "0"
+            )
+        {
+            return Ok(None);
+        }
+
+        let agy_auth = nonempty_env("SPELLWAKE_VISION_ANTIGRAVITY_AUTH_JSON")
+            .or_else(|| nonempty_env("SPELLWAKE_AI_ANTIGRAVITY_AUTH_JSON"));
+        let explicit_vision_agy_cli = nonempty_env("SPELLWAKE_VISION_AGY_CLI");
+        let gemini_key = nonempty_env("SPELLWAKE_VISION_GEMINI_API_KEY")
+            .or_else(|| nonempty_env("SPELLWAKE_AI_GEMINI_API_KEY"))
+            .or_else(|| nonempty_env("GEMINI_API_KEY"));
+        let chatgpt_auth = nonempty_env("SPELLWAKE_VISION_CHATGPT_AUTH_JSON")
+            .or_else(|| nonempty_env("SPELLWAKE_AI_CHATGPT_AUTH_JSON"));
+        let explicit_vision_codex_cli = nonempty_env("SPELLWAKE_VISION_CODEX_CLI");
+
+        let backend = match explicit_provider.as_deref() {
+            Some(raw) => VisionBackendKind::parse(raw).ok_or(AiProviderError::Configuration(
+                "SPELLWAKE_VISION_PROVIDER must be 'antigravity', 'gemini', 'codex', or 'off'",
+            ))?,
+            None => {
+                let Some(auto) = select_auto_vision_backend(VisionBackendEnvHints {
+                    has_agy_auth: agy_auth.is_some(),
+                    has_explicit_vision_agy_cli: explicit_vision_agy_cli.is_some(),
+                    has_gemini_key: gemini_key.is_some(),
+                    has_codex_auth_or_cli: explicit_vision_codex_cli.is_some()
+                        || chatgpt_auth.is_some(),
+                }) else {
+                    return Ok(None);
+                };
+                auto
+            }
+        };
+
+        let effort = nonempty_env("SPELLWAKE_VISION_EFFORT")
+            .filter(|v| matches!(v.as_str(), "none" | "minimal" | "low" | "medium" | "high"))
+            .unwrap_or_else(|| "low".to_owned());
+
+        let timeout_secs = nonempty_env("SPELLWAKE_VISION_TIMEOUT_SECS")
+            .and_then(|v| v.parse::<u64>().ok())
+            .unwrap_or(45)
+            .clamp(10, 90);
+
+        let per_account_per_min = nonempty_env("SPELLWAKE_VISION_RATE_LIMIT_PER_MIN")
+            .and_then(|v| v.parse::<u32>().ok())
+            .unwrap_or(6)
+            .clamp(1, 60);
+
+        let max_concurrent = nonempty_env("SPELLWAKE_VISION_MAX_CONCURRENT")
+            .and_then(|v| v.parse::<usize>().ok())
+            .unwrap_or(2)
+            .clamp(1, 4);
+
+        match backend {
+            VisionBackendKind::Antigravity => {
+                let cli_path = if let Some(path) = explicit_vision_agy_cli {
+                    PathBuf::from(path)
+                } else if let Some(path) = nonempty_env("SPELLWAKE_AI_AGY_CLI") {
+                    PathBuf::from(path)
+                } else if Path::new(HOSTED_AGY_EXECUTABLE).is_file() {
+                    PathBuf::from(HOSTED_AGY_EXECUTABLE)
+                } else {
+                    PathBuf::from("agy")
+                };
+                let base_home = nonempty_env("SPELLWAKE_VISION_AGY_HOME")
+                    .or_else(|| nonempty_env("SPELLWAKE_AI_AGY_HOME"))
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| std::env::temp_dir().join("spellwake-antigravity-home"));
+                let codex_home = base_home.join("vision");
+                let model = nonempty_env("SPELLWAKE_VISION_MODEL")
+                    .unwrap_or_else(|| "gemini-helium".to_owned());
+                Ok(Some(Self {
+                    backend,
+                    cli_path,
+                    codex_home,
+                    seed_auth_json: agy_auth,
+                    gemini_api_key: None,
+                    gemini_base_url: None,
+                    model,
+                    effort,
+                    timeout: Duration::from_secs(timeout_secs),
+                    per_account_per_min,
+                    max_concurrent,
+                }))
+            }
+            VisionBackendKind::Gemini => {
+                let api_key = gemini_key.ok_or(AiProviderError::Configuration(
+                    "SPELLWAKE_VISION_GEMINI_API_KEY or GEMINI_API_KEY required for gemini vision",
+                ))?;
+                let base_url = nonempty_env("SPELLWAKE_VISION_GEMINI_BASE_URL")
+                    .or_else(|| nonempty_env("SPELLWAKE_AI_GEMINI_BASE_URL"));
+                let model = nonempty_env("SPELLWAKE_VISION_MODEL")
+                    .unwrap_or_else(|| "gemini-helium".to_owned());
+                Ok(Some(Self {
+                    backend,
+                    cli_path: PathBuf::new(),
+                    codex_home: std::env::temp_dir().join("spellwake-gemini-vision-home"),
+                    seed_auth_json: None,
+                    gemini_api_key: Some(api_key),
+                    gemini_base_url: base_url,
+                    model,
+                    effort,
+                    timeout: Duration::from_secs(timeout_secs),
+                    per_account_per_min,
+                    max_concurrent,
+                }))
+            }
+            VisionBackendKind::Codex => {
+                let explicit_ai = nonempty_env("SPELLWAKE_AI_CODEX_CLI");
+                let cli_path = if let Some(path) = explicit_vision_codex_cli {
+                    let pb = PathBuf::from(path);
+                    if !pb.is_file() {
+                        return Err(AiProviderError::Configuration(
+                            "SPELLWAKE_VISION_CODEX_CLI points to a missing binary",
+                        ));
+                    }
+                    pb
+                } else if let Some(path) = explicit_ai {
+                    let pb = PathBuf::from(path);
+                    if !pb.is_file() {
+                        return Ok(None);
+                    }
+                    pb
+                } else if Path::new(HOSTED_CODEX_EXECUTABLE).is_file() {
+                    PathBuf::from(HOSTED_CODEX_EXECUTABLE)
+                } else {
+                    return Ok(None);
+                };
+
+                let base_home = nonempty_env("SPELLWAKE_VISION_CODEX_HOME")
+                    .or_else(|| nonempty_env("SPELLWAKE_AI_CODEX_HOME"))
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| std::env::temp_dir().join("spellwake-codex-home"));
+                // Dedicated child directory isolates auth.json refreshes from gameplay workers.
+                let codex_home = base_home.join("vision");
+                let model = nonempty_env("SPELLWAKE_VISION_MODEL")
+                    .unwrap_or_else(|| "gpt-6.1-terra".to_owned());
+
+                Ok(Some(Self {
+                    backend,
+                    cli_path,
+                    codex_home,
+                    seed_auth_json: chatgpt_auth,
+                    gemini_api_key: None,
+                    gemini_base_url: None,
+                    model,
+                    effort,
+                    timeout: Duration::from_secs(timeout_secs),
+                    per_account_per_min,
+                    max_concurrent,
+                }))
+            }
+        }
+    }
+}
+
+enum VisionClientBackend {
+    Antigravity {
+        cli_path: PathBuf,
+        fixed_cwd: PathBuf,
+        agy_home: Option<PathBuf>,
+    },
+    Gemini {
+        client: reqwest::blocking::Client,
+        base_url: String,
+        api_key: String,
+    },
+    Codex {
+        cli_path: PathBuf,
+        fixed_cwd: PathBuf,
+        temp_dir: PathBuf,
+        codex_home: PathBuf,
+        sessions: Vec<Mutex<Option<VisionSession>>>,
+        next_slot: Mutex<usize>,
+    },
+}
+
+/// Dedicated rate-limited, concurrency-capped Vision OCR and Studio Standardization client
+/// supporting Antigravity (`agy`), direct Gemini API, and legacy Codex `app-server`.
 pub struct CodexVisionClient {
-    cli_path: PathBuf,
-    fixed_cwd: PathBuf,
-    temp_dir: PathBuf,
-    codex_home: PathBuf,
+    backend: VisionClientBackend,
     model: String,
     effort: String,
     timeout: Duration,
-    sessions: Vec<Mutex<Option<VisionSession>>>,
-    next_slot: Mutex<usize>,
     rate_limit: AccountRateLimiter,
     active_permits: Arc<Mutex<usize>>,
     max_concurrent: usize,
 }
 
 impl CodexVisionClient {
-    /// Prepare isolated working/temp directories and optional `auth.json` seed, then construct
-    /// the Vision OCR client.
+    /// Prepare isolated working/temp directories and optional auth seed, then construct
+    /// the Vision OCR & Standardization client.
     ///
     /// # Errors
-    /// Fails closed if directories cannot be created or `seed_auth_json` is malformed.
+    /// Fails closed if binaries are missing, directories cannot be created, or auth config is invalid.
     pub fn new(config: CodexVisionConfig) -> Result<Self, AiProviderError> {
-        if !config.cli_path.is_file() {
-            return Err(AiProviderError::Configuration(
-                "Vision Codex CLI binary not found",
-            ));
-        }
-        let fixed_cwd = std::env::temp_dir().join("spellwake-codex-vision-cwd");
-        let temp_dir = std::env::temp_dir().join("spellwake-codex-vision-images");
-        create_private_dir(&fixed_cwd)?;
-        create_private_dir(&temp_dir)?;
-        prepare_vision_codex_home(&config.codex_home, config.seed_auth_json.as_deref())?;
-
         let slots = config.max_concurrent.clamp(1, 4);
-        let sessions = (0..slots).map(|_| Mutex::new(None)).collect();
+        let backend = match config.backend {
+            VisionBackendKind::Antigravity => {
+                let fixed_cwd = std::env::temp_dir().join("spellwake-agy-vision-cwd");
+                create_private_dir(&fixed_cwd)?;
+                let agy_home =
+                    prepare_agy_home(Some(config.codex_home), config.seed_auth_json.as_deref())?;
+                VisionClientBackend::Antigravity {
+                    cli_path: config.cli_path,
+                    fixed_cwd,
+                    agy_home,
+                }
+            }
+            VisionBackendKind::Gemini => {
+                let api_key = config
+                    .gemini_api_key
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or(AiProviderError::Configuration("missing Gemini API key"))?
+                    .to_owned();
+                let base_url = config
+                    .gemini_base_url
+                    .unwrap_or_else(|| {
+                        "https://generativelanguage.googleapis.com/v1beta".to_owned()
+                    })
+                    .trim_end_matches('/')
+                    .to_owned();
+                reqwest::Url::parse(&base_url)
+                    .map_err(|_| AiProviderError::Configuration("invalid Gemini base URL"))?;
+                let client = reqwest::blocking::Client::builder()
+                    .user_agent("spellwake-vision-runtime/1")
+                    .build()
+                    .map_err(|_| AiProviderError::Configuration("HTTP client init failed"))?;
+                VisionClientBackend::Gemini {
+                    client,
+                    base_url,
+                    api_key,
+                }
+            }
+            VisionBackendKind::Codex => {
+                if !config.cli_path.is_file() {
+                    return Err(AiProviderError::Configuration(
+                        "Vision Codex CLI binary not found",
+                    ));
+                }
+                let fixed_cwd = std::env::temp_dir().join("spellwake-codex-vision-cwd");
+                let temp_dir = std::env::temp_dir().join("spellwake-codex-vision-images");
+                create_private_dir(&fixed_cwd)?;
+                create_private_dir(&temp_dir)?;
+                prepare_vision_codex_home(&config.codex_home, config.seed_auth_json.as_deref())?;
+                let sessions = (0..slots).map(|_| Mutex::new(None)).collect();
+                VisionClientBackend::Codex {
+                    cli_path: config.cli_path,
+                    fixed_cwd,
+                    temp_dir,
+                    codex_home: config.codex_home,
+                    sessions,
+                    next_slot: Mutex::new(0),
+                }
+            }
+        };
 
         Ok(Self {
-            cli_path: config.cli_path,
-            fixed_cwd,
-            temp_dir,
-            codex_home: config.codex_home,
+            backend,
             model: config.model,
             effort: config.effort,
             timeout: config.timeout,
-            sessions,
-            next_slot: Mutex::new(0),
             rate_limit: AccountRateLimiter::new(config.per_account_per_min),
             active_permits: Arc::new(Mutex::new(0)),
             max_concurrent: slots,
@@ -414,93 +608,161 @@ impl CodexVisionClient {
         let _permit = ConcurrencyPermit::try_acquire(&self.active_permits, self.max_concurrent)
             .ok_or(VisionImportError::Busy)?;
 
-        let temp_image = TempImageGuard::create(&self.temp_dir, ext, &bytes)?;
-        let slot_idx = {
-            let mut cursor = self
-                .next_slot
-                .lock()
-                .map_err(|_| VisionImportError::Unavailable("vision slot mutex poisoned"))?;
-            let idx = *cursor % self.sessions.len();
-            *cursor = cursor.wrapping_add(1);
-            idx
-        };
-
-        let mut guard = self.sessions[slot_idx]
-            .lock()
-            .map_err(|_| VisionImportError::Unavailable("vision session mutex poisoned"))?;
-        if guard.is_none() {
-            *guard = Some(
-                VisionSession::spawn(&self.cli_path, &self.fixed_cwd, &self.codex_home).map_err(
-                    |err| match err {
-                        AiProviderError::Configuration(_) => {
-                            VisionImportError::Unavailable("vision session authentication missing")
-                        }
-                        AiProviderError::Timeout => VisionImportError::Timeout,
-                        other => VisionImportError::Transport(other.to_string()),
-                    },
-                )?,
-            );
-        }
-
         let deadline = Instant::now() + self.timeout.max(STANDARDIZE_MIN_TIMEOUT);
-        let mut last_err: Option<VisionImportError> = None;
-        for attempt in 0..2 {
-            if guard.is_none() {
-                *guard = Some(
-                    VisionSession::spawn(&self.cli_path, &self.fixed_cwd, &self.codex_home)
-                        .map_err(|err| match err {
-                            AiProviderError::Configuration(_) => VisionImportError::Unavailable(
-                                "vision session authentication missing",
-                            ),
-                            AiProviderError::Timeout => VisionImportError::Timeout,
-                            other => VisionImportError::Transport(other.to_string()),
-                        })?,
-                );
-            }
-
-            let run_result = {
-                let Some(session) = guard.as_mut() else {
-                    return Err(VisionImportError::Unavailable("vision session missing"));
-                };
-                session.run_vision_ocr(
+        match &self.backend {
+            VisionClientBackend::Antigravity {
+                cli_path,
+                fixed_cwd,
+                agy_home,
+            } => {
+                let temp_image = TempImageGuard::create(fixed_cwd, ext, &bytes)?;
+                let image_name = temp_image
+                    .path()
+                    .file_name()
+                    .and_then(std::ffi::OsStr::to_str)
+                    .ok_or(VisionImportError::Transport(
+                        "temp vision image filename invalid".into(),
+                    ))?
+                    .to_owned();
+                let (raw_json, _) = run_agy_vision_turn(
+                    cli_path,
+                    fixed_cwd,
+                    agy_home.as_deref(),
                     &self.model,
                     &self.effort,
-                    &self.fixed_cwd,
-                    temp_image.path(),
+                    None,
+                    VISION_OCR_BASE_INSTRUCTIONS,
+                    "Extract this Magic card image into the exact Spellwake custom card JSON schema.",
+                    &vision_output_schema(),
+                    Some(&image_name),
                     deadline,
-                )
-            };
+                )?;
+                drop(temp_image);
+                parse_vision_extracted_card(&raw_json)
+            }
+            VisionClientBackend::Gemini {
+                client,
+                base_url,
+                api_key,
+            } => {
+                let mut history = Vec::new();
+                let raw_json = run_gemini_vision_turn(
+                    client,
+                    base_url,
+                    api_key,
+                    &self.model,
+                    &self.effort,
+                    VISION_OCR_BASE_INSTRUCTIONS,
+                    &mut history,
+                    "Extract this Magic card image into the exact Spellwake custom card JSON schema.",
+                    &vision_output_schema(),
+                    Some((mime_type, &bytes)),
+                    deadline,
+                )?;
+                parse_vision_extracted_card(&raw_json)
+            }
+            VisionClientBackend::Codex {
+                cli_path,
+                fixed_cwd,
+                temp_dir,
+                codex_home,
+                sessions,
+                next_slot,
+            } => {
+                let temp_image = TempImageGuard::create(temp_dir, ext, &bytes)?;
+                let slot_idx = {
+                    let mut cursor = next_slot.lock().map_err(|_| {
+                        VisionImportError::Unavailable("vision slot mutex poisoned")
+                    })?;
+                    let idx = *cursor % sessions.len();
+                    *cursor = cursor.wrapping_add(1);
+                    idx
+                };
 
-            match run_result.and_then(|raw_json| parse_vision_extracted_card(&raw_json)) {
-                Ok(parsed) => {
-                    drop(temp_image);
-                    return Ok(parsed);
-                }
-                Err(err) => {
-                    *guard = None;
-                    let retryable = matches!(
-                        err,
-                        VisionImportError::Transport(_) | VisionImportError::MalformedOutput(_)
+                let mut guard = sessions[slot_idx]
+                    .lock()
+                    .map_err(|_| VisionImportError::Unavailable("vision session mutex poisoned"))?;
+                if guard.is_none() {
+                    *guard = Some(
+                        VisionSession::spawn(cli_path, fixed_cwd, codex_home).map_err(|err| {
+                            match err {
+                                AiProviderError::Configuration(_) => {
+                                    VisionImportError::Unavailable(
+                                        "vision session authentication missing",
+                                    )
+                                }
+                                AiProviderError::Timeout => VisionImportError::Timeout,
+                                other => VisionImportError::Transport(other.to_string()),
+                            }
+                        })?,
                     );
-                    let remaining = deadline.saturating_duration_since(Instant::now());
-                    if attempt == 0 && retryable && remaining >= Duration::from_secs(5) {
-                        last_err = Some(err);
-                        continue;
-                    }
-                    drop(temp_image);
-                    return Err(err);
                 }
+
+                let mut last_err: Option<VisionImportError> = None;
+                for attempt in 0..2 {
+                    if guard.is_none() {
+                        *guard = Some(
+                            VisionSession::spawn(cli_path, fixed_cwd, codex_home).map_err(
+                                |err| match err {
+                                    AiProviderError::Configuration(_) => {
+                                        VisionImportError::Unavailable(
+                                            "vision session authentication missing",
+                                        )
+                                    }
+                                    AiProviderError::Timeout => VisionImportError::Timeout,
+                                    other => VisionImportError::Transport(other.to_string()),
+                                },
+                            )?,
+                        );
+                    }
+
+                    let run_result = {
+                        let Some(session) = guard.as_mut() else {
+                            return Err(VisionImportError::Unavailable("vision session missing"));
+                        };
+                        session.run_vision_ocr(
+                            &self.model,
+                            &self.effort,
+                            fixed_cwd,
+                            temp_image.path(),
+                            deadline,
+                        )
+                    };
+
+                    match run_result.and_then(|raw_json| parse_vision_extracted_card(&raw_json)) {
+                        Ok(parsed) => {
+                            drop(temp_image);
+                            return Ok(parsed);
+                        }
+                        Err(err) => {
+                            *guard = None;
+                            let retryable = matches!(
+                                err,
+                                VisionImportError::Transport(_)
+                                    | VisionImportError::MalformedOutput(_)
+                            );
+                            let remaining = deadline.saturating_duration_since(Instant::now());
+                            if attempt == 0 && retryable && remaining >= Duration::from_secs(5) {
+                                last_err = Some(err);
+                                continue;
+                            }
+                            drop(temp_image);
+                            return Err(err);
+                        }
+                    }
+                }
+
+                drop(temp_image);
+                Err(last_err.unwrap_or(VisionImportError::Unavailable("vision OCR failed")))
             }
         }
-
-        drop(temp_image);
-        Err(last_err.unwrap_or(VisionImportError::Unavailable("vision OCR failed")))
     }
 
-    /// Iteratively standardize custom card Oracle phrasing with Terra (`gpt-6.1-terra`),
-    /// validating each candidate through Spellwake's rules compiler until it compiles cleanly
-    /// as Stage 2 playable, Terra reports it cannot preserve the mechanic, or the attempt cap
-    /// (`MAX_STANDARDIZE_ATTEMPTS`) is reached.
+    /// Iteratively standardize custom card Oracle phrasing with the configured assistant
+    /// (Antigravity / Gemini by default, or legacy Codex), validating each candidate through
+    /// Spellwake's rules compiler until it compiles cleanly as Stage 2 playable, the model
+    /// reports it cannot preserve the mechanic, or the attempt cap (`MAX_STANDARDIZE_ATTEMPTS`)
+    /// is reached.
     ///
     /// # Errors
     /// Rejects rate-limited callers, overloaded concurrency caps, timeouts, transport errors,
@@ -528,55 +790,130 @@ impl CodexVisionClient {
         let _permit = ConcurrencyPermit::try_acquire(&self.active_permits, self.max_concurrent)
             .ok_or(VisionImportError::Busy)?;
 
-        let slot_idx = {
-            let mut cursor = self
-                .next_slot
-                .lock()
-                .map_err(|_| VisionImportError::Unavailable("vision slot mutex poisoned"))?;
-            let idx = *cursor % self.sessions.len();
-            *cursor = cursor.wrapping_add(1);
-            idx
-        };
-
-        let mut guard = self.sessions[slot_idx]
-            .lock()
-            .map_err(|_| VisionImportError::Unavailable("vision session mutex poisoned"))?;
-        if guard.is_none() {
-            *guard = Some(
-                VisionSession::spawn(&self.cli_path, &self.fixed_cwd, &self.codex_home).map_err(
-                    |err| match err {
-                        AiProviderError::Configuration(_) => {
-                            VisionImportError::Unavailable("terra session authentication missing")
-                        }
-                        AiProviderError::Timeout => VisionImportError::Timeout,
-                        other => VisionImportError::Transport(other.to_string()),
-                    },
-                )?,
-            );
-        }
-
         let deadline = Instant::now() + self.timeout.max(STANDARDIZE_MIN_TIMEOUT);
-        let run_result = {
-            let Some(session) = guard.as_mut() else {
-                return Err(VisionImportError::Unavailable("terra session missing"));
-            };
-            session.run_standardize_loop(
-                &self.model,
-                &self.effort,
-                &self.fixed_cwd,
-                layout,
-                rarity,
-                original_faces,
-                initial_report,
-                &mut validate,
-                deadline,
-            )
-        };
+        let schema = standardize_output_schema();
+        match &self.backend {
+            VisionClientBackend::Antigravity {
+                cli_path,
+                fixed_cwd,
+                agy_home,
+            } => {
+                let mut conv_id: Option<String> = None;
+                run_standardize_loop_with_turn(
+                    layout,
+                    rarity,
+                    original_faces,
+                    initial_report,
+                    &mut validate,
+                    |prompt| {
+                        let (raw, next_conv) = run_agy_vision_turn(
+                            cli_path,
+                            fixed_cwd,
+                            agy_home.as_deref(),
+                            &self.model,
+                            &self.effort,
+                            conv_id.as_deref(),
+                            ORACLE_STANDARDIZE_BASE_INSTRUCTIONS,
+                            prompt,
+                            &schema,
+                            None,
+                            deadline,
+                        )?;
+                        if next_conv.is_some() {
+                            conv_id = next_conv;
+                        }
+                        Ok(raw)
+                    },
+                )
+            }
+            VisionClientBackend::Gemini {
+                client,
+                base_url,
+                api_key,
+            } => {
+                let mut history = Vec::new();
+                run_standardize_loop_with_turn(
+                    layout,
+                    rarity,
+                    original_faces,
+                    initial_report,
+                    &mut validate,
+                    |prompt| {
+                        run_gemini_vision_turn(
+                            client,
+                            base_url,
+                            api_key,
+                            &self.model,
+                            &self.effort,
+                            ORACLE_STANDARDIZE_BASE_INSTRUCTIONS,
+                            &mut history,
+                            prompt,
+                            &schema,
+                            None,
+                            deadline,
+                        )
+                    },
+                )
+            }
+            VisionClientBackend::Codex {
+                cli_path,
+                fixed_cwd,
+                codex_home,
+                sessions,
+                next_slot,
+                ..
+            } => {
+                let slot_idx = {
+                    let mut cursor = next_slot.lock().map_err(|_| {
+                        VisionImportError::Unavailable("vision slot mutex poisoned")
+                    })?;
+                    let idx = *cursor % sessions.len();
+                    *cursor = cursor.wrapping_add(1);
+                    idx
+                };
 
-        if run_result.is_err() {
-            *guard = None;
+                let mut guard = sessions[slot_idx]
+                    .lock()
+                    .map_err(|_| VisionImportError::Unavailable("vision session mutex poisoned"))?;
+                if guard.is_none() {
+                    *guard = Some(
+                        VisionSession::spawn(cli_path, fixed_cwd, codex_home).map_err(|err| {
+                            match err {
+                                AiProviderError::Configuration(_) => {
+                                    VisionImportError::Unavailable(
+                                        "terra session authentication missing",
+                                    )
+                                }
+                                AiProviderError::Timeout => VisionImportError::Timeout,
+                                other => VisionImportError::Transport(other.to_string()),
+                            }
+                        })?,
+                    );
+                }
+
+                let run_result = {
+                    let Some(session) = guard.as_mut() else {
+                        return Err(VisionImportError::Unavailable("terra session missing"));
+                    };
+                    session.run_standardize_loop(
+                        &self.model,
+                        &self.effort,
+                        fixed_cwd,
+                        layout,
+                        rarity,
+                        original_faces,
+                        initial_report,
+                        &mut validate,
+                        deadline,
+                    )
+                };
+
+                if run_result.is_err() {
+                    *guard = None;
+                }
+                run_result
+            }
         }
-        run_result
     }
 
     /// Pass 3 fallback: when phrasing standardization cannot make a card playable,
@@ -604,57 +941,638 @@ impl CodexVisionClient {
         let _permit = ConcurrencyPermit::try_acquire(&self.active_permits, self.max_concurrent)
             .ok_or(VisionImportError::Busy)?;
 
-        let slot_idx = {
-            let mut cursor = self
-                .next_slot
-                .lock()
-                .map_err(|_| VisionImportError::Unavailable("vision slot mutex poisoned"))?;
-            let idx = *cursor % self.sessions.len();
-            *cursor = cursor.wrapping_add(1);
-            idx
+        let deadline = Instant::now() + self.timeout.max(PLUGIN_SYNTHESIS_MIN_TIMEOUT);
+        let builder_schema = set_plugin_builder_output_schema();
+        let auditor_schema = set_plugin_auditor_output_schema();
+
+        match &self.backend {
+            VisionClientBackend::Antigravity {
+                cli_path,
+                fixed_cwd,
+                agy_home,
+            } => {
+                let mut builder_conv: Option<String> = None;
+                run_set_plugin_synthesis_and_audit_with_turns(
+                    layout,
+                    rarity,
+                    original_faces,
+                    failed_report,
+                    existing_plugin,
+                    &mut validate,
+                    |prompt| {
+                        let (raw, next_conv) = run_agy_vision_turn(
+                            cli_path,
+                            fixed_cwd,
+                            agy_home.as_deref(),
+                            &self.model,
+                            &self.effort,
+                            builder_conv.as_deref(),
+                            SET_PLUGIN_BUILDER_INSTRUCTIONS,
+                            prompt,
+                            &builder_schema,
+                            None,
+                            deadline,
+                        )?;
+                        if next_conv.is_some() {
+                            builder_conv = next_conv;
+                        }
+                        Ok(raw)
+                    },
+                    // Independent auditor starts a fresh conversation with zero builder history.
+                    |audit_prompt| {
+                        let (raw, _) = run_agy_vision_turn(
+                            cli_path,
+                            fixed_cwd,
+                            agy_home.as_deref(),
+                            &self.model,
+                            &self.effort,
+                            None,
+                            SET_PLUGIN_AUDITOR_INSTRUCTIONS,
+                            audit_prompt,
+                            &auditor_schema,
+                            None,
+                            deadline,
+                        )?;
+                        Ok(raw)
+                    },
+                )
+            }
+            VisionClientBackend::Gemini {
+                client,
+                base_url,
+                api_key,
+            } => {
+                let mut builder_history = Vec::new();
+                run_set_plugin_synthesis_and_audit_with_turns(
+                    layout,
+                    rarity,
+                    original_faces,
+                    failed_report,
+                    existing_plugin,
+                    &mut validate,
+                    |prompt| {
+                        run_gemini_vision_turn(
+                            client,
+                            base_url,
+                            api_key,
+                            &self.model,
+                            &self.effort,
+                            SET_PLUGIN_BUILDER_INSTRUCTIONS,
+                            &mut builder_history,
+                            prompt,
+                            &builder_schema,
+                            None,
+                            deadline,
+                        )
+                    },
+                    |audit_prompt| {
+                        let mut auditor_history = Vec::new();
+                        run_gemini_vision_turn(
+                            client,
+                            base_url,
+                            api_key,
+                            &self.model,
+                            &self.effort,
+                            SET_PLUGIN_AUDITOR_INSTRUCTIONS,
+                            &mut auditor_history,
+                            audit_prompt,
+                            &auditor_schema,
+                            None,
+                            deadline,
+                        )
+                    },
+                )
+            }
+            VisionClientBackend::Codex {
+                cli_path,
+                fixed_cwd,
+                codex_home,
+                sessions,
+                next_slot,
+                ..
+            } => {
+                let slot_idx = {
+                    let mut cursor = next_slot.lock().map_err(|_| {
+                        VisionImportError::Unavailable("vision slot mutex poisoned")
+                    })?;
+                    let idx = *cursor % sessions.len();
+                    *cursor = cursor.wrapping_add(1);
+                    idx
+                };
+
+                let mut guard = sessions[slot_idx]
+                    .lock()
+                    .map_err(|_| VisionImportError::Unavailable("vision session mutex poisoned"))?;
+                if guard.is_none() {
+                    *guard = Some(
+                        VisionSession::spawn(cli_path, fixed_cwd, codex_home).map_err(|err| {
+                            match err {
+                                AiProviderError::Configuration(_) => {
+                                    VisionImportError::Unavailable(
+                                        "terra session authentication missing",
+                                    )
+                                }
+                                AiProviderError::Timeout => VisionImportError::Timeout,
+                                other => VisionImportError::Transport(other.to_string()),
+                            }
+                        })?,
+                    );
+                }
+
+                let run_result = {
+                    let Some(session) = guard.as_mut() else {
+                        return Err(VisionImportError::Unavailable("terra session missing"));
+                    };
+                    session.run_set_plugin_synthesis_and_audit(
+                        &self.model,
+                        &self.effort,
+                        fixed_cwd,
+                        layout,
+                        rarity,
+                        original_faces,
+                        failed_report,
+                        existing_plugin,
+                        &mut validate,
+                        deadline,
+                    )
+                };
+
+                if run_result.is_err() {
+                    *guard = None;
+                }
+                run_result
+            }
+        }
+    }
+}
+
+fn build_agy_vision_prompt(
+    include_system: bool,
+    base_instructions: &str,
+    prompt: &str,
+    schema: &Value,
+    image_filename: Option<&str>,
+) -> String {
+    let schema_json = serde_json::to_string(schema).unwrap_or_else(|_| "{}".to_owned());
+    let sys_prefix = if include_system {
+        format!("SYSTEM INSTRUCTIONS:\n{base_instructions}\n\n")
+    } else {
+        String::new()
+    };
+    if let Some(filename) = image_filename {
+        format!(
+            "{sys_prefix}{prompt}\n\nREQUIRED JSON OUTPUT SCHEMA:\n{schema_json}\n\nCARD IMAGE FILE IN CURRENT DIRECTORY:\n- ./{filename}\nUse read_file on ./{filename} to inspect the card image. Do NOT call any other tools or read any other files. Output ONLY a single valid minified JSON object matching the required schema, with no markdown fences and no surrounding prose.\n"
+        )
+    } else {
+        format!(
+            "{sys_prefix}{prompt}\n\nREQUIRED JSON OUTPUT SCHEMA:\n{schema_json}\n\nIMPORTANT: Do NOT use any tools or read any files. Output ONLY a single valid minified JSON object matching the required schema, with no markdown fences and no surrounding prose.\n"
+        )
+    }
+}
+
+fn agy_effort_for_vision(effort: &str) -> &'static str {
+    match effort.trim().to_ascii_lowercase().as_str() {
+        "none" | "minimal" | "low" => "low",
+        "medium" => "medium",
+        "high" => "high",
+        _ => "low",
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_agy_vision_turn(
+    cli_path: &Path,
+    fixed_cwd: &Path,
+    agy_home: Option<&Path>,
+    model: &str,
+    effort: &str,
+    conversation_id: Option<&str>,
+    base_instructions: &str,
+    prompt: &str,
+    schema: &Value,
+    image_filename: Option<&str>,
+    deadline: Instant,
+) -> Result<(String, Option<String>), VisionImportError> {
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    if remaining.is_zero() {
+        return Err(VisionImportError::Timeout);
+    }
+    let timeout_secs = remaining.as_secs().clamp(10, 90);
+    let mut cmd = Command::new(cli_path);
+    cmd.current_dir(fixed_cwd)
+        .arg("--disable-slash-commands")
+        .arg("--model")
+        .arg(model)
+        .arg("--effort")
+        .arg(agy_effort_for_vision(effort))
+        .arg("--print-timeout")
+        .arg(format!("{timeout_secs}s"))
+        .arg("--output-format")
+        .arg("json");
+    if image_filename.is_some() {
+        cmd.arg("--mode").arg("auto");
+    }
+    if let Some(conv) = conversation_id {
+        cmd.arg("--conversation").arg(conv);
+    }
+
+    cmd.env_remove("GEMINI_API_KEY")
+        .env_remove("GOOGLE_API_KEY")
+        .env_remove("GOOGLE_GENAI_USE_VERTEXAI")
+        .env_remove("LD_PRELOAD")
+        .env_remove("MALLOC_CONF");
+    let preserve_env = matches!(
+        std::env::var("SPELLWAKE_AI_AGY_PRESERVE_ENV")
+            .ok()
+            .map(|v| v.trim().to_ascii_lowercase())
+            .as_deref(),
+        Some("1" | "true" | "yes" | "on")
+    );
+    if !preserve_env {
+        for (k, _) in std::env::vars() {
+            if k.starts_with("ANTIGRAVITY_")
+                || k.starts_with("AGY_")
+                || k == "GEMINI_HOME"
+                || k.starts_with("SSH_")
+            {
+                cmd.env_remove(&k);
+            }
+        }
+    }
+    cmd.env("AGY_CLI_DISABLE_AUTO_UPDATE", "true");
+    if let Some(home) = agy_home {
+        cmd.env("HOME", home)
+            .env("USERPROFILE", home)
+            .env("AGY_CLI_FORCE_FILE_TOKEN_STORAGE", "1");
+    }
+
+    let mut child = cmd
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| VisionImportError::Transport(format!("agy vision spawn failed: {e}")))?;
+
+    let payload = build_agy_vision_prompt(
+        conversation_id.is_none(),
+        base_instructions,
+        prompt,
+        schema,
+        image_filename,
+    );
+    if let Some(mut stdin) = child.stdin.take() {
+        let _ = stdin.write_all(payload.as_bytes());
+    }
+
+    let output = child
+        .wait_with_output()
+        .map_err(|e| VisionImportError::Transport(format!("agy vision wait failed: {e}")))?;
+    if !output.status.success() {
+        let stderr_tail = String::from_utf8_lossy(&output.stderr);
+        let snippet: String = stderr_tail
+            .chars()
+            .rev()
+            .take(300)
+            .collect::<String>()
+            .chars()
+            .rev()
+            .collect();
+        let lower = snippet.to_ascii_lowercase();
+        if lower.contains("timeout") || lower.contains("timed out") || lower.contains("deadline") {
+            return Err(VisionImportError::Timeout);
+        }
+        if lower.contains("login")
+            || lower.contains("unauthenticated")
+            || lower.contains("unauthorized")
+            || lower.contains("oauth")
+            || lower.contains("not signed in")
+            || lower.contains("credential")
+        {
+            return Err(VisionImportError::Unavailable(
+                "antigravity session authentication missing",
+            ));
+        }
+        return Err(VisionImportError::Transport(format!(
+            "agy vision exited with status {:?}: {}",
+            output.status.code(),
+            snippet.trim()
+        )));
+    }
+
+    let (raw_json, _usage, next_conv) = extract_agy_json_reply(&output.stdout).ok_or(
+        VisionImportError::MalformedOutput("agy returned empty or non-JSON output"),
+    )?;
+    Ok((raw_json, next_conv))
+}
+
+fn gemini_vision_thinking_level(effort: &str) -> &'static str {
+    match effort.trim().to_ascii_lowercase().as_str() {
+        "none" | "minimal" | "low" => "LOW",
+        "medium" => "MEDIUM",
+        "high" => "HIGH",
+        _ => "LOW",
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_gemini_vision_turn(
+    client: &reqwest::blocking::Client,
+    base_url: &str,
+    api_key: &str,
+    model: &str,
+    effort: &str,
+    system_instructions: &str,
+    history: &mut Vec<Value>,
+    user_prompt: &str,
+    schema: &Value,
+    image: Option<(&str, &[u8])>,
+    deadline: Instant,
+) -> Result<String, VisionImportError> {
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    if remaining.is_zero() {
+        return Err(VisionImportError::Timeout);
+    }
+    let schema_json = serde_json::to_string(schema).unwrap_or_else(|_| "{}".to_owned());
+    let mut parts = vec![json!({
+        "text": format!("{user_prompt}\n\nREQUIRED JSON OUTPUT SCHEMA:\n{schema_json}")
+    })];
+    if let Some((mime_type, bytes)) = image {
+        parts.push(json!({
+            "inlineData": {
+                "mimeType": mime_type,
+                "data": base64::engine::general_purpose::STANDARD.encode(bytes),
+            }
+        }));
+    }
+    history.push(json!({ "role": "user", "parts": parts }));
+
+    let endpoint = format!("{base_url}/models/{model}:generateContent");
+    let body = json!({
+        "systemInstruction": {
+            "parts": [{ "text": system_instructions }]
+        },
+        "contents": history,
+        "generationConfig": {
+            "responseMimeType": "application/json",
+            "thinkingConfig": {
+                "thinkingLevel": gemini_vision_thinking_level(effort)
+            }
+        }
+    });
+
+    let response = client
+        .post(&endpoint)
+        .header("x-goog-api-key", api_key)
+        .timeout(remaining)
+        .json(&body)
+        .send()
+        .map_err(|err| {
+            if err.is_timeout() {
+                VisionImportError::Timeout
+            } else {
+                VisionImportError::Transport("gemini vision request send failed".to_owned())
+            }
+        })?;
+
+    let status = response.status().as_u16();
+    if status == 401 || status == 403 {
+        return Err(VisionImportError::Unavailable(
+            "gemini API authentication failed",
+        ));
+    }
+    if status == 429 {
+        return Err(VisionImportError::Busy);
+    }
+    if status == 408 {
+        return Err(VisionImportError::Timeout);
+    }
+    if !(200..300).contains(&status) {
+        return Err(VisionImportError::Transport(format!(
+            "gemini vision returned HTTP {status}"
+        )));
+    }
+
+    let payload: Value = response.json().map_err(|_| {
+        VisionImportError::MalformedOutput("gemini vision response body was not JSON")
+    })?;
+    let raw_json = payload
+        .get("candidates")
+        .and_then(Value::as_array)
+        .and_then(|cands| {
+            cands.iter().find_map(|cand| {
+                cand.get("content")
+                    .and_then(|c| c.get("parts"))
+                    .and_then(Value::as_array)
+                    .and_then(|parts| {
+                        parts.iter().find_map(|part| {
+                            if part.get("thought").and_then(Value::as_bool) == Some(true) {
+                                return None;
+                            }
+                            part.get("text")
+                                .and_then(Value::as_str)
+                                .map(str::trim)
+                                .filter(|t| !t.is_empty())
+                                .map(ToOwned::to_owned)
+                        })
+                    })
+            })
+        })
+        .ok_or(VisionImportError::MalformedOutput(
+            "gemini vision response missing text",
+        ))?;
+
+    history.push(json!({
+        "role": "model",
+        "parts": [{ "text": raw_json }]
+    }));
+    Ok(raw_json)
+}
+
+fn run_standardize_loop_with_turn<F, T>(
+    layout: &str,
+    rarity: &str,
+    original_faces: &[StandardizeFaceInput],
+    initial_report: &CustomCardCompileReport,
+    validate: &mut F,
+    mut run_turn: T,
+) -> Result<TerraStandardizeResult, VisionImportError>
+where
+    F: FnMut(&[StandardizeFaceInput]) -> Result<CustomCardCompileReport, String>,
+    T: FnMut(&str) -> Result<String, VisionImportError>,
+{
+    let mut prompt =
+        build_initial_standardize_prompt(layout, rarity, original_faces, initial_report);
+    let mut last_report = initial_report.clone();
+
+    for attempt in 1..=MAX_STANDARDIZE_ATTEMPTS {
+        let raw_json = match run_turn(&prompt) {
+            Ok(raw) => raw,
+            Err(VisionImportError::Timeout) if attempt > 1 => {
+                return Ok(TerraStandardizeResult {
+                    status: TerraStandardizeStatus::Failed,
+                    faces: original_faces.to_vec(),
+                    changes: Vec::new(),
+                    changed: false,
+                    attempts: attempt.saturating_sub(1),
+                    failure_reason: Some(
+                        "Standardization timed out before finding a playable phrasing. Try simplifying one ability at a time."
+                            .to_owned(),
+                    ),
+                    compile_report: last_report,
+                });
+            }
+            Err(err) => return Err(err),
         };
 
-        let mut guard = self.sessions[slot_idx]
-            .lock()
-            .map_err(|_| VisionImportError::Unavailable("vision session mutex poisoned"))?;
-        if guard.is_none() {
-            *guard = Some(
-                VisionSession::spawn(&self.cli_path, &self.fixed_cwd, &self.codex_home).map_err(
-                    |err| match err {
-                        AiProviderError::Configuration(_) => {
-                            VisionImportError::Unavailable("terra session authentication missing")
-                        }
-                        AiProviderError::Timeout => VisionImportError::Timeout,
-                        other => VisionImportError::Transport(other.to_string()),
-                    },
-                )?,
+        let turn = parse_terra_standardize_turn(&raw_json, original_faces)?;
+        if turn.status == "failed" {
+            let reason = turn.failure_reason.unwrap_or_else(|| {
+                "Could not express this card's mechanic in valid Magic Oracle phrasing without changing its meaning.".to_owned()
+            });
+            return Ok(TerraStandardizeResult {
+                status: TerraStandardizeStatus::Failed,
+                faces: original_faces.to_vec(),
+                changes: Vec::new(),
+                changed: false,
+                attempts: attempt,
+                failure_reason: Some(reason),
+                compile_report: last_report,
+            });
+        }
+
+        // Run deterministic normalization on the assistant's output so symbols/dashes are always canonical.
+        let det = standardize_faces(&turn.faces);
+        let candidate_faces = det.faces;
+
+        let report = validate(&candidate_faces).map_err(|msg| {
+            VisionImportError::Transport(format!("compiler validation failed: {msg}"))
+        })?;
+        last_report = report.clone();
+
+        if report.stage2_playable {
+            let changed = candidate_faces != original_faces;
+            let mut changes = turn.changes;
+            if changed && changes.is_empty() {
+                changes = build_fallback_phrasing_changes(original_faces, &candidate_faces);
+            }
+            changes.truncate(64);
+            return Ok(TerraStandardizeResult {
+                status: if changed {
+                    TerraStandardizeStatus::Standardized
+                } else {
+                    TerraStandardizeStatus::Unchanged
+                },
+                faces: candidate_faces,
+                changes,
+                changed,
+                attempts: attempt,
+                failure_reason: None,
+                compile_report: report,
+            });
+        }
+
+        if attempt < MAX_STANDARDIZE_ATTEMPTS {
+            prompt = build_retry_standardize_prompt(
+                attempt,
+                MAX_STANDARDIZE_ATTEMPTS,
+                &candidate_faces,
+                &report,
             );
         }
-
-        let deadline = Instant::now() + self.timeout.max(PLUGIN_SYNTHESIS_MIN_TIMEOUT);
-        let run_result = {
-            let Some(session) = guard.as_mut() else {
-                return Err(VisionImportError::Unavailable("terra session missing"));
-            };
-            session.run_set_plugin_synthesis_and_audit(
-                &self.model,
-                &self.effort,
-                &self.fixed_cwd,
-                layout,
-                rarity,
-                original_faces,
-                failed_report,
-                existing_plugin,
-                &mut validate,
-                deadline,
-            )
-        };
-
-        if run_result.is_err() {
-            *guard = None;
-        }
-        run_result
     }
+
+    let summary = summarize_remaining_diagnostics(&last_report);
+    Ok(TerraStandardizeResult {
+        status: TerraStandardizeStatus::Failed,
+        faces: original_faces.to_vec(),
+        changes: Vec::new(),
+        changed: false,
+        attempts: MAX_STANDARDIZE_ATTEMPTS,
+        failure_reason: Some(summary),
+        compile_report: last_report,
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_set_plugin_synthesis_and_audit_with_turns<F, B, A>(
+    layout: &str,
+    rarity: &str,
+    original_faces: &[StandardizeFaceInput],
+    failed_report: &CustomCardCompileReport,
+    existing_plugin: Option<&SetRulesPlugin>,
+    validate: &mut F,
+    mut run_builder_turn: B,
+    mut run_auditor_turn: A,
+) -> Result<Option<SetPluginSynthesisOutcome>, VisionImportError>
+where
+    F: FnMut(&SetRulesPlugin) -> Result<CustomCardCompileReport, String>,
+    B: FnMut(&str) -> Result<String, VisionImportError>,
+    A: FnMut(&str) -> Result<String, VisionImportError>,
+{
+    let mut prompt = build_initial_plugin_synthesis_prompt(
+        layout,
+        rarity,
+        original_faces,
+        failed_report,
+        existing_plugin,
+    );
+
+    let mut verified_candidate: Option<(
+        SetRulesPlugin,
+        SetRulesPlugin,
+        String,
+        CustomCardCompileReport,
+    )> = None;
+
+    for attempt in 1..=MAX_PLUGIN_SYNTHESIS_ATTEMPTS {
+        let raw_json = run_builder_turn(&prompt)?;
+        let turn = parse_set_plugin_builder_turn(&raw_json)?;
+        if turn.status != "proposed" || turn.patch.is_empty() {
+            return Ok(None);
+        }
+
+        let merged = merge_set_rules_plugin(existing_plugin, &turn.patch);
+        let report = validate(&merged).map_err(|msg| {
+            VisionImportError::Transport(format!("plugin compiler validation failed: {msg}"))
+        })?;
+
+        if report.stage2_playable {
+            verified_candidate = Some((turn.patch, merged, turn.summary, report));
+            break;
+        }
+
+        if attempt < MAX_PLUGIN_SYNTHESIS_ATTEMPTS {
+            prompt = build_retry_plugin_synthesis_prompt(
+                attempt,
+                MAX_PLUGIN_SYNTHESIS_ATTEMPTS,
+                &turn.patch,
+                &report,
+            );
+        }
+    }
+
+    let Some((patch, merged_plugin, summary, compile_report)) = verified_candidate else {
+        return Ok(None);
+    };
+
+    let audit_prompt =
+        build_plugin_audit_prompt(layout, rarity, original_faces, &patch, &compile_report);
+    let audit_raw = run_auditor_turn(&audit_prompt)?;
+    let audit = parse_set_plugin_auditor_turn(&audit_raw)?;
+    if !audit.approved {
+        tracing::info!(
+            reason = %audit.reason,
+            "independent set-plugin auditor rejected synthesized plugin patch"
+        );
+        return Ok(None);
+    }
+
+    Ok(Some(SetPluginSynthesisOutcome {
+        plugin: merged_plugin,
+        summary,
+        compile_report,
+        audit_reason: audit.reason,
+    }))
 }
 
 /// Validate and decode a PNG, JPEG, or WebP base64 image payload for Vision OCR.
@@ -2786,9 +3704,12 @@ mod tests {
         }
 
         let cfg = CodexVisionConfig {
+            backend: VisionBackendKind::Codex,
             cli_path: PathBuf::from("/home/aaron/.config/prebreak/eng787-staged-cutover/bin/codex"),
             codex_home: PathBuf::from("/tmp/spellwake-codex-home/vision"),
             seed_auth_json: None,
+            gemini_api_key: None,
+            gemini_base_url: None,
             model: "gpt-6.1-terra".to_owned(),
             effort: "low".to_owned(),
             timeout: Duration::from_secs(45),
@@ -2910,5 +3831,66 @@ mod tests {
         .expect("valid auditor JSON");
         assert!(audit.approved);
         assert_eq!(audit.reason, "Subtype matches printed type line.");
+    }
+
+    #[test]
+    fn auto_vision_backend_prefers_antigravity_and_gemini_without_unauthenticated_codex() {
+        assert_eq!(
+            select_auto_vision_backend(VisionBackendEnvHints {
+                has_agy_auth: true,
+                has_explicit_vision_agy_cli: false,
+                has_gemini_key: true,
+                has_codex_auth_or_cli: true,
+            }),
+            Some(VisionBackendKind::Antigravity)
+        );
+        assert_eq!(
+            select_auto_vision_backend(VisionBackendEnvHints {
+                has_agy_auth: false,
+                has_explicit_vision_agy_cli: false,
+                has_gemini_key: true,
+                has_codex_auth_or_cli: true,
+            }),
+            Some(VisionBackendKind::Gemini)
+        );
+        assert_eq!(
+            select_auto_vision_backend(VisionBackendEnvHints {
+                has_agy_auth: false,
+                has_explicit_vision_agy_cli: false,
+                has_gemini_key: false,
+                has_codex_auth_or_cli: true,
+            }),
+            Some(VisionBackendKind::Codex)
+        );
+        assert_eq!(
+            select_auto_vision_backend(VisionBackendEnvHints {
+                has_agy_auth: false,
+                has_explicit_vision_agy_cli: false,
+                has_gemini_key: false,
+                has_codex_auth_or_cli: false,
+            }),
+            None
+        );
+
+        let ocr_prompt = build_agy_vision_prompt(
+            true,
+            VISION_OCR_BASE_INSTRUCTIONS,
+            "Extract card.",
+            &vision_output_schema(),
+            Some("vision-123.png"),
+        );
+        assert!(ocr_prompt.contains("SYSTEM INSTRUCTIONS:"));
+        assert!(ocr_prompt.contains("./vision-123.png"));
+        assert!(ocr_prompt.contains("REQUIRED JSON OUTPUT SCHEMA:"));
+
+        let std_followup = build_agy_vision_prompt(
+            false,
+            ORACLE_STANDARDIZE_BASE_INSTRUCTIONS,
+            "Retry.",
+            &standardize_output_schema(),
+            None,
+        );
+        assert!(!std_followup.contains("SYSTEM INSTRUCTIONS:"));
+        assert!(std_followup.contains("Do NOT use any tools"));
     }
 }

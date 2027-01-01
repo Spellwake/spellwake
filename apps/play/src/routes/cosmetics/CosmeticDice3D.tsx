@@ -1,4 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from "react";
+import { useAtomValue } from "jotai";
+import { matchPreferences, readPreferences } from "../../match/table-panels";
+import { playMatchOneShot } from "../../match/match-audio";
 import { Model3D } from "@spellwake/stage-3d";
 import {
   createDicePreview,
@@ -48,6 +51,10 @@ export function CosmeticDice3D({ spec }: { spec: CosmeticDice3DSpec }) {
     onHoverChange: handleHoverChange,
   });
   input.current.onHoverChange = handleHoverChange;
+  const { master, effects } = readPreferences(useAtomValue(matchPreferences));
+  input.current.onToss = (piece, contact, settle) => {
+    playMatchOneShot({ kind: piece === "coin" ? "coin-flip" : "dice-roll", contact, settle }, master * effects / 10000);
+  };
 
   const createSubject = useMemo(
     () => () => createDicePreview(spec, input.current),

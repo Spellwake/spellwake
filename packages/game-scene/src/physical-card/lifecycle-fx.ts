@@ -11,6 +11,12 @@ import type { MovementLifecycleEvent, MovementLifecycleListener } from "./motion
  */
 export type LifecycleAudioCue =
   | {
+      readonly kind: "card-motion";
+      readonly action: "flip" | "attach" | "detach" | "control-change" | "merge" | "separate"
+        | "reorder" | "discard" | "withdraw" | "copy-ceased" | "reanimate" | "target";
+    }
+  | { readonly kind: "dice-roll" | "coin-flip"; readonly settle: number }
+  | {
       readonly kind: "draw";
       readonly isViewer: boolean;
       readonly batchIndex: number;
@@ -328,6 +334,23 @@ export class MovementLifecycleFxCoordinator {
     return !this.disposed && !this.suppressed && this.audioEnabled && this.audioListeners.size > 0;
   }
 
+  tabletopToss(kind: "dice-roll" | "coin-flip", settle: number): void {
+    this.emitAudio({ kind, settle });
+  }
+
+  private cardMotion(action: Extract<LifecycleAudioCue, { kind: "card-motion" }>["action"], now: number): void {
+    // One gesture for a group of simultaneous reveals, attachments or moves.
+    if (this.allowCooldown(action, 100, now)) this.emitAudio({ kind: "card-motion", action });
+  }
+
+  playCardInteraction(action: "target" | "reorder" | "mana"): void {
+    if (action === "mana") {
+      this.emitAudio({ kind: "tap", isMana: true, quieter: false, batchIndex: 0, batchSize: 1, delaySec: 0 });
+      return;
+    }
+    this.cardMotion(action, this.nowMs());
+  }
+
   private emitAudio(cue: LifecycleAudioCue): void {
     if (!this.canEmitAudio) return;
     for (const listener of this.audioListeners) {
@@ -428,9 +451,41 @@ export class MovementLifecycleFxCoordinator {
     }
 
     const now = this.nowMs();
+    // A generic zone change can still be a concrete tear, burn or return.
     const reason = event.reason;
+    const departure = isDepartureReason(reason) || (reason === "zone-change" && !!meta?.departureKind);
     const phase = event.phase;
     const batchId = event.batchId;
+
+    if (phase === "leave") {
+      switch (reason) {
+        case "transform":
+        case "turn-face-up":
+        case "turn-face-down":
+        case "reveal":
+        case "conceal":
+        case "inspect-flip":
+          return this.cardMotion("flip", now);
+        case "attach":
+        case "detach":
+        case "control-change":
+        case "merge":
+        case "separate":
+        case "reorder":
+          return this.cardMotion(reason, now);
+        case "reanimate":
+          this.cardMotion("reanimate", now);
+          break;
+      }
+    }
+
+    // A world-space destination can also be a pile or a hidden hand.
+    // A search only sounds as its individual, visible steps take place.
+    if (!departure && (reason === "zone-change" || reason === "search") &&
+        !(event.toSpace === "world" && (meta?.isPermanent || meta?.isLand))) {
+      if (phase === "leave") this.cardMotion("withdraw", now);
+      return;
+    }
 
     // 1. Draw (`draw`): sleeve slide on `leave`, soft physical arrival tap on `settle`.
     if (reason === "draw") {
@@ -617,9 +672,15 @@ export class MovementLifecycleFxCoordinator {
       (reason === "resolve-permanent" ||
         reason === "reanimate" ||
         reason === "token-created" ||
-        reason === "zone-change") &&
+        reason === "search" ||
+        (reason === "zone-change" && !departure)) &&
       event.toSpace === "world"
     ) {
+      // Only an actual permanent resolution sounds on stack exit. All entries
+      // share the separate tabletop contact at impact.
+      if (reason === "resolve-permanent" && phase === "leave" && this.allowCooldown("stack-resolve", 110, now)) {
+        this.emitAudio({ kind: "stack-resolve", colorHex: meta?.colorHex });
+      }
       const impactKey = this.recordImpactKey(event);
       if (phase === "impact") {
         this.rememberImpact(impactKey);
@@ -671,6 +732,7 @@ export class MovementLifecycleFxCoordinator {
     }
 
     if (reason === "copy-ceased") {
+      if (phase === "impact") this.cardMotion("copy-ceased", now);
       if (phase === "impact" && meta?.worldPos) {
         this.triggerVfx({
           kind: "card-bounce",
@@ -682,24 +744,25 @@ export class MovementLifecycleFxCoordinator {
 
     // 8. Combat (`declare-attacker`, `declare-blocker`, `combat-strike`, `combat-damage`, `remove-from-combat`, `combat-return`)
     if (reason === "declare-attacker") {
-      if (phase === "pickup" && this.allowCooldown("attack-declare", 160, now)) {
+      if (phase === "leave" && this.allowCooldown("attack-declare", 160, now)) {
         this.emitAudio({ kind: "attack-declare" });
       }
       return;
     }
 
     if (reason === "declare-blocker") {
-      if (phase === "pickup" && this.allowCooldown("block-declare", 160, now)) {
+      if (phase === "leave" && this.allowCooldown("block-declare", 160, now)) {
         this.emitAudio({ kind: "block-declare" });
       }
       return;
     }
 
-    if (reason === "combat-strike") {
+    if (reason === "combat-strike" && phase !== "settle") {
       const power = Math.max(1, meta?.power ?? 2);
-      const index = Math.max(0, meta?.batchIndex ?? 0);
+      const index = Math.max(0, meta?.strikeVoice ?? meta?.batchIndex ?? 0);
+      const voiced = meta?.strikeVoice !== null && index < MAX_STRIKE_POLYPHONY;
       if (phase === "leave") {
-        if (index < MAX_STRIKE_POLYPHONY && meta?.accentDelaySec !== undefined) {
+        if (voiced && meta?.accentDelaySec !== undefined) {
           this.emitAudio({
             kind: "combat-swish",
             power,
@@ -718,7 +781,7 @@ export class MovementLifecycleFxCoordinator {
             amount: power,
           });
         }
-        if (index < MAX_STRIKE_POLYPHONY) {
+        if (voiced) {
           this.emitAudio({
             kind: "combat-strike",
             power,
@@ -731,15 +794,15 @@ export class MovementLifecycleFxCoordinator {
       return;
     }
 
-    if (reason === "combat-return" || reason === "remove-from-combat") {
-      if (phase === "settle" && this.allowCooldown("combat-return", 180, now)) {
+    if (reason === "combat-strike" || reason === "combat-return" || reason === "remove-from-combat") {
+      if (phase === "settle" && meta?.strikeVoice !== null && this.allowCooldown("combat-return", 180, now)) {
         this.emitAudio({ kind: "combat-return" });
       }
       return;
     }
 
     // 9. Destroy / Sacrifice / Exile / Bounce / Tuck & Coordinated Board Wipes (`batchId`)
-    if (isDepartureReason(reason)) {
+    if (departure) {
       if (phase === "leave") {
         const depKind = resolveDepartureKind(reason, meta?.departureKind);
         const variant = boardWipeVariantFor(depKind);
@@ -806,26 +869,10 @@ export class MovementLifecycleFxCoordinator {
       return;
     }
 
-    // Discard & Mill: quiet physical card glide without heavy destruction audio.
+    // A cleanup discard can coincide with the next player's draw. Use a
+    // single downward tuck for this movement instead of replaying the draw.
     if (reason === "discard" || reason === "mill") {
-      if (phase === "leave") {
-        const batchKey = batchId ? `disc:${batchId}` : "";
-        const slot = batchKey
-          ? (() => {
-              const t = this.getOrCreateBatch(batchKey, now);
-              if (t.audioVoices >= MAX_DRAW_POLYPHONY) return -1;
-              return t.audioVoices++;
-            })()
-          : this.claimBurstSlot(reason, 200, MAX_DRAW_POLYPHONY, now);
-        if (slot < 0) return;
-        this.emitAudio({
-          kind: "draw",
-          isViewer: false,
-          batchIndex: slot,
-          batchSize: Math.max(meta?.batchSize ?? 1, slot + 1),
-          delaySec: 0,
-        });
-      }
+      if (phase === "leave") this.cardMotion("discard", now);
       return;
     }
 
@@ -837,7 +884,7 @@ export class MovementLifecycleFxCoordinator {
       return;
     }
 
-    if (reason === "pile-collapse") {
+    if (reason === "pile-collapse" || reason === "decision-return") {
       if (phase === "leave" && this.allowCooldown("pile-collapse", 180, now)) {
         this.emitAudio({ kind: "pile-collapse", pileKind: meta?.pileKind ?? "graveyard" });
       }

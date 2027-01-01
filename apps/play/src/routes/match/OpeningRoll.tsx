@@ -356,8 +356,8 @@ export function OpeningTable({
   const effectsVolume = (preferences.master * preferences.effects) / 10000;
   const effectsVolumeRef = useRef(effectsVolume);
   effectsVolumeRef.current = effectsVolume;
-  const playDieCue = useCallback(() => {
-    playMatchOneShot({ kind: "dice-roll" }, effectsVolumeRef.current);
+  const playDieCue = useCallback((contact: number, settle: number) => {
+    playMatchOneShot({ kind: "dice-roll", contact, settle }, effectsVolumeRef.current);
   }, []);
   const load = useOpeningLoad(opening, !children, motion && !spikeFastMode, refresh, onCanceled);
   const { setLoaded, released: showTable } = load;
@@ -389,9 +389,8 @@ export function OpeningTable({
   const toss = useCallback((vx = 0, vy = 0) => {
     if (scene?.openingGesture({ kind: "throw", vx, vy })) {
       setReleased(true);
-      playDieCue();
     }
-  }, [scene, playDieCue]);
+  }, [scene]);
   useEffect(() => {
     if (
       waiting &&
@@ -405,9 +404,8 @@ export function OpeningTable({
   const releasePeer = useCallback((index: number) => {
     if (scene?.openingGesture({ kind: "peer", index })) {
       setPeerCount(count => count + 1);
-      playDieCue();
     }
-  }, [scene, playDieCue]);
+  }, [scene]);
   // The first toss belongs to its seat. Poll only during the short opening
   // window. Missing signals, older clients and bots cannot stall admission.
   useEffect(() => {
@@ -536,8 +534,7 @@ export function OpeningTable({
       setSettled(true);
       return;
     }
-    scene.setOpeningRoll(seats, () => setSettled(true), interactive ? setAnchor : undefined);
-    if (!interactive) playDieCue();
+    scene.setOpeningRoll(seats, () => setSettled(true), interactive ? setAnchor : undefined, undefined, playDieCue);
   }, [showTable, arrival.preparing, scene, seats, roll, interactive, onFailure, playDieCue]);
   useEffect(() => {
     if (!settled || !roll) return;

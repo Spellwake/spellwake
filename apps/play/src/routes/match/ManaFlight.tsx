@@ -23,7 +23,9 @@ export function ManaFlight({
   player,
   origin,
   fast,
+  onFlight,
 }: {
+  onFlight?: (() => void) | undefined;
   player: Seat | undefined;
   origin: { handle: string; rect: DOMRect } | null;
   fast: boolean;
@@ -51,25 +53,26 @@ export function ManaFlight({
         ?.getBoundingClientRect() ?? origin.rect;
     const x = source.left + source.width / 2 - bounds.left;
     const y = source.top + source.height / 2 - bounds.top;
-    setFlights(
-      gains.flatMap(({ color }) => {
-        const symbol = manaSymbols[color].symbol;
-        const anchor = (attr: string) => document.querySelector(
-          `[${attr}="${CSS.escape(player.seatId)}"][data-mana-symbol="${symbol}"]`,
-        )?.getBoundingClientRect();
-        const target = anchor("data-mana-seat") ?? anchor("data-bar-mana");
-        if (!target) return [];
-        const tx = target.left + target.width / 2 - bounds.left;
-        const ty = target.top + target.height / 2 - bounds.top;
-        return [
-          {
-            color: manaLight[color],
-            path: `M${x} ${y} Q${(x + tx) / 2} ${Math.min(y, ty) - 55} ${tx} ${ty}`,
-          },
-        ];
-      }),
-    );
-  }, [player, origin, allowed]);
+    const next = gains.flatMap(({ color }) => {
+      const symbol = manaSymbols[color].symbol;
+      const anchor = (attr: string) => document.querySelector(
+        `[${attr}="${CSS.escape(player.seatId)}"][data-mana-symbol="${symbol}"]`,
+      )?.getBoundingClientRect();
+      const target = anchor("data-mana-seat") ?? anchor("data-bar-mana");
+      if (!target) return [];
+      const tx = target.left + target.width / 2 - bounds.left;
+      const ty = target.top + target.height / 2 - bounds.top;
+      return [
+        {
+          color: manaLight[color],
+          path: `M${x} ${y} Q${(x + tx) / 2} ${Math.min(y, ty) - 55} ${tx} ${ty}`,
+        },
+      ];
+    });
+    setFlights(next);
+    // Tap activations already sound on rotation. Other gains sound once per flight.
+    if (next.length) onFlight?.();
+  }, [player, origin, allowed, onFlight]);
   if (!allowed) return null;
   return (
     <svg ref={root} className={s.lines} aria-hidden="true">

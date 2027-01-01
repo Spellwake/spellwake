@@ -59,7 +59,8 @@ test("the camera arrives before grabbing, cancelling and throwing the viewer's d
   ]);
   roll.frame(1440, 810, 24);
   let prompts = 0, calls = 0;
-  roll.play(() => calls++, () => prompts++);
+  const sounds: number[][] = [];
+  roll.play(() => calls++, () => prompts++, (contact, settle) => sounds.push([contact, settle]));
   roll.update(0, false, false);
   roll.afterDraw();
   expect(prompts).toBe(0);
@@ -83,7 +84,11 @@ test("the camera arrives before grabbing, cancelling and throwing the viewer's d
   roll.input(drag);
   expect(roll.input({ kind: "throw", vx: -1.45, vy: -1 })).toBe(true);
   expect(roll.input({ kind: "throw" })).toBe(false);
+  expect(sounds).toHaveLength(0);
   roll.update(5900, false, false);
+  expect(sounds).toHaveLength(1);
+  expect(sounds[0]![0]!).toBeGreaterThan(0);
+  expect(sounds[0]![0]!).toBeLessThan(sounds[0]![1]!);
   const start = mine!.position.clone();
   expect(roll.update(6020, false, false)).toBe(true);
   expect(mine!.position.x).toBeLessThan(start.x);
@@ -99,6 +104,7 @@ test("the camera arrives before grabbing, cancelling and throwing the viewer's d
   expect(roll.input({ kind: "peer", index: 1 })).toBe(false);
   roll.update(7500, false, false);
   roll.update(7800, false, false);
+  expect(sounds).toHaveLength(2);
   expect(mine!.position.equals(landing)).toBe(true);
   expect(other!.position.equals(peer)).toBe(false);
   roll.update(8900, false, false);

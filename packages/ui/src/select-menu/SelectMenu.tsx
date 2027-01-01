@@ -142,7 +142,10 @@ function SearchableSelectMenu({
     (node: HTMLButtonElement | null) => {
       triggerElRef.current = node;
       refs.setReference(node);
-      setPortalContainer(node?.closest("dialog") ?? null);
+      setPortalContainer(
+        node?.closest<HTMLElement>('dialog, [data-presentation="drawer"]') ??
+          null,
+      );
     },
     [refs],
   );
@@ -316,6 +319,7 @@ function SearchableSelectMenu({
           <div
             ref={setPopupNode}
             popover="manual"
+            data-vaul-no-drag=""
             className={s.popup}
             style={{ ...floatingStyles, margin: 0, width: "auto" }}
           >

@@ -6,6 +6,7 @@ import {
   PHYSICAL_OPENING_DRAG_Z,
   PHYSICAL_OPENING_HOVER_Z,
   computeDecisionTrayLayout,
+  decisionTrayMotion,
   computeOpeningHandLayout,
   resolveDecisionDropTarget,
   type LivePhysicalDecisionZone,
@@ -111,6 +112,26 @@ describe("physical-opening-decision (Opening Hand, Mulligans, Scry/Surveil/Order
     } finally {
       spaces.dispose();
     }
+  });
+
+  it("sounds a tray opening and committed moves, ignoring previews and filtering", () => {
+    const tray = (...keys: string[]) => ({
+      decisionId: "scry",
+      peeking: false,
+      hoveredKey: null,
+      zones: [{ id: "top", label: "Top", cards: keys.map(key => ({ key })) }],
+    });
+    const original = tray("a", "b");
+    const moved = tray("b", "a");
+    expect(decisionTrayMotion(null, original)).toBe("pile-expand");
+    expect(decisionTrayMotion(original, moved)).toBe("reorder");
+    expect(decisionTrayMotion(original, { ...tray("a", "b"), hoveredKey: "b" })).toBeNull();
+    expect(decisionTrayMotion(original, tray("a"))).toBeNull();
+    expect(decisionTrayMotion(original, { ...moved, peeking: true })).toBeNull();
+    expect(decisionTrayMotion(original, {
+      ...moved,
+      draggedCard: { key: "b", sourceZoneId: "top", stageX: 0, stageY: 0, gripOffsetX: 0, gripOffsetY: 0 },
+    })).toBeNull();
   });
 
   it("computes Scry/Surveil 2-zone physical decision tray layout, drag reorder preview, and drop target resolution", () => {

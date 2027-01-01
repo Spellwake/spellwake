@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { PlayerObject, PlayerSnapshot } from "@spellwake/application-contracts";
-import { diffMatchFeedback, objectColorHex, permanentImpactTier, type MatchEventCursor } from "./match-events";
+import { diffMatchFeedback, liveResultArrived, objectColorHex, permanentImpactTier, type MatchEventCursor } from "./match-events";
 
 type SnapshotOverrides = {
   seq?: number;
@@ -291,6 +291,43 @@ describe("diffMatchFeedback (non-movement state cues only)", () => {
     expect(step1.events.some((e) => e.kind === "game-end" && e.outcome === "victory")).toBe(true);
   });
 
+  test("counter changes share one accent, without doubling damage or replaying on reset", () => {
+    const card = makeCard("bf", "Creature");
+    const first = diffMatchFeedback(null, makeSnapshot({ seq: 1, battlefield: [card] }));
+    const next = makeSnapshot({
+      seq: 2, battlefield: [{ ...card, counters: [{ name: "+1/+1", count: "2" }] }],
+    });
+    next.players[0]!.poison = "1";
+    expect(diffMatchFeedback(first.cursor, next).events).toEqual([{ kind: "counter-change" }]);
+    next.players[0]!.life = "19";
+    expect(diffMatchFeedback(first.cursor, next).events.map(e => e.kind)).toEqual(["damage-hit"]);
+    next.movements = { fromEventSequence: "1", toEventSequence: "2", continuityMode: "snapshot-reset", events: [] };
+    expect(diffMatchFeedback(first.cursor, next).events).toEqual([]);
+  });
+
+  test("chance cues require a contiguous forward batch and fire once", () => {
+    const first = diffMatchFeedback(null, makeSnapshot({ seq: 10 }));
+    const next = makeSnapshot({ seq: 11 });
+    next.movements = { fromEventSequence: "10", toEventSequence: "11", continuityMode: "forward",
+      events: [], coinFlipped: true, dieRolled: true };
+    const step = diffMatchFeedback(first.cursor, next);
+    expect(step.events).toEqual([{ kind: "coin-flip" }, { kind: "dice-roll" }]);
+    expect(diffMatchFeedback(step.cursor, next).events).toEqual([]);
+    expect(diffMatchFeedback(null, next).events).toEqual([]);
+    next.movements.fromEventSequence = "9";
+    expect(diffMatchFeedback(first.cursor, next).events).toEqual([]);
+  });
+
+  test("terminal cues also work on an unchanged sequence without repeating", () => {
+    for (const outcome of ["victory", "defeat", "draw", "no-result"] as const) {
+      const snapshot = makeSnapshot({ seq: 9 });
+      const seed = diffMatchFeedback(null, snapshot);
+      const end = diffMatchFeedback(seed.cursor, snapshot, { outcome });
+      expect(end.events).toEqual([{ kind: "game-end", outcome }]);
+      expect(diffMatchFeedback(end.cursor, snapshot, { outcome }).events).toEqual([]);
+    }
+  });
+
   test("replay rewind, replay-seek, and snapshot-reset emit zero events (including game-end)", () => {
     const first = diffMatchFeedback(null, makeSnapshot({ seq: 15, lifeA: 12 }));
     expect(diffMatchFeedback(first.cursor, makeSnapshot({ seq: 8, lifeA: 20 }), { outcome: "victory" }).events).toEqual([]);
@@ -536,4 +573,15 @@ describe("diffMatchFeedback (non-movement state cues only)", () => {
       ]);
     }
   });
+});
+
+test("a separate live result survives the terminal board reset exactly once", () => {
+  const live = diffMatchFeedback(null, makeSnapshot({ seq: 5 })).cursor;
+  const final = makeSnapshot({ seq: 6, continuityMode: "snapshot-reset" });
+  const end = diffMatchFeedback(live, final, { outcome: "victory" }).cursor;
+  expect(liveResultArrived(live, end, final)).toBe(true);
+  expect(liveResultArrived(end, end, final)).toBe(false);
+  expect(liveResultArrived(null, end, final)).toBe(false);
+  expect(liveResultArrived(live, end, makeSnapshot({ seq: 6, continuityMode: "replay-seek" }))).toBe(false);
+  expect(liveResultArrived(live, { ...end, sessionKey: "different" }, final)).toBe(false);
 });

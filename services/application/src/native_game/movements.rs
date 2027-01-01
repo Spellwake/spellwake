@@ -209,6 +209,8 @@ pub fn reset_movement_batch(
         to_event_sequence: through_event_sequence,
         continuity_mode: mode,
         events: Vec::new(),
+        coin_flipped: false,
+        die_rolled: false,
         handle_continuity: Vec::new(),
     }
 }
@@ -239,6 +241,8 @@ pub fn project_movement_batch(
                 to_event_sequence: after.through_event_sequence.clone(),
                 continuity_mode: PlayerMovementContinuityMode::Forward,
                 events: Vec::new(),
+                coin_flipped: false,
+                die_rolled: false,
                 handle_continuity: compute_stationary_continuity(
                     before,
                     after,
@@ -335,6 +339,8 @@ struct MovementProjector<'a> {
     linked_previous_handles: BTreeSet<PlayerHandle>,
     linked_current_handles: BTreeSet<PlayerHandle>,
     events: Vec<PlayerMovementEvent>,
+    coin_flipped: bool,
+    die_rolled: bool,
 }
 
 impl<'a> MovementProjector<'a> {
@@ -453,6 +459,8 @@ impl<'a> MovementProjector<'a> {
             linked_previous_handles: BTreeSet::new(),
             linked_current_handles: BTreeSet::new(),
             events: Vec::new(),
+            coin_flipped: false,
+            die_rolled: false,
         }
     }
 
@@ -898,6 +906,8 @@ impl<'a> MovementProjector<'a> {
 
         for occ in occurrences {
             match &occ.value {
+                RulesOccurrence::CoinFlipped { .. } => self.coin_flipped = true,
+                RulesOccurrence::DieRolled { .. } => self.die_rolled = true,
                 RulesOccurrence::ZoneChange(change) => {
                     self.project_zone_change(seq, batch_id, step, change, stack_entry_for_cause);
                 }
@@ -1818,6 +1828,8 @@ impl<'a> MovementProjector<'a> {
             to_event_sequence: self.after.through_event_sequence.clone(),
             continuity_mode: PlayerMovementContinuityMode::Forward,
             events: self.events,
+            coin_flipped: self.coin_flipped,
+            die_rolled: self.die_rolled,
             handle_continuity,
         }
     }
