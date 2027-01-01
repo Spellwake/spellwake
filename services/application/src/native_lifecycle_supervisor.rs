@@ -519,6 +519,8 @@ impl NativeLifecycleSupervisor {
                     &json!({ "p_handoff": handoff_id }),
                 ) {
                     Ok(delivery) if delivery.status == "accepted" => {
+                        // The settlement acknowledgment has no account IDs.
+                        crate::api::EventChange::Ranks.publish();
                         pass_delivered += 1;
                         delivered += 1;
                     }

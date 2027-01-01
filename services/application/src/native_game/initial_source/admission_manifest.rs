@@ -319,7 +319,14 @@ impl AdmissionManifest {
                         "dynamic_commander_additions",
                         &json!({ "p_oracles": chunk }),
                     )
-                    .map_err(|_| "constructed_additions_unavailable")?;
+                    .map_err(|err| {
+                        tracing::error!(
+                            error = %err.safe_tag(),
+                            parent = %parent,
+                            "dynamic_commander_additions RPC failed for Constructed"
+                        );
+                        "constructed_additions_unavailable"
+                    })?;
                 for id in chunk {
                     if let (Some(binding), Some((prog, standard_legal))) =
                         (matches.get(id), program_by_id.remove(id))
