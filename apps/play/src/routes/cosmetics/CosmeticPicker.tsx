@@ -35,6 +35,7 @@ import {
   type PetSpec,
   createCosmeticDiceTileSubject,
   renderCosmeticSleeveTile3D,
+  renderCosmeticSleeveTileBitmap3D,
   sleeveFilmKind,
   resolveDice3DSpec,
 } from "@spellwake/game-scene";
@@ -116,7 +117,7 @@ function useTileInViewport(
       (entries) => {
         setVisible(entries.some((entry) => entry.isIntersecting));
       },
-      { rootMargin: "220px 0px" },
+      { rootMargin: "480px 0px" },
     );
     observer.observe(el);
     return () => observer.disconnect();
@@ -126,8 +127,8 @@ function useTileInViewport(
 }
 
 /**
- * Latch true once a tile canvas approaches the viewport (140px margin) so
- * off-screen cosmetic tiles do not queue GPU 3D renders on dialog open.
+ * Track when a tile canvas approaches the viewport (480px preload margin) so
+ * upcoming rows render ahead of scroll while distant off-screen rows stay idle.
  */
 function useTileNearViewport(
   ref: RefObject<HTMLElement | null>,
@@ -149,7 +150,7 @@ function useTileNearViewport(
         const latest = entries[entries.length - 1];
         if (latest) setNear(latest.isIntersecting);
       },
-      { rootMargin: "140px 0px" },
+      { rootMargin: "480px 0px" },
     );
     observer.observe(el);
     return () => observer.disconnect();
@@ -509,6 +510,7 @@ function PlaymatEffectLookCanvas({
 }
 
 const SLEEVE_TILE_CACHE = new Map<string, string>();
+const SLEEVE_TILE_BITMAP_CACHE = new Map<string, ImageBitmap>();
 const DEFAULT_PREVIEW_CARD_FACE_URL =
   "https://cards.scryfall.io/normal/front/f/2/f29ba16f-c8fb-42fe-aabf-87089cb214a7.jpg";
 
@@ -525,8 +527,8 @@ function Sleeve3DLookCanvas({
   const cardBackStyle =
     spec?.defaultBackStyle ??
     resolveSleeve3DSpec(previewCtx.backId)?.defaultBackStyle;
-  const width = 200;
-  const height = 280;
+  const width = 160;
+  const height = 224;
   const cacheKey = `3d:${sleeveId}:${cardBackStyle}:${width}x${height}`;
 
   useEffect(() => {
@@ -537,6 +539,11 @@ function Sleeve3DLookCanvas({
     if (!spec || !cardBackStyle) return;
 
     let cancelled = false;
+    const paintBitmap = (bitmap: ImageBitmap): void => {
+      if (cancelled) return;
+      ctx.clearRect(0, 0, width, height);
+      ctx.drawImage(bitmap, 0, 0, width, height);
+    };
     const paintDataUrl = (url: string): void => {
       const img = new Image();
       img.onload = () => {
@@ -547,9 +554,16 @@ function Sleeve3DLookCanvas({
       img.src = url;
     };
 
-    const cached = SLEEVE_TILE_CACHE.get(cacheKey);
-    if (cached) {
-      paintDataUrl(cached);
+    const cachedBitmap = SLEEVE_TILE_BITMAP_CACHE.get(cacheKey);
+    if (cachedBitmap) {
+      paintBitmap(cachedBitmap);
+      return () => {
+        cancelled = true;
+      };
+    }
+    const cachedUrl = SLEEVE_TILE_CACHE.get(cacheKey);
+    if (cachedUrl) {
+      paintDataUrl(cachedUrl);
       return () => {
         cancelled = true;
       };
@@ -558,23 +572,43 @@ function Sleeve3DLookCanvas({
     if (!nearViewport) return;
 
     const controller = new AbortController();
+    const supportsBitmap = typeof createImageBitmap === "function";
     const renderWithRetry = async (attempt: number): Promise<void> => {
-      const rendered = await renderCosmeticSleeveTile3D(spec, {
-        cardFaceUrl: DEFAULT_PREVIEW_CARD_FACE_URL,
-        magicBackUrl: MAGIC_CARD_BACK_URL,
-        cardBackStyle,
-        width,
-        height,
-        signal: controller.signal,
-      });
-      if (cancelled) return;
-      if (rendered) {
-        SLEEVE_TILE_CACHE.set(cacheKey, rendered);
-        paintDataUrl(rendered);
-        return;
+      if (supportsBitmap) {
+        const bitmap = await renderCosmeticSleeveTileBitmap3D(spec, {
+          cardFaceUrl: DEFAULT_PREVIEW_CARD_FACE_URL,
+          magicBackUrl: MAGIC_CARD_BACK_URL,
+          cardBackStyle,
+          width,
+          height,
+          signal: controller.signal,
+        });
+        if (cancelled) return;
+        if (bitmap) {
+          SLEEVE_TILE_BITMAP_CACHE.set(cacheKey, bitmap);
+          paintBitmap(bitmap);
+          return;
+        }
+      } else {
+        const rendered = await renderCosmeticSleeveTile3D(spec, {
+          cardFaceUrl: DEFAULT_PREVIEW_CARD_FACE_URL,
+          magicBackUrl: MAGIC_CARD_BACK_URL,
+          cardBackStyle,
+          width,
+          height,
+          signal: controller.signal,
+        });
+        if (cancelled) return;
+        if (rendered) {
+          SLEEVE_TILE_CACHE.set(cacheKey, rendered);
+          paintDataUrl(rendered);
+          return;
+        }
       }
       if (attempt < 2) {
-        await new Promise((resolve) => setTimeout(resolve, attempt === 0 ? 600 : 1500));
+        await new Promise((resolve) =>
+          setTimeout(resolve, attempt === 0 ? 600 : 1500),
+        );
         if (!cancelled) void renderWithRetry(attempt + 1);
         return;
       }
@@ -947,6 +981,7 @@ export function TileGrid({
   state,
   emptyText,
   footer,
+  scrollRef,
 }: {
   kind: CosmeticKind;
   tiles: readonly Tile[];
@@ -961,12 +996,14 @@ export function TileGrid({
   emptyText: string;
   /** Optional footer rendered at the bottom of the scrollable grid. */
   footer?: ReactNode;
+  /** Ref attached to the actual scrollable grid element so tab/filter switches reset scroll to top. */
+  scrollRef?: RefObject<HTMLDivElement | null>;
 }): ReactElement {
   if (tiles.length === 0) {
     if (state === "loading")
       return (
         <LoadingState label="Loading cosmetics">
-          <div className={s.grid}>
+          <div ref={scrollRef} className={s.grid}>
             {[0, 1, 2, 3, 4, 5].map((index) => (
               <LoadingShape key={index} width="100%" height="180px" />
             ))}
@@ -981,8 +1018,14 @@ export function TileGrid({
     );
   }
   const tickedId = checkedId !== undefined ? checkedId : selectedId;
+  const artBoxClass =
+    kind === "playmat" || kind === "playmat_effect"
+      ? `${s.cosmeticTileArtBox} ${s.cosmeticTileArtBoxWide}`
+      : kind === "dice" || kind === "pet"
+        ? `${s.cosmeticTileArtBox} ${s.cosmeticTileArtBoxCompact}`
+        : s.cosmeticTileArtBox;
   return (
-    <div className={s.grid}>
+    <div ref={scrollRef} className={s.grid}>
       {tiles.map(({ item, detail }, index) => {
         const itemId = item?.id ?? null;
         const isSelected = itemId === selectedId;
@@ -990,6 +1033,7 @@ export function TileGrid({
         return (
           <motion.div
             key={itemId ?? "none"}
+            className={s.gridItem}
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{
@@ -1001,7 +1045,7 @@ export function TileGrid({
             <BrowseTile
               selected={isSelected}
               className={s.cosmeticTile}
-              artBoxClassName={s.cosmeticTileArtBox}
+              artBoxClassName={artBoxClass}
               tiltOptions={{ scale: 1.04 }}
               art={<ItemLook item={item} kind={kind} />}
               artOverlay={

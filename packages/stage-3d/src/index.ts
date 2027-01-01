@@ -13,7 +13,9 @@ export {
 export {
   autoFrameCamera,
   createStudioLights,
+  heroWebGLStage,
   sharedWebGLStudio,
+  type HeroWebGLClaim,
   type LiveStudioEntry,
 } from "./studio";
 export type {

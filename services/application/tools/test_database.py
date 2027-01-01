@@ -33,6 +33,7 @@ SHARED_STATE_TESTS = (
 
 # These cases assert database lock schedules with short observation deadlines.
 LOCK_SCHEDULE_TESTS = (
+    'catalogue_publication::publication_and_dynamic_definition_sync_do_not_wait_on_each_others_generation',
     'native_foundation::races::concurrent_same_original_installs_one_native_frame_and_both_callers_recover_it',
     'native_foundation::races::concurrent_view_and_cursor_issuers_retain_the_first_semantic_winner',
     'native_foundation::races::controller_ante::committed_writer_precedes_rebind_and_funds_exactly_once',

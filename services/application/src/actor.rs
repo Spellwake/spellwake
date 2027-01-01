@@ -342,6 +342,46 @@ impl ActorConfig {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum OwnerRead {
+    Account,
+    Decks { after: Option<Uuid>, limit: usize },
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ProjectionVersion {
+    #[serde(deserialize_with = "crate::provider_json::object")]
+    session: SessionWire,
+    version: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct VersionedProjection<T> {
+    #[serde(deserialize_with = "crate::provider_json::object")]
+    session: SessionWire,
+    version: String,
+    #[serde(
+        deserialize_with = "crate::provider_json::object",
+        bound(deserialize = "T: Deserialize<'de>")
+    )]
+    projection: T,
+}
+
+impl OwnerRead {
+    fn library(self) -> bool {
+        matches!(self, Self::Decks { .. })
+    }
+
+    pub(crate) fn key(self, version: &str) -> String {
+        match self {
+            Self::Account => format!("account:{version}"),
+            Self::Decks { after, limit } => format!("decks:{after:?}:{limit}:{version}"),
+        }
+    }
+}
+
 /// Reusable HTTP connection pool; a caller bearer is attached only to one request.
 #[derive(Clone)]
 pub struct ActorClient {
@@ -451,6 +491,114 @@ impl ActorClient {
         }
         Ok(result)
     }
+    /// Validate the original bearer against live session authority, including
+    /// revocations on other machines. The caller must bypass caching for pending deletion.
+    pub(crate) fn projection_version(
+        &self,
+        bearer: &str,
+        read: OwnerRead,
+    ) -> Result<Option<(RequestActor, String)>, ActorError> {
+        let claims = parse_claims(bearer, &self.issuer)?;
+        let response = self.caller_rpc(
+            bearer,
+            "read_my_projection_version",
+            &json!({"p_library":read.library()}),
+        )?;
+        match read_object_response::<ProjectionVersion>(response)? {
+            ApiResponse::Success { data } => {
+                let actor = data.session.into_actor(claims)?;
+                if actor.account().is_none() {
+                    return Ok(None);
+                }
+                if data.version.len() != 64 || !data.version.bytes().all(|b| b.is_ascii_hexdigit())
+                {
+                    return Err(ActorError::Unavailable);
+                }
+                Ok(Some((actor, data.version)))
+            }
+            ApiResponse::Fail { data }
+                if data.len() == 1 && data.get("session").is_some_and(|v| v == "unauthorized") =>
+            {
+                Err(ActorError::Unauthorized)
+            }
+            ApiResponse::Fail { data }
+                if data.len() == 1 && data.get("account").is_some_and(|v| v == "unavailable") =>
+            {
+                Ok(None)
+            }
+            _ => Err(ActorError::Unavailable),
+        }
+    }
+
+    pub(crate) fn versioned_projection(
+        &self,
+        bearer: &str,
+        read: OwnerRead,
+        expected: &RequestActor,
+    ) -> Result<(String, Value), ActorError> {
+        use crate::account::{AccountSummary, DeckLibraryPage};
+        let claims = parse_claims(bearer, &self.issuer)?;
+        let (after, limit) = match read {
+            OwnerRead::Account => (None, 1),
+            OwnerRead::Decks { after, limit } => (after, limit),
+        };
+        let response = self.caller_rpc(
+            bearer,
+            "read_my_versioned_projection",
+            &json!({
+                "p_library": read.library(), "p_after": after, "p_limit": limit
+            }),
+        )?;
+        fn decode<T: serde::de::DeserializeOwned>(
+            response: reqwest::blocking::Response,
+        ) -> Result<VersionedProjection<T>, ActorError> {
+            match read_object_response(response)? {
+                ApiResponse::Success { data } => Ok(data),
+                ApiResponse::Fail { data }
+                    if data.len() == 1
+                        && data.get("session").is_some_and(|v| v == "unauthorized") =>
+                {
+                    Err(ActorError::Unauthorized)
+                }
+                _ => Err(ActorError::Unavailable),
+            }
+        }
+        let (session, version, data) = match read {
+            OwnerRead::Account => {
+                let wire = decode::<AccountSummary>(response)?;
+                wire.projection
+                    .validate()
+                    .map_err(|_| ActorError::Unavailable)?;
+                if Some(wire.projection.account_id) != expected.account()
+                    || wire.projection.state != ActorState::Active
+                {
+                    return Err(ActorError::Unavailable);
+                }
+                (
+                    wire.session,
+                    wire.version,
+                    serde_json::to_value(wire.projection),
+                )
+            }
+            OwnerRead::Decks { .. } => {
+                let wire = decode::<DeckLibraryPage>(response)?;
+                wire.projection
+                    .validate_after(limit, after)
+                    .map_err(|_| ActorError::Unavailable)?;
+                (
+                    wire.session,
+                    wire.version,
+                    serde_json::to_value(wire.projection),
+                )
+            }
+        };
+        let actor = session.into_actor(claims)?;
+        if actor.state() != ActorState::Active || !actor.same_identity(expected) {
+            return Err(ActorError::Unauthorized);
+        }
+        Ok((version, data.map_err(|_| ActorError::Unavailable)?))
+    }
+
     pub(crate) fn account(
         &self,
         bearer: &str,

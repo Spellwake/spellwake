@@ -81,7 +81,11 @@ export function FilterPanel({
       </div>
       <div className={s.panelScroll}>{children}</div>
       <div className={s.panelFoot}>
-        <ActionButton treatment="compact-form" onClick={onReset}>
+        <ActionButton
+          treatment="compact-form"
+          emphasis="tertiary"
+          onClick={onReset}
+        >
           Reset filters
         </ActionButton>
       </div>

@@ -1,7 +1,11 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAtomValue } from "jotai";
 import { matchPreferences, readPreferences } from "../../match/table-panels";
-import { playMatchOneShot } from "../../match/match-audio";
+import {
+  playMatchOneShot,
+  preloadMatchSamples,
+  warmMatchOneShot,
+} from "../../match/match-audio";
 import { Model3D } from "@spellwake/stage-3d";
 import {
   createDicePreview,
@@ -38,6 +42,17 @@ export function CosmeticDice3D({ spec }: { spec: CosmeticDice3DSpec }) {
   const [hoveredPiece, setHoveredPiece] = useState<DicePreviewPiece | null>(null);
   const [dragging, setDragging] = useState(false);
   const rollSeq = useRef(0);
+
+  useEffect(() => {
+    preloadMatchSamples([
+      "dice-release",
+      "dice-contact",
+      "dice-settle",
+      "coin-release",
+      "coin-contact",
+      "coin-settle",
+    ]);
+  }, []);
 
   const handleHoverChange = useCallback((piece: DicePreviewPiece | null) => {
     setHoveredPiece(piece);
@@ -81,6 +96,7 @@ export function CosmeticDice3D({ spec }: { spec: CosmeticDice3DSpec }) {
         }
         onPointerDown={(event) => {
           if (!event.isPrimary || event.button !== 0) return;
+          warmMatchOneShot((master * effects) / 10000);
           event.currentTarget.setPointerCapture(event.pointerId);
           press.current = { x: event.clientX, y: event.clientY, moved: false };
         }}

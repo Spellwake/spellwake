@@ -57,25 +57,6 @@ export const search = style({
   maxWidth: "440px",
   "@container": { [TOOLBAR_TWO_ROWS]: { gridColumn: "1 / -1", maxWidth: "none" } },
 });
-globalStyle(`${search} > div > div`, {
-  height: "48px",
-  minHeight: "48px",
-  borderRadius: t.radius.md,
-  backgroundColor: t.glass.control,
-  backdropFilter: t.glass.blurControl,
-  WebkitBackdropFilter: t.glass.blurControl,
-  borderColor: t.glass.border,
-  boxShadow: "none",
-});
-globalStyle(`${search} input`, {
-  height: "100%",
-  border: 0,
-  backgroundColor: "transparent",
-  fontFamily: t.font.face,
-  fontSize: t.type.md,
-  "@media": { [touch]: { fontSize: `max(16PX, ${t.type.md})` } },
-  boxShadow: "none",
-});
 export const format = style({
   minWidth: 0,
   display: "flex",
@@ -90,7 +71,7 @@ globalStyle(`${toolbar} > button`, {
 export const formatWide = style({
   "@container": { [TOOLBAR_THREE_ROWS]: { gridColumn: "1 / -1" } },
 });
-globalStyle(`${search} > div > div, ${toolbar} > button, ${format} button[role="combobox"]`, {
+globalStyle(`${toolbar} > button, ${format} button[role="combobox"]`, {
   "@media": { [touch]: { minHeight: TOUCH_TARGET } },
 });
 

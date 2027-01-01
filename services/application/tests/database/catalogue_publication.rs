@@ -76,6 +76,72 @@ pub(super) async fn finish(
 
 #[tokio::test]
 #[ignore = "requires migrated isolated Postgres"]
+async fn publication_and_dynamic_definition_sync_do_not_wait_on_each_others_generation()
+-> TestResult {
+    let publisher = connection().await?;
+    let sync = connection().await?;
+    let oracle = Uuid::new_v4();
+    let records = json!([metadata(
+        oracle,
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        "Concurrent"
+    )]);
+    let terms = source_terms(std::slice::from_ref(&records));
+    publisher.batch_execute("SET ROLE service_role").await?;
+    let publication = begin(&publisher, &terms).await?;
+    append(&publisher, publication, 1, &records).await?;
+    let pid = publisher
+        .query_one("SELECT pg_backend_pid()", &[])
+        .await?
+        .get(0);
+    let generation = "SELECT sum(generation)::bigint FROM app.catalogue_projection_generation";
+    let before: i64 = sync.query_one(generation, &[]).await?.get(0);
+
+    // Hold the definition while publication advances the printing counter
+    // and reaches its definition update. A singleton would now deadlock.
+    sync.batch_execute("BEGIN").await?;
+    sync.query_one(
+        "SELECT id FROM app.card_definition WHERE oracle_ref=$1 FOR NO KEY UPDATE",
+        &[&oracle.to_string()],
+    )
+    .await?;
+    publisher.batch_execute("BEGIN").await?;
+    let publishing = tokio::spawn(async move {
+        let receipt = finish(&publisher, publication).await?;
+        Ok::<_, tokio_postgres::Error>((publisher, receipt))
+    });
+    super::wait_for_database_lock(&sync, pid).await?;
+    assert!(
+        sync.query_one(
+            "SELECT pg_backend_pid() = ANY(pg_blocking_pids($1))",
+            &[&pid]
+        )
+        .await?
+        .get::<_, bool>(0)
+    );
+    let update = json!([{"oracleRef":oracle,"name":"Concurrent","colorIdentity":["R"]}]);
+    let result: Value = sync
+        .query_one(
+            "SELECT app.upsert_dynamic_catalogue_cards($1,'[]')",
+            &[&update],
+        )
+        .await?
+        .get(0);
+    assert_eq!(result["definitionsUpserted"], 1);
+    sync.batch_execute("COMMIT").await?;
+    let (publisher, receipt) = publishing.await??;
+    assert_eq!(receipt, publication);
+    let after_sync: i64 = sync.query_one(generation, &[]).await?.get(0);
+    assert!(after_sync > before);
+    publisher.batch_execute("COMMIT").await?;
+    let after_publication: i64 = sync.query_one(generation, &[]).await?.get(0);
+    assert!(after_publication > after_sync);
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires migrated isolated Postgres"]
 async fn catalogue_batches_remain_hidden_until_atomic_release_and_exact_receipts_replay()
 -> TestResult {
     let client = connection().await?;

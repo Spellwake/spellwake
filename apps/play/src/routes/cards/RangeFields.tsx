@@ -46,7 +46,9 @@ export function RangeFields({
 
   const common = {
     placeholder: "Any",
-    inputMode: "numeric",
+    format: "integer",
+    min: 0,
+    maxDigits: 7,
     treatment: "compact-form",
     ...(error ? { "aria-invalid": true, "aria-describedby": errorId } : {}),
   } as const;

@@ -896,11 +896,11 @@ export function FormatsPage() {
           <TextField
             label="Format code"
             hideLabel
-            placeholder="Format code"
+            placeholder="XXXXXXXX-XXXX"
+            mask="HHHHHHHH-HHHH"
             value={code}
             autoFocus
             autoComplete="off"
-            spellCheck={false}
             disabled={linking}
             error={linkError}
             onKeyDown={(event) => {

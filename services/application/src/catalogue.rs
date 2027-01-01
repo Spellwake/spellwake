@@ -61,7 +61,7 @@ pub struct PrintingSummary {
 fn text(value: &str, maximum: usize) -> bool {
     !value.is_empty() && value.chars().count() <= maximum && !value.contains('\0')
 }
-fn reference(value: &str, maximum: usize) -> bool {
+pub(crate) fn reference(value: &str, maximum: usize) -> bool {
     !value.is_empty() && value.len() <= maximum && value.bytes().all(|byte| byte.is_ascii_graphic())
 }
 impl CardSummary {
