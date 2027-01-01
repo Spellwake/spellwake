@@ -33,6 +33,124 @@ async fn command(
         .get(0))
 }
 
+async fn versions(client: &Client) -> Result<(Value, Value), tokio_postgres::Error> {
+    let row = client
+        .query_one(
+            "SELECT app.read_my_projection_version(false), app.read_my_projection_version(true)",
+            &[],
+        )
+        .await?;
+    let version = |context: Value| {
+        assert_eq!(context["status"], "success");
+        assert_eq!(context["data"]["version"].as_str().unwrap().len(), 64);
+        context["data"]["version"].clone()
+    };
+    Ok((version(row.get(0)), version(row.get(1))))
+}
+
+#[tokio::test]
+#[ignore = "requires isolated migrated Postgres"]
+async fn deck_projection_version_follows_private_format_grant_revocation() -> TestResult {
+    let client = connection().await?;
+    let f = super::admission_integrity::fixture(&client, "collection", true, 0).await?;
+    let owner = client
+        .query_one(
+            "SELECT auth_subject FROM app.account WHERE id=$1",
+            &[&f.actor],
+        )
+        .await?
+        .get(0);
+    client.execute("INSERT INTO app.private_pilot_profile(profile_id, format_id, release_id, hide_format, commander)
+        SELECT $1, format_id, $2, true, true FROM app.match WHERE id=$3", &[&f.profile, &f.release, &f.match_id]).await?;
+    client
+        .execute(
+            "INSERT INTO app.commander_pilot_member(release_id,account_id) VALUES($1,$2)",
+            &[&f.release, &f.actor],
+        )
+        .await?;
+    super::set_auth_claims(&client, owner).await?;
+    let read = "SELECT app.read_my_versioned_projection(true,NULL,10)";
+    let visible: Value = client.query_one(read, &[]).await?.get(0);
+    assert_eq!(
+        visible["data"]["projection"]["items"][0]["currentRevisionId"],
+        json!(f.revision)
+    );
+
+    // Only the grant changes, on another connection. The next validation
+    // must reject the old page even though every deck row is unchanged.
+    let admin = connection().await?;
+    assert_eq!(
+        admin
+            .execute(
+                "DELETE FROM app.commander_pilot_member WHERE release_id=$1 AND account_id=$2",
+                &[&f.release, &f.actor]
+            )
+            .await?,
+        1
+    );
+    let hidden = versions(&client).await?.1;
+    assert_ne!(hidden, visible["data"]["version"]);
+    let revoked: Value = client.query_one(read, &[]).await?.get(0);
+    assert_eq!(revoked["data"]["projection"]["items"], json!([]));
+    admin
+        .execute(
+            "UPDATE app.private_pilot_profile SET hide_format=false WHERE profile_id=$1",
+            &[&f.profile],
+        )
+        .await?;
+    let public: Value = client.query_one(read, &[]).await?.get(0);
+    assert_ne!(public["data"]["version"], hidden);
+    assert_eq!(public["data"]["projection"], visible["data"]["projection"]);
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires isolated migrated Postgres"]
+async fn deck_projection_version_tracks_dynamic_catalogue_colors_and_art() -> TestResult {
+    let client = connection().await?;
+    let f = super::admission_integrity::fixture(&client, "collection", true, 0).await?;
+    let owner = client
+        .query_one(
+            "SELECT auth_subject FROM app.account WHERE id=$1",
+            &[&f.actor],
+        )
+        .await?
+        .get(0);
+    client.execute("UPDATE app.card_set SET code=left(md5(id::text),12) WHERE id=(SELECT set_id FROM app.printing WHERE id=$1)", &[&f.printing]).await?;
+    super::set_auth_claims(&client, owner).await?;
+    let before = versions(&client).await?;
+    client.batch_execute("RESET ROLE").await?;
+    client
+        .query_one(
+            "SELECT app.upsert_dynamic_catalogue_cards(jsonb_build_array(jsonb_build_object(
+            'oracleRef',oracle_ref,'name',name,'colorIdentity',jsonb_build_array('G'))),'[]')
+         FROM app.card_definition WHERE id=$1",
+            &[&f.definition],
+        )
+        .await?;
+    super::set_auth_claims(&client, owner).await?;
+    let colors = versions(&client).await?;
+    assert_ne!(colors.1, before.1);
+    assert_eq!(colors.0, before.0);
+    client.batch_execute("RESET ROLE").await?;
+    client.query_one(
+        "SELECT app.upsert_dynamic_catalogue_cards('[]',jsonb_build_array(jsonb_build_object(
+            'externalPrintingRef',p.external_printing_ref,'finish',p.finish,'oracleRef',d.oracle_ref,
+            'setCode',s.code,'imageRef','https://example.com/new.jpg','rarity',p.rarity)))
+         FROM app.printing p JOIN app.card_definition d ON d.id=p.definition_id
+         JOIN app.card_set s ON s.id=p.set_id WHERE p.id=$1", &[&f.printing]).await?;
+    super::set_auth_claims(&client, owner).await?;
+    let stamped: Value = client
+        .query_one("SELECT app.read_my_versioned_projection(true,NULL,10)", &[])
+        .await?
+        .get(0);
+    assert_ne!(stamped["data"]["version"], colors.1);
+    let deck = &stamped["data"]["projection"]["items"][0];
+    assert_eq!(deck["colorIdentity"], json!(["G"]));
+    assert_eq!(deck["faceCard"]["artUrl"], "https://example.com/new.jpg");
+    Ok(())
+}
+
 #[tokio::test]
 #[ignore = "requires isolated migrated Postgres"]
 async fn account_and_deck_reads_use_live_caller_rls_and_exact_available_coins() -> TestResult {
@@ -45,6 +163,9 @@ async fn account_and_deck_reads_use_live_caller_rls_and_exact_available_coins() 
     client.batch_execute("RESET ROLE").await?;
     let (other, other_session) = subject(&client).await?;
     command(&client, other, other_session, "read_other", defaults).await?;
+    client.batch_execute("RESET ROLE").await?;
+    super::set_auth_claims(&client, owner).await?;
+    let initial = versions(&client).await?;
     client.batch_execute("RESET ROLE").await?;
     let format = Uuid::new_v4();
     client
@@ -59,6 +180,11 @@ async fn account_and_deck_reads_use_live_caller_rls_and_exact_available_coins() 
             &[&actor, &format, &Uuid::new_v4()],
         )
         .await?;
+    super::set_auth_claims(&client, owner).await?;
+    let after_create = versions(&client).await?;
+    assert_ne!(after_create.1, initial.1);
+    assert_eq!(after_create.0, initial.0);
+    client.batch_execute("RESET ROLE").await?;
     let operation = super::operation(&client, actor).await?;
     let owner_id: Uuid = client
         .query_one(
@@ -75,6 +201,16 @@ async fn account_and_deck_reads_use_live_caller_rls_and_exact_available_coins() 
         .query_one("SELECT app.read_my_account()", &[])
         .await?
         .get(0);
+    let after_hold = versions(&client).await?;
+    assert_ne!(after_hold.0, after_create.0);
+
+    let stamped: Value = client
+        .query_one("SELECT app.read_my_versioned_projection(false,NULL,1)", &[])
+        .await?
+        .get(0);
+    assert_eq!(stamped["data"]["session"]["accountId"], json!(actor));
+    assert_eq!(stamped["data"]["version"], after_hold.0);
+    assert_eq!(stamped["data"]["projection"], value["data"]);
     let summary: AccountSummary = serde_json::from_value(value["data"].clone())?;
     summary.validate()?;
     assert_eq!(summary.account_id, actor);
@@ -148,6 +284,16 @@ async fn account_and_deck_reads_use_live_caller_rls_and_exact_available_coins() 
         .query_one("SELECT app.read_my_deck_library(NULL,1)", &[])
         .await?
         .get(0);
+    // Other fixtures may advance the shared catalogue between statements.
+    let snapshot = client
+        .query_one("SELECT app.read_my_versioned_projection(true,NULL,1), app.read_my_projection_version(true)", &[])
+        .await?;
+    let stamped: Value = snapshot.get(0);
+    assert_eq!(
+        stamped["data"]["version"],
+        snapshot.get::<_, Value>(1)["data"]["version"]
+    );
+    assert_eq!(stamped["data"]["projection"], page["data"]);
     let page: DeckLibraryPage = serde_json::from_value(page["data"].clone())?;
     page.validate_after(1, None)?;
     assert_eq!(page.items.len(), 1);
@@ -160,6 +306,18 @@ async fn account_and_deck_reads_use_live_caller_rls_and_exact_available_coins() 
         .await?
         .get(0);
     assert_eq!(next["data"]["items"], json!([]));
+    client.batch_execute("RESET ROLE").await?;
+    let replacement = slots(&client).await?;
+    client
+        .execute(
+            "UPDATE app.profile SET default_back_id=$2 WHERE account_id=$1",
+            &[&actor, &replacement[0]],
+        )
+        .await?;
+    super::set_auth_claims(&client, owner).await?;
+    let changed = versions(&client).await?;
+    assert_ne!(changed.0, after_hold.0);
+    assert_ne!(changed.1, after_hold.1);
     super::set_auth_claims(&client, other).await?;
     let page: Value = client
         .query_one("SELECT app.read_my_deck_library(NULL,100)", &[])
@@ -186,6 +344,13 @@ async fn account_and_deck_reads_use_live_caller_rls_and_exact_available_coins() 
         .await?
         .get(0);
     assert_eq!(revoked["status"], "fail");
+    for query in [
+        "SELECT app.read_my_projection_version(false)",
+        "SELECT app.read_my_versioned_projection(true,NULL,10)",
+    ] {
+        let denied: Value = client.query_one(query, &[]).await?.get(0);
+        assert_eq!(denied, revoked);
+    }
     client.batch_execute("RESET ROLE").await?;
     Ok(())
 }
