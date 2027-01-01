@@ -472,9 +472,10 @@ async fn internal_reconcile_runs_inline_canlander_before_dispatching_ai_pool() {
 }
 
 #[tokio::test]
-async fn public_crucible_manifest_is_unauthenticated_and_rate_limited_once_per_minute() {
+async fn public_crucible_manifest_caches_and_absorbs_shared_ip_bursts() {
     crate::crucible_format::invalidate_published_overlays();
     let calendar = "/rest/v1/rpc/read_upcoming_crucible_events";
+    // Backend is only hit ONCE despite 200+ requests from the same shared NAT IP.
     let backend = Mock::new(vec![
         Step::json("/rest/v1/rpc/read_published_crucible_releases", json!([])),
         Step::json(
@@ -485,9 +486,8 @@ async fn public_crucible_manifest_is_unauthenticated_and_rate_limited_once_per_m
                 "myParticipantId": "must-not-leak"
             }]),
         ),
-        Step::json(calendar, json!([])),
     ]);
-    let app = router(config(&backend.base));
+    let app = router(config(&backend.base).with_read_cache(true));
 
     let first = app
         .clone()
@@ -557,26 +557,29 @@ async fn public_crucible_manifest_is_unauthenticated_and_rate_limited_once_per_m
         "Nykthos, Shrine to Nyx"
     );
 
-    let second_same_ip = app
-        .clone()
-        .oneshot(
-            Request::builder()
-                .method("GET")
-                .uri("/v1/formats/crucible")
-                .header("x-forwarded-for", "198.51.100.42")
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(second_same_ip.status(), StatusCode::TOO_MANY_REQUESTS);
-    assert_eq!(
-        second_same_ip
-            .headers()
-            .get(header::RETRY_AFTER)
-            .and_then(|v| v.to_str().ok()),
-        Some("60")
-    );
+    // 200 concurrent/shared-IP players behind one NAT IP all receive 200 OK from in-process cache.
+    for _ in 0..200 {
+        let burst = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/v1/formats/crucible")
+                    .header("x-forwarded-for", "198.51.100.42")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(burst.status(), StatusCode::OK);
+        assert_eq!(
+            burst
+                .headers()
+                .get(header::CACHE_CONTROL)
+                .and_then(|v| v.to_str().ok()),
+            Some("public, max-age=60")
+        );
+    }
 
     let other_ip = app
         .oneshot(
@@ -590,6 +593,215 @@ async fn public_crucible_manifest_is_unauthenticated_and_rate_limited_once_per_m
         .await
         .unwrap();
     assert_eq!(other_ip.status(), StatusCode::OK);
-    assert_eq!(body(other_ip).await["data"]["upcomingEvents"], json!([]));
-    let _ = backend.finish();
+    assert_eq!(
+        body(other_ip).await["data"]["upcomingEvents"],
+        json!([{"startsAt": "2027-02-02T01:00:00Z", "state": "scheduled"}])
+    );
+    // Only the initial cold fill touched Supabase (1 overlay + 1 calendar RPC).
+    assert_eq!(backend.finish().len(), 2);
+}
+
+#[tokio::test]
+async fn public_crucible_manifest_serves_stale_entry_on_backend_error() {
+    crate::crucible_format::invalidate_published_overlays();
+    let mut failing_calendar = Step::json("/rest/v1/rpc/read_upcoming_crucible_events", json!({}));
+    failing_calendar.status = 500;
+    let backend = Mock::new(vec![
+        Step::json("/rest/v1/rpc/read_published_crucible_releases", json!([])),
+        failing_calendar,
+    ]);
+    let state = ApiState::new(config(&backend.base).with_read_cache(true));
+    // Seed a stale (expired fresh_until, valid stale_until) manifest entry.
+    state.read_cache.put_crucible_manifest_with_ttl(
+        json!({
+            "formatKey": "crucible",
+            "upcomingEvents": [{"startsAt": "2027-03-01T00:00:00Z", "state": "open"}]
+        }),
+        std::time::Duration::from_millis(1),
+        std::time::Duration::from_secs(600),
+    );
+    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    let app = router_with_state(state);
+
+    let resp = app
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri("/v1/formats/crucible")
+                .header("x-forwarded-for", "198.51.100.77")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(
+        resp.headers()
+            .get(header::CACHE_CONTROL)
+            .and_then(|v| v.to_str().ok()),
+        Some("public, max-age=60")
+    );
+    let payload = body(resp).await;
+    assert_eq!(
+        payload["data"]["upcomingEvents"],
+        json!([{"startsAt": "2027-03-01T00:00:00Z", "state": "open"}])
+    );
+    assert_eq!(backend.finish().len(), 2);
+}
+
+#[tokio::test]
+async fn custom_card_standardize_returns_200_with_deterministic_result_without_llm() {
+    let (token, mut session) = identity();
+    let owner = Uuid::new_v4();
+    session["data"]["state"] = json!("active");
+    session["data"]["accountId"] = json!(owner);
+
+    let backend = Mock::new(vec![
+        caller_step("/rest/v1/rpc/read_current_session", &token, session.clone()),
+        caller_step("/rest/v1/rpc/read_current_session", &token, session),
+    ]);
+    let app = router(config(&backend.base));
+
+    // Deterministic phrasing normalization succeeds with 200 OK even without an LLM backend.
+    let playable_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/custom-cards/standardize")
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({
+                        "layout": "normal",
+                        "rarity": "common",
+                        "faces": [{
+                            "name": "Quick Bolt",
+                            "manaCost": "{R}",
+                            "typeLine": "Instant",
+                            "oracleText": "Quick Bolt deals 3 damage to target creature or player."
+                        }]
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(playable_resp.status(), StatusCode::OK);
+    let playable_body = body(playable_resp).await;
+    assert_eq!(playable_body["status"], "success");
+    assert_eq!(playable_body["data"]["usedAi"], false);
+    assert_eq!(playable_body["data"]["playable"], true);
+
+    // Non-playable card still returns 200 OK (never 503) with deterministic compile report.
+    let unplayable_resp = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/custom-cards/standardize")
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({
+                        "layout": "normal",
+                        "rarity": "rare",
+                        "faces": [{
+                            "name": "Mystery Relic",
+                            "manaCost": "{3}",
+                            "typeLine": "Artifact",
+                            "oracleText": "Do a secret backflip across the room and high-five everyone."
+                        }]
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(unplayable_resp.status(), StatusCode::OK);
+    let unplayable_body = body(unplayable_resp).await;
+    assert_eq!(unplayable_body["status"], "success");
+    assert_eq!(unplayable_body["data"]["usedAi"], false);
+    assert_eq!(unplayable_body["data"]["playable"], false);
+    assert!(unplayable_body["data"]["failureReason"].is_string());
+    assert_eq!(backend.finish().len(), 2);
+}
+
+#[tokio::test]
+async fn internal_reconcile_deletion_sweep_handles_empty_work_and_backend_errors() {
+    let actor = Uuid::new_v4();
+    let target = Uuid::new_v4();
+    let mut failing_page = Step::json("/rest/v1/rpc/read_deletion_account_page", json!({}));
+    failing_page.status = 500;
+
+    let backend = Mock::new(vec![
+        // Sweep 1: empty deletion queue.
+        Step::json(
+            "/rest/v1/rpc/read_deletion_account_page",
+            json!({"items": [], "nextCursor": null}),
+        ),
+        // Sweep 2: one pending account with one trade cleanup, then empty tail page.
+        Step::json(
+            "/rest/v1/rpc/read_deletion_account_page",
+            json!({"items": [actor], "nextCursor": actor}),
+        ),
+        Step::json(
+            "/rest/v1/rpc/read_account_retirement_work",
+            json!({"accountId": actor, "state": "pending"}),
+        ),
+        Step::json(
+            "/rest/v1/rpc/read_deletion_work",
+            json!([{"kind": "trade", "id": target}]),
+        ),
+        Step::json(
+            "/rest/v1/rpc/cancel_deletion_work",
+            json!({"status": "success", "data": {"resourceId": target}}),
+        ),
+        Step::json(
+            "/rest/v1/rpc/retire_account",
+            json!({"status": "success", "data": {"accountId": actor, "state": "waiting"}}),
+        ),
+        Step::json(
+            "/rest/v1/rpc/read_deletion_account_page",
+            json!({"items": [], "nextCursor": null}),
+        ),
+        // Sweep 3: backend failure on read_deletion_account_page records deletion.errors=1 cleanly.
+        failing_page,
+    ]);
+    let mut cfg = config(&backend.base);
+    cfg.reconcile_secret = Some("e".repeat(64));
+    let app = router(cfg);
+
+    let send_reconcile = || {
+        app.clone().oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/internal/reconcile")
+                .header("x-spellwake-reconcile", "e".repeat(64))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(r#"{"domains":["deletion"]}"#))
+                .unwrap(),
+        )
+    };
+
+    let empty = send_reconcile().await.unwrap();
+    assert_eq!(empty.status(), StatusCode::OK);
+    let empty_body = body(empty).await;
+    assert_eq!(empty_body["data"]["deletion"]["acknowledged"], 0);
+    assert_eq!(empty_body["data"]["deletion"]["errors"], 0);
+
+    let processed = send_reconcile().await.unwrap();
+    assert_eq!(processed.status(), StatusCode::OK);
+    let processed_body = body(processed).await;
+    assert_eq!(processed_body["data"]["deletion"]["acknowledged"], 1);
+    assert_eq!(processed_body["data"]["deletion"]["errors"], 0);
+
+    let errored = send_reconcile().await.unwrap();
+    assert_eq!(errored.status(), StatusCode::OK);
+    let errored_body = body(errored).await;
+    assert_eq!(errored_body["data"]["deletion"]["acknowledged"], 0);
+    assert_eq!(errored_body["data"]["deletion"]["errors"], 1);
+
+    assert_eq!(backend.finish().len(), 8);
 }

@@ -7,6 +7,8 @@ use std::num::NonZeroUsize;
 
 const SUPPLY_SHOP_FRESH_TTL: Duration = Duration::from_secs(60);
 const SUPPLY_SHOP_STALE_TTL: Duration = Duration::from_secs(600);
+const CRUCIBLE_MANIFEST_FRESH_TTL: Duration = Duration::from_secs(60);
+const CRUCIBLE_MANIFEST_STALE_TTL: Duration = Duration::from_secs(600);
 const CARD_ITEM_CAPACITY: usize = 8_192;
 const CARD_ITEM_TTL: Duration = Duration::from_secs(600);
 const SHARED_JSON_CAPACITY: usize = 2_048;
@@ -48,12 +50,26 @@ pub(super) enum SupplyShopLookup {
     Miss,
 }
 
+struct CrucibleManifestEntry {
+    fresh_until: Instant,
+    stale_until: Instant,
+    value: Value,
+}
+
+pub(super) enum CrucibleManifestLookup {
+    Fresh(Value),
+    Stale(Value),
+    Miss,
+}
+
 #[derive(Clone)]
 pub(super) struct SharedReadCache {
     enabled: bool,
     verified_tokens: Option<crate::actor::VerifiedActorCache>,
     supply_shop: Arc<Mutex<Option<SupplyShopEntry>>>,
     supply_shop_fill: Arc<Mutex<()>>,
+    crucible_manifest: Arc<Mutex<Option<CrucibleManifestEntry>>>,
+    crucible_manifest_fill: Arc<Mutex<()>>,
     metadata_printings: JsonItemCache,
     metadata_definitions: JsonItemCache,
     catalogue_cards: CardSummaryCache,
@@ -87,6 +103,8 @@ impl SharedReadCache {
             },
             supply_shop: Arc::new(Mutex::new(None)),
             supply_shop_fill: Arc::new(Mutex::new(())),
+            crucible_manifest: Arc::new(Mutex::new(None)),
+            crucible_manifest_fill: Arc::new(Mutex::new(())),
             metadata_printings: Arc::new(Mutex::new(lru::LruCache::new(item_cap))),
             metadata_definitions: Arc::new(Mutex::new(lru::LruCache::new(item_cap))),
             catalogue_cards: Arc::new(Mutex::new(lru::LruCache::new(item_cap))),
@@ -242,10 +260,73 @@ impl SharedReadCache {
         if let Ok(mut guard) = self.supply_shop.lock() {
             *guard = None;
         }
+        if let Ok(mut guard) = self.crucible_manifest.lock() {
+            *guard = None;
+        }
     }
 
     pub(super) fn supply_shop_fill_lock(&self) -> Arc<Mutex<()>> {
         Arc::clone(&self.supply_shop_fill)
+    }
+
+    pub(super) fn lookup_crucible_manifest(&self) -> CrucibleManifestLookup {
+        if !self.enabled {
+            return CrucibleManifestLookup::Miss;
+        }
+        let now = Instant::now();
+        let Ok(mut guard) = self.crucible_manifest.lock() else {
+            return CrucibleManifestLookup::Miss;
+        };
+        match guard.as_ref() {
+            Some(entry) if entry.fresh_until > now => {
+                CrucibleManifestLookup::Fresh(entry.value.clone())
+            }
+            Some(entry) if entry.stale_until > now => {
+                CrucibleManifestLookup::Stale(entry.value.clone())
+            }
+            Some(_) => {
+                *guard = None;
+                CrucibleManifestLookup::Miss
+            }
+            None => CrucibleManifestLookup::Miss,
+        }
+    }
+
+    pub(super) fn put_crucible_manifest(&self, value: Value) {
+        self.put_crucible_manifest_with_ttl(
+            value,
+            CRUCIBLE_MANIFEST_FRESH_TTL,
+            CRUCIBLE_MANIFEST_STALE_TTL,
+        );
+    }
+
+    pub(super) fn put_crucible_manifest_with_ttl(
+        &self,
+        value: Value,
+        fresh_ttl: Duration,
+        stale_ttl: Duration,
+    ) {
+        if !self.enabled {
+            return;
+        }
+        let now = Instant::now();
+        if let Ok(mut guard) = self.crucible_manifest.lock() {
+            *guard = Some(CrucibleManifestEntry {
+                fresh_until: now + fresh_ttl,
+                stale_until: now + stale_ttl.max(fresh_ttl),
+                value,
+            });
+        }
+    }
+
+    pub(super) fn invalidate_crucible_manifest(&self) {
+        if let Ok(mut guard) = self.crucible_manifest.lock() {
+            *guard = None;
+        }
+    }
+
+    pub(super) fn crucible_manifest_fill_lock(&self) -> Arc<Mutex<()>> {
+        Arc::clone(&self.crucible_manifest_fill)
     }
 
     pub(super) fn get_metadata_printings(&self, ids: &[Uuid]) -> (Vec<(Uuid, Value)>, Vec<Uuid>) {
@@ -546,6 +627,11 @@ impl SharedReadCache {
         {
             *guard = None;
         }
+        if let Ok(mut guard) = self.crucible_manifest.lock()
+            && guard.as_ref().is_some_and(|entry| entry.stale_until <= now)
+        {
+            *guard = None;
+        }
         purge_expired_map(&self.metadata_printings, now, |(exp, _)| *exp <= now);
         purge_expired_map(&self.metadata_definitions, now, |(exp, _)| *exp <= now);
         purge_expired_map(&self.catalogue_cards, now, |(exp, _)| *exp <= now);
@@ -563,6 +649,9 @@ impl SharedReadCache {
             return;
         }
         if let Ok(mut guard) = self.supply_shop.lock() {
+            *guard = None;
+        }
+        if let Ok(mut guard) = self.crucible_manifest.lock() {
             *guard = None;
         }
         clear_map(&self.metadata_printings);
@@ -841,5 +930,36 @@ mod tests {
                 .get_account_json_any(acct_b, "events:*:*:50")
                 .is_some()
         );
+    }
+
+    #[test]
+    fn crucible_manifest_cache_transitions_from_fresh_to_stale_to_miss() {
+        let cache = SharedReadCache::new(true, None);
+        assert!(matches!(
+            cache.lookup_crucible_manifest(),
+            CrucibleManifestLookup::Miss
+        ));
+
+        cache.put_crucible_manifest_with_ttl(
+            json!({ "formatKey": "crucible", "rev": 1 }),
+            Duration::from_millis(15),
+            Duration::from_secs(60),
+        );
+        assert!(matches!(
+            cache.lookup_crucible_manifest(),
+            CrucibleManifestLookup::Fresh(v) if v["rev"] == 1
+        ));
+
+        std::thread::sleep(Duration::from_millis(25));
+        assert!(matches!(
+            cache.lookup_crucible_manifest(),
+            CrucibleManifestLookup::Stale(v) if v["rev"] == 1
+        ));
+
+        cache.invalidate_crucible_manifest();
+        assert!(matches!(
+            cache.lookup_crucible_manifest(),
+            CrucibleManifestLookup::Miss
+        ));
     }
 }

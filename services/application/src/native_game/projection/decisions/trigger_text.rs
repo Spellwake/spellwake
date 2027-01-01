@@ -1,6 +1,6 @@
 use super::{NativeProjectionError, Projection};
+use spellwake_engine::object_identity::ObjectId;
 use spellwake_engine::occurrence::TriggerInstanceId;
-use spellwake_engine::zones::ObjectId;
 
 impl Projection<'_, '_> {
     /// Only the printed modes of this exact visible ability are displayable.
