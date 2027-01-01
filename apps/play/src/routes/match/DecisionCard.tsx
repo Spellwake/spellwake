@@ -9,10 +9,9 @@ import {
   type ReactNode,
   type WheelEvent as ReactWheelEvent,
 } from "react";
-import { ChevronLeft, ChevronRight } from "@spellwake/ui/icons";
+import { Check, ChevronLeft, ChevronRight } from "@spellwake/ui/icons";
 import { resolveCardCursor } from "@spellwake/game-scene";
 import { QuantityControl } from "@spellwake/ui";
-import { manaSymbols } from "../../match/seat-counters";
 import { parseRulesInteger } from "../../match/decision-drafts";
 import {
   decisionMana as manaFor,
@@ -402,7 +401,6 @@ export function CardZone({
     </DecisionZoneContext.Provider>
   );
 }
-const allMana = Object.values(manaSymbols);
 export function ColorChoices({
   options,
   value,
@@ -417,34 +415,34 @@ export function ColorChoices({
   const colors = options
     .map((option) => ({ ...option, mana: manaFor(option.label) }))
     .sort((a, b) => manaOrder(a.label, b.label));
-  const wheel =
-    colors.length === 5 &&
-    colors.every((c, index) => c.mana === allMana[index]);
   return (
-    <div className={ui.colors} data-wheel={wheel}>
-      {colors.map(({ id, label, mana }, index) => {
-        const angle = (index * 2 * Math.PI) / 5;
+    <div className={ui.colors} role="radiogroup" aria-label="Colors">
+      {colors.map(({ id, label, mana }) => {
+        const picked = value === id;
+        const displayLabel = mana?.label.replace(" mana", "") ?? label;
         return (
           <button
             key={id}
             type="button"
-            aria-label={mana?.label.replace(" mana", "") ?? label}
-            aria-pressed={value === id}
+            role="radio"
+            aria-checked={picked}
+            aria-label={displayLabel}
+            data-picked={picked ? "true" : undefined}
             disabled={disabled}
             onClick={() => onChange(id)}
-            style={
-              wheel
-                ? {
-                    left: 50 + 35 * Math.sin(angle) + "%",
-                    top: 50 - 35 * Math.cos(angle) + "%",
-                  }
-                : undefined
-            }
           >
-            {mana ? (
-              <img alt="" src={"/mana-symbols/" + mana.symbol + ".svg"} />
-            ) : (
-              label
+            <span className={ui.colorRowLeft}>
+              {mana && (
+                <img
+                  alt=""
+                  className={ui.colorRowSymbol}
+                  src={"/mana-symbols/" + mana.symbol + ".svg"}
+                />
+              )}
+              <span>{displayLabel}</span>
+            </span>
+            {picked && (
+              <Check size={16} className={ui.colorRowCheck} aria-hidden="true" />
             )}
           </button>
         );
