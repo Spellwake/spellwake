@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { DEPARTURE_ACCENT, departureSchedule, strikeSchedule } from "@spellwake/game-scene";
+import { playerMovementReasonSchema, type PlayerMovementReason } from "@spellwake/application-contracts";
+import {
+  DEPARTURE_ACCENT, departureSchedule, strikeSchedule,
+  MovementLifecycleBus, MovementLifecycleFxCoordinator, type MovementLifecycleMetadata,
+} from "@spellwake/game-scene";
 import {
   createMatchAudioEngine,
   lifecycleCueToMatchSoundCue,
@@ -268,5 +272,126 @@ describe("matchCueVoices", () => {
       delaySec: 0,
     });
     expect(strikeCue).toMatchObject({ kind: "combat-strike", impactOnly: true, seat: true });
+  });
+});
+
+describe("movement to audible match cues", () => {
+  function record(enabled = true) {
+    const bus = new MovementLifecycleBus();
+    const sounds: string[] = [];
+    const fx = new MovementLifecycleFxCoordinator({
+      nowMs: () => 1000,
+      audioEnabled: enabled,
+      reducedMotion: true,
+      onAudioCue(cue) {
+        const voices = matchCueVoices(lifecycleCueToMatchSoundCue(cue), fixed);
+        if (voices.length) {
+          for (const voice of voices) {
+            expect(MATCH_SAMPLE_URLS[voice.sample]).toBeTruthy();
+            expect(voice.gain).toBeGreaterThan(0);
+          }
+          sounds.push(cue.kind === "card-motion" ? cue.action : cue.kind);
+        }
+      },
+    });
+    fx.attach(bus);
+    function move(reason: string, meta?: MovementLifecycleMetadata) {
+      for (const phase of ["pickup", "leave", "travel", "impact", "settle"] as const) {
+        bus.emitQuick({
+          reason, phase, progress: 0, visualId: "card", actorInstanceId: 1,
+          fromSpace: "world", toSpace: "world", meta,
+        });
+      }
+    }
+    return { move, sounds, fx };
+  }
+
+  // Cast commit and the physical strike own the two otherwise silent events.
+  const expected = {
+    draw: ["draw"], "cast-announce": [], "cast-commit": ["spell-cast"],
+    "resolve-permanent": ["stack-resolve", "play"], "resolve-spell": ["stack-resolve"],
+    counter: ["counterspell"], discard: ["draw"], mill: ["draw"],
+    destroy: ["departure"], sacrifice: ["departure"], exile: ["departure"],
+    "return-to-hand": ["departure"], reanimate: ["reanimate", "play"], search: ["withdraw"],
+    "put-top": ["departure"], "put-bottom": ["departure"], tap: ["tap"], untap: ["untap"],
+    transform: ["flip"], "turn-face-up": ["flip"], "turn-face-down": ["flip"],
+    "declare-attacker": ["attack-declare"], "declare-blocker": ["block-declare"],
+    "combat-damage": [], "remove-from-combat": ["combat-return"],
+    "token-created": ["play"], "spell-copy-created": ["spell-cast"], "copy-ceased": ["copy-ceased"],
+    attach: ["attach"], detach: ["detach"], "control-change": ["control-change"],
+    merge: ["merge"], separate: ["separate"], reveal: ["flip"], conceal: ["flip"],
+    shuffle: ["shuffle"], reorder: ["reorder"], "zone-change": ["withdraw"],
+  } satisfies Record<PlayerMovementReason, string[]>;
+
+  for (const reason of playerMovementReasonSchema.options) {
+    test(reason, () => {
+      const { move, sounds } = record();
+      move(reason);
+      expect(sounds).toEqual(expected[reason]);
+    });
+  }
+
+  test("battlefield entries, combat contact and local interactions have one owner", () => {
+    const { move, sounds, fx } = record();
+    move("zone-change", { isLand: true });
+    move("combat-strike", { accentDelaySec: 0, power: 6, targetIsSeat: true });
+    move("inspect-enter");
+    move("inspect-flip");
+    move("reveal");
+    move("inspect-return");
+    move("pile-expand");
+    move("decision-return");
+    fx.playCardInteraction("target");
+    fx.playCardInteraction("target");
+    expect(sounds).toEqual([
+      "play", "combat-swish", "combat-strike", "inspect-enter", "flip", "inspect-return",
+      "pile-expand", "pile-collapse", "target",
+    ]);
+  });
+
+  test("opening hands, mulligans and pile gestures stay audible without extra landing cues", () => {
+    for (const reason of ["opening-deal", "mulligan-draw"]) {
+      const { move, sounds } = record();
+      move(reason);
+      expect(sounds).toEqual(["draw"]);
+    }
+    for (const reason of ["mulligan-return", "opening-keep", "pile-collapse"]) {
+      const { move, sounds } = record();
+      move(reason);
+      expect(sounds).toEqual(["pile-collapse"]);
+    }
+  });
+
+  test("generic departures retain their actual animation and mana uses the same tap", () => {
+    const { move, sounds, fx } = record();
+    const samples: string[] = [];
+    fx.onAudioCue(cue => {
+      for (const voice of matchCueVoices(lifecycleCueToMatchSoundCue(cue), fixed)) {
+        samples.push(voice.sample);
+      }
+    });
+    move("zone-change", { departureKind: "hand" });
+    move("zone-change", { departureKind: "burn" });
+    move("tap", { isLand: false });
+    fx.playCardInteraction("mana");
+    expect(sounds).toEqual(["departure", "departure", "tap", "tap"]);
+    expect(samples).toEqual(["bounce", "burn-1", "tap", "tap"]);
+    expect(matchCueVoices({ kind: "counter-change" }, fixed)[0]?.sample).toBe("play");
+  });
+
+  test("muting, replay seeks and initial hydration suppress movement audio", () => {
+    const { move, sounds, fx } = record(false);
+    for (const reason of playerMovementReasonSchema.options) move(reason);
+    fx.playCardInteraction("target");
+    fx.configure({ audioEnabled: true });
+    fx.resetTracking();
+    for (const reason of playerMovementReasonSchema.options) {
+      move(reason, { continuityMode: "snapshot-reset" });
+      move(reason, { continuityMode: "replay-seek" });
+    }
+    fx.setSuppressed(true);
+    fx.playCardInteraction("target");
+    move("inspect-flip");
+    expect(sounds).toEqual([]);
   });
 });

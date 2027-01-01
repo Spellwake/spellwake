@@ -10,6 +10,11 @@ import type { MovementLifecycleEvent, MovementLifecycleListener } from "./motion
  * client audio engine play synchronized, polyphony-capped physical tabletop foley.
  */
 export type LifecycleAudioCue =
+  | {
+      readonly kind: "card-motion";
+      readonly action: "flip" | "attach" | "detach" | "control-change" | "merge" | "separate"
+        | "reorder" | "withdraw" | "copy-ceased" | "reanimate" | "target";
+    }
   | { readonly kind: "dice-roll" | "coin-flip"; readonly settle: number }
   | {
       readonly kind: "draw";
@@ -333,6 +338,19 @@ export class MovementLifecycleFxCoordinator {
     this.emitAudio({ kind, settle });
   }
 
+  private cardMotion(action: Extract<LifecycleAudioCue, { kind: "card-motion" }>["action"], now: number): void {
+    // One gesture for a group of simultaneous reveals, attachments or moves.
+    if (this.allowCooldown(action, 100, now)) this.emitAudio({ kind: "card-motion", action });
+  }
+
+  playCardInteraction(action: "target" | "reorder" | "mana"): void {
+    if (action === "mana") {
+      this.emitAudio({ kind: "tap", isMana: true, quieter: false, batchIndex: 0, batchSize: 1, delaySec: 0 });
+      return;
+    }
+    this.cardMotion(action, this.nowMs());
+  }
+
   private emitAudio(cue: LifecycleAudioCue): void {
     if (!this.canEmitAudio) return;
     for (const listener of this.audioListeners) {
@@ -433,9 +451,41 @@ export class MovementLifecycleFxCoordinator {
     }
 
     const now = this.nowMs();
+    // A generic zone change can still be a concrete tear, burn or return.
     const reason = event.reason;
+    const departure = isDepartureReason(reason) || (reason === "zone-change" && !!meta?.departureKind);
     const phase = event.phase;
     const batchId = event.batchId;
+
+    if (phase === "leave") {
+      switch (reason) {
+        case "transform":
+        case "turn-face-up":
+        case "turn-face-down":
+        case "reveal":
+        case "conceal":
+        case "inspect-flip":
+          return this.cardMotion("flip", now);
+        case "attach":
+        case "detach":
+        case "control-change":
+        case "merge":
+        case "separate":
+        case "reorder":
+          return this.cardMotion(reason, now);
+        case "reanimate":
+          this.cardMotion("reanimate", now);
+          break;
+      }
+    }
+
+    // A world-space destination can also be a pile or a hidden hand.
+    // A search only sounds as its individual, visible steps take place.
+    if (!departure && (reason === "zone-change" || reason === "search") &&
+        !(event.toSpace === "world" && (meta?.isPermanent || meta?.isLand))) {
+      if (phase === "leave") this.cardMotion("withdraw", now);
+      return;
+    }
 
     // 1. Draw (`draw`): sleeve slide on `leave`, soft physical arrival tap on `settle`.
     if (reason === "draw") {
@@ -622,7 +672,8 @@ export class MovementLifecycleFxCoordinator {
       (reason === "resolve-permanent" ||
         reason === "reanimate" ||
         reason === "token-created" ||
-        reason === "zone-change") &&
+        reason === "search" ||
+        (reason === "zone-change" && !departure)) &&
       event.toSpace === "world"
     ) {
       // Only an actual permanent resolution sounds on stack exit. All entries
@@ -681,6 +732,7 @@ export class MovementLifecycleFxCoordinator {
     }
 
     if (reason === "copy-ceased") {
+      if (phase === "impact") this.cardMotion("copy-ceased", now);
       if (phase === "impact" && meta?.worldPos) {
         this.triggerVfx({
           kind: "card-bounce",
@@ -749,7 +801,7 @@ export class MovementLifecycleFxCoordinator {
     }
 
     // 9. Destroy / Sacrifice / Exile / Bounce / Tuck & Coordinated Board Wipes (`batchId`)
-    if (isDepartureReason(reason)) {
+    if (departure) {
       if (phase === "leave") {
         const depKind = resolveDepartureKind(reason, meta?.departureKind);
         const variant = boardWipeVariantFor(depKind);
@@ -847,7 +899,7 @@ export class MovementLifecycleFxCoordinator {
       return;
     }
 
-    if (reason === "pile-collapse") {
+    if (reason === "pile-collapse" || reason === "decision-return") {
       if (phase === "leave" && this.allowCooldown("pile-collapse", 180, now)) {
         this.emitAudio({ kind: "pile-collapse", pileKind: meta?.pileKind ?? "graveyard" });
       }

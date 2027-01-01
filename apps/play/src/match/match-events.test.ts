@@ -291,6 +291,20 @@ describe("diffMatchFeedback (non-movement state cues only)", () => {
     expect(step1.events.some((e) => e.kind === "game-end" && e.outcome === "victory")).toBe(true);
   });
 
+  test("counter changes share one accent, without doubling damage or replaying on reset", () => {
+    const card = makeCard("bf", "Creature");
+    const first = diffMatchFeedback(null, makeSnapshot({ seq: 1, battlefield: [card] }));
+    const next = makeSnapshot({
+      seq: 2, battlefield: [{ ...card, counters: [{ name: "+1/+1", count: "2" }] }],
+    });
+    next.players[0]!.poison = "1";
+    expect(diffMatchFeedback(first.cursor, next).events).toEqual([{ kind: "counter-change" }]);
+    next.players[0]!.life = "19";
+    expect(diffMatchFeedback(first.cursor, next).events.map(e => e.kind)).toEqual(["damage-hit"]);
+    next.movements = { fromEventSequence: "1", toEventSequence: "2", continuityMode: "snapshot-reset", events: [] };
+    expect(diffMatchFeedback(first.cursor, next).events).toEqual([]);
+  });
+
   test("chance cues require a contiguous forward batch and fire once", () => {
     const first = diffMatchFeedback(null, makeSnapshot({ seq: 10 }));
     const next = makeSnapshot({ seq: 11 });

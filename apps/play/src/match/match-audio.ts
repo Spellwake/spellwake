@@ -28,6 +28,7 @@ import shuffleWavUrl from "./audio/shuffle.wav";
 import spellCastUrl from "./audio/spell-cast.wav";
 
 export type MatchSoundCue =
+  | (Extract<LifecycleAudioCue, { kind: "card-motion" }> & { delay?: number })
   | { kind: "shuffle"; delay?: number }
   | { kind: "draw"; delay?: number; quieter?: boolean; batchIndex?: number; batchSize?: number }
   | { kind: "draw-settle"; delay?: number; batchIndex?: number }
@@ -59,6 +60,7 @@ export type MatchSoundCue =
   | { kind: "inspect-enter"; delay?: number }
   | { kind: "inspect-return"; delay?: number }
   | { kind: "damage-hit"; amount?: number; delay?: number }
+  | { kind: "counter-change"; delay?: number }
   | { kind: "life-gain"; amount?: number; delay?: number }
   | ({ kind: "card-destroy"; tier?: VfxImpactTier; batchIndex?: number; batchSize?: number } & DepartureCueTiming)
   | ({ kind: "card-exile"; tier?: VfxImpactTier; batchIndex?: number; batchSize?: number } & DepartureCueTiming)
@@ -245,6 +247,8 @@ const COOLDOWN_MS: Partial<Record<MatchSoundCue["kind"], number>> = {
  */
 export function lifecycleCueToMatchSoundCue(cue: LifecycleAudioCue): MatchSoundCue {
   switch (cue.kind) {
+    case "card-motion":
+      return cue;
     case "dice-roll":
     case "coin-flip":
       return cue;
@@ -429,6 +433,32 @@ export function matchCueVoices(cue: MatchSoundCue, rand: () => number = Math.ran
   });
 
   switch (cue.kind) {
+    case "card-motion": {
+      switch (cue.action) {
+        case "flip":
+          return [voice("slide", 0.46, 1.16), voice("play", 0.2, 1.08, delay + 0.09)];
+        case "attach":
+          return [voice("tap", 0.56, 0.93)];
+        case "detach":
+          return [voice("untap", 0.56, 1.06)];
+        case "control-change":
+          return [voice("bounce", 0.64, 0.9)];
+        case "merge":
+          return [voice("stack-resolve", 0.58, 0.94)];
+        case "separate":
+          return [voice("untap", 0.62, 0.92)];
+        case "reorder":
+          return [voice("slide", 0.42, 1.07)];
+        case "withdraw":
+          return [voice("slide", 0.52, 0.95)];
+        case "copy-ceased":
+          return [voice("ability", 0.38, 0.88)];
+        case "reanimate":
+          return [voice("ability", 0.5, 0.84)];
+        case "target":
+          return [voice("tap", 0.42, 1.12)];
+      }
+    }
     case "shuffle":
       return [voice("shuffle", 0.92, jitter(0.015))];
     // The draw contains the landing. Casting only sounds on commit.
@@ -474,6 +504,8 @@ export function matchCueVoices(cue: MatchSoundCue, rand: () => number = Math.ran
       const whip = tier === "heavy" ? 0.95 : tier === "medium" ? 0.78 : 0.58;
       return [voice("swish", whip * level, rate * jitter(0.02), lead), strike];
     }
+    case "counter-change":
+      return [voice("play", 0.34, 1.14)];
     case "block-declare":
       return [voice("tap", 0.62, 0.92 * jitter(0.03))];
     case "combat-return":

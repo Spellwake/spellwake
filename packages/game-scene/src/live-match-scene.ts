@@ -82,6 +82,7 @@ import {
 } from "./physical-zone-travel";
 import {
   computeDecisionTrayLayout,
+  decisionTrayMotion,
   computeOpeningHandLayout,
   type LivePhysicalDecisionCard,
   type LivePhysicalDecisionDrag,
@@ -606,6 +607,8 @@ export type LiveMatchSceneHandle = {
   ): () => void;
   /** Subscribe to coordinated, polyphony-capped physical card audio cues driven by the lifecycle bus. */
   onLifecycleAudio(listener: LifecycleAudioListener): () => void;
+  /** Only committed local interactions, never hover, aiming, or drag previews. */
+  playCardInteraction(action: "target" | "reorder" | "mana"): void;
   /** Update hovered card inside the physical 3D opening hand without rebuilding the scene. */
   setOpeningHandHover(key: string | null): void;
   /** Update dragged card pose inside the physical 3D opening hand without rebuilding the scene. */
@@ -4112,6 +4115,22 @@ export function mountLiveMatchScene(
     actor.targetQuaternion.copy(tilt.quaternion).multiply(flip.quaternion).normalize();
   }
 
+  function flipInspectedCard(actor: CardActor, flipped: boolean): void {
+    actor.flipTarget = flipped;
+    if (reducedMotion) actor.flipProgress = flipped ? 1 : 0;
+    if (forceImmediateReconcile || !hasHydratedInitialScene) return;
+    lifecycleBus.emitQuick({
+      phase: "leave",
+      visualId: actor.visualId ?? actor.key,
+      actorInstanceId: actor.actorInstanceId,
+      reason: "inspect-flip",
+      fromSpace: "foreground",
+      toSpace: "foreground",
+      progress: 0,
+      category: "zone",
+    });
+  }
+
   function enterActorInspection(
     actor: CardActor,
     card: LiveSceneCard,
@@ -4160,8 +4179,7 @@ export function mountLiveMatchScene(
         });
       }
     } else if (actor.flipTarget !== inspection.flipped) {
-      actor.flipTarget = inspection.flipped;
-      if (reducedMotion) actor.flipProgress = inspection.flipped ? 1 : 0;
+      flipInspectedCard(actor, inspection.flipped);
     }
     if (syncActorInspectFaces(actor, card)) dirtyLayers = true;
     actor.sourceGlow.visible = false;
@@ -4854,8 +4872,7 @@ export function mountLiveMatchScene(
             });
           }
         } else if (actor.flipTarget !== nextInspect.flipped) {
-          actor.flipTarget = nextInspect.flipped;
-          if (reducedMotion) actor.flipProgress = nextInspect.flipped ? 1 : 0;
+          flipInspectedCard(actor, nextInspect.flipped);
         }
       } else if (actor.inspected) {
         actor.inspected = false;
@@ -5919,8 +5936,7 @@ export function mountLiveMatchScene(
               });
             }
           } else if (actor.flipTarget !== nextInspect.flipped) {
-            actor.flipTarget = nextInspect.flipped;
-            if (reducedMotion) actor.flipProgress = nextInspect.flipped ? 1 : 0;
+            flipInspectedCard(actor, nextInspect.flipped);
           }
         } else if (actor.inspected) {
           actor.inspected = false;
@@ -6731,7 +6747,7 @@ export function mountLiveMatchScene(
             flipFaceUp: false,
             ceaseShrink: true,
             breaksContinuity: true,
-            reason: "copy-ceased",
+            reason,
             batchId,
             category,
             visualId: source.visualId ?? source.stackHandle ?? found.mapKey,
@@ -7191,7 +7207,7 @@ export function mountLiveMatchScene(
         continue;
       }
 
-      if (kind === "transient-travel" && source && destination && !reducedMotion) {
+      if (kind === "transient-travel" && source && destination) {
         // Pile-to-pile journey (e.g. mill: library -> graveyard, graveyard -> exile).
         const srcPose = resolveBoardPileWorldPose(
           source.ownerSeatId,
@@ -7206,6 +7222,24 @@ export function mountLiveMatchScene(
           state.stage,
         );
         if (srcPose && dstPose) {
+          if (reducedMotion) {
+            // Preserve pile audio without allocating an invisible transient card.
+            for (const phase of ["pickup", "leave", "impact", "settle"] as const) {
+              lifecycleBus.emitQuick({
+                phase,
+                visualId: destination.visualId ?? source.visualId ?? batchId,
+                actorInstanceId: 0,
+                reason,
+                fromSpace: "world",
+                toSpace: "world",
+                progress: phase === "impact" || phase === "settle" ? 1 : 0,
+                batchId,
+                category,
+                meta: { batchIndex, batchSize },
+              });
+            }
+            continue;
+          }
           const seatDeck = lastCardsByKey.get(`${source.ownerSeatId}:library`)?.deck;
           const { id: surfaceId, surface } = surfaceFor(seatDeck);
           const syntheticCard: LiveSceneCard = {
@@ -7270,6 +7304,9 @@ export function mountLiveMatchScene(
       }
 
       if (kind === "actor-transfer" && source && destination) {
+        // Rotation changes below own taps, including optimistic mana payments.
+        // A server echo must not start a second trip or sound for the same pivot.
+        if (reason === "tap" || reason === "untap") continue;
         // Record lifecycle metadata so when the existing actor transfers spaces
         // (e.g. Stack -> Battlefield on resolve-permanent, or Battlefield -> Hand on bounce),
         // it emits pickup -> leave -> travel -> impact -> settle!
@@ -7677,8 +7714,7 @@ export function mountLiveMatchScene(
             });
           }
         } else if (actor.flipTarget !== nextInspect.flipped) {
-          actor.flipTarget = nextInspect.flipped;
-          if (reducedMotion) actor.flipProgress = nextInspect.flipped ? 1 : 0;
+          flipInspectedCard(actor, nextInspect.flipped);
         }
       } else if (actor.inspected) {
         actor.inspected = false;
@@ -7868,6 +7904,21 @@ export function mountLiveMatchScene(
     const trayClosingOrChanged =
       !nextTray ||
       (prevDecisionId !== null && prevDecisionId !== nextTray.decisionId);
+    if (nextTray && !forceImmediateReconcile && hasHydratedInitialScene) {
+      const reason = decisionTrayMotion(activeDecisionTray, nextTray);
+      if (reason) {
+        lifecycleBus.emitQuick({
+          phase: "leave",
+          visualId: nextTray.decisionId,
+          actorInstanceId: 0,
+          reason,
+          fromSpace: reason === "pile-expand" ? "world" : "foreground",
+          toSpace: "foreground",
+          progress: 0,
+          category: "zone",
+        });
+      }
+    }
     activeDecisionTray = nextTray;
     if (!fastUpdate) {
       activeDecisionHoverKey = nextTray?.hoveredKey ?? null;
@@ -8277,8 +8328,7 @@ export function mountLiveMatchScene(
             });
           }
         } else if (actor.flipTarget !== nextInspect.flipped) {
-          actor.flipTarget = nextInspect.flipped;
-          if (reducedMotion) actor.flipProgress = nextInspect.flipped ? 1 : 0;
+          flipInspectedCard(actor, nextInspect.flipped);
         }
       } else if (actor.inspected) {
         actor.inspected = false;
@@ -13749,6 +13799,9 @@ export function mountLiveMatchScene(
     },
     onLifecycleAudio(listener: LifecycleAudioListener): () => void {
       return lifecycleFx.onAudioCue(listener);
+    },
+    playCardInteraction(action): void {
+      if (hasHydratedInitialScene && !forceImmediateReconcile) lifecycleFx.playCardInteraction(action);
     },
     setOpeningHandHover(key: string | null): void {
       if (lifetime.disposed || !activeOpeningHand || !latestState) return;

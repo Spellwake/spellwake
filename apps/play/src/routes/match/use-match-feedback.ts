@@ -202,6 +202,9 @@ export function useMatchFeedback({
           break;
         }
 
+        case "counter-change":
+          audio?.play({ kind: "counter-change" });
+          break;
         case "damage-hit": {
           // Combat damage is carried by the strike itself (impact light,
           // sparks, camera thump and slap); only non-combat damage fires here.

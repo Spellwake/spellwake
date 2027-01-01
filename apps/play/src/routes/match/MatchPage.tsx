@@ -774,7 +774,9 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
       ),
     };
   }, [snapshot, pendingTappedHandles, plan]);
-  const [manaStart, setManaOrigin] = useState<{ handle: string; rect: DOMRect; view: typeof snapshot } | null>(null);
+  const [manaStart, setManaOrigin] = useState<{
+    handle: string; rect: DOMRect; view: typeof snapshot; tapsSource: boolean;
+  } | null>(null);
   const manaOrigin = useMemo(() => {
     if (!manaStart) return null;
     const card = currentObject(manaStart.view, snapshot, manaStart.handle);
@@ -1146,6 +1148,10 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
     leaveOpen ||
     leavingMatch ||
     pile !== null;
+  const playManaFlight = useCallback(() => {
+    sceneHandleRef.current?.playCardInteraction("mana");
+  }, []);
+  const confirmTarget = () => sceneHandleRef.current?.playCardInteraction("target");
   // A spell is cast only while nothing else is asked and the player may act.
   const casting = useCasting(
     source,
@@ -1187,10 +1193,11 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
     castCancelBlocked,
     activeDecision,
     interrupted,
+    confirmTarget,
   );
   // What is being declared, assigned or cast on the table, if anything.
-  const abilityTarget = useAbilityTarget(source, castCancelBlocked, artFor);
-  const tableChoice = useTableChoice(activeDecision ?? null, source, objectByHandle);
+  const abilityTarget = useAbilityTarget(source, castCancelBlocked, artFor, confirmTarget);
+  const tableChoice = useTableChoice(activeDecision ?? null, source, objectByHandle, confirmTarget);
   type SpecialDraft = { revision: string } & (
     | { kind: "cost"; index: number; picks: string[]; input?: string[] }
     | { kind: "input"; index: number; prior: string[]; edit?: string }
@@ -1856,7 +1863,7 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
       // choice. Never send an unverified immediate command on a single click.
       if (!manaOnlyActivation && !isOfferedAbility(ability) &&
           classifyAbility(obj, ability).kind === "direct") return false;
-      if (rect && ability.kind === "mana") setManaOrigin({ handle: obj.handle, rect, view: snapshot });
+      if (rect && ability.kind === "mana") setManaOrigin({ handle: obj.handle, rect, view: snapshot, tapsSource: requiresSourceTap(ability) });
       activateAbility(obj, ability);
     } else if (special[0]) {
       if (special[0].kind !== "offered" && special[0].kind !== "land-face") return false;
@@ -2458,7 +2465,7 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
             },
             onActivateAbility: (obj, ability) => {
               if (ability.kind === "mana" && inspection?.rect)
-                setManaOrigin({ handle: obj.handle, rect: inspection.rect, view: snapshot });
+                setManaOrigin({ handle: obj.handle, rect: inspection.rect, view: snapshot, tapsSource: requiresSourceTap(ability) });
               setPile(null);
               activateAbility(obj, ability);
             },
@@ -2539,11 +2546,13 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
                       typeof window !== "undefined"
                         ? new DOMRect(window.innerWidth / 2, window.innerHeight / 2, 0, 0)
                         : new DOMRect(0, 0, 0, 0);
-                    setManaOrigin({ handle: sourceHandle, rect, view: snapshot });
+                    const ability = objectByHandle.get(sourceHandle)?.abilities.find(a => a.handle === abilityHandle);
+                    setManaOrigin({ handle: sourceHandle, rect, view: snapshot, tapsSource: !ability || requiresSourceTap(ability) });
                     void source.sendAction(buildActivateManaAction(sourceHandle, abilityHandle));
                   }}
                   pending={source.commandPending || interrupted}
                   onChoose={(response) => {
+                    if (response.kind === "target") confirmTarget();
                     void source.sendAction({ kind: "choose", decision: activeDecision.decision, response });
                   }}
                 />
@@ -2735,7 +2744,13 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
             />
           )}
         </AnimatePresence>
-        <ManaFlight player={viewerPlayer} origin={manaOrigin} fast={preferences.spikeFastMode} />
+        <ManaFlight
+          player={viewerPlayer}
+          origin={manaOrigin}
+          fast={preferences.spikeFastMode}
+          onFlight={manaStart && !manaStart.tapsSource && source.movementFrame?.continuityMode === "forward"
+            ? playManaFlight : undefined}
+        />
         <DamagePills
           pills={damage?.pills ?? casting.pills}
           // A spell's shares stand above their cards, as approved (DC-02).

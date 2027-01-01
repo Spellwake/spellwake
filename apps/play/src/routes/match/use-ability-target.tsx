@@ -61,6 +61,7 @@ export function useAbilityTarget(
   source: ReadyMatch,
   blocked: boolean,
   faceOf: (object: PlayerObject) => string | undefined,
+  onTargetChosen?: () => void,
 ) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const { snapshot, commandPending: pending } = source;
@@ -230,6 +231,7 @@ export function useAbilityTarget(
       const choose = (target?: PlayerTarget) => {
         if (pending || !target || !targets.some(t => playerTargetKey(t) === playerTargetKey(target)))
           return false;
+        onTargetChosen?.();
         setDraft({ ...draft, fallback: false, groups: [...groups.slice(0, -1), [...groups.at(-1)!, target]] });
         return true;
       };
@@ -383,6 +385,7 @@ export function useAbilityTarget(
       if (!target || pending || !draft.aiming) return false;
       if (variant.targets && !targets.some(t => playerTargetKey(t) === playerTargetKey(target)))
         return false;
+      onTargetChosen?.();
       void source.sendAction(
         costs ? buildActivateWithCostObjectsAction(draft.source, draft.ability, draft.picks, target)
           : variable
