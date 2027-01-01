@@ -807,8 +807,10 @@ export function evaluateContinuityReport(
       `foldedDialog=${graveyardBrowseInspect.foldedStackDialogMounted}, closedDuringInspect=${graveyardBrowseInspect.pileDialogClosedDuringInspect}, inspectOverlay=${graveyardBrowseInspect.inspectOverlayMounted}, gyActors=${graveyardBrowseInspect.graveyardActorCount}, actorPreserved=${graveyardBrowseInspect.inspectedActorPreserved}, emergedFromPile=${String(graveyardBrowseInspect.emergedFromBoardPile ?? "missing")}`,
     );
 
+    // Scrubbing 40 cards took 1.8 s per frame on a two-vCPU SwiftShader
+    // runner. Keep the lighter hand hover and input budgets separate.
     const scrubFrameBudget = report.isSoftwareRenderer
-      ? SOFTWARE_TIMING_MS
+      ? { medianMs: 2_500, p95Ms: 3_000, worstMs: 3_500 }
       : { medianMs: 24, p95Ms: 40, worstMs: 85 };
     const scrubFramesOk =
       libraryOpenScrub.scrubFrameTimesMs !== undefined &&

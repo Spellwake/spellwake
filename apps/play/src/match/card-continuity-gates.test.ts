@@ -645,7 +645,7 @@ describe("card-continuity-gates", () => {
     hover.inputToRenderLatencyMs = { samples: 7, medianMs: 646.9, p95Ms: 660.6, worstMs: 663.6 };
     hover.rapidSweepInputToRenderLatencyMs = { samples: 12, medianMs: 647.3, p95Ms: 689.3, worstMs: 728.2 };
     report.libraryOpenScrub.scrubFrameTimesMs = {
-      samples: 7, medianMs: 892.2, p95Ms: 894.9, worstMs: 896.6,
+      samples: 7, medianMs: 1807.8, p95Ms: 1837.2, worstMs: 1854.1,
     };
     const failures = () => evaluateContinuityReport(report, {
       mode: "strict", phases: ["3", "4"], soakCycles: 50,
@@ -666,7 +666,12 @@ describe("card-continuity-gates", () => {
     expect(failures()).toEqual([hoverGate]);
     hover.inputToRenderLatencyMs.worstMs = 663.6;
     hover.frameTimesMs = { samples: 87, medianMs: 1_501, p95Ms: 1_800, worstMs: 2_003 };
-    report.libraryOpenScrub.scrubFrameTimesMs.worstMs = 3_001;
+    const scrub = report.libraryOpenScrub.scrubFrameTimesMs;
+    scrub.medianMs = 2_500;
+    scrub.p95Ms = 3_000;
+    scrub.worstMs = 3_500;
+    expect(failures()).toEqual([hoverGate]);
+    scrub.worstMs = 3_501;
     expect(failures()).toEqual([hoverGate, scrubGate]);
   });
 

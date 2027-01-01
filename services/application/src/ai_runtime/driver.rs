@@ -486,20 +486,23 @@ impl AiRuntimeService {
                         continue;
                     }
                 };
-                if !selection.pick_item_ids.is_empty()
-                    && let Err(err) = lifecycle.submit_draft_pick(
-                        item.event_id,
-                        item.participant_id,
-                        &selection.pick_item_ids,
-                        selection.burn_item_id,
-                    )
-                {
+                if selection.pick_item_ids.is_empty() {
+                    continue;
+                }
+                if let Err(err) = lifecycle.submit_draft_pick(
+                    item.event_id,
+                    item.participant_id,
+                    &selection.pick_item_ids,
+                    selection.burn_item_id,
+                ) {
                     tracing::warn!(
                         event = %item.event_id,
                         participant = %item.participant_id,
                         error = %err,
                         "AI draft pick submission failed"
                     );
+                } else {
+                    crate::api::EventChange::event(item.event_id).publish();
                 }
             }
         }
@@ -528,6 +531,8 @@ impl AiRuntimeService {
                         error = %err,
                         "AI limited deckbuild submission failed"
                     );
+                } else {
+                    crate::api::EventChange::event(item.event_id).publish();
                 }
             }
         }
