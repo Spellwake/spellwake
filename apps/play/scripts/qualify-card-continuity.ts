@@ -1425,6 +1425,14 @@ await withPlayE2eRuntime(
           };
         })();
 
+        // This card has one cast offer. Primary click and Enter cast it, while
+        // the pointer and keyboard context-menu gestures open inspection.
+        const handInspectTarget = page
+          .locator(`[data-anchor="card:${CAST_SOURCE_HANDLE}"] > button`)
+          .first();
+        const inspectHandCard = () =>
+          handInspectTarget.click({ button: "right", timeout: 15_000 });
+
         // ── Scenario 2: Mid-lift interruption (hand hover + foreground inspect) ──
         const midLiftInterruption = await (async () => {
           const waitFrames = (count = 2) =>
@@ -1551,10 +1559,7 @@ await withPlayE2eRuntime(
             inspectBefore !== null,
             `Expected hand actor for ${CAST_SOURCE_HANDLE}`,
           );
-          const inspectTarget = page
-            .locator(`[data-anchor="card:${CAST_SOURCE_HANDLE}"] > button`)
-            .first();
-          await inspectTarget.click({ timeout: 15_000 });
+          await inspectHandCard();
           const inspectMidHandle = await page.waitForFunction(
             (handle: string) => {
               const diag = (
@@ -1750,9 +1755,6 @@ await withPlayE2eRuntime(
 
         // ── Scenario 3: Card inspection (click + keyboard) & 50-cycle soak ──
         const cardInspection = await (async () => {
-          const targetLocator = page
-            .locator(`[data-anchor="card:${CAST_SOURCE_HANDLE}"] > button`)
-            .first();
           const inspectLocator = page
             .locator("[data-zoom-card], [data-physical-inspect]")
             .first();
@@ -1768,8 +1770,8 @@ await withPlayE2eRuntime(
           );
 
           const clickStart = performance.now();
-          await targetLocator.click({ timeout: 15_000 });
-          await inspectLocator.waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
+          await inspectHandCard();
+          await inspectLocator.waitFor({ state: "visible", timeout: 15_000 });
           const clickToInspectLatencyMs = Number(
             (performance.now() - clickStart).toFixed(2),
           );
@@ -2036,14 +2038,14 @@ await withPlayE2eRuntime(
               afterTapped.scene!.actorsDisposed - beforeTapped.scene!.actorsDisposed,
           };
 
-          // 3B. Keyboard inspection (focus button + Enter)
+          // 3B. Keyboard inspection via the focused card's context menu
           const beforeKey = await readDiagnostics(page);
           const actorBeforeKey =
             beforeKey.scene!.actorsByKey[CAST_SOURCE_HANDLE] ?? null;
-          await targetLocator.focus();
+          await handInspectTarget.focus();
           const keyStart = performance.now();
-          await page.keyboard.press("Enter");
-          await inspectLocator.waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
+          await page.keyboard.press("Shift+F10");
+          await inspectLocator.waitFor({ state: "visible", timeout: 15_000 });
           const keyToInspectLatencyMs = Number(
             (performance.now() - keyStart).toFixed(2),
           );
@@ -2127,8 +2129,8 @@ await withPlayE2eRuntime(
           for (let cycle = 1; cycle <= totalCycles; cycle += 1) {
             const preCycle = await readDiagnostics(page);
             const tOpen = performance.now();
-            await targetLocator.click({ timeout: 15_000 });
-            await inspectLocator.waitFor({ state: "visible", timeout: 10_000 }).catch(() => {});
+            await inspectHandCard();
+            await inspectLocator.waitFor({ state: "visible", timeout: 10_000 });
             openLatencies.push(performance.now() - tOpen);
 
             if (clickHasLegacyZoom) {
@@ -3682,8 +3684,7 @@ await withPlayE2eRuntime(
                 `[data-physical-cast="${CAST_SOURCE_HANDLE}"], [data-cast-handle="${CAST_SOURCE_HANDLE}"]`,
               )
               .first();
-            await castEl.waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
-            const castBox = await castEl.boundingBox();
+            await castEl.waitFor({ state: "visible", timeout: 15_000 });
             const domCastSourceMounted = await page.evaluate(() => {
               return (
                 document.querySelector("[data-cast-handle]") !== null ||
@@ -3741,6 +3742,12 @@ await withPlayE2eRuntime(
                 });
               await page.mouse.move(40, 120);
             }
+
+            // The casting caption tracks the moving card from its release point.
+            // Measure its destination while the server response is still held.
+            const castHost = await castEl.elementHandle();
+            await castHost.waitForElementState("stable", { timeout: 15_000 });
+            const castBox = await castHost.boundingBox();
 
             // Release cast-batch -> spell commits to stack with rotated handle.
             finishCast();
