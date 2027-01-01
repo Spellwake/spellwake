@@ -35,33 +35,68 @@ fn relay_authenticated_rpc(result: Result<ApiResponse<Value>, ActorError>) -> Re
     }
 }
 
-/// `GET /v1/formats/crucible`: public unauthenticated Crucible format manifest
-/// (rate-limited to 1 request per minute per client IP by the API middleware).
-/// Merges any published (`publish_at <= now`) scheduled DB releases using a 30s cache.
-pub(super) async fn crucible_manifest(State(state): State<ApiState>, request: Request) -> Response {
-    if request.uri().query().is_some() {
-        return fail(StatusCode::BAD_REQUEST, "query", "unsupported");
-    }
-    let config = state.config.clone();
-    let Ok(data) = tokio::task::spawn_blocking(move || {
-        let backend = config.backend_config().ok().and_then(|cfg| {
-            BackendClient::new(cfg, "spellwake-crucible-manifest", Duration::from_secs(5)).ok()
-        });
-        if let Some(client) = &backend {
-            let _ = crate::crucible_format::refresh_published_overlays(client, false);
-        }
-        crate::crucible_format::public_manifest_json(backend.as_ref())
-    })
-    .await
-    else {
-        return unavailable();
-    };
+fn crucible_manifest_response(data: Value) -> Response {
     let mut response = (StatusCode::OK, Json(ApiResponse::Success { data })).into_response();
     response.headers_mut().insert(
         header::CACHE_CONTROL,
         HeaderValue::from_static("public, max-age=60"),
     );
     response
+}
+
+/// `GET /v1/formats/crucible`: public unauthenticated Crucible format manifest.
+/// Served from a bounded in-process cache (60s fresh TTL, 10m stale-on-error fallback,
+/// single-flight refresh) with `Cache-Control: public, max-age=60`.
+pub(super) async fn crucible_manifest(State(state): State<ApiState>, request: Request) -> Response {
+    if request.uri().query().is_some() {
+        return fail(StatusCode::BAD_REQUEST, "query", "unsupported");
+    }
+    if let shared_read_cache::CrucibleManifestLookup::Fresh(cached) =
+        state.read_cache.lookup_crucible_manifest()
+    {
+        return crucible_manifest_response(cached);
+    }
+
+    let config = state.config.clone();
+    let cache = state.read_cache.clone();
+    let Ok(data) = tokio::task::spawn_blocking(move || {
+        let fill_lock = cache.crucible_manifest_fill_lock();
+        let _fill_guard = fill_lock.lock();
+        let stale = match cache.lookup_crucible_manifest() {
+            shared_read_cache::CrucibleManifestLookup::Fresh(cached) => return cached,
+            shared_read_cache::CrucibleManifestLookup::Stale(stale) => Some(stale),
+            shared_read_cache::CrucibleManifestLookup::Miss => None,
+        };
+
+        let fetched = config
+            .backend_config()
+            .map_err(|err| format!("backend_config_unavailable:{err}"))
+            .and_then(|cfg| {
+                BackendClient::new(cfg, "spellwake-crucible-manifest", Duration::from_secs(5))
+                    .map_err(|err| format!("backend_client_init_failed:{err}"))
+            })
+            .and_then(|client| crate::crucible_format::fetch_public_manifest_json(&client));
+
+        match fetched {
+            Ok(data) => {
+                cache.put_crucible_manifest(data.clone());
+                data
+            }
+            Err(err) => {
+                tracing::warn!(
+                    %err,
+                    serving_stale = stale.is_some(),
+                    "crucible manifest refresh failed"
+                );
+                stale.unwrap_or_else(|| crate::crucible_format::public_manifest_json(None))
+            }
+        }
+    })
+    .await
+    else {
+        return unavailable();
+    };
+    crucible_manifest_response(data)
 }
 
 /// `GET /v1/formats/canadian-highlander/points`: latest synced CanLander points manifest.

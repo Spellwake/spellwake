@@ -63,6 +63,23 @@ impl std::error::Error for DeliveryError {
         }
     }
 }
+impl DeliveryError {
+    /// Safe, redacted diagnostic stage for structured operator logs.
+    /// Never exposes URLs, credentials, or response payloads.
+    pub(crate) fn diagnostic_stage(&self) -> &'static str {
+        match self {
+            Self::Configuration => "configuration",
+            Self::Canceled => "canceled",
+            Self::Backend => "http_status_or_contract",
+            Self::BackendCause(cause) => match &cause.0 {
+                BackendError::Configuration => "configuration",
+                BackendError::Request => "http_status_or_contract",
+                BackendError::RequestCause { stage, .. } => stage,
+            },
+        }
+    }
+}
+
 impl From<BackendError> for DeliveryError {
     fn from(value: BackendError) -> Self {
         match value {
@@ -190,12 +207,14 @@ impl DeletionDelivery {
         Self::new(BackendConfig::from_env()?)
     }
     pub(crate) fn new(config: BackendConfig) -> Result<Self, DeliveryError> {
+        Self::with_timeout(config, Duration::from_secs(60))
+    }
+    pub(crate) fn with_timeout(
+        config: BackendConfig,
+        timeout: Duration,
+    ) -> Result<Self, DeliveryError> {
         Ok(Self {
-            backend: BackendClient::new(
-                config,
-                "Spellwake-Private-Deletion-Worker/0.1",
-                Duration::from_secs(60),
-            )?,
+            backend: BackendClient::new(config, "Spellwake-Private-Deletion-Worker/0.1", timeout)?,
         })
     }
     /// Attempt one account and preserve its durable retry/discovery semantics.
