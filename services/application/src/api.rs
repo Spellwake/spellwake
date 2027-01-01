@@ -2110,6 +2110,14 @@ async fn stripe_webhook(State(state): State<ApiState>, request: Request) -> Resp
         })
         .await
 }
+fn projection<T: Serialize>(result: Result<ApiResponse<T>, ActorError>) -> Response {
+    match result {
+        Ok(ApiResponse::Success { data }) => success(data),
+        Ok(ApiResponse::Fail { .. }) => fail(StatusCode::CONFLICT, "account", "unavailable"),
+        Ok(ApiResponse::Error { .. }) => unavailable(),
+        Err(error) => actor_error(error),
+    }
+}
 fn success(data: impl Serialize) -> Response {
     Json(ApiResponse::Success { data }).into_response()
 }
@@ -2343,16 +2351,7 @@ async fn account(State(state): State<ApiState>, request: Request) -> Response {
         Err(error) => return actor_error(error),
     };
     state
-        .blocking(
-            move |config| match config.actor().and_then(|client| client.account(&token)) {
-                Ok(ApiResponse::Success { data }) => success(data),
-                Ok(ApiResponse::Fail { .. }) => {
-                    fail(StatusCode::CONFLICT, "account", "unavailable")
-                }
-                Ok(_) => unavailable(),
-                Err(error) => actor_error(error),
-            },
-        )
+        .owner_read(token, crate::actor::OwnerRead::Account)
         .await
 }
 async fn deck_library(State(state): State<ApiState>, request: Request) -> Response {
@@ -2368,65 +2367,14 @@ async fn deck_library(State(state): State<ApiState>, request: Request) -> Respon
     if !(1..=100).contains(&limit) || query.after.is_some_and(|id| id.is_nil()) {
         return fail(StatusCode::BAD_REQUEST, "query", "invalid");
     }
-    let cache_key = format!("decks:{:?}:{limit}", query.after);
-    let cache = state.read_cache.clone();
-    if let Some(account_id) = cache.cached_account_id(&token)
-        && let Some(cached) = cache.get_account_json(account_id, &cache_key)
-    {
-        return (StatusCode::OK, Json(ApiResponse::Success { data: cached })).into_response();
-    }
-    let lobby_permit = match cache.acquire_lobby_read_permit().await {
-        Ok(permit) => permit,
-        Err(()) => {
-            if let Some(account_id) = cache.cached_account_id(&token)
-                && let Some(cached) = cache.get_account_json_any(account_id, &cache_key)
-            {
-                return (StatusCode::OK, Json(ApiResponse::Success { data: cached }))
-                    .into_response();
-            }
-            return unavailable();
-        }
-    };
     state
-        .blocking_lobby(lobby_permit, move |config| {
-            let cached_account = if cache.is_enabled() {
-                match cache.verify_active_caller_account(config, &token) {
-                    Ok(account_id) => {
-                        if let Some(cached) = cache.get_account_json(account_id, &cache_key) {
-                            return (StatusCode::OK, Json(ApiResponse::Success { data: cached }))
-                                .into_response();
-                        }
-                        Some(account_id)
-                    }
-                    Err(resp) => return resp,
-                }
-            } else {
-                None
-            };
-            match config
-                .actor()
-                .and_then(|client| client.deck_library(&token, query.after, limit))
-            {
-                Ok(ApiResponse::Success { data }) => {
-                    if let Some(account_id) = cached_account
-                        && let Ok(value) = serde_json::to_value(&data)
-                    {
-                        cache.put_account_json(
-                            account_id,
-                            cache_key,
-                            value,
-                            Duration::from_secs(120),
-                        );
-                    }
-                    success(data)
-                }
-                Ok(ApiResponse::Fail { .. }) => {
-                    fail(StatusCode::CONFLICT, "account", "unavailable")
-                }
-                Ok(_) => unavailable(),
-                Err(error) => actor_error(error),
-            }
-        })
+        .owner_read(
+            token,
+            crate::actor::OwnerRead::Decks {
+                after: query.after,
+                limit,
+            },
+        )
         .await
 }
 

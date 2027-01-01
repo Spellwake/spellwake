@@ -33,6 +33,21 @@ async fn command(
         .get(0))
 }
 
+async fn versions(client: &Client) -> Result<(Value, Value), tokio_postgres::Error> {
+    let row = client
+        .query_one(
+            "SELECT app.read_my_projection_version(false), app.read_my_projection_version(true)",
+            &[],
+        )
+        .await?;
+    let version = |context: Value| {
+        assert_eq!(context["status"], "success");
+        assert_eq!(context["data"]["version"].as_str().unwrap().len(), 64);
+        context["data"]["version"].clone()
+    };
+    Ok((version(row.get(0)), version(row.get(1))))
+}
+
 #[tokio::test]
 #[ignore = "requires isolated migrated Postgres"]
 async fn account_and_deck_reads_use_live_caller_rls_and_exact_available_coins() -> TestResult {
@@ -45,6 +60,9 @@ async fn account_and_deck_reads_use_live_caller_rls_and_exact_available_coins() 
     client.batch_execute("RESET ROLE").await?;
     let (other, other_session) = subject(&client).await?;
     command(&client, other, other_session, "read_other", defaults).await?;
+    client.batch_execute("RESET ROLE").await?;
+    super::set_auth_claims(&client, owner).await?;
+    let initial = versions(&client).await?;
     client.batch_execute("RESET ROLE").await?;
     let format = Uuid::new_v4();
     client
@@ -59,6 +77,11 @@ async fn account_and_deck_reads_use_live_caller_rls_and_exact_available_coins() 
             &[&actor, &format, &Uuid::new_v4()],
         )
         .await?;
+    super::set_auth_claims(&client, owner).await?;
+    let after_create = versions(&client).await?;
+    assert_ne!(after_create.1, initial.1);
+    assert_eq!(after_create.0, initial.0);
+    client.batch_execute("RESET ROLE").await?;
     let operation = super::operation(&client, actor).await?;
     let owner_id: Uuid = client
         .query_one(
@@ -75,6 +98,16 @@ async fn account_and_deck_reads_use_live_caller_rls_and_exact_available_coins() 
         .query_one("SELECT app.read_my_account()", &[])
         .await?
         .get(0);
+    let after_hold = versions(&client).await?;
+    assert_ne!(after_hold.0, after_create.0);
+    assert_eq!(after_hold.1, after_create.1);
+    let stamped: Value = client
+        .query_one("SELECT app.read_my_versioned_projection(false,NULL,1)", &[])
+        .await?
+        .get(0);
+    assert_eq!(stamped["data"]["session"]["accountId"], json!(actor));
+    assert_eq!(stamped["data"]["version"], after_hold.0);
+    assert_eq!(stamped["data"]["projection"], value["data"]);
     let summary: AccountSummary = serde_json::from_value(value["data"].clone())?;
     summary.validate()?;
     assert_eq!(summary.account_id, actor);
@@ -148,6 +181,12 @@ async fn account_and_deck_reads_use_live_caller_rls_and_exact_available_coins() 
         .query_one("SELECT app.read_my_deck_library(NULL,1)", &[])
         .await?
         .get(0);
+    let stamped: Value = client
+        .query_one("SELECT app.read_my_versioned_projection(true,NULL,1)", &[])
+        .await?
+        .get(0);
+    assert_eq!(stamped["data"]["version"], after_hold.1);
+    assert_eq!(stamped["data"]["projection"], page["data"]);
     let page: DeckLibraryPage = serde_json::from_value(page["data"].clone())?;
     page.validate_after(1, None)?;
     assert_eq!(page.items.len(), 1);
@@ -160,6 +199,18 @@ async fn account_and_deck_reads_use_live_caller_rls_and_exact_available_coins() 
         .await?
         .get(0);
     assert_eq!(next["data"]["items"], json!([]));
+    client.batch_execute("RESET ROLE").await?;
+    let replacement = slots(&client).await?;
+    client
+        .execute(
+            "UPDATE app.profile SET default_back_id=$2 WHERE account_id=$1",
+            &[&actor, &replacement[0]],
+        )
+        .await?;
+    super::set_auth_claims(&client, owner).await?;
+    let changed = versions(&client).await?;
+    assert_ne!(changed.0, after_hold.0);
+    assert_ne!(changed.1, after_hold.1);
     super::set_auth_claims(&client, other).await?;
     let page: Value = client
         .query_one("SELECT app.read_my_deck_library(NULL,100)", &[])
@@ -186,6 +237,13 @@ async fn account_and_deck_reads_use_live_caller_rls_and_exact_available_coins() 
         .await?
         .get(0);
     assert_eq!(revoked["status"], "fail");
+    for query in [
+        "SELECT app.read_my_projection_version(false)",
+        "SELECT app.read_my_versioned_projection(true,NULL,10)",
+    ] {
+        let denied: Value = client.query_one(query, &[]).await?.get(0);
+        assert_eq!(denied, revoked);
+    }
     client.batch_execute("RESET ROLE").await?;
     Ok(())
 }

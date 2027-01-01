@@ -2348,6 +2348,13 @@
     ]
   },
   {
+    "name": "read_my_projection_version",
+    "arguments": "p_library boolean",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
     "name": "read_my_purchase",
     "arguments": "p_purchase uuid",
     "roles": [
@@ -2455,6 +2462,13 @@
   {
     "name": "read_my_trades",
     "arguments": "p_after uuid, p_limit integer, p_state text",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
+    "name": "read_my_versioned_projection",
+    "arguments": "p_library boolean, p_after uuid, p_limit integer",
     "roles": [
       "authenticated"
     ]

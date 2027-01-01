@@ -158,8 +158,12 @@ pub(super) async fn card_metadata(State(state): State<ApiState>, request: Reques
                         }
                     }
                 }
-                read_cache.put_metadata_printings(&new_printings);
-                read_cache.put_metadata_definitions(&new_definitions);
+                if new_printings.iter().all(|(_, card)| public_rich_card(card)) {
+                    read_cache.put_metadata_printings(&new_printings);
+                }
+                if new_definitions.iter().all(|(_, card)| public_rich_card(card)) {
+                    read_cache.put_metadata_definitions(&new_definitions);
+                }
                 if printing_hits.is_empty() && definition_hits.is_empty() {
                     return (StatusCode::OK, Json(ApiResponse::Success { data })).into_response();
                 }
@@ -229,52 +233,85 @@ pub(super) async fn search_cards_rich(State(state): State<ApiState>, request: Re
     {
         return fail(StatusCode::BAD_REQUEST, "query", "invalid");
     }
-    let q_norm = query.query.trim().to_lowercase();
-    let rarity_norm = query.rarity.as_deref().map(|r| r.trim().to_lowercase());
-    let cache_key = format!(
-        "catalogue_cards:{q_norm}:{:?}:{:?}:{:?}:{:?}:{limit}:{}",
-        query.format_id, rarity_norm, query.set_id, query.after, query.unique_cards
-    );
-    let cache = state.read_cache.clone();
-    if cache.cached_account_id(&token).is_some()
-        && let Some(cached) = cache.get_shared_json(&cache_key)
-    {
-        return (StatusCode::OK, Json(ApiResponse::Success { data: cached })).into_response();
-    }
-    let lobby_permit = match cache.acquire_lobby_read_permit().await {
-        Ok(permit) => permit,
-        Err(()) => return unavailable(),
-    };
+    // Rarity is an exact SQL equality, unlike the case-insensitive name.
+    let key = json!([
+        "rich",
+        catalogue_routes::normalized(&query.query),
+        query.format_id,
+        query.rarity,
+        query.set_id,
+        query.after,
+        limit,
+        query.unique_cards
+    ])
+    .to_string();
     state
-        .blocking_lobby(lobby_permit, move |config| {
-            if let Some(cached) = cache.get_shared_json(&cache_key) {
-                if let Err(resp) = cache.verify_active_caller(config, &token) {
-                    return resp;
-                }
-                return (StatusCode::OK, Json(ApiResponse::Success { data: cached }))
-                    .into_response();
-            }
-            let result = config.actor().and_then(|c| {
-                c.authenticated_rpc(
-                    &token,
+        .catalogue_read(
+            token,
+            key,
+            move |client, token| {
+                client.authenticated_rpc(
+                    token,
                     "search_cards_rich",
                     &json!({
-                        "p_query": query.query,
-                        "p_format": query.format_id,
-                        "p_rarity": query.rarity,
-                        "p_set_id": query.set_id,
-                        "p_after": query.after,
-                        "p_limit": limit,
+                        "p_query": query.query, "p_format": query.format_id, "p_rarity": query.rarity,
+                        "p_set_id": query.set_id, "p_after": query.after, "p_limit": limit,
                         "p_unique_cards": query.unique_cards,
                     }),
                 )
-            });
-            if let Ok(ApiResponse::Success { ref data }) = result {
-                cache.put_shared_json(cache_key, data.clone(), Duration::from_secs(300));
-            }
-            relay_rpc(result, &[], StatusCode::OK)
-        })
+            },
+            public_rich_page,
+            |result| relay_rpc(result, &[], StatusCode::OK),
+        )
         .await
+}
+
+// Unlike the typed catalogue pages, this RPC returns arbitrary JSON. Only
+// share reviewed public fields from card_printing_rich_json. Unknown fields
+// still reach the original caller, but never enter the shared cache.
+fn public_rich_page(page: &Value) -> bool {
+    let Some(fields) = page.as_object() else {
+        return false;
+    };
+    fields.len() == 2
+        && fields
+            .get("nextCursor")
+            .is_some_and(|cursor| cursor.is_null() || cursor.is_string())
+        && page["items"]
+            .as_array()
+            .is_some_and(|items| items.iter().all(public_rich_card))
+}
+
+fn public_rich_card(item: &Value) -> bool {
+    let Some(fields) = item.as_object() else {
+        return false;
+    };
+    fields.iter().all(|(key, value)| match key.as_str() {
+        "oracleRef" | "externalPrintingRef" => {
+            value.as_str().is_some_and(|s| !s.starts_with("custom:"))
+        }
+        "printingId" | "definitionId" | "name" | "flavorName" | "rarity" | "finish" | "layout"
+        | "isUniversesBeyond" | "isGameChanger" | "imageUrl" | "setId" | "setName" | "setCode"
+        | "rulesTextRef" => !value.is_array() && !value.is_object(),
+        "faces" => value
+            .as_array()
+            .is_some_and(|faces| faces.iter().all(public_face)),
+        "legalities" => value
+            .as_object()
+            .is_some_and(|map| map.values().all(Value::is_string)),
+        _ => false,
+    })
+}
+
+fn public_face(face: &Value) -> bool {
+    let Some(fields) = face.as_object() else {
+        return false;
+    };
+    fields.iter().all(|(name, value)| {
+        matches!(name.as_str(), "faceIndex" | "name" | "characteristicsRef")
+            && !value.is_array()
+            && !value.is_object()
+    })
 }
 
 // ---------------------------------------------------------------------------
