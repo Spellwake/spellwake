@@ -327,7 +327,7 @@ impl NativeLifecycleSupervisor {
         // but replicas configured with the same owner share one poller.
         if let (Some(runtime), Some(clocks)) = (&self.config.native_views, &self.clocks) {
             runtime.flush_before_idle_sweep(backend.clone());
-            if clocks.allows(&backend) {
+            if clocks.allows(&backend) && crate::supervisor_lease::ram_handoff_ready(&backend) {
                 summary.response_clocks_expired = self.sweep_due_response_clocks(&backend);
                 summary.anti_rope_timeouts_applied = self.sweep_anti_rope_timeouts(&backend);
             }

@@ -17,13 +17,16 @@ import argparse
 import base64
 import binascii
 import hashlib
+import http.client
 import json
 import os
 import posixpath
 import subprocess
 import sys
 import tempfile
+import time
 import tomllib
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -171,6 +174,43 @@ def list_machines(app: str) -> list[dict[str, Any]]:
     return payload
 
 
+def handoff_ready(machines: list[dict[str, Any]], deployment: str) -> bool:
+    """No retired writer may still be running, suspended, or able to restart."""
+    current = [m for m in machines if m.get("state") != "destroyed"]
+    return any(m.get("state") == "started" for m in current) and all(
+        m.get("state") in {"started", "stopped", "suspended"}
+        and ((m.get("config") or {}).get("env") or {}).get("SPELLWAKE_RAM_HANDOFF_ID") == deployment
+        for m in current
+    )
+
+
+def confirm_ram_handoff(deployment: str, secret: str) -> None:
+    """Only acknowledge this generation after Fly has retired every old machine."""
+    for attempt in range(30):
+        if handoff_ready(list_machines("spellwake-api"), deployment):
+            # Never follow a redirect with the reconciliation credential.
+            connection = http.client.HTTPSConnection("spellwake-api.fly.dev", timeout=10)
+            try:
+                connection.request(
+                    "POST",
+                    f"/v1/internal/ram-handoff/{deployment}",
+                    body=b"",
+                    headers={"x-spellwake-reconcile": secret},
+                )
+                response = connection.getresponse()
+                if response.status == 200:
+                    result = json.loads(response.read(4096))
+                    if result.get("status") == "success" and result.get("data", {}).get("deployment") == deployment:
+                        return
+            except (OSError, http.client.HTTPException, ValueError):
+                pass  # POST is idempotent, including a lost success response.
+            finally:
+                connection.close()
+        if attempt < 29:
+            time.sleep(2)
+    raise RuntimeError("RAM handoff was not confirmed, new writers and clock workers remain fenced")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Deploy a prebuilt Fly.io image while preserving live raw_value files."
@@ -189,6 +229,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
+    deployment = str(uuid.uuid4()) if args.app == "spellwake-api" else None
+    secret = os.environ.pop("SPELLWAKE_RECONCILE_SECRET", "")
+    if deployment and not args.dry_run and not secret:
+        parser.error("SPELLWAKE_RECONCILE_SECRET is required for the production RAM handoff")
     configured = configured_guest_paths(args.config)
     machines = list_machines(args.app)
     preserved = select_preserved_raw_files(machines, configured)
@@ -219,10 +263,14 @@ def main(argv: list[str] | None = None) -> int:
             wait_timeout=args.wait_timeout,
             preserved_files=materialized,
         )
+        if deployment:
+            cmd.extend(["--env", f"SPELLWAKE_RAM_HANDOFF_ID={deployment}"])
         if args.dry_run:
             print("DRY RUN:", json.dumps(cmd))
             return 0
         completed = subprocess.run(cmd, check=False)
+        if deployment and completed.returncode == 0:
+            confirm_ram_handoff(deployment, secret)
         return completed.returncode
 
 

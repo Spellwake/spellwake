@@ -194,6 +194,30 @@ async fn sensitive_unauthenticated_route_is_rate_limited_per_client_ip() {
 }
 
 #[tokio::test]
+async fn ram_handoff_rejects_unauthorized_and_foreign_deployment_without_a_write() {
+    let backend = Mock::new(vec![]);
+    let mut cfg = config(&backend.base);
+    cfg.reconcile_secret = Some("a".repeat(64));
+    let app = router(cfg);
+    for (secret, status) in [("b", StatusCode::UNAUTHORIZED), ("a", StatusCode::CONFLICT)] {
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/v1/internal/ram-handoff/{}", Uuid::new_v4()))
+                    .header("x-spellwake-reconcile", secret.repeat(64))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), status);
+    }
+    assert!(backend.finish().is_empty());
+}
+
+#[tokio::test]
 async fn internal_reconcile_enforces_secret_and_runs_bounded_sweep() {
     let backend = Mock::new(vec![]);
     let unconfigured = router(config(&backend.base));

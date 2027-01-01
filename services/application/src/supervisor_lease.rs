@@ -15,6 +15,55 @@ const RENEW_AFTER: Duration = Duration::from_secs(10);
 const RETRY_AFTER: Duration = Duration::from_secs(15);
 const RPC_TIMEOUT: Duration = Duration::from_secs(3);
 
+// During a blue/green handoff the old binary can still hold acknowledged
+// moves without SQL markers. Only the deployer can attest that it has retired.
+pub(crate) fn ram_handoff_id() -> Option<Uuid> {
+    static ID: std::sync::OnceLock<Option<Uuid>> = std::sync::OnceLock::new();
+    *ID.get_or_init(|| match std::env::var("SPELLWAKE_RAM_HANDOFF_ID") {
+        Ok(value) => Some(value.parse().unwrap_or_default()),
+        Err(_) if std::env::var("FLY_APP_NAME").as_deref() == Ok("spellwake-api") => {
+            Some(Uuid::nil())
+        }
+        Err(_) => None,
+    })
+}
+
+pub(crate) fn ram_handoff_ready(backend: &BackendClient) -> bool {
+    static READY: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+    let Some(id) = ram_handoff_id() else {
+        return true;
+    };
+    if READY.get().is_some() {
+        return true;
+    }
+    // Coalesce reconnects during the cutover. A 9,000-player reconnect burst
+    // must not cause a status query for every waiting connection.
+    static NEXT_PROBE: Mutex<Option<Instant>> = Mutex::new(None);
+    let Ok(mut next) = NEXT_PROBE.lock() else {
+        return false;
+    };
+    if READY.get().is_some() {
+        return true;
+    }
+    if next.is_some_and(|at| Instant::now() < at) {
+        return false;
+    }
+    *next = Some(Instant::now() + Duration::from_secs(1));
+    if !id.is_nil()
+        && backend
+            .rpc_diagnostic_with_timeout::<bool>(
+                "native_ram_handoff",
+                &json!({"p_deployment":id, "p_complete":false}),
+                RPC_TIMEOUT,
+            )
+            .unwrap_or(false)
+    {
+        let _ = READY.set(());
+        return true;
+    }
+    false
+}
+
 pub(crate) struct SupervisorLease {
     domain: String,
     worker: Uuid,

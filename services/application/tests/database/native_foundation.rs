@@ -359,6 +359,135 @@ async fn first_view_wins_and_raw_split_frame_cursors_keep_their_issued_ceiling()
 }
 #[tokio::test]
 #[ignore = "requires isolated migrated Postgres"]
+async fn ram_handoff_waits_for_legacy_drain_and_rejects_a_stale_new_writer() -> TestResult {
+    let old = connection().await?;
+    let new = connection().await?;
+    let f = native(&old, "bo1").await?;
+    let account: Uuid = old
+        .query_one(
+            "SELECT account_id FROM app.match_seat WHERE id=$1",
+            &[&f.seat],
+        )
+        .await?
+        .get(0);
+    for client in [&old, &new] {
+        client.batch_execute("SET ROLE service_role").await?;
+    }
+    let deployment = Uuid::new_v4();
+    let writer = Uuid::new_v4();
+    let reserve = "SELECT app.reserve_native_ram_batch($1,$2,1,$3::int,$4,$5)";
+    let handoff = "SELECT app.native_ram_handoff($1,$2)";
+    assert!(
+        !new.query_one(handoff, &[&deployment, &false])
+            .await?
+            .get::<_, bool>(0)
+    );
+    assert!(
+        !new.query_one(reserve, &[&f.game, &OWNER, &0i32, &writer, &deployment])
+            .await?
+            .get::<_, bool>(0)
+    );
+    // A v106 shutdown flush has no writer token or final-chunk metadata.
+    let legacy = json!([{
+        "actorSeatId":f.seat,"accountId":account,
+        "original":{"requestId":Uuid::new_v4(),"basis":basis(&f,"0"),"action":{"kind":"pass"}},
+        "prepared":{"version":"native-player-accept-v1","basis":basis(&f,"0"),"actorSeatId":f.seat,
+            "ramAuthoritative":true,"runtimeId":"1".repeat(64),"programSourceId":"2".repeat(64),
+            "inputRef":artifact(&f,"input",41),"owner":OWNER,"fenceEpoch":"1","candidate":candidate(&old,&f).await?}
+    }]);
+    let flush = "SELECT app.commit_native_ram_batch($1,$2,1,$3)";
+    let ack: Value = old
+        .query_one(flush, &[&f.game, &OWNER, &legacy])
+        .await?
+        .get(0);
+    assert_eq!(ack["data"]["acceptedRevision"], "1", "{ack}");
+    assert!(
+        new.query_one(handoff, &[&deployment, &true])
+            .await?
+            .get::<_, bool>(0)
+    );
+    assert!(
+        new.query_one(handoff, &[&deployment, &false])
+            .await?
+            .get::<_, bool>(0)
+    );
+    assert!(
+        !new.query_one(handoff, &[&Uuid::new_v4(), &false])
+            .await?
+            .get::<_, bool>(0)
+    );
+    assert!(
+        !new.query_one(reserve, &[&f.game, &OWNER, &0i32, &writer, &deployment])
+            .await?
+            .get::<_, bool>(0)
+    );
+    assert!(
+        new.query_one(reserve, &[&f.game, &OWNER, &1i32, &writer, &deployment])
+            .await?
+            .get::<_, bool>(0)
+    );
+    let retry: Value = old
+        .query_one(flush, &[&f.game, &OWNER, &legacy])
+        .await?
+        .get(0);
+    assert!(retry["data"].get("fence").is_none() && retry["data"].get("game").is_none());
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires isolated migrated Postgres"]
+async fn ram_handoff_lost_reservation_reply_is_cancellable_without_releasing_a_peer() -> TestResult
+{
+    let c = connection().await?;
+    let f = native(&c, "bo1").await?;
+    c.batch_execute("SET ROLE service_role").await?;
+    let lost = Uuid::new_v4();
+    let next = Uuid::new_v4();
+    let reserve = "SELECT app.reserve_native_ram_batch($1,$2,1,0,$3)";
+    let cancel = "SELECT app.cancel_native_ram_reservation($1,1,$2)";
+    // Server committed the reservation, but the caller never staged or ACKed the move.
+    c.query_one(reserve, &[&f.game, &OWNER, &lost]).await?;
+    assert!(
+        !c.query_one(reserve, &[&f.game, &OWNER, &next])
+            .await?
+            .get::<_, bool>(0)
+    );
+    assert!(
+        c.query_one(cancel, &[&f.game, &lost])
+            .await?
+            .get::<_, bool>(0)
+    );
+    assert!(
+        !c.query_one(reserve, &[&f.game, &OWNER, &lost])
+            .await?
+            .get::<_, bool>(0)
+    );
+    assert!(
+        c.query_one(reserve, &[&f.game, &OWNER, &next])
+            .await?
+            .get::<_, bool>(0)
+    );
+    assert!(
+        c.query_one(cancel, &[&f.game, &lost])
+            .await?
+            .get::<_, bool>(0)
+    );
+    assert!(
+        !c.query_one(reserve, &[&f.game, &OWNER, &Uuid::new_v4()])
+            .await?
+            .get::<_, bool>(0)
+    );
+    assert!(
+        c.query_one(cancel, &[&f.game, &next])
+            .await?
+            .get::<_, bool>(0)
+    );
+    host_advance(&c, &f).await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires isolated migrated Postgres"]
 async fn remote_clock_cannot_overtake_unflushed_ram_or_release_another_writer() -> TestResult {
     let writer = connection().await?;
     let clock = connection().await?;
@@ -460,7 +589,22 @@ async fn remote_clock_cannot_overtake_unflushed_ram_or_release_another_writer() 
         err.as_db_error().unwrap().message(),
         "native system basis changed"
     );
+    let frontiers = "SELECT app.read_native_ram_frontiers(ARRAY[$1::uuid])->>$1::text";
+    assert_eq!(
+        writer
+            .query_one(frontiers, &[&f.game])
+            .await?
+            .get::<_, String>(0),
+        "1"
+    );
     host_advance(&clock, &f).await?;
+    assert_eq!(
+        writer
+            .query_one(frontiers, &[&f.game])
+            .await?
+            .get::<_, String>(0),
+        "2"
+    );
     Ok(())
 }
 

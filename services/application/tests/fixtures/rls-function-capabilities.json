@@ -280,6 +280,13 @@
     ]
   },
   {
+    "name": "cancel_native_ram_reservation",
+    "arguments": "p_game uuid, p_epoch numeric, p_writer uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "cancel_trade_session",
     "arguments": "p_session uuid",
     "roles": [
@@ -1346,6 +1353,13 @@
   {
     "name": "native_opening_player_choice",
     "arguments": "p_subject uuid, p_session uuid, p_game uuid, p_play_first boolean, p_prior_chooser uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "native_ram_handoff",
+    "arguments": "p_deployment uuid, p_complete boolean",
     "roles": [
       "service_role"
     ]
@@ -2656,6 +2670,13 @@
     ]
   },
   {
+    "name": "read_native_ram_frontiers",
+    "arguments": "p_games uuid[]",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "read_native_recovery_work",
     "arguments": "p_after uuid, p_limit integer",
     "roles": [
@@ -3336,7 +3357,7 @@
   },
   {
     "name": "reserve_native_ram_batch",
-    "arguments": "p_game uuid, p_owner text, p_epoch numeric, p_revision numeric, p_writer uuid",
+    "arguments": "p_game uuid, p_owner text, p_epoch numeric, p_revision numeric, p_writer uuid, p_deployment uuid",
     "roles": [
       "service_role"
     ]

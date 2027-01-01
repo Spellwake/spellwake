@@ -122,6 +122,12 @@ fn can_lead_discovery(provider: &dyn AiDecisionProvider) -> bool {
         && !provider.quota_exhausted(AiTier::Advanced, None)
 }
 
+// Check capabilities before even consulting a cached grant. A provider in
+// cooldown must let its lease expire so a healthy peer can take over.
+fn limited_poll_allowed(provider: &dyn AiDecisionProvider, claim: impl FnOnce() -> bool) -> bool {
+    can_lead_discovery(provider) && claim()
+}
+
 // Only the primary does full discovery every tick. Followers periodically
 // probe for abandoned games and otherwise request only their local drivers.
 fn driver_poll_scope(
@@ -495,7 +501,7 @@ impl AiRuntimeService {
         // runs on its own background task so slow LLM calls never block seat
         // binding or wakeups.
         if include_limited_and_sideboard
-            && self.limited.allows(&backend)
+            && limited_poll_allowed(self.provider.as_ref(), || self.limited.allows(&backend))
             && Self::reconcile_limited_and_sideboard(self.provider.as_ref(), &lifecycle, shutdown)
                 == LimitedPoll::Progressed
         {
@@ -730,7 +736,7 @@ impl AiRuntimeService {
                             let Some(backend) = svc.lifecycle_backend.clone() else {
                                 return LimitedPoll::Idle;
                             };
-                            if !svc.limited.allows(&backend) {
+                            if !limited_poll_allowed(svc.provider.as_ref(), || svc.limited.allows(&backend)) {
                                 return LimitedPoll::Idle;
                             }
                             let lifecycle = AiLifecycleClient::new(
@@ -2329,6 +2335,17 @@ mod tests {
             poll.next_delay(0, Duration::from_millis(750), Duration::from_secs(5)),
             Duration::from_secs(1)
         );
+    }
+
+    #[test]
+    fn limited_cooldown_never_renews_even_a_cached_win() {
+        let healthy =
+            crate::ai_runtime::provider::StaticScriptedProvider::new(Vec::new(), String::new());
+        assert!(limited_poll_allowed(&healthy, || true));
+        assert!(!limited_poll_allowed(&healthy, || false));
+        assert!(!limited_poll_allowed(&Exhausted, || panic!(
+            "quota cooldown renewed lease"
+        )));
     }
 
     #[test]

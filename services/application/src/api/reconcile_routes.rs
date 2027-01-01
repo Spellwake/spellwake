@@ -123,6 +123,35 @@ pub(super) async fn ops_health(State(state): State<ApiState>, request: Request) 
         .await
 }
 
+/// The deployment helper confirms that every legacy machine has drained.
+/// Bind this acknowledgement to the receiving deployment, never a caller-selected future release.
+pub(super) async fn ram_handoff(
+    State(state): State<ApiState>,
+    axum::extract::Path(deployment): axum::extract::Path<Uuid>,
+    request: Request,
+) -> Response {
+    if let Some(resp) = reconcile_rejection(&state, request.headers()) {
+        return resp;
+    }
+    if deployment.is_nil() || crate::supervisor_lease::ram_handoff_id() != Some(deployment) {
+        return fail(StatusCode::CONFLICT, "deployment", "mismatch");
+    }
+    state
+        .blocking(move |config| {
+            let Ok(backend) = config.backend("spellwake-ram-handoff") else {
+                return unavailable();
+            };
+            match backend.rpc::<bool>(
+                "native_ram_handoff",
+                &json!({"p_deployment": deployment, "p_complete":true}),
+            ) {
+                Ok(true) => success(json!({"deployment":deployment})),
+                _ => unavailable(),
+            }
+        })
+        .await
+}
+
 pub(super) async fn reconcile(State(state): State<ApiState>, request: Request) -> Response {
     if request.uri().query().is_some() {
         return fail(StatusCode::BAD_REQUEST, "query", "unsupported");

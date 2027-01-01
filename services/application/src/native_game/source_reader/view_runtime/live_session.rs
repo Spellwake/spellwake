@@ -88,6 +88,7 @@ pub(super) struct LiveGameSession {
     pending: Vec<PendingRamStep>,
     writer: Uuid,
     flush_uncertain: bool,
+    reservation_uncertain: bool,
     receipts: HashMap<Uuid, (PlayerCommand, ApiResponse<PlayerCommandAck>)>,
     /// Cached views for the current `checkpoint.basis().revision` keyed by `viewer_seat_id`.
     views_revision: u64,
@@ -141,6 +142,7 @@ impl LiveGameSession {
             pending: Vec::new(),
             writer: Uuid::new_v4(),
             flush_uncertain: false,
+            reservation_uncertain: false,
             receipts: HashMap::new(),
             views_revision: flushed_revision,
             views: HashMap::new(),
@@ -196,7 +198,7 @@ impl LiveGameSession {
 
     fn needs_background_flush(&self) -> bool {
         if self.pending.is_empty() {
-            return false;
+            return self.reservation_uncertain;
         }
         if self.checkpoint.state().outcome().is_some()
             || self.pending_entropy_refill.is_some()
@@ -214,25 +216,60 @@ impl LiveGameSession {
             || self.last_activity_at.elapsed() >= RAM_FLUSH_IDLE
     }
 
+    fn cancel_uncertain_reservation(
+        &mut self,
+        repository: &NativeSourceRepository,
+    ) -> Result<(), NativeSourceError> {
+        if !self.reservation_uncertain {
+            return Ok(());
+        }
+        let (_, fence, _, _, _) = self.recovered_base.source().operational_basis();
+        let released: bool = repository
+            .backend
+            .rpc(
+                "cancel_native_ram_reservation",
+                &json!({
+                    "p_game":self.game_id, "p_epoch":fence, "p_writer":self.writer,
+                }),
+            )
+            .map_err(|error| NativeSourceError(Failure::Backend(error)))?;
+        if !released {
+            return Err(invalid());
+        }
+        self.reservation_uncertain = false;
+        self.writer = Uuid::new_v4();
+        Ok(())
+    }
+
     fn reserve_batch(
-        &self,
+        &mut self,
         repository: &NativeSourceRepository,
     ) -> Result<bool, NativeSourceError> {
         if !self.pending.is_empty() {
             return Ok(true);
         }
+        self.cancel_uncertain_reservation(repository)?;
+        self.reservation_uncertain = true;
         let (owner, fence, _, _, _) = self.recovered_base.source().operational_basis();
-        let reserved: bool = repository
+        let reserved = repository
             .backend
             .rpc(
                 "reserve_native_ram_batch",
                 &json!({
                     "p_game": self.game_id, "p_owner": owner, "p_epoch": fence,
                     "p_revision": self.flushed_revision.to_string(), "p_writer": self.writer,
+                    "p_deployment": crate::supervisor_lease::ram_handoff_id(),
                 }),
             )
-            .map_err(|error| NativeSourceError(Failure::Backend(error)))?;
-        Ok(reserved)
+            .map_err(|error| NativeSourceError(Failure::Backend(error)));
+        if reserved.is_err() {
+            // Try to free the game immediately. If the network is still down,
+            // the same token survives for the background and shutdown drains.
+            let _ = self.cancel_uncertain_reservation(repository);
+        } else {
+            self.reservation_uncertain = false;
+        }
+        reserved
     }
 
     fn should_apply_backpressure(&self) -> bool {
@@ -244,6 +281,7 @@ impl LiveGameSession {
 
     fn is_evictable(&self) -> bool {
         self.pending.is_empty()
+            && !self.reservation_uncertain
             && self.pending_entropy_refill.is_none()
             && self.last_activity_at.elapsed() >= RAM_EVICT_IDLE
     }
@@ -345,7 +383,7 @@ impl NativeGameRuntime {
         if let Ok(mut guard) = self.live_games.lock() {
             if let Some(existing) = guard.get(&game_id)
                 && let Ok(session) = existing.lock()
-                && !session.pending.is_empty()
+                && (!session.pending.is_empty() || session.reservation_uncertain)
             {
                 tracing::error!(
                     game_id = %game_id,
@@ -367,7 +405,7 @@ impl NativeGameRuntime {
         if let Ok(mut guard) = self.live_games.lock() {
             if let Some(existing) = guard.get(&game_id)
                 && let Ok(session) = existing.lock()
-                && !session.pending.is_empty()
+                && (!session.pending.is_empty() || session.reservation_uncertain)
             {
                 tracing::error!(
                     game_id = %game_id,
@@ -495,6 +533,10 @@ impl NativeGameRuntime {
         }
         if let Some(existing) = self.get_live_session(game_id) {
             return Ok(Some(existing));
+        }
+        if !crate::supervisor_lease::ram_handoff_ready(&repository.backend) {
+            // Return an unavailable response, never fall through to the SQL writer.
+            return Err(invalid());
         }
         // Single-flight per-game load so simultaneous host+guest `/stream` opens
         // only hit Postgres once instead of stampeding duplicate cold recoveries.
@@ -1382,6 +1424,54 @@ impl NativeGameRuntime {
         res
     }
 
+    // Cross-machine commits have no local broadcast. Check resident clean
+    // games in bounded batches on the existing flusher, never per SSE client.
+    fn reconcile_clean_sessions(
+        &self,
+        repository: &NativeSourceRepository,
+        candidates: &[(Uuid, Arc<Mutex<LiveGameSession>>)],
+    ) {
+        let clean: Vec<_> = candidates
+            .iter()
+            .filter_map(|(id, candidate)| {
+                let session = candidate.try_lock().ok()?;
+                (session.pending.is_empty() && !session.reservation_uncertain).then_some(*id)
+            })
+            .collect();
+        for ids in clean.chunks(512) {
+            let Ok(frontiers) = repository.backend.rpc::<BTreeMap<Uuid, String>>(
+                "read_native_ram_frontiers",
+                &json!({"p_games":ids}),
+            ) else {
+                continue;
+            };
+            for (game_id, rev) in frontiers {
+                let Ok(observed) = rev.parse::<u64>() else {
+                    continue;
+                };
+                let Ok(mut games) = self.live_games.lock() else {
+                    return;
+                };
+                // The map and per-game state may have changed during the RPC.
+                if games.get(&game_id).is_some_and(|arc| {
+                    arc.try_lock().is_ok_and(|session| {
+                        remote_revision_advanced(
+                            session.flushed_revision,
+                            observed,
+                            session.pending.len(),
+                            session.reservation_uncertain,
+                        )
+                    })
+                }) {
+                    games.remove(&game_id);
+                    self.evict_game_caches(game_id);
+                    drop(games);
+                    self.notify_game(game_id, observed);
+                }
+            }
+        }
+    }
+
     /// Periodic background sweep: flush dirty sessions that exceeded age/step/idle
     /// thresholds and evict clean sessions idle for >10 minutes.
     /// Never evicts a session with un-flushed ACK'd moves on transient failures.
@@ -1398,6 +1488,7 @@ impl NativeGameRuntime {
                 .map(|(id, arc)| (*id, Arc::clone(arc)))
                 .collect()
         };
+        self.reconcile_clean_sessions(repository, &candidates);
         let to_evict: Mutex<Vec<Uuid>> = Mutex::new(Vec::new());
         let to_refill: Mutex<Vec<(Uuid, Uuid, NativeHostOwner)>> = Mutex::new(Vec::new());
         // Bound background SQL batch flush concurrency to 2 per VM so checkpoints never
@@ -1490,7 +1581,13 @@ impl NativeGameRuntime {
         if !evict_list.is_empty() {
             if let Ok(mut guard) = self.live_games.lock() {
                 for game_id in &evict_list {
-                    guard.remove(game_id);
+                    if guard.get(game_id).is_some_and(|arc| {
+                        arc.try_lock().is_ok_and(|session| {
+                            !session.reservation_uncertain && session.pending.is_empty()
+                        })
+                    }) {
+                        guard.remove(game_id);
+                    }
                 }
             }
             for game_id in evict_list {
@@ -1533,7 +1630,7 @@ impl NativeGameRuntime {
                             let Ok(mut session) = session_arc.lock() else {
                                 continue;
                             };
-                            if session.pending.is_empty() {
+                            if session.pending.is_empty() && !session.reservation_uncertain {
                                 continue;
                             }
                             let pending_count = session.pending.len();
@@ -1593,7 +1690,11 @@ impl NativeGameRuntime {
             }
         }
         if let Ok(mut guard) = self.live_games.lock() {
-            guard.clear();
+            guard.retain(|_, arc| {
+                !arc.try_lock().is_ok_and(|session| {
+                    session.pending.is_empty() && !session.reservation_uncertain
+                })
+            });
         }
         flushed.load(std::sync::atomic::Ordering::Relaxed)
     }
@@ -1604,7 +1705,9 @@ impl NativeGameRuntime {
         session: &mut LiveGameSession,
     ) -> Result<(), FlushError> {
         if session.pending.is_empty() {
-            return Ok(());
+            return session
+                .cancel_uncertain_reservation(repository)
+                .map_err(FlushError::Transient);
         }
         session.last_flush_attempt_at = Some(Instant::now());
         let (op_owner, fence, _, _, _) = session.recovered_base.source().operational_basis();
@@ -1843,6 +1946,10 @@ impl NativeGameRuntime {
     }
 }
 
+fn remote_revision_advanced(local: u64, observed: u64, pending: usize, uncertain: bool) -> bool {
+    observed > local && pending == 0 && !uncertain
+}
+
 enum FlushReason {
     Terminal,
     OwnershipLost,
@@ -1856,6 +1963,15 @@ enum FlushReason {
 mod tests {
     use super::*;
     use crate::player_wire::{NativeRevision, PlayerBasis};
+
+    #[test]
+    fn remote_clock_refresh_invalidates_only_clean_older_follower_sessions() {
+        assert!(remote_revision_advanced(4, 5, 0, false));
+        assert!(!remote_revision_advanced(5, 5, 0, false));
+        assert!(!remote_revision_advanced(6, 5, 0, false));
+        assert!(!remote_revision_advanced(4, 5, 1, false));
+        assert!(!remote_revision_advanced(4, 5, 0, true));
+    }
 
     #[test]
     fn ram_cursor_progresses_monotonically_and_rejects_regression() {

@@ -1670,6 +1670,10 @@ fn router_with_state(state: ApiState) -> Router {
         .route("/v1/webhooks/patreon", post(patreon_routes::webhook))
         .route("/v1/internal/reconcile", post(reconcile_routes::reconcile))
         .route(
+            "/v1/internal/ram-handoff/{deployment}",
+            post(reconcile_routes::ram_handoff),
+        )
+        .route(
             "/v1/internal/ops-health",
             post(reconcile_routes::ops_health),
         )

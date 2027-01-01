@@ -1,10 +1,51 @@
 BEGIN;
 
+-- A v106 writer has no reservation. The deployment helper marks only the
+-- new generation ready after all old machines have retired. No timeout can
+-- substitute for this acknowledgement.
+CREATE FUNCTION app.native_ram_handoff(p_deployment uuid, p_complete boolean)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+AS $$
+BEGIN
+  IF p_deployment IS NULL OR p_deployment = '00000000-0000-0000-0000-000000000000' THEN
+    RETURN false;
+  END IF;
+  IF p_complete THEN
+    INSERT INTO app.supervisor_lease(domain, worker_id, expires_at)
+    VALUES ('ram-handoff:' || p_deployment::text, p_deployment, 'infinity')
+    ON CONFLICT (domain) DO NOTHING;
+  END IF;
+  RETURN EXISTS (SELECT FROM app.supervisor_lease WHERE domain = 'ram-handoff:' || p_deployment::text);
+END
+$$;
+REVOKE ALL ON FUNCTION app.native_ram_handoff(uuid,boolean) FROM PUBLIC, anon, authenticated, supabase_auth_admin;
+GRANT EXECUTE ON FUNCTION app.native_ram_handoff(uuid,boolean) TO service_role;
+
+-- Serialize cancellation with the original reservation. Remember cancelled
+-- tokens even when the HTTP cancellation overtakes the original request.
+-- Only a client that has not staged or acknowledged any move may cancel.
+CREATE FUNCTION app.cancel_native_ram_reservation(p_game uuid, p_epoch numeric, p_writer uuid)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+AS $$
+BEGIN
+  IF current_setting('transaction_isolation') <> 'read committed' OR p_writer IS NULL
+     OR p_game IS NULL OR p_epoch IS NULL THEN RETURN false; END IF;
+  PERFORM FROM app.game WHERE id = p_game FOR UPDATE;
+  INSERT INTO app.supervisor_lease(domain, worker_id, expires_at)
+  VALUES ('ram-cancelled:' || p_writer::text, p_writer, 'infinity') ON CONFLICT (domain) DO NOTHING;
+  DELETE FROM app.supervisor_lease WHERE domain = 'ram:' || p_game::text || ':' || p_epoch::text
+    AND worker_id = p_writer;
+  RETURN true;
+END
+$$;
+REVOKE ALL ON FUNCTION app.cancel_native_ram_reservation(uuid,numeric,uuid) FROM PUBLIC, anon, authenticated, supabase_auth_admin;
+GRANT EXECUTE ON FUNCTION app.cancel_native_ram_reservation(uuid,numeric,uuid) TO service_role;
+
 -- A host label may span several replicas. Reserve the current SQL basis before
 -- acknowledging the first RAM move, under the same game lock as system commits.
 -- This is a durability barrier, not a timed election. A crashed writer requires
 -- explicit host-fence recovery, never silent takeover of its dirty checkpoint.
-CREATE FUNCTION app.reserve_native_ram_batch(p_game uuid, p_owner text, p_epoch numeric, p_revision numeric, p_writer uuid)
+CREATE FUNCTION app.reserve_native_ram_batch(p_game uuid, p_owner text, p_epoch numeric, p_revision numeric, p_writer uuid, p_deployment uuid DEFAULT NULL)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
 AS $$
 DECLARE
@@ -17,9 +58,15 @@ BEGIN
     OR p_epoch::text !~ '^(0|[1-9][0-9]{0,77})$' THEN
     RETURN false;
   END IF;
+  IF p_deployment IS NOT NULL AND NOT app.native_ram_handoff(p_deployment, false) THEN
+    RETURN false;
+  END IF;
   PERFORM FROM app.game WHERE id = p_game AND state = 'active'
     AND accepted_revision = p_revision FOR UPDATE;
   IF NOT FOUND THEN RETURN false; END IF;
+  IF EXISTS (SELECT FROM app.supervisor_lease WHERE domain = 'ram-cancelled:' || p_writer::text) THEN
+    RETURN false;
+  END IF;
   PERFORM FROM app.operational_state WHERE game_id = p_game AND availability = 'available'
     AND owner_instance_ref = p_owner AND fence_epoch = p_epoch FOR NO KEY UPDATE;
   IF NOT FOUND THEN RETURN false; END IF;
@@ -31,9 +78,9 @@ BEGIN
   );
 END
 $$;
-REVOKE ALL ON FUNCTION app.reserve_native_ram_batch(uuid,text,numeric,numeric,uuid)
+REVOKE ALL ON FUNCTION app.reserve_native_ram_batch(uuid,text,numeric,numeric,uuid,uuid)
   FROM PUBLIC, anon, authenticated, supabase_auth_admin;
-GRANT EXECUTE ON FUNCTION app.reserve_native_ram_batch(uuid,text,numeric,numeric,uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION app.reserve_native_ram_batch(uuid,text,numeric,numeric,uuid,uuid) TO service_role;
 
 -- Both timeout paths (and the standalone clock worker) commit through the
 -- system boundary. Check after locking, preserving idempotent receipt replay.
@@ -66,6 +113,11 @@ BEGIN
     IF EXISTS (SELECT FROM app.supervisor_lease
                WHERE domain = 'ram:' || p_game::text || ':' || p_epoch::text
                  AND worker_id::text IS DISTINCT FROM p_steps->0->>'writerId') THEN
+      -- A legacy client treats a fence failure as permission to discard RAM.
+      -- Even on a misconfigured rollout it must retain and retry its batch.
+      IF p_steps->0->>'writerId' IS NULL THEN
+        RETURN jsonb_build_object('status','fail','data',jsonb_build_object('batch','handoff pending'));
+      END IF;
       RETURN jsonb_build_object('status','fail','data',jsonb_build_object('fence','foreign RAM writer'));
     END IF;$guard$);
   EXECUTE replace(src, done, $release$  END;
@@ -135,6 +187,22 @@ $$;
 REVOKE ALL ON FUNCTION app.record_native_clock_warning(uuid,numeric,uuid,numeric,integer,smallint)
   FROM PUBLIC, anon, authenticated, supabase_auth_admin;
 GRANT EXECUTE ON FUNCTION app.record_native_clock_warning(uuid,numeric,uuid,numeric,integer,smallint) TO service_role;
+
+-- One bounded frontier lookup per process-local group of clean sessions.
+CREATE FUNCTION app.read_native_ram_frontiers(p_games uuid[])
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = ''
+AS $$
+BEGIN
+  IF p_games IS NULL OR cardinality(p_games) NOT BETWEEN 1 AND 512
+     OR array_ndims(p_games) <> 1 OR array_position(p_games,NULL) IS NOT NULL THEN
+    RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'invalid RAM frontier batch';
+  END IF;
+  RETURN (SELECT coalesce(jsonb_object_agg(g.id, g.accepted_revision::text), '{}'::jsonb)
+          FROM app.game g WHERE g.id = ANY(p_games));
+END
+$$;
+REVOKE ALL ON FUNCTION app.read_native_ram_frontiers(uuid[]) FROM PUBLIC, anon, authenticated, supabase_auth_admin;
+GRANT EXECUTE ON FUNCTION app.read_native_ram_frontiers(uuid[]) TO service_role;
 
 -- Filter before pagination and seat aggregation. The per-game claim still
 -- arbitrates concurrent takeovers and checks the current game state.
