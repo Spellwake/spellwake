@@ -146,6 +146,13 @@ fn revision_variant_matches(rev: &str, profile_key: Option<&str>, seat_count: u8
     }
 }
 
+/// Internal categories only. API callers still receive the original unavailable/refused split.
+#[derive(Debug)]
+pub(crate) enum EventStartError {
+    Rejected(&'static str),
+    Source(preparation_source::NativePreparationError),
+}
+
 impl AdmissionManifest {
     pub(crate) fn release_id(&self) -> Uuid {
         self.release_id
@@ -497,15 +504,32 @@ impl AdmissionManifest {
         set_plugin: Option<&spellwake_card_programs::custom_card::SetRulesPlugin>,
     ) -> Result<Option<(String, serde_json::Value)>, preparation_source::NativePreparationError>
     {
+        match self.prepare_event_start_diagnostic(repo, programs, observation, set_plugin) {
+            Ok(inputs) => Ok(Some(inputs)),
+            Err(EventStartError::Rejected(_)) => Ok(None),
+            Err(EventStartError::Source(error)) => Err(error),
+        }
+    }
+
+    fn event_start_profile(
+        &self,
+        repo: &NativePreparationRepository,
+        observation: &preparation_source::NativeRoomSource,
+    ) -> Result<&Profile, EventStartError> {
+        use EventStartError::Rejected;
         let t = observation.terms();
-        let Some(p) = self.bound_profile(repo, t.room.format_id, &t.profile, &t.release)? else {
-            return Ok(None);
-        };
+        if t.legality_revision_id != self.legality_revision_id {
+            return Err(Rejected("legality_mismatch"));
+        }
+        let p = self
+            .bound_profile(repo, t.room.format_id, &t.profile, &t.release)
+            .map_err(EventStartError::Source)?
+            .ok_or(Rejected("profile_or_release_mismatch"))?;
         if t.room.state != "countdown"
             || t.slots.len() < 2
             || t.slots.iter().any(|slot| !slot.ready)
         {
-            return Ok(None);
+            return Err(Rejected("room_not_ready"));
         }
         if p.table_policy.as_ref().is_some_and(|table| {
             let ai = t
@@ -530,26 +554,38 @@ impl AdmissionManifest {
                     .iter()
                     .any(|slot| !table.controllers.contains(&slot.controller_kind))
         }) {
-            return Ok(None);
+            return Err(Rejected("table_policy_mismatch"));
         }
-        if !t
-            .slots
-            .iter()
-            .all(|s| s.entries.as_deref().is_some_and(|e| self.check_entries(e)))
-        {
-            return Ok(None);
+        for slot in &t.slots {
+            let Some(entries) = slot.entries.as_deref() else {
+                return Err(Rejected(match slot.controller_kind {
+                    crate::match_history::ControllerKind::Ai => "ai_deck_unavailable",
+                    crate::match_history::ControllerKind::Human => "human_deck_unavailable",
+                }));
+            };
+            if !self.check_entries(entries) {
+                return Err(Rejected("card_binding_mismatch"));
+            }
         }
-        let Ok(qualification_ref) = programs.constructed_room_reference_with_custom_plugin(
-            observation,
-            &p.format_key,
-            set_plugin,
-        ) else {
-            return Ok(None);
-        };
+        Ok(p)
+    }
+
+    pub(crate) fn prepare_event_start_diagnostic(
+        &self,
+        repo: &NativePreparationRepository,
+        programs: &NativeProgramSource,
+        observation: &preparation_source::NativeRoomSource,
+        set_plugin: Option<&spellwake_card_programs::custom_card::SetRulesPlugin>,
+    ) -> Result<(String, serde_json::Value), EventStartError> {
+        let p = self.event_start_profile(repo, observation)?;
+        let t = observation.terms();
+        let qualification_ref = programs
+            .constructed_room_reference_with_custom_plugin(observation, &p.format_key, set_plugin)
+            .map_err(|(reason, _)| EventStartError::Rejected(reason))?;
         let mut inputs = Vec::with_capacity(t.slots.len());
         for slot in &t.slots {
             let Some(revision_id) = slot.selected_revision_id else {
-                return Ok(None);
+                return Err(EventStartError::Rejected("missing_revision"));
             };
             let snap_digest = digest(
                 format!(
@@ -566,7 +602,7 @@ impl AdmissionManifest {
                 "snapshotRef": snap_digest.as_str(),
             }));
         }
-        Ok(Some((qualification_ref, serde_json::Value::Array(inputs))))
+        Ok((qualification_ref, serde_json::Value::Array(inputs)))
     }
 
     pub(crate) fn from_env() -> Result<Option<Self>, ActorError> {
@@ -1085,6 +1121,106 @@ fn dynamic_constructed_release_id(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn pauper_collection_event_binds_mixed_seats_and_reports_rejected_sources() {
+        use crate::{
+            backend::{BackendClient, BackendConfig},
+            test_http::{Mock, Step},
+        };
+        let id = Uuid::from_u128;
+        let evidence = digest(b"fixture");
+        let bytes = serde_json::to_vec(&json!({
+            "schema": "spellwake-accepted-constructed-v2",
+            "releaseId": id(6), "legalityRevisionId": id(7),
+            "profiles": [{
+                "formatId": id(5), "formatKey": "pauper", "profileId": id(4),
+                "profileRevision": "fixture:profile", "profileRules": "fixture:rules",
+                "profileEvidence": evidence, "minimumSeats": "2", "seatCapacity": "2",
+                "tablePolicy": {"mode":"collection","structure":"bo1","competitive":false,
+                    "controllers":["human","ai"],"aiSeats":1}
+            }],
+            "cards": [{"oracleId": id(11), "definitionRevisionId": id(12),
+                "program": evidence, "behaviorEvidence": evidence}]
+        }))
+        .unwrap();
+        let pin = digest(&bytes);
+        let manifest = AdmissionManifest::from_bytes(&bytes, pin.as_str()).unwrap();
+        assert_eq!(
+            manifest
+                .select_profile_for_event("pauper", PlayMode::Collection, false, true)
+                .unwrap()
+                .0,
+            id(4)
+        );
+        let mut room = preparation_source::room_fixture()["data"].take();
+        let t = &mut room["terms"];
+        t["profile"]["key"] = json!("duel_1v1");
+        t["profile"]["qualificationRef"] = json!(evidence);
+        t["release"]["evidenceRef"] = json!(pin);
+        t["room"]["state"] = json!("countdown");
+        t["room"]["countdownAt"] = json!("2026-12-01T00:00:00.000000Z");
+        t["room"]["mode"] = json!("collection");
+        let mut entries = t["slots"][0]["entries"].take();
+        entries[0]["oracleRef"] = json!(format!("scryfall:oracle:{}", id(11)));
+        entries[0]["definitionRevisionRef"] = json!(format!("oracle:{}", id(11)));
+        entries[0]["programRef"] = json!(evidence);
+        entries[0]["quantity"] = json!("60");
+        for (index, slot) in t["slots"].as_array_mut().unwrap().iter_mut().enumerate() {
+            slot["ready"] = json!(true);
+            slot["sourceStatus"] = json!("available");
+            slot["selectedRevisionId"] = json!(id(15 + index as u128));
+            slot["entries"] = entries.clone();
+        }
+        let path = format!("/rest/v1/format?select=id%2Ckey%2Cname&id=eq.{}", id(5));
+        let mock = Mock::new(vec![
+            Step::get(path.clone(), 200, b"private detail".to_vec()),
+            Step::get(
+                path,
+                200,
+                serde_json::to_vec(&json!([{"id":id(5),"key":"pauper","name":"Pauper"}])).unwrap(),
+            ),
+        ]);
+        let repo = NativePreparationRepository::new(
+            BackendClient::new(
+                BackendConfig::new(&mock.base, "sb_secret_test_only").unwrap(),
+                "admission-test",
+                std::time::Duration::from_secs(2),
+            )
+            .unwrap(),
+        );
+        let check = |raw, legality| {
+            let observation = NativePreparationRepository::parse_room_source(
+                raw,
+                id(1),
+                &crate::amount::Amount::from(0),
+                id(6),
+                legality,
+            )
+            .unwrap();
+            manifest
+                .event_start_profile(&repo, &observation)
+                .map(|p| p.profile_id)
+        };
+        let mut stale = room.clone();
+        stale["terms"]["legalityRevisionId"] = json!(id(30));
+        assert!(matches!(
+            check(stale, id(30)),
+            Err(EventStartError::Rejected("legality_mismatch"))
+        ));
+        let source_error = check(room.clone(), id(7)).unwrap_err();
+        assert!(matches!(source_error, EventStartError::Source(_)));
+        assert!(!format!("{source_error:?}").contains("private detail"));
+        assert_eq!(check(room.clone(), id(7)).unwrap(), id(4));
+        let ai = &mut room["terms"]["slots"][1];
+        ai["sourceStatus"] = json!("unsupported");
+        ai["entries"] = serde_json::Value::Null;
+        assert!(matches!(
+            check(room, id(7)),
+            Err(EventStartError::Rejected("ai_deck_unavailable"))
+        ));
+        assert_eq!(mock.finish().len(), 2);
+    }
 
     #[test]
     fn dynamic_constructed_release_id_varies_with_kernel() {

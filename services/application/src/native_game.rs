@@ -314,8 +314,8 @@ pub use checkpoint::{
     NativeRecoveryBudget, load_checkpoint,
 };
 pub use handles::NativeReference;
-pub(crate) use initial_source::AdmissionManifest;
 pub(crate) use initial_source::commander_admission::CommanderRelease;
+pub(crate) use initial_source::{AdmissionManifest, EventStartError};
 pub use initial_source::{
     NativeImmutableDisplay, NativeInitialCard, NativeInitialError, NativeInitialExpected,
     NativeInitialIds, NativeInitialParticipant, NativeInitialProvenance, NativeInitialSelection,
