@@ -163,7 +163,7 @@ export function LobbyLineup({
         return advanced ? "Advanced" : "Basic";
       }
       if (!isBot && (blind || large)) return seatLabel;
-      if (assigned) return "";
+      if (assigned || table.state === "running") return "";
       if (missing && isSelf && selectingDeck) return "Selecting deck…";
       if (missing) return isBot ? "Deck unavailable" : "No deck";
       if (isBot) return botTierLabel(p.aiTier);
@@ -175,7 +175,7 @@ export function LobbyLineup({
       !hidden &&
       !blind &&
       isReady &&
-      !assigned &&
+      table.state === "lobby" &&
       !missing &&
       (!large || isBot);
     const commandsHere = p && !hidden && !assigned ? commands(p, isSelf) : [];

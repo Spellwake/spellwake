@@ -19,7 +19,7 @@ import { CardFace } from "../cards/CardFace";
 import { parseBorderColor } from "../../cosmetics/card-foils";
 import { LobbyLineup } from "./LobbyLineup";
 import { LobbyAllowance } from "./LobbyAllowance";
-import { canUseAdvanced, canUseBasic, hasIncomingMessage, teamIssue } from "./table-lineup";
+import { canUseAdvanced, canUseBasic, hasIncomingMessage, startingDraft, teamIssue } from "./table-lineup";
 import * as c from "./lineup.css";
 import { TableInviteDialog } from "./TableInviteDialog";
 import { TableDeckPicker } from "./TableDeckPicker";
@@ -352,11 +352,7 @@ export function TableLobbyView({
     draft &&
     table.playMode === "collection" &&
     (isSystemFlight || table.visibility === "open");
-  const assigned =
-    draft &&
-    (table.state === "drafting" || table.state === "running") &&
-    (participants.some((p) => p.podIndex != null) ||
-      Boolean(table.ownPodSeats?.length));
+  const assigned = startingDraft(table, participants);
   const showBots =
     isHost && table.allowAiBots && !isSystemFlight && table.state === "lobby";
   const advanced = canUseAdvanced(quota);
@@ -613,9 +609,10 @@ export function TableLobbyView({
     table.hostUsername,
   ]);
 
-  const retrying =
-    table.state === "running" && launching && !table.activeMatchId;
-  const cancelTable = isHost && !retrying;
+  const retrying = table.state === "running" && launching && !table.activeMatchId;
+  const dropping = table.state === "running" && Boolean(selfParticipant);
+  const cancelTable = isHost && table.state === "lobby";
+  const exitLabel = cancelTable ? "Cancel table" : dropping ? "Drop from event" : "Leave table";
   const isSpectatorViewer = !selfParticipant && !cancelTable;
   const reactionsController = useMessageReactions("event", {
     contextKey: table.id,
@@ -876,7 +873,7 @@ export function TableLobbyView({
     !table.planechaseEnabled &&
     table.rangeOfInfluence === null &&
     !table.hostIsSpectator;
-  const waitingForDraft = isSystemFlight && !isConstructed;
+  const waitingForDraft = table.state === "lobby" && isSystemFlight && !isConstructed;
   const canInvite = Boolean(
     !assigned &&
       table.state === "lobby" &&
@@ -1088,6 +1085,28 @@ export function TableLobbyView({
   const lendable = compatible.filter(
     (d) => !table.formatId || d.formatId === table.formatId,
   );
+  const exitDialog = (
+    <ConfirmationDialog
+      open={confirmExit}
+      title={cancelTable ? "Cancel this table?" : dropping ? "Drop from this event?" : "Leave this table?"}
+      description={
+        cancelTable
+          ? "All seated players return to Tables and any held entry fees or packs are released."
+          : dropping
+            ? "You won't be able to rejoin this event."
+            : "Your seat opens up and any held entry fee or packs are released."
+      }
+      cancelLabel="Stay"
+      confirmLabel={exitLabel}
+      tone="danger"
+      onCancel={() => setConfirmExit(false)}
+      onConfirm={() => {
+        setConfirmExit(false);
+        if (cancelTable) onCancel();
+        else onLeave();
+      }}
+    />
+  );
   const roomLabel = isLargeTournament ? "Event" : "Table";
   if (
     table.tournamentStructure === "single_match" &&
@@ -1107,31 +1126,12 @@ export function TableLobbyView({
           deck={lobbyDeck(selectedDeck)}
           {...(!table.activeMatchId
             ? {
-                onLeave: () => setConfirmExit(true),
-                leaveLabel: cancelTable ? "Cancel table" : "Leave table",
+                onLeave: isSpectatorViewer ? onLeave : () => setConfirmExit(true),
+                leaveLabel: isSpectatorViewer ? "Back" : exitLabel,
               }
             : {})}
         />
-        <ConfirmationDialog
-          open={confirmExit}
-          title={cancelTable ? "Cancel this table?" : "Leave this table?"}
-          description={
-            cancelTable
-              ? "All seated players return to Tables and any held entry fees or packs are released."
-              : retrying
-                ? "You will drop from this event."
-                : "Your seat opens up and any held entry fee or packs are released."
-          }
-          cancelLabel="Stay"
-          confirmLabel={cancelTable ? "Cancel table" : "Leave table"}
-          tone="danger"
-          onCancel={() => setConfirmExit(false)}
-          onConfirm={() => {
-            setConfirmExit(false);
-            if (cancelTable) onCancel();
-            else onLeave();
-          }}
-        />
+        {exitDialog}
       </>
     );
   }
@@ -1149,7 +1149,7 @@ export function TableLobbyView({
               }
             >
               <ChevronLeft size={16} />
-              {cancelTable ? "Cancel" : isSpectatorViewer ? "Back" : "Leave"}
+              {cancelTable ? "Cancel" : isSpectatorViewer ? "Back" : dropping ? "Drop" : "Leave"}
             </button>
             <i className={c.divider} />
           </>
@@ -1158,7 +1158,7 @@ export function TableLobbyView({
           <div className={c.titleRow}>
             <h1 title={table.title}>{table.title}</h1>
           </div>
-          <span className={c.subtitle}>{headerMetaLine}</span>
+          <span className={c.subtitle}>{retrying ? "Preparing table" : headerMetaLine}</span>
         </div>
         <div className={c.count}>
           <Users size={16} />
@@ -2305,27 +2305,7 @@ export function TableLobbyView({
         />
       )}
 
-      {/* Leave / Cancel Confirmation Dialog */}
-      <ConfirmationDialog
-        open={confirmExit}
-        title={cancelTable ? "Cancel this table?" : "Leave this table?"}
-        description={
-          cancelTable
-            ? "All seated players return to Tables and any held entry fees or packs are released."
-            : retrying
-              ? "You will drop from this event."
-              : "Your seat opens up and any held entry fee or packs are released."
-        }
-        cancelLabel="Stay"
-        confirmLabel={cancelTable ? "Cancel table" : "Leave table"}
-        tone="danger"
-        onCancel={() => setConfirmExit(false)}
-        onConfirm={() => {
-          setConfirmExit(false);
-          if (cancelTable) onCancel();
-          else onLeave();
-        }}
-      />
+      {exitDialog}
 
       <ConfirmationDialog
         open={kickTarget !== null}

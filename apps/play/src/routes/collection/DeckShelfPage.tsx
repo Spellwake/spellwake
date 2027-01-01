@@ -251,7 +251,7 @@ export function DeckShelfPage({
         />
       }
       importLabel="Import deck"
-      importDisabled={!shelf}
+      importDisabled={!shelf || shelf.importLoading}
       onImportClick={() => void setIsImporting(true)}
       createLabel="Create deck"
       createDisabled={!shelf}
