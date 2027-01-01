@@ -9,6 +9,7 @@
  *
  * Usage: node apps/play/scripts/qualify-matchmaking.ts
  */
+import { deckDetailSchema } from "@spellwake/application-contracts";
 import {
   apiError,
   apiFail,
@@ -42,6 +43,27 @@ const APPEARANCE = {
   diceId: IVORY_DICE,
   playmatId: null,
 };
+
+const GOBLINS_DETAIL = deckDetailSchema.parse({
+  deck: {
+    id: GOBLINS,
+    name: "Goblins",
+    mode: "collection",
+    currentRevisionId: GOBLINS_REV,
+    format: STANDARD,
+    appearance: APPEARANCE,
+  },
+  revision: {
+    id: GOBLINS_REV,
+    number: "1",
+    entries: Array.from({ length: 15 }, (_, index) => ({
+      definitionId: makeUuid(800 + index),
+      printingId: makeUuid(900 + index),
+      section: "main",
+      quantity: "4",
+    })),
+  },
+});
 
 type StandSlot = {
   id: string;
@@ -204,19 +226,10 @@ await withPlayE2eRuntime(
           return apiSuccess({ items: [], nextCursor: null });
         }
         if (method === "GET" && path === "/v1/decks") {
-          return apiSuccess({
-            items: [
-              {
-                id: GOBLINS,
-                name: "Goblins",
-                mode: "collection",
-                currentRevisionId: GOBLINS_REV,
-                format: STANDARD,
-                appearance: APPEARANCE,
-              },
-            ],
-            nextCursor: null,
-          });
+          return apiSuccess({ items: [GOBLINS_DETAIL.deck], nextCursor: null });
+        }
+        if (method === "GET" && path === `/v1/decks/${GOBLINS}`) {
+          return apiSuccess(GOBLINS_DETAIL);
         }
         if (method === "POST" && path === "/v1/events") {
           return apiSuccess({ eventId });
@@ -532,10 +545,16 @@ await withPlayE2eRuntime(
             .getByRole("dialog", { name: "Play Goblins" })
             .getByRole("button", { name: "Create table", exact: true })
             .click();
-          await page
-            .getByRole("dialog", { name: "Create table", exact: true })
-            .getByRole("button", { name: "Create table", exact: true })
-            .click();
+          const [detail] = await Promise.all([
+            page.waitForResponse((response) =>
+              response.request().method() === "GET" &&
+              response.url() === `${runtime.apiOrigin}/v1/decks/${GOBLINS}`),
+            page
+              .getByRole("dialog", { name: "Create table", exact: true })
+              .getByRole("button", { name: "Create table", exact: true })
+              .click(),
+          ]);
+          assertCondition(detail.ok(), "Expected the lobby to load the saved Goblins revision");
           const path = `/v1/events/${makeUuid(760)}`;
           await page.waitForURL(`**/events/${makeUuid(760)}`);
           await page.getByText("Mira", { exact: true }).first().waitFor();
