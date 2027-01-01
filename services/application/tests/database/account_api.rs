@@ -50,6 +50,62 @@ async fn versions(client: &Client) -> Result<(Value, Value), tokio_postgres::Err
 
 #[tokio::test]
 #[ignore = "requires isolated migrated Postgres"]
+async fn deck_projection_version_follows_private_format_grant_revocation() -> TestResult {
+    let client = connection().await?;
+    let f = super::admission_integrity::fixture(&client, "collection", true, 0).await?;
+    let owner = client
+        .query_one(
+            "SELECT auth_subject FROM app.account WHERE id=$1",
+            &[&f.actor],
+        )
+        .await?
+        .get(0);
+    client.execute("INSERT INTO app.private_pilot_profile(profile_id, format_id, release_id, hide_format, commander)
+        SELECT $1, format_id, $2, true, true FROM app.match WHERE id=$3", &[&f.profile, &f.release, &f.match_id]).await?;
+    client
+        .execute(
+            "INSERT INTO app.commander_pilot_member(release_id,account_id) VALUES($1,$2)",
+            &[&f.release, &f.actor],
+        )
+        .await?;
+    super::set_auth_claims(&client, owner).await?;
+    let read = "SELECT app.read_my_versioned_projection(true,NULL,10)";
+    let visible: Value = client.query_one(read, &[]).await?.get(0);
+    assert_eq!(
+        visible["data"]["projection"]["items"][0]["currentRevisionId"],
+        json!(f.revision)
+    );
+
+    // Only the grant changes, on another connection. The next validation
+    // must reject the old page even though every deck row is unchanged.
+    let admin = connection().await?;
+    assert_eq!(
+        admin
+            .execute(
+                "DELETE FROM app.commander_pilot_member WHERE release_id=$1 AND account_id=$2",
+                &[&f.release, &f.actor]
+            )
+            .await?,
+        1
+    );
+    let hidden = versions(&client).await?.1;
+    assert_ne!(hidden, visible["data"]["version"]);
+    let revoked: Value = client.query_one(read, &[]).await?.get(0);
+    assert_eq!(revoked["data"]["projection"]["items"], json!([]));
+    admin
+        .execute(
+            "UPDATE app.private_pilot_profile SET hide_format=false WHERE profile_id=$1",
+            &[&f.profile],
+        )
+        .await?;
+    let public: Value = client.query_one(read, &[]).await?.get(0);
+    assert_ne!(public["data"]["version"], hidden);
+    assert_eq!(public["data"]["projection"], visible["data"]["projection"]);
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires isolated migrated Postgres"]
 async fn deck_projection_version_tracks_dynamic_catalogue_colors_and_art() -> TestResult {
     let client = connection().await?;
     let f = super::admission_integrity::fixture(&client, "collection", true, 0).await?;

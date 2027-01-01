@@ -1,13 +1,13 @@
 BEGIN;
 
--- Deck faces and colours can change without a deck write. Advance a single
--- transactional marker per catalogue statement, including bulk sync, so
--- readers see the generation and its artwork in the same MVCC snapshot.
+-- Deck faces and colours can change without a deck write. Sum transactional
+-- counters so every commit is visible in the same snapshot as its artwork,
+-- even when concurrent publishers commit in reverse order.
 CREATE TABLE app.catalogue_projection_generation (
-  singleton boolean PRIMARY KEY CHECK (singleton),
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   generation bigint NOT NULL
 );
-INSERT INTO app.catalogue_projection_generation VALUES (true, 0);
+INSERT INTO app.catalogue_projection_generation (generation) VALUES (0);
 ALTER TABLE app.catalogue_projection_generation ENABLE ROW LEVEL SECURITY;
 ALTER TABLE app.catalogue_projection_generation FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON app.catalogue_projection_generation
@@ -16,7 +16,14 @@ REVOKE ALL ON app.catalogue_projection_generation
 CREATE FUNCTION app.advance_catalogue_projection_generation()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 BEGIN
-  UPDATE app.catalogue_projection_generation SET generation = generation + 1 WHERE singleton;
+  -- Publication and dynamic sync can take printing and definition locks in
+  -- opposite orders. Never wait for another writer's counter while holding
+  -- either lock. Reuse unlocked counters, adding one only under contention.
+  UPDATE app.catalogue_projection_generation SET generation = generation + 1
+  WHERE id = (SELECT id FROM app.catalogue_projection_generation LIMIT 1 FOR UPDATE SKIP LOCKED);
+  IF NOT FOUND THEN
+    INSERT INTO app.catalogue_projection_generation (generation) VALUES (1);
+  END IF;
   RETURN NULL;
 END $$;
 REVOKE ALL ON FUNCTION app.advance_catalogue_projection_generation()
@@ -27,9 +34,6 @@ CREATE TRIGGER deck_definition_generation
   FOR EACH STATEMENT EXECUTE FUNCTION app.advance_catalogue_projection_generation();
 CREATE TRIGGER deck_printing_generation
   AFTER INSERT OR DELETE OR TRUNCATE OR UPDATE OF definition_id, image_ref, external_printing_ref, language, finish ON app.printing
-  FOR EACH STATEMENT EXECUTE FUNCTION app.advance_catalogue_projection_generation();
-CREATE TRIGGER deck_format_generation
-  AFTER UPDATE OF key, name ON app.format
   FOR EACH STATEMENT EXECUTE FUNCTION app.advance_catalogue_projection_generation();
 
 -- Only expose an opaque validator for the original bearer. Every machine can
@@ -55,9 +59,19 @@ BEGIN
       -- Sealed revisions, their entries and pool rules are immutable. Edits
       -- replace the deck's current revision. Include custom vault changes too.
       jsonb_build_array(
-        (SELECT generation FROM app.catalogue_projection_generation WHERE singleton),
-        (SELECT jsonb_agg(jsonb_build_array(d.id,d.xmin::text) ORDER BY d.id)
-         FROM app.deck d WHERE d.account_id = actor AND d.source_kind = 'account'),
+        (SELECT sum(generation) FROM app.catalogue_projection_generation),
+        -- This definer bypasses format_catalogue_read. Apply its caller-bound
+        -- visibility predicates once per owned format, including Cube grants.
+        -- A hidden format contributes neither descriptors nor deck versions.
+        (SELECT jsonb_agg(jsonb_build_array(f.id, f.key, f.name, owned.versions) ORDER BY f.id)
+         FROM (
+           SELECT d.format_id, jsonb_agg(jsonb_build_array(d.id, d.xmin::text) ORDER BY d.id) AS versions
+           FROM app.deck d WHERE d.account_id = actor AND d.source_kind = 'account'
+           GROUP BY d.format_id
+         ) owned
+         JOIN app.format f ON f.id = owned.format_id
+         WHERE (f.key <> 'cube' OR app.private_limited_format_visible(f.id))
+           AND app.private_pilot_format_visible(f.id)),
         (SELECT jsonb_agg(jsonb_build_array(c.id,c.xmin::text) ORDER BY c.id)
          FROM app.custom_card c WHERE c.account_id = actor))
     ELSE
