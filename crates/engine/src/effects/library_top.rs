@@ -70,7 +70,7 @@ pub struct LibraryTopFrame {
     search_batch_limit: Option<usize>,
     search_exile_batch: bool,
     search_shared_land_type: bool,
-    search_forest_and_plains: bool,
+    search_distinct_land_types: Option<(crate::land::LandType, crate::land::LandType)>,
     search_required: bool,
     search_entry_colors: BTreeMap<ObjectId, Vec<crate::mana::ManaType>>,
     search_entry_reveals: BTreeMap<ObjectId, Vec<ObjectId>>,
@@ -96,7 +96,7 @@ pub(super) struct SearchFrameMode {
     pub(super) batch_limit: Option<usize>,
     pub(super) exile_batch: bool,
     pub(super) shared_land_type: bool,
-    pub(super) forest_and_plains: bool,
+    pub(super) distinct_land_types: Option<(crate::land::LandType, crate::land::LandType)>,
     pub(super) required: bool,
     pub(super) entry_colors: BTreeMap<ObjectId, Vec<crate::mana::ManaType>>,
     pub(super) entry_reveals: BTreeMap<ObjectId, Vec<ObjectId>>,
@@ -129,7 +129,7 @@ impl LibraryTopFrame {
             search_batch_limit: mode.batch_limit,
             search_exile_batch: mode.exile_batch,
             search_shared_land_type: mode.shared_land_type,
-            search_forest_and_plains: mode.forest_and_plains,
+            search_distinct_land_types: mode.distinct_land_types,
             search_required: mode.required,
             search_entry_colors: mode.entry_colors,
             search_entry_reveals: mode.entry_reveals,
@@ -168,7 +168,7 @@ impl LibraryTopFrame {
                 batch_limit,
                 exile_batch: false,
                 shared_land_type: false,
-                forest_and_plains: false,
+                distinct_land_types: None,
                 required,
                 entry_colors: BTreeMap::new(),
                 entry_reveals: BTreeMap::new(),
@@ -247,7 +247,15 @@ impl LibraryTopFrame {
     }
     /// Whether two selected cards must be assignable to distinct Forest and Plains slots.
     pub fn requires_forest_and_plains(&self) -> bool {
-        self.search_forest_and_plains
+        use crate::land::LandType;
+        matches!(
+            self.search_distinct_land_types,
+            Some((LandType::Forest, LandType::Plains) | (LandType::Plains, LandType::Forest))
+        )
+    }
+    /// Exact pair of distinct land subtypes required when selecting two lands, if any.
+    pub fn distinct_land_types(&self) -> Option<(crate::land::LandType, crate::land::LandType)> {
+        self.search_distinct_land_types
     }
     /// Color choices keyed by eligible original library incarnation, when that card enters.
     pub fn search_entry_color_options(&self) -> &BTreeMap<ObjectId, Vec<crate::mana::ManaType>> {
@@ -404,7 +412,7 @@ impl LibraryTopWork {
                     search_batch_limit: None,
                     search_exile_batch: false,
                     search_shared_land_type: false,
-                    search_forest_and_plains: false,
+                    search_distinct_land_types: None,
                     search_required: false,
                     search_entry_colors: BTreeMap::new(),
                     search_entry_reveals: BTreeMap::new(),

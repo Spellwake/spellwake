@@ -35,6 +35,7 @@ import {
   ActionMenu,
   ConfirmationDialog,
   MultiSelect,
+  RadioGroup,
   SelectMenu,
   isLongOptionList,
   SplitStageBackdrop,
@@ -91,7 +92,9 @@ import {
 import { normalizeTypeLine } from "../../custom-cards/type-line";
 import { normalizeOracleDashes } from "../../custom-cards/rich-text-markup";
 import * as builderCss from "../builder/builder.css";
+import { manaSymbolUrl } from "../../data/builder-catalogue";
 import { CardPreviewStage } from "../cards/CardPreviewStage";
+import { showcaseGlow } from "../cards/cards.css";
 import { CustomCardArtworkModal } from "./CustomCardArtworkModal";
 import { CustomSetEditorDialog } from "./CustomSetEditorDialog";
 import {
@@ -1660,8 +1663,6 @@ export function CustomCardBuilderPage({
   const isBattle = activeTypeLower.includes("battle");
   const showColorIndicator =
     !activeFace.manaCost?.trim() || (activeFace.colorIndicator?.length ?? 0) > 0;
-  const showStatRow =
-    hasPowerToughness || isPlaneswalker || isBattle || showColorIndicator;
   const layoutGuide = useMemo(
     () => getLayoutFaceGuide(layout, faceIndex),
     [layout, faceIndex],
@@ -1714,7 +1715,7 @@ export function CustomCardBuilderPage({
                 ? "Checking…"
                 : playable
                   ? "Playable"
-                  : "Unplayable";
+                  : "Not playable";
           const diagnosticSummary =
             !showCompileSpinner &&
             !compileFailed &&
@@ -1839,6 +1840,7 @@ export function CustomCardBuilderPage({
             aria-label="Card preview and printings"
           >
             <SplitStageBackdrop artUrl={resolvedArtUrl} />
+            <span className={showcaseGlow} aria-hidden="true" />
             <div className={builderCss.inspector}>
               <div className={builderCss.inspectorCardMotion}>
                 <CardPreviewStage
@@ -1962,27 +1964,22 @@ export function CustomCardBuilderPage({
           </aside>
 
           {/* Center Pane — Rules editor (same width/proportions as Deck & Cube Builder center pane) */}
-          <section className={`${builderCss.pane} ${builderCss.deckPane}`} aria-label="Card rules">
+          <section className={`${builderCss.pane} ${builderCss.deckPane} ${s.editorPane}`} aria-label="Card rules">
             <div className={s.editorPaneBody}>
               <div className={s.paneHead}>
                 <h2 className={s.paneTitle}>Rules</h2>
                 {isTwoFaced && (
-                  <div className={s.quietInlineRow}>
-                    <ActionButton
-                      treatment="compact-form"
-                      emphasis={faceIndex === 0 ? "primary" : "neutral"}
-                      onClick={() => setFaceIndex(0)}
-                    >
-                      {faceTabLabels[0]}
-                    </ActionButton>
-                    <ActionButton
-                      treatment="compact-form"
-                      emphasis={faceIndex === 1 ? "primary" : "neutral"}
-                      onClick={() => setFaceIndex(1)}
-                    >
-                      {faceTabLabels[1]}
-                    </ActionButton>
-                  </div>
+                  <RadioGroup
+                    label="Card face"
+                    treatment="segmented"
+                    segmentSize="compact"
+                    value={faceIndex === 1 ? "1" : "0"}
+                    options={[
+                      { value: "0", label: faceTabLabels[0] },
+                      { value: "1", label: faceTabLabels[1] },
+                    ]}
+                    onValueChange={(next) => setFaceIndex(next === "1" ? 1 : 0)}
+                  />
                 )}
               </div>
 
@@ -2020,23 +2017,7 @@ export function CustomCardBuilderPage({
                     </div>
                   </div>
 
-                  <div className={s.fieldRow3}>
-                    <div className={s.fieldGroup}>
-                      <span className={s.fieldLabel}>Layout</span>
-                      <SelectMenu
-                        label="Layout"
-                        searchable
-                        searchPlaceholder="Search layouts…"
-                        value={layout}
-                        options={CUSTOM_CARD_LAYOUTS.map((value) => ({
-                          value,
-                          label: LAYOUT_LABELS[value],
-                        }))}
-                        onValueChange={(val) => {
-                          handleLayoutChange(val as CustomCardLayout);
-                        }}
-                      />
-                    </div>
+                  <div className={s.fieldRow2}>
                     <div className={s.fieldGroup}>
                       <label className={s.fieldLabel} htmlFor="cc-type">
                         Type line
@@ -2093,115 +2074,129 @@ export function CustomCardBuilderPage({
                     </div>
                   </div>
 
-                  {showStatRow && (
-                    <div className={s.statRow}>
-                      {hasPowerToughness && (
-                        <div className={s.fieldGroup}>
-                          <span className={s.fieldLabel}>Power / Toughness</span>
-                          <div className={s.ptRow} role="group" aria-label="Power and toughness">
-                            <input
-                              type="text"
-                              className={s.ptInput}
-                              aria-label="Power"
-                              placeholder="2"
-                              maxLength={6}
-                              value={activeFace.power ?? ""}
-                              onChange={(event) =>
-                                updateFace({ power: event.currentTarget.value || null })
-                              }
-                            />
-                            <span className={s.ptSlash} aria-hidden="true">
-                              /
-                            </span>
-                            <input
-                              type="text"
-                              className={s.ptInput}
-                              aria-label="Toughness"
-                              placeholder="2"
-                              maxLength={6}
-                              value={activeFace.toughness ?? ""}
-                              onChange={(event) =>
-                                updateFace({
-                                  toughness: event.currentTarget.value || null,
-                                })
-                              }
-                            />
-                          </div>
-                        </div>
-                      )}
-                      {isPlaneswalker && (
-                        <div className={s.fieldGroup}>
-                          <label className={s.fieldLabel} htmlFor="cc-loyalty">
-                            Starting loyalty
-                          </label>
-                          <div className={s.compactStatBox}>
-                            <input
-                              id="cc-loyalty"
-                              type="text"
-                              className={s.ptInput}
-                              aria-label="Starting loyalty"
-                              placeholder="4"
-                              maxLength={4}
-                              value={activeFace.loyalty ?? ""}
-                              onChange={(event) =>
-                                updateFace({ loyalty: event.currentTarget.value || null })
-                              }
-                            />
-                          </div>
-                        </div>
-                      )}
-                      {isBattle && (
-                        <div className={s.fieldGroup}>
-                          <label className={s.fieldLabel} htmlFor="cc-defense">
-                            Starting defense
-                          </label>
-                          <div className={s.compactStatBox}>
-                            <input
-                              id="cc-defense"
-                              type="text"
-                              className={s.ptInput}
-                              aria-label="Starting defense"
-                              placeholder="5"
-                              maxLength={4}
-                              value={activeFace.defense ?? ""}
-                              onChange={(event) =>
-                                updateFace({ defense: event.currentTarget.value || null })
-                              }
-                            />
-                          </div>
-                        </div>
-                      )}
-                      {showColorIndicator && (
-                        <div className={s.fieldGroup}>
-                          <span className={s.fieldLabel}>Color indicator</span>
-                          <div
-                            className={s.colorIndicatorRow}
-                            role="group"
-                            aria-label="Color indicator"
-                          >
-                            {CUSTOM_CARD_COLORS.map((c) => {
-                              const active =
-                                activeFace.colorIndicator?.includes(c) ?? false;
-                              return (
-                                <button
-                                  key={c}
-                                  type="button"
-                                  className={s.colorIndicatorBtn}
-                                  data-color={c}
-                                  data-active={active}
-                                  aria-pressed={active}
-                                  aria-label={`Color indicator ${ACCENT_LABELS[c]}`}
-                                  onClick={() => toggleColorIndicator(c)}
-                                >
-                                  {c}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      )}
+                  <div className={s.statRow}>
+                    <div className={`${s.fieldGroup} ${s.layoutField}`}>
+                      <span className={s.fieldLabel}>Layout</span>
+                      <SelectMenu
+                        label="Layout"
+                        searchable
+                        searchPlaceholder="Search layouts…"
+                        value={layout}
+                        options={CUSTOM_CARD_LAYOUTS.map((value) => ({
+                          value,
+                          label: LAYOUT_LABELS[value],
+                        }))}
+                        onValueChange={(val) => {
+                          handleLayoutChange(val as CustomCardLayout);
+                        }}
+                      />
                     </div>
-                  )}
+                    {hasPowerToughness && (
+                      <div className={s.fieldGroup}>
+                        <span className={s.fieldLabel}>Power / Toughness</span>
+                        <div className={s.ptRow} role="group" aria-label="Power and toughness">
+                          <input
+                            type="text"
+                            className={s.ptInput}
+                            aria-label="Power"
+                            placeholder="2"
+                            maxLength={6}
+                            value={activeFace.power ?? ""}
+                            onChange={(event) =>
+                              updateFace({ power: event.currentTarget.value || null })
+                            }
+                          />
+                          <span className={s.ptSlash} aria-hidden="true">
+                            /
+                          </span>
+                          <input
+                            type="text"
+                            className={s.ptInput}
+                            aria-label="Toughness"
+                            placeholder="2"
+                            maxLength={6}
+                            value={activeFace.toughness ?? ""}
+                            onChange={(event) =>
+                              updateFace({
+                                toughness: event.currentTarget.value || null,
+                              })
+                            }
+                          />
+                        </div>
+                      </div>
+                    )}
+                    {isPlaneswalker && (
+                      <div className={s.fieldGroup}>
+                        <label className={s.fieldLabel} htmlFor="cc-loyalty">
+                          Starting loyalty
+                        </label>
+                        <div className={s.compactStatBox}>
+                          <input
+                            id="cc-loyalty"
+                            type="text"
+                            className={s.ptInput}
+                            aria-label="Starting loyalty"
+                            placeholder="4"
+                            maxLength={4}
+                            value={activeFace.loyalty ?? ""}
+                            onChange={(event) =>
+                              updateFace({ loyalty: event.currentTarget.value || null })
+                            }
+                          />
+                        </div>
+                      </div>
+                    )}
+                    {isBattle && (
+                      <div className={s.fieldGroup}>
+                        <label className={s.fieldLabel} htmlFor="cc-defense">
+                          Starting defense
+                        </label>
+                        <div className={s.compactStatBox}>
+                          <input
+                            id="cc-defense"
+                            type="text"
+                            className={s.ptInput}
+                            aria-label="Starting defense"
+                            placeholder="5"
+                            maxLength={4}
+                            value={activeFace.defense ?? ""}
+                            onChange={(event) =>
+                              updateFace({ defense: event.currentTarget.value || null })
+                            }
+                          />
+                        </div>
+                      </div>
+                    )}
+                    {showColorIndicator && (
+                      <div className={s.fieldGroup}>
+                        <span className={s.fieldLabel}>Color indicator</span>
+                        <div
+                          className={s.colorIndicatorRow}
+                          role="group"
+                          aria-label="Color indicator"
+                        >
+                          {CUSTOM_CARD_COLORS.map((c) => {
+                            const active =
+                              activeFace.colorIndicator?.includes(c) ?? false;
+                            return (
+                              <button
+                                key={c}
+                                type="button"
+                                className={s.colorIndicatorBtn}
+                                data-color={c}
+                                data-active={active}
+                                aria-pressed={active}
+                                aria-label={`Color indicator ${ACCENT_LABELS[c]}`}
+                                onClick={() => toggleColorIndicator(c)}
+                              >
+                                <img src={manaSymbolUrl(c)} alt="" />
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
 
                   {layout === "prototype" && (
                     <div className={s.fieldRow2}>
@@ -2273,6 +2268,7 @@ export function CustomCardBuilderPage({
                       ariaLabel="Rules text"
                       placeholder={layoutGuide.rulesPlaceholder}
                       value={activeFace.oracleText}
+                      tall
                       quickInserts={layoutGuide.quickInserts}
                       {...(activeFaceOracleEmpty && layoutGuide.starterTemplate
                         ? {
@@ -2297,15 +2293,11 @@ export function CustomCardBuilderPage({
                           >
                             {isStandardizing ? (
                               <LoaderCircle
-                                className={s.headerPlayabilitySpinner}
-                                style={{ width: "11px", height: "11px" }}
+                                className={s.standardizeSpinner}
                                 aria-hidden="true"
                               />
                             ) : (
-                              <PenNib
-                                style={{ width: "10px", height: "10px" }}
-                                aria-hidden="true"
-                              />
+                              <PenNib className={s.smallIcon} aria-hidden="true" />
                             )}
                             <span>Standardize</span>
                           </button>
@@ -2317,26 +2309,16 @@ export function CustomCardBuilderPage({
                       onChange={(oracleText) => updateFace({ oracleText })}
                     />
                     {hasCompileReport && !playable && issueDiagnostics.length > 0 && (
-                      <div
+                      <section
                         className={s.diagnosticsSection}
-                        role="alert"
                         aria-label="Card rules issues"
+                        aria-live="polite"
                       >
-                        <div className={s.sectionHeader}>
-                          <span
-                            className={s.sectionCutLead}
-                            aria-hidden="true"
-                          />
-                          <span className={s.diagnosticsCount}>
-                            {issueDiagnostics.length === 1
-                              ? "1 issue"
-                              : `${issueDiagnostics.length} issues`}
-                          </span>
-                          <span
-                            className={s.sectionCutTail}
-                            aria-hidden="true"
-                          />
-                        </div>
+                        <h3 className={s.diagnosticsCount}>
+                          {issueDiagnostics.length === 1
+                            ? "1 rules issue"
+                            : `${issueDiagnostics.length} rules issues`}
+                        </h3>
                         <ul className={s.diagnosticsList}>
                           {issueDiagnostics.map((d, idx) => {
                             const formatted = formatCustomCardDiagnostic(d);
@@ -2363,7 +2345,7 @@ export function CustomCardBuilderPage({
                             );
                           })}
                         </ul>
-                      </div>
+                      </section>
                     )}
                   </div>
                 </div>
@@ -2371,7 +2353,7 @@ export function CustomCardBuilderPage({
           </section>
 
           {/* Right Pane — Printing & artwork editor (same width/proportions as Deck & Cube Builder right pane) */}
-          <section className={`${builderCss.pane} ${builderCss.searchPane}`} aria-label="Card printing">
+          <section className={`${builderCss.pane} ${builderCss.searchPane} ${s.editorPane}`} aria-label="Card printing">
             <div className={s.editorPaneBody}>
               <div className={s.paneHead}>
                 <h2 className={s.paneTitle}>Printing</h2>
@@ -2389,7 +2371,6 @@ export function CustomCardBuilderPage({
               <div className={s.editorScroll}>
                 <div className={s.formSection}>
                   <div className={s.sectionHeader}>
-                    <span className={s.sectionCutLead} aria-hidden="true" />
                     <h3 className={s.formSectionTitle}>Release</h3>
                     <span className={s.sectionCutTail} aria-hidden="true" />
                   </div>
@@ -2478,8 +2459,7 @@ export function CustomCardBuilderPage({
 
                 <div className={s.formSection}>
                   <div className={s.sectionHeader}>
-                    <span className={s.sectionCutLead} aria-hidden="true" />
-                    <h3 className={s.formSectionTitle}>Frame</h3>
+                    <h3 className={s.formSectionTitle}>Frame and finish</h3>
                     <span className={s.sectionCutTail} aria-hidden="true" />
                   </div>
                   <div className={s.fieldRowEqual}>
@@ -2622,6 +2602,22 @@ export function CustomCardBuilderPage({
                     />
                   </div>
 
+                  <div className={s.fieldGroup}>
+                    <span className={s.fieldLabel}>Finish</span>
+                    <SelectMenu
+                      label="Foil and finish"
+                      searchable
+                      searchPlaceholder="Search finishes…"
+                      value={activePrinting.finish}
+                      options={CUSTOM_FOIL_FINISHES.filter(
+                        ({ value }) => value !== ORIGINAL_FRAME_FOIL || supportsOriginalFoil(layout),
+                      )}
+                      onValueChange={(finish) =>
+                        updateActivePrinting({ finish })
+                      }
+                    />
+                  </div>
+
                   {layout === "transform" && faceIndex === 0 && (
                     <div className={s.fieldGroup}>
                       <label className={s.fieldLabel} htmlFor="cc-back-pt">
@@ -2707,31 +2703,7 @@ export function CustomCardBuilderPage({
 
                 <div className={s.formSection}>
                   <div className={s.sectionHeader}>
-                    <span className={s.sectionCutLead} aria-hidden="true" />
-                    <h3 className={s.formSectionTitle}>Finish</h3>
-                    <span className={s.sectionCutTail} aria-hidden="true" />
-                  </div>
-                  <div className={s.fieldGroup}>
-                    <span className={s.fieldLabel}>Foil &amp; finish</span>
-                    <SelectMenu
-                      label="Foil and finish"
-                      searchable
-                      searchPlaceholder="Search finishes…"
-                      value={activePrinting.finish}
-                      options={CUSTOM_FOIL_FINISHES.filter(
-                        ({ value }) => value !== ORIGINAL_FRAME_FOIL || supportsOriginalFoil(layout),
-                      )}
-                      onValueChange={(finish) =>
-                        updateActivePrinting({ finish })
-                      }
-                    />
-                  </div>
-                </div>
-
-                <div className={s.formSection}>
-                  <div className={s.sectionHeader}>
-                    <span className={s.sectionCutLead} aria-hidden="true" />
-                    <h3 className={s.formSectionTitle}>Illustration &amp; Flavor</h3>
+                    <h3 className={s.formSectionTitle}>Artwork and flavor</h3>
                     <span className={s.sectionCutTail} aria-hidden="true" />
                   </div>
                   <div className={s.fieldRow2}>
@@ -2772,7 +2744,7 @@ export function CustomCardBuilderPage({
                           icon={<ImagePlus />}
                           onClick={() => artUploadInputRef.current?.click()}
                         >
-                          Change artwork
+                          {resolvedArtUrl ? "Change artwork" : "Add artwork"}
                         </ActionButton>
                       </div>
                     </div>

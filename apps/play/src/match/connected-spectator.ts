@@ -212,6 +212,7 @@ export function useConnectedSpectator(
     nextTurn: () => undefined,
     previousTurn: () => undefined,
     everyHand: null,
+    disclosureKey: `spectator:${showHands ? "hands" : "public"}`,
     setEveryHand: () => undefined,
     notice:
       match.isError || liveView.isError

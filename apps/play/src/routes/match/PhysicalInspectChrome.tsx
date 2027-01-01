@@ -8,7 +8,9 @@ import {
 } from "react";
 import { RotateCw } from "@spellwake/ui/icons";
 import {
+  CardInteractionController,
   normalizeCardPointer,
+  resolveCardCursor,
   type LivePhysicalInspectionState,
   type ProjectedCardRect,
 } from "@spellwake/game-scene";
@@ -20,11 +22,10 @@ import { faceDownLabel } from "../../match/face-down-art";
 import { CARD_RATIO } from "../../match/table-model";
 import { abilityChoice } from "./AbilityChoice";
 import { cardDetails } from "./CardCounters";
-import { ChoiceText } from "./DecisionStage";
+import { ChoiceText, RulesText } from "./DecisionStage";
 import type { KingdomFace } from "./kingdoms-card";
+import { usePhysicalDecisionHost } from "./PhysicalDecisionHost";
 import * as choice from "./decision-stage.css";
-import * as hud from "./match-hud.css";
-import * as sheet from "./action-sheet.css";
 import * as s from "./card-overlays.css";
 
 export type PhysicalInspectLayout = {
@@ -118,12 +119,23 @@ export type PhysicalHistoryCard = {
   revealedFace?: NonNullable<PlayerSnapshot["players"][number]["searchReveal"]> | undefined;
 };
 
+export type PhysicalHelperCard = {
+  name: string;
+  typeLine?: string | undefined;
+  oracleText: string;
+  ownerName?: string | undefined;
+  actionLabel?: string | undefined;
+  onActivate?: (() => void) | undefined;
+};
+
 function cardTitle(
   object: PlayerObject | null,
   roleCard?: KingdomFace,
+  helperCard?: PhysicalHelperCard,
   stackCard?: { entry: PlayerSnapshot["stack"][number]; controller?: string | undefined; lines: readonly string[] },
   historyCard?: PhysicalHistoryCard,
 ): string {
+  if (helperCard) return helperCard.name;
   if (roleCard) return roleCard.name;
   if (object) {
     return object.identity.kind === "known"
@@ -147,6 +159,7 @@ export function PhysicalInspectChrome({
   inspectKey,
   object,
   roleCard,
+  helperCard,
   stackCard,
   historyCard,
   seatNames,
@@ -172,6 +185,7 @@ export function PhysicalInspectChrome({
   inspectKey: string;
   object: PlayerObject | null;
   roleCard?: KingdomFace | undefined;
+  helperCard?: PhysicalHelperCard | undefined;
   stackCard?:
     | {
         entry: PlayerSnapshot["stack"][number];
@@ -207,20 +221,58 @@ export function PhysicalInspectChrome({
 }): ReactElement {
   const containerRef = useRef<HTMLDivElement>(null);
   const cardHitRef = useRef<HTMLDivElement>(null);
-  const [selection, setSelection] = useState<string | null>(null);
+  const callbacksRef = useRef({ onClose, onToggleFlip, onPointerTilt });
+  callbacksRef.current = { onClose, onToggleFlip, onPointerTilt };
 
   useEffect(() => {
-    setSelection(null);
-  }, [inspectKey]);
-
-  useEffect(() => {
+    const previousFocus =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
     const el = containerRef.current;
     el?.focus({ preventScroll: true });
+    return () => {
+      callbacksRef.current.onPointerTilt(0, 0);
+      if (previousFocus && previousFocus.isConnected) {
+        previousFocus.focus({ preventScroll: true });
+      }
+    };
+  }, []);
+
+  useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
-        onClose();
+        callbacksRef.current.onClose();
+        return;
+      }
+      if (event.key === "Tab") {
+        const root = containerRef.current;
+        if (root) {
+          const focusables = Array.from(
+            root.querySelectorAll<HTMLElement>(
+              'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+            ),
+          ).filter((node) => node.offsetParent !== null);
+          if (focusables.length === 0) {
+            event.preventDefault();
+            root.focus({ preventScroll: true });
+          } else {
+            const first = focusables[0]!;
+            const last = focusables[focusables.length - 1]!;
+            const active = document.activeElement;
+            if (event.shiftKey) {
+              if (active === first || !root.contains(active)) {
+                event.preventDefault();
+                last.focus();
+              }
+            } else if (active === last || !root.contains(active)) {
+              event.preventDefault();
+              first.focus();
+            }
+          }
+        }
         return;
       }
       if (
@@ -232,17 +284,16 @@ export function PhysicalInspectChrome({
       ) {
         event.preventDefault();
         event.stopPropagation();
-        onToggleFlip();
+        callbacksRef.current.onToggleFlip();
       }
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => {
       window.removeEventListener("keydown", onKeyDown, true);
-      onPointerTilt(0, 0);
     };
-  }, [canFlip, onClose, onPointerTilt, onToggleFlip]);
+  }, [canFlip, inspectKey]);
 
-  const title = cardTitle(object, roleCard, stackCard, historyCard);
+  const title = cardTitle(object, roleCard, helperCard, stackCard, historyCard);
   const facts = useMemo(
     () => (object && !stackCard ? inspectionFacts(object, onBattlefield, seatNames) : []),
     [object, stackCard, onBattlefield, seatNames],
@@ -264,36 +315,40 @@ export function PhysicalInspectChrome({
       ].filter((line): line is string => Boolean(line));
       if (!lines.length) return null;
       return (
-        <div className={s.cardDetails}>
+        <section className={s.cardDetails} aria-label="Card details">
           {lines.map((line, i) => (
             <div key={i} className={s.inspectFacts}>
-              {line}
+              <RulesText text={line} />
             </div>
           ))}
-        </div>
+        </section>
       );
     }
     if (stackCard) {
       const info = [
         stackCard.controller ? `Controlled by ${stackCard.controller}` : undefined,
         ...stackCard.lines,
-        stackCard.entry.oracleText?.trim() || undefined,
       ].filter((line): line is string => Boolean(line));
       if (!info.length) return null;
       return (
-        <div className={s.cardDetails}>
+        <section className={s.cardDetails} aria-label="Card details">
           {info.map((line, i) => (
             <div key={i} className={s.inspectFacts}>
-              {line}
+              <RulesText text={line} />
             </div>
           ))}
-        </div>
+        </section>
       );
+    }
+    if (helperCard) {
+      // The 3D Emblem / Monarch / City's Blessing card face already prints its
+      // own title, type line, and oracle text — never duplicate it beside the card.
+      return null;
     }
     return object
       ? cardDetails(object, onBattlefield, reconstructedDescriptor, facts)
       : null;
-  }, [historyCard, stackCard, object, onBattlefield, reconstructedDescriptor, facts]);
+  }, [historyCard, stackCard, helperCard, object, onBattlefield, reconstructedDescriptor, facts]);
 
   const showAbilities = !stackCard && hasPriority && abilities.length > 0;
   const showCastOrPlay = !stackCard && hasPriority && canCastOrPlay && Boolean(onCastOrPlay);
@@ -315,41 +370,98 @@ export function PhysicalInspectChrome({
     return cardHitRef.current?.getBoundingClientRect();
   };
 
-  const actions = object
+  const actions = helperCard?.onActivate && hasPriority
     ? [
-        ...(showCastOrPlay && onCastOrPlay
-          ? [
-              {
-                id: "play",
-                label: castOrPlayLabel,
-                choose: () => onCastOrPlay(object, currentCardDomRect()),
-              },
-            ]
-          : []),
-        ...(showAbilities
-          ? abilities.map((ability) => ({
-              id: "ability:" + ability.handle,
-              label: <ChoiceText {...abilityChoice(ability)} />,
-              choose: () => onActivateAbility(object, ability),
-            }))
-          : []),
-        ...(showSpecialActions && onSpecialAction
-          ? specialActions.map((item) => ({
-              id: "special:" + item.id,
-              label: <ChoiceText label={item.label} />,
-              choose: () => onSpecialAction(object, item),
-            }))
-          : []),
+        {
+          id: "helper:activate",
+          label: helperCard.actionLabel ?? "Activate",
+          choose: helperCard.onActivate,
+        },
       ]
-    : [];
+    : object
+      ? [
+          ...(showCastOrPlay && onCastOrPlay
+            ? [
+                {
+                  id: "play",
+                  label: castOrPlayLabel,
+                  choose: () => onCastOrPlay(object, currentCardDomRect()),
+                },
+              ]
+            : []),
+          ...(showAbilities
+            ? abilities.map((ability) => ({
+                id: "ability:" + ability.handle,
+                label: <ChoiceText {...abilityChoice(ability)} />,
+                choose: () => onActivateAbility(object, ability),
+              }))
+            : []),
+          ...(showSpecialActions && onSpecialAction
+            ? specialActions.map((item) => ({
+                id: "special:" + item.id,
+                label: <ChoiceText label={item.label} />,
+                choose: () => onSpecialAction(object, item),
+              }))
+            : []),
+        ]
+      : [];
 
-  const selected =
-    actions.length === 1
-      ? actions[0]
-      : actions.find((item) => item.id === selection);
-  const directPlay = actions.length === 1 && selected?.id === "play";
-  const hasActions = actions.length > 0;
-  const hasDetails = Boolean(details || hasActions);
+  const singleAction = actions.length === 1 ? actions[0] : null;
+  const sideActions = actions.length >= 2 ? actions : [];
+  const hasSideActions = sideActions.length > 0;
+  const hasDetails = Boolean(details || hasSideActions);
+  const decisionHost = usePhysicalDecisionHost();
+  const localControllerRef = useRef<CardInteractionController | null>(null);
+  if (!decisionHost?.interaction && !localControllerRef.current) {
+    localControllerRef.current = new CardInteractionController();
+  }
+  const interaction = decisionHost?.interaction ?? localControllerRef.current;
+  const activePointerIdRef = useRef<number | null>(null);
+  const lastMoveMsRef = useRef<number>(0);
+  const suppressBackdropClickRef = useRef<boolean>(false);
+  const suppressBackdropTimerRef = useRef<number | null>(null);
+  const [inspectHeld, setInspectHeld] = useState(false);
+
+  useEffect(() => {
+    interaction?.setInspectedCard(inspectKey);
+    return () => {
+      activePointerIdRef.current = null;
+      suppressBackdropClickRef.current = false;
+      if (suppressBackdropTimerRef.current !== null) {
+        window.clearTimeout(suppressBackdropTimerRef.current);
+        suppressBackdropTimerRef.current = null;
+      }
+      interaction?.setInspectedCard(null);
+      if (!decisionHost?.interaction) {
+        interaction?.reset();
+      }
+      setInspectHeld(false);
+    };
+  }, [inspectKey, interaction, decisionHost]);
+
+  const finishInspectPointer = (
+    element: HTMLDivElement,
+    pointerId: number,
+    cancelled: boolean,
+  ): void => {
+    if (activePointerIdRef.current !== pointerId) return;
+    activePointerIdRef.current = null;
+    if (element.hasPointerCapture(pointerId)) {
+      element.releasePointerCapture(pointerId);
+    }
+    const release = interaction?.endPointer(pointerId, cancelled);
+    if (release?.suppressClick) {
+      suppressBackdropClickRef.current = true;
+      if (suppressBackdropTimerRef.current !== null) {
+        window.clearTimeout(suppressBackdropTimerRef.current);
+      }
+      suppressBackdropTimerRef.current = window.setTimeout(() => {
+        suppressBackdropTimerRef.current = null;
+        suppressBackdropClickRef.current = false;
+      }, 0);
+    }
+    setInspectHeld(false);
+  };
 
   const cardLeftExpr = `calc(50% - ${layout.shiftLeftPx}px)`;
   const cardTopExpr = `calc(50% - ${layout.shiftUpPx}px)`;
@@ -364,6 +476,10 @@ export function PhysicalInspectChrome({
       data-physical-inspect={inspectKey}
       className={s.physicalInspectLayer}
       onClick={(event) => {
+        if (suppressBackdropClickRef.current) {
+          suppressBackdropClickRef.current = false;
+          return;
+        }
         if (event.target === event.currentTarget) {
           onClose();
         }
@@ -377,7 +493,10 @@ export function PhysicalInspectChrome({
       <div
         ref={cardHitRef}
         data-physical-inspect-card=""
-        data-card-cursor="grab"
+        data-card-cursor={resolveCardCursor({
+          targetKind: "card",
+          held: inspectHeld,
+        })}
         className={s.physicalInspectCardHit}
         style={{
           left: cardLeftExpr,
@@ -385,12 +504,60 @@ export function PhysicalInspectChrome({
           width: `${layout.visualCardWidth}px`,
           height: `${layout.visualCardHeight}px`,
         }}
+        onPointerDown={(event) => {
+          if (!event.isPrimary || event.button !== 0) return;
+          if (activePointerIdRef.current !== null) return;
+          if (!interaction) return;
+          suppressBackdropClickRef.current = false;
+          activePointerIdRef.current = event.pointerId;
+          const now = performance.now();
+          lastMoveMsRef.current = now;
+          try {
+            event.currentTarget.setPointerCapture(event.pointerId);
+          } catch {
+            // Synthetic or non-capturable pointers safely fall back.
+          }
+          interaction.beginPointerDown({
+            targetKind: "card",
+            visualId: inspectKey,
+            pointerId: event.pointerId,
+            pointerType: event.pointerType,
+            clientX: event.clientX,
+            clientY: event.clientY,
+            nowMs: now,
+          });
+          setInspectHeld(true);
+        }}
         onPointerMove={(event) => {
           const rect = event.currentTarget.getBoundingClientRect();
           const pt = normalizeCardPointer(rect, event.clientX, event.clientY);
           onPointerTilt(pt.x, pt.y);
+          if (activePointerIdRef.current !== event.pointerId) return;
+          const now = performance.now();
+          interaction?.handlePointerMove({
+            pointerId: event.pointerId,
+            clientX: event.clientX,
+            clientY: event.clientY,
+            dtSec: Math.max(0.001, (now - lastMoveMsRef.current) * 0.001),
+            cardHalfWidthPx: Math.max(1, rect.width * 0.5),
+            nowMs: now,
+          });
+          lastMoveMsRef.current = now;
         }}
-        onPointerLeave={() => onPointerTilt(0, 0)}
+        onPointerUp={(event) => {
+          finishInspectPointer(event.currentTarget, event.pointerId, false);
+        }}
+        onPointerCancel={(event) => {
+          finishInspectPointer(event.currentTarget, event.pointerId, true);
+        }}
+        onLostPointerCapture={(event) => {
+          finishInspectPointer(event.currentTarget, event.pointerId, true);
+        }}
+        onPointerLeave={() => {
+          if (activePointerIdRef.current === null) {
+            onPointerTilt(0, 0);
+          }
+        }}
       >
         <span className={s.physicalInspectSrSummary}>
           {title}
@@ -401,6 +568,7 @@ export function PhysicalInspectChrome({
             object.identity.characteristics.rulesText &&
             `. ${object.identity.characteristics.rulesText}`}
           {roleCard && `. ${roleCard.oracleText}`}
+          {helperCard && `. ${helperCard.oracleText}`}
         </span>
       </div>
 
@@ -422,65 +590,43 @@ export function PhysicalInspectChrome({
           }
           onClick={(event) => event.stopPropagation()}
         >
-          {!hasActions && details}
-          {hasActions && (
+          {!hasSideActions && details}
+          {hasSideActions && (
             <div
-              className={s.inspectAbilities}
+              className={`${choice.choicePanel} ${s.inspectAbilities}`}
               role="group"
               aria-label={`Actions for ${title}`}
             >
               <div className={s.inspectOptions}>
-                {facts.length > 0 && (
-                  <div className={s.inspectFacts}>{facts.join(" · ")}</div>
-                )}
-                {!directPlay &&
-                  actions.map((item) => (
-                    <div
-                      key={item.id}
-                      className={choice.option}
-                      data-picked={selected === item}
-                    >
-                      <button
-                        type="button"
-                        className={choice.effect}
-                        disabled={commandPending}
-                        aria-pressed={selected === item}
-                        onClick={() => setSelection(item.id)}
-                      >
-                        <span>{item.label}</span>
-                      </button>
-                    </div>
+                {details ??
+                  (facts.length > 0 && (
+                    <div className={s.inspectFacts}>{facts.join(" · ")}</div>
                   ))}
-              </div>
-              <div className={s.inspectConfirm}>
-                <button
-                  type="button"
-                  className={hud.secondaryActionBtn}
-                  onClick={onClose}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  className={hud.primaryActionBtn}
-                  disabled={commandPending || !selected}
-                  onClick={() => {
-                    if (!selected || commandPending) return;
-                    selected.choose();
-                    onClose();
-                  }}
-                >
-                  {directPlay ? castOrPlayLabel : "Confirm"}
-                </button>
+                {sideActions.map((item) => (
+                  <div key={item.id} className={choice.option}>
+                    <button
+                      type="button"
+                      className={choice.effect}
+                      disabled={commandPending}
+                      onClick={() => {
+                        if (commandPending) return;
+                        item.choose();
+                        onClose();
+                      }}
+                    >
+                      <span>{item.label}</span>
+                    </button>
+                  </div>
+                ))}
               </div>
             </div>
           )}
         </div>
       )}
 
-      {canFlip && (
+      {(canFlip || singleAction) && (
         <div
-          className={sheet.inspectActionRow}
+          className={s.inspectActionRow}
           style={
             layout.stacked
               ? { top: `calc(${cardTopExpr} + ${layout.controlsTop}px)` }
@@ -492,15 +638,35 @@ export function PhysicalInspectChrome({
           }
           onClick={(event) => event.stopPropagation()}
         >
-          <button
-            type="button"
-            className={hud.secondaryActionBtn}
-            aria-pressed={flipped}
-            onClick={onToggleFlip}
-          >
-            <RotateCw size={15} aria-hidden />
-            <span>{flipped ? "Show front" : "Flip card"}</span>
-          </button>
+          {canFlip && (
+            <button
+              type="button"
+              className={s.inspectFlipBtn}
+              aria-pressed={flipped}
+              onClick={onToggleFlip}
+            >
+              <RotateCw size={15} aria-hidden />
+              <span>{flipped ? "Show front" : "Flip card"}</span>
+            </button>
+          )}
+          {singleAction && (
+            <button
+              type="button"
+              className={s.inspectPrimaryBtn}
+              disabled={commandPending}
+              onClick={() => {
+                if (commandPending) return;
+                singleAction.choose();
+                onClose();
+              }}
+            >
+              {singleAction.id === "helper:activate"
+                ? (helperCard?.actionLabel ?? "Activate")
+                : singleAction.id === "play"
+                  ? castOrPlayLabel
+                  : singleAction.label}
+            </button>
+          )}
         </div>
       )}
     </div>

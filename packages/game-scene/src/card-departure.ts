@@ -61,16 +61,14 @@ export type DepartureTiming = {
  * Shared timeline for a group of departures in sweep order. The scene and the
  * audio both read it, so the rip lands on the tear and the thock on the deck.
  */
-export function departureSchedule(kinds: readonly DepartureKind[], speed = 1): DepartureTiming[] {
-  const scale = Number.isFinite(speed) && speed > 0 ? speed : 1;
-  return departureStagger(kinds.length).map((offset, i) => {
+export function departureSchedule(kinds: readonly DepartureKind[]): DepartureTiming[] {
+  return departureStagger(kinds.length).map((start, i) => {
     const kind = kinds[i]!;
-    const start = offset * scale;
     return {
       kind,
       start,
-      accent: start + DEPARTURE_ACCENT[kind] * scale,
-      end: start + DEPARTURE_DURATION[kind] * scale,
+      accent: start + DEPARTURE_ACCENT[kind],
+      end: start + DEPARTURE_DURATION[kind],
     };
   });
 }
@@ -889,7 +887,6 @@ type RipPiece = Sheet & {
 type RipDeparture = {
   kind: "rip";
   startAt: number;
-  speed: number;
   group: THREE.Group;
   base: THREE.Vector3;
   scale: number;
@@ -916,7 +913,6 @@ type RipDeparture = {
 type BurnDeparture = {
   kind: "burn";
   startAt: number;
-  speed: number;
   group: THREE.Group;
   base: THREE.Vector3;
   scale: number;
@@ -942,7 +938,6 @@ type BurnDeparture = {
 type GlideDeparture = {
   kind: "hand" | "library";
   startAt: number;
-  speed: number;
   glide: DepartureGlide;
   control: THREE.Vector3;
   faceUp: THREE.Quaternion;
@@ -1046,7 +1041,6 @@ export class CardDepartures {
   private readonly flipAxis = new THREE.Vector3(0, 1, 0);
   private readonly color = new THREE.Color();
   private time = 0;
-  private fastMode = false;
   private floorY = 0.18;
   private disposed = false;
 
@@ -1105,14 +1099,8 @@ export class CardDepartures {
     this.group.add(this.template.mesh);
   }
 
-  /** Spike Fast Mode plays every departure at 0.55x duration. */
-  configure(options: { fastMode?: boolean | undefined; floorY?: number | undefined }): void {
-    this.fastMode = Boolean(options.fastMode);
+  configure(options: { floorY?: number | undefined }): void {
     if (options.floorY !== undefined) this.floorY = options.floorY;
-  }
-
-  get speed(): number {
-    return this.fastMode ? 0.55 : 1;
   }
 
   get hasActive(): boolean {
@@ -1134,7 +1122,6 @@ export class CardDepartures {
   /** Begin a departure at `now` (ms, frame clock). */
   start(request: DepartureRequest, now: number, density = 1): void {
     if (this.disposed) return;
-    const speed = this.speed;
     const startAt = now + Math.max(0, request.delay) * 1000;
     if (request.kind === "hand" || request.kind === "library") {
       const { glide } = request;
@@ -1146,11 +1133,11 @@ export class CardDepartures {
       if (glide.flip) faceUp.multiply(this.scratchQ.setFromAxisAngle(this.flipAxis, -Math.PI));
       glide.group.position.copy(glide.from.position);
       glide.group.quaternion.copy(glide.from.quaternion);
-      this.active.push({ kind: request.kind, startAt, speed, glide, control, faceUp, done: false });
+      this.active.push({ kind: request.kind, startAt, glide, control, faceUp, done: false });
     } else if (request.kind === "rip") {
-      this.active.push(this.createRip(request.sheet, startAt, speed, request.seed, density));
+      this.active.push(this.createRip(request.sheet, startAt, request.seed, density));
     } else {
-      this.active.push(this.createBurn(request.sheet, startAt, speed, request.seed, density));
+      this.active.push(this.createBurn(request.sheet, startAt, request.seed, density));
     }
   }
 
@@ -1159,7 +1146,7 @@ export class CardDepartures {
     this.time += dt;
     for (let i = this.active.length - 1; i >= 0; i--) {
       const fx = this.active[i]!;
-      const t = (now - fx.startAt) / 1000 / fx.speed;
+      const t = (now - fx.startAt) / 1000;
       let finished: boolean;
       if (fx.kind === "rip") finished = this.stepRip(fx, t, dt);
       else if (fx.kind === "burn") finished = this.stepBurn(fx, t, dt);
@@ -1275,7 +1262,7 @@ export class CardDepartures {
     };
   }
 
-  private createRip(source: DepartureSheet, startAt: number, speed: number, seed: number, density: number): RipDeparture {
+  private createRip(source: DepartureSheet, startAt: number, seed: number, density: number): RipDeparture {
     const rand = seededRandom(seed);
     const halfW = source.width / 2;
     const halfH = source.height / 2;
@@ -1466,7 +1453,6 @@ export class CardDepartures {
     return {
       kind: "rip",
       startAt,
-      speed,
       group,
       base: source.position.clone(),
       scale: source.scale,
@@ -1491,7 +1477,7 @@ export class CardDepartures {
     };
   }
 
-  private createBurn(source: DepartureSheet, startAt: number, speed: number, seed: number, density: number): BurnDeparture {
+  private createBurn(source: DepartureSheet, startAt: number, seed: number, density: number): BurnDeparture {
     const rand = seededRandom(seed);
     const sheet = this.createSheet(source.faceMap ?? this.placeholder, source.width, source.height);
     this.dressSheet(sheet, source);
@@ -1592,7 +1578,6 @@ export class CardDepartures {
     return {
       kind: "burn",
       startAt,
-      speed,
       group,
       base: source.position.clone(),
       scale: source.scale,

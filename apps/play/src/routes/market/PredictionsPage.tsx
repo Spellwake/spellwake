@@ -21,6 +21,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { Plus, SlidersHorizontal } from "@spellwake/ui/icons";
 import {
   ActionButton,
+  CoinAmount,
   Dialog,
   EmptyState,
   FilterChip,
@@ -41,10 +42,7 @@ import { CONSTRUCTED_FORMAT_NAMES } from "../../data/formats";
 import { resolveCardDisplayName } from "../../data/card-display-name";
 import { useAccountSummary } from "../../data/account";
 import { useToastFeedback } from "../../lib/use-toast-feedback";
-import {
-  InspectorStage,
-  SplitStageSkeleton,
-} from "../../components/stage";
+import { InspectorStage, SplitStageSkeleton } from "../../components/stage";
 import { EmblemLoader } from "../../components/shell/EmblemLoader";
 import { SetBadge } from "../../components/SetBadge";
 import { SortSelector } from "../../components/SortSelector";
@@ -54,6 +52,7 @@ import { toArtCropUrl } from "../../data/scryfall-images";
 import { CardFace } from "../cards/CardFace";
 import { CardFilters } from "../cards/CardFilters";
 import { CardPreviewStage } from "../cards/CardPreviewStage";
+import { useContentWarningBlurred } from "../cards/card-preview-policy";
 import { FilterPanel } from "../cards/FilterPanel";
 import * as cardsCss from "../cards/cards.css";
 import {
@@ -75,7 +74,11 @@ import {
   type Side,
   type SideQuote,
 } from "../../market/prediction-sources";
-import { COIN, formatDisplayTreatment } from "./ListingDialogs";
+import {
+  COIN,
+  formatDisplayTreatment,
+  MarketInspector,
+} from "./ListingDialogs";
 import { CreatePredictionDialog } from "./CreatePredictionDialog";
 import {
   cardHasHoverFoilStage,
@@ -140,7 +143,7 @@ function PredictionGridTile({
   return (
     <motion.button
       type="button"
-      className={s.splitTile}
+      className={m.productCard}
       aria-pressed={isSelected}
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
@@ -152,16 +155,22 @@ function PredictionGridTile({
       onClick={onSelect}
       {...unifiedTileTilt(artRef, { scale: 1.03, isFoilCard })}
     >
-      <span className={`${m.productArtBox} ${s.splitTileArtBox}`}>
+      <span className={m.productArtBox}>
         <span ref={artRef} className={m.productArtInner}>
           <CardFace
             url={prediction.card.faceUrl}
+            backUrl={prediction.card.backUrl ?? null}
             name={prediction.card.name}
             finish={prediction.card.finish}
             setCode={prediction.card.setCode}
             layout={prediction.card.layout}
             collectorNumber={prediction.card.collectorNumber}
             promoTypes={prediction.card.promoTypes}
+            borderColor={prediction.card.borderColor ?? null}
+            squareCorners={prediction.card.squareCorners === true}
+            serialNumber={prediction.card.serialNumber ?? null}
+            neonColor={prediction.card.neonColor}
+            patternKind={prediction.card.patternKind}
             hideFinishTag
             loading={index < 12 ? "eager" : "lazy"}
           />
@@ -169,6 +178,7 @@ function PredictionGridTile({
       </span>
 
       <span className={s.splitTileBody}>
+        <span className={s.splitTileQuestion}>{questionOf(prediction)}</span>
         <span className={s.splitTilePrinting}>
           <SetBadge
             setCode={prediction.card.setCode}
@@ -177,10 +187,9 @@ function PredictionGridTile({
             size="sm"
           />
           {formatDisplayTreatment(prediction.card.finish) && (
-            <span>{` · ${formatDisplayTreatment(prediction.card.finish)}`}</span>
+            <span>{`· ${formatDisplayTreatment(prediction.card.finish)}`}</span>
           )}
         </span>
-        <span className={s.splitTileQuestion}>{questionOf(prediction)}</span>
       </span>
 
       {phase === "betting" ? (
@@ -190,12 +199,14 @@ function PredictionGridTile({
               <span
                 className={s.tileOddsYesLabel}
                 data-picked={
-                  prediction.mine.kind === "bet" && prediction.mine.side === "yes"
+                  prediction.mine.kind === "bet" &&
+                  prediction.mine.side === "yes"
                     ? "true"
                     : undefined
                 }
                 data-dimmed={
-                  prediction.mine.kind === "bet" && prediction.mine.side === "no"
+                  prediction.mine.kind === "bet" &&
+                  prediction.mine.side === "no"
                     ? "true"
                     : undefined
                 }
@@ -205,12 +216,14 @@ function PredictionGridTile({
               <span
                 className={s.tileOddsNoLabel}
                 data-picked={
-                  prediction.mine.kind === "bet" && prediction.mine.side === "no"
+                  prediction.mine.kind === "bet" &&
+                  prediction.mine.side === "no"
                     ? "true"
                     : undefined
                 }
                 data-dimmed={
-                  prediction.mine.kind === "bet" && prediction.mine.side === "yes"
+                  prediction.mine.kind === "bet" &&
+                  prediction.mine.side === "yes"
                     ? "true"
                     : undefined
                 }
@@ -222,12 +235,14 @@ function PredictionGridTile({
               <span
                 className={s.tileAccentYes}
                 data-picked={
-                  prediction.mine.kind === "bet" && prediction.mine.side === "yes"
+                  prediction.mine.kind === "bet" &&
+                  prediction.mine.side === "yes"
                     ? "true"
                     : undefined
                 }
                 data-dimmed={
-                  prediction.mine.kind === "bet" && prediction.mine.side === "no"
+                  prediction.mine.kind === "bet" &&
+                  prediction.mine.side === "no"
                     ? "true"
                     : undefined
                 }
@@ -238,12 +253,14 @@ function PredictionGridTile({
               <span
                 className={s.tileAccentNo}
                 data-picked={
-                  prediction.mine.kind === "bet" && prediction.mine.side === "no"
+                  prediction.mine.kind === "bet" &&
+                  prediction.mine.side === "no"
                     ? "true"
                     : undefined
                 }
                 data-dimmed={
-                  prediction.mine.kind === "bet" && prediction.mine.side === "yes"
+                  prediction.mine.kind === "bet" &&
+                  prediction.mine.side === "yes"
                     ? "true"
                     : undefined
                 }
@@ -339,17 +356,18 @@ function useContinuation(
 }
 
 /**
- * Unified right-side (desktop) / dialog (mobile) Prediction inspector.
- * Mirrors Market & Supply 1-to-1: identical CardPreviewStage scale, left-aligned
- * header with specific printing + sentence question, quiet Predict card with
- * dark-glass Yes/No segmented toggle, simple coin input, and Market's ivory CTA pill.
+ * The Prediction inspector, beside the gallery on desktop and in a sheet on
+ * mobile: the card over the question asked about it, then the Yes or No side,
+ * how many shares, and what they would pay.
  */
 function PredictionInspector({
   prediction,
   source,
+  artUrl,
 }: {
   prediction: Prediction;
   source: ReadyPredictions;
+  artUrl: string | null;
 }): ReactElement {
   const [shares, setShares] = useState(1);
   const [selectedSide, setSelectedSide] = useState<Side>("yes");
@@ -431,64 +449,74 @@ function PredictionInspector({
   };
 
   const question = questionOf(prediction);
+  const myBet = prediction.mine.kind === "bet" ? prediction.mine : null;
+  const timing = prediction.currentUsd
+    ? `Now ${usd(prediction.currentUsd)} · Ends ${shortDay(prediction.deadline)}`
+    : `Ends ${shortDay(prediction.deadline)}`;
 
   const scryfallSets = useScryfallSets();
   const setNameOf = (code: string | null | undefined): string | null => {
     if (!code) return null;
     const lower = code.toLowerCase();
-    return scryfallSets.find((entry) => entry.code.toLowerCase() === lower)?.name ?? null;
+    return (
+      scryfallSets.find((entry) => entry.code.toLowerCase() === lower)?.name ??
+      null
+    );
   };
   const treatment = formatDisplayTreatment(prediction.card.finish);
 
   return (
-    <div className={m.inspectorBody}>
-      <div className={m.inspectorArtStage}>
-        <div className={m.inspectorArtFrame}>
-          <CardPreviewStage
-            url={prediction.card.faceUrl}
-            name={prediction.card.name}
-            finish={prediction.card.finish}
-            setCode={prediction.card.setCode}
-            layout={prediction.card.layout}
-            typeLine={prediction.card.type}
-            collectorNumber={prediction.card.collectorNumber}
-            promoTypes={prediction.card.promoTypes}
-            showControls
-            hideFinishTag
-          />
-        </div>
-      </div>
-
-      <div className={m.inspectorHeader}>
-        <p className={m.inspectorEyebrow}>
+    <MarketInspector
+      artUrl={artUrl}
+      title={question}
+      longTitle
+      meta={
+        <>
           <SetBadge
             setCode={prediction.card.setCode}
-            setName={prediction.card.setName ?? setNameOf(prediction.card.setCode)}
+            setName={
+              prediction.card.setName ?? setNameOf(prediction.card.setCode)
+            }
             variant="full"
             size="sm"
           />
-          {treatment && (
-            <span style={{ whiteSpace: "nowrap" }}>{` · ${treatment}`}</span>
-          )}
-        </p>
-        <h2 className={`${m.inspectorTitle} ${s.inspectorQuestionTitle}`}>
-          {question}
-        </h2>
-      </div>
-
+          {treatment && <span>{`· ${treatment}`}</span>}
+        </>
+      }
+      art={
+        <div className={m.inspectorArtStage}>
+          <div className={m.inspectorArtFrame}>
+            <CardPreviewStage
+              url={prediction.card.faceUrl}
+              backUrl={prediction.card.backUrl ?? null}
+              name={prediction.card.name}
+              finish={prediction.card.finish}
+              setCode={prediction.card.setCode}
+              layout={prediction.card.layout}
+              typeLine={prediction.card.type}
+              collectorNumber={prediction.card.collectorNumber}
+              promoTypes={prediction.card.promoTypes}
+              borderColor={prediction.card.borderColor ?? null}
+              squareCorners={prediction.card.squareCorners === true}
+              serialNumber={prediction.card.serialNumber ?? null}
+              neonColor={prediction.card.neonColor}
+              patternKind={prediction.card.patternKind}
+              showControls
+              hideFinishTag
+            />
+          </div>
+        </div>
+      }
+    >
       {canBetHere ? (
-        <div className={m.bidAskCard}>
-          <div className={m.bidAskHead}>
-            <span className={m.bidAskLabel}>Buy shares</span>
-            <span className={m.bidAskSub}>
-              {prediction.currentUsd
-                ? `Now ${usd(prediction.currentUsd)} · Ends ${shortDay(prediction.deadline)}`
-                : `Ends ${shortDay(prediction.deadline)}`}
-            </span>
+        <section className={m.tradeSection} aria-label="Buy shares">
+          <div className={m.tradeHead}>
+            <span className={m.tradeLabel}>Buy shares</span>
+            <span className={m.tradeSub}>{timing}</span>
           </div>
 
           {block ? (
-            <p className={s.inspectorHint}>{BET_BLOCK_COPY[block]}</p>
+            <p className={m.tradeSub}>{BET_BLOCK_COPY[block]}</p>
           ) : (
             <>
               <div
@@ -496,38 +524,32 @@ function PredictionInspector({
                 role="group"
                 aria-label="Prediction side"
               >
-                <button
-                  type="button"
-                  className={s.sideSegment}
-                  data-side="yes"
-                  aria-pressed={selectedSide === "yes"}
-                  disabled={source.betPending}
-                  onClick={() => setSelectedSide("yes")}
-                >
-                  <span>Yes ·</span>
-                  <span className={s.sideCost}>
-                    <img className={m.inlineCoin} src={COIN} alt="" />
-                    <span>{yesCost.toLocaleString()}</span>
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  className={s.sideSegment}
-                  data-side="no"
-                  aria-pressed={selectedSide === "no"}
-                  disabled={source.betPending}
-                  onClick={() => setSelectedSide("no")}
-                >
-                  <span>No ·</span>
-                  <span className={s.sideCost}>
-                    <img className={m.inlineCoin} src={COIN} alt="" />
-                    <span>{noCost.toLocaleString()}</span>
-                  </span>
-                </button>
+                {(["yes", "no"] as const).map((side) => (
+                  <button
+                    key={side}
+                    type="button"
+                    className={s.sideSegment}
+                    data-side={side}
+                    aria-pressed={selectedSide === side}
+                    disabled={source.betPending}
+                    onClick={() => setSelectedSide(side)}
+                  >
+                    <span>{SIDE_NAME[side]}</span>
+                    <span className={s.sideCost}>
+                      <img className={m.inlineCoin} src={COIN} alt="" />
+                      <span>
+                        {(side === "yes" ? yesCost : noCost).toLocaleString()}
+                      </span>
+                    </span>
+                  </button>
+                ))}
               </div>
 
               <QuantityStepper
                 label="Shares"
+                ariaLabel="Shares"
+                decreaseLabel="Decrease shares"
+                increaseLabel="Increase shares"
                 value={activeShares}
                 min={1}
                 max={maxAffordable}
@@ -535,6 +557,25 @@ function PredictionInspector({
                 disabled={source.betPending}
                 onChange={setShares}
               />
+
+              <div className={m.splitLedger}>
+                <div className={m.splitLedgerRow}>
+                  <span>{`If ${SIDE_NAME[selectedSide]} wins`}</span>
+                  <CoinAmount
+                    className={s.ledgerCoins}
+                    amount={payout}
+                    iconSrc={COIN}
+                  />
+                </div>
+                <div className={m.splitLedgerRow}>
+                  <span>{`Your profit (+${profitPct}%)`}</span>
+                  <CoinAmount
+                    className={s.ledgerCoins}
+                    amount={profit}
+                    iconSrc={COIN}
+                  />
+                </div>
+              </div>
 
               <button
                 type="button"
@@ -556,120 +597,92 @@ function PredictionInspector({
                   </>
                 )}
               </button>
-
-              <div className={s.payoutReceipt}>
-                <div className={s.payoutRow}>
-                  <span className={s.payoutLabel}>
-                    {`If ${SIDE_NAME[selectedSide]} wins`}
-                  </span>
-                  <span className={s.payoutTotal}>
-                    <img className={s.payoutCoin} src={COIN} alt="coins" />
-                    <span>{payout.toLocaleString()}</span>
-                  </span>
-                </div>
-                <div className={s.payoutRow}>
-                  <span className={s.payoutLabel}>Your profit</span>
-                  <span className={s.payoutProfitVal}>
-                    <img className={s.payoutCoin} src={COIN} alt="coins" />
-                    <span>{profit.toLocaleString()}</span>
-                    <span className={s.payoutPct}>{`(+${profitPct}%)`}</span>
-                  </span>
-                </div>
-              </div>
             </>
           )}
-        </div>
+        </section>
       ) : (
-        <div className={m.bidAskCard}>
-          <div className={m.bidAskHead}>
-            <span className={m.bidAskLabel}>
-              {prediction.mine.kind === "bet" ? "Your bet" : "Status"}
-            </span>
-            <span className={m.bidAskSub}>
-              {prediction.mine.kind === "bet"
-                ? phase === "betting"
-                  ? prediction.currentUsd
-                    ? `Now ${usd(prediction.currentUsd)} · Ends ${shortDay(prediction.deadline)}`
-                    : `Ends ${shortDay(prediction.deadline)}`
-                  : betStatus(prediction, prediction.mine)
-                : questionStatus(prediction)}
-            </span>
+        <section
+          className={m.tradeSection}
+          aria-label={myBet ? "Your bet" : "Status"}
+        >
+          <div className={m.tradeHead}>
+            <div className={m.tradeCopy}>
+              <span className={m.tradeLabel}>
+                {myBet ? "Your bet" : "Status"}
+              </span>
+              <span className={m.tradeSub}>
+                {myBet
+                  ? phase === "betting"
+                    ? timing
+                    : betStatus(prediction, myBet)
+                  : questionStatus(prediction)}
+              </span>
+            </div>
+            {myBet && (
+              <span className={s.betSide} data-side={myBet.side}>
+                {SIDE_NAME[myBet.side]}
+              </span>
+            )}
           </div>
 
-          {prediction.mine.kind === "bet" && (
-            <>
-              <div
-                className={s.betSideBanner}
-                data-side={prediction.mine.side}
-              >
-                <span className={s.betSideLabel}>Side</span>
-                <span
-                  className={s.betSideValue}
-                  data-side={prediction.mine.side}
-                >
-                  {SIDE_NAME[prediction.mine.side]}
-                </span>
-              </div>
-
-              <div className={s.payoutReceipt}>
-                <div className={s.payoutRow}>
-                  <span className={s.payoutLabel}>Wagered</span>
-                  <span className={s.payoutAmountVal}>
-                    <img className={s.payoutCoin} src={COIN} alt="coins" />
-                    <span>{prediction.mine.cost.toLocaleString()}</span>
+          {(myBet || (phase === "resolved" && prediction.evidence)) && (
+            <div className={m.splitLedger}>
+              {phase === "resolved" && prediction.evidence && (
+                <div className={m.splitLedgerRow}>
+                  <span>{`Price on ${shortDay(prediction.evidence.date)}`}</span>
+                  <span className={m.splitLedgerVal}>
+                    {usd(prediction.evidence.usd)}
                   </span>
                 </div>
-                {phase !== "awaiting" && (
-                  <div className={s.payoutRow}>
-                    <span className={s.payoutLabel}>
-                      {phase === "betting" ? "If you win" : "Returned"}
-                    </span>
-                    <span className={s.payoutTotal}>
-                      <img className={s.payoutCoin} src={COIN} alt="coins" />
-                      <span>
-                        {(phase === "betting" || !prediction.outcome
-                          ? prediction.mine.win
-                          : returnedOf(prediction.mine, prediction.outcome)
-                        ).toLocaleString()}
-                      </span>
-                    </span>
-                  </div>
-                )}
-              </div>
-            </>
-          )}
-
-          {phase === "resolved" && prediction.evidence && (
-            <div className={s.inspectorSummaryRow}>
-              <span>{`Price on ${shortDay(prediction.evidence.date)}`}</span>
-              <span className={s.inspectorSummaryVal}>
-                {usd(prediction.evidence.usd)}
-              </span>
+              )}
+              {myBet && (
+                <div className={m.splitLedgerRow}>
+                  <span>Wagered</span>
+                  <CoinAmount
+                    className={s.ledgerCoins}
+                    amount={myBet.cost}
+                    iconSrc={COIN}
+                    tone="primary"
+                  />
+                </div>
+              )}
+              {myBet && phase !== "awaiting" && (
+                <div className={m.splitLedgerRow}>
+                  <span>{phase === "betting" ? "If you win" : "Returned"}</span>
+                  <CoinAmount
+                    className={s.ledgerCoins}
+                    amount={
+                      phase === "betting" || !prediction.outcome
+                        ? myBet.win
+                        : returnedOf(myBet, prediction.outcome)
+                    }
+                    iconSrc={COIN}
+                  />
+                </div>
+              )}
             </div>
           )}
 
           {phase === "resolved" &&
             prediction.outcome === "void" &&
             prediction.voidReason && (
-              <p className={m.bidAskSub}>{prediction.voidReason}</p>
+              <p className={m.tradeSub}>{prediction.voidReason}</p>
             )}
 
           {phase === "awaiting" && (
-            <p className={m.bidAskSub}>
+            <p className={m.tradeSub}>
               {`Betting closed. Resolves on ${longDay(prediction.deadline)}.`}
             </p>
           )}
-        </div>
+        </section>
       )}
-    </div>
+    </MarketInspector>
   );
 }
 
 /**
- * Market -> Predictions (Concept B): unified Split Stage mirroring Market &
- * Supply. Search, status/scope filter, sort selector, and "+ Create prediction"
- * sit in the top toolbar; unobstructed full card tiles with twin Yes/No odds
- * pills sit on the left, paired with a full-backdrop orderbook inspector on the right.
+ * Market Predictions: search, scope, sort and Create prediction over a gallery
+ * of cards with their Yes and No odds, beside Market's two-tone inspector.
  */
 export function PredictionsPage({
   source,
@@ -931,6 +944,13 @@ export function PredictionsPage({
     />
   ) : null;
 
+  const selectedCardBlurred = useContentWarningBlurred(
+    selected?.card.name ?? "",
+  );
+  const selectedArtUrl =
+    selected && !selectedCardBlurred
+      ? (toArtCropUrl(selected.card.faceUrl) ?? selected.card.faceUrl ?? null)
+      : null;
   return (
     <section className={m.ledgerPage} aria-label="Predictions" role="region">
       <div
@@ -1024,7 +1044,11 @@ export function PredictionsPage({
       </div>
 
       {chips.length > 0 && (
-        <div className={cardsCss.chips} aria-label="Active filters" role="group">
+        <div
+          className={cardsCss.chips}
+          aria-label="Active filters"
+          role="group"
+        >
           <AnimatePresence initial={false}>
             {chips.map((chip) => (
               <FilterChip
@@ -1051,146 +1075,147 @@ export function PredictionsPage({
           gridId="market-predictions-grid"
         />
       ) : (
-      <div className={showDesktopInspector ? m.splitGrid : m.splitGridSolo}>
-        <div
-          className={m.productScroll}
-          id="market-predictions-grid"
-          ref={scrollRef}
-        >
-          {shown.length > 0 ? (
-            <>
-              <div
-                className={s.splitTileGrid}
-                role="region"
-                aria-label="Predictions"
-              >
-                {shown.map((prediction, index) => {
-                  const isSelected = selected?.id === prediction.id;
-                  const liveBook =
-                    ready?.quote?.predictionId === prediction.id &&
-                    ready.quote.book
-                      ? ready.quote.book
-                      : prediction.bookSummary;
-                  return (
-                    <PredictionGridTile
-                      key={prediction.id}
-                      prediction={prediction}
-                      index={index}
-                      isSelected={isSelected}
-                      yesChance={liveBook?.yesChance ?? null}
-                      noChance={liveBook?.noChance ?? null}
-                      setName={
-                        prediction.card.setName ??
-                        setNameOf(prediction.card.setCode)
-                      }
-                      onSelect={() => {
-                        select(prediction.id);
-                        if (isCompact) setIsInspecting(true);
-                      }}
-                    />
-                  );
-                })}
-              </div>
-              <div ref={endRef} />
-              {isExploreBacked && ready?.explore.isAppending && (
-                <EmblemLoader label="Loading more predictions" size="sm" />
-              )}
-            </>
-          ) : (
-            <StageEmpty>
-              {source.status === "signed-out" ||
+        <div className={showDesktopInspector ? m.splitGrid : m.splitGridSolo}>
+          <div
+            className={m.productScroll}
+            id="market-predictions-grid"
+            ref={scrollRef}
+          >
+            {shown.length > 0 ? (
+              <>
+                <div
+                  className={s.splitTileGrid}
+                  role="region"
+                  aria-label="Predictions"
+                >
+                  {shown.map((prediction, index) => {
+                    const isSelected =
+                      !isCompact && selected?.id === prediction.id;
+                    const liveBook =
+                      ready?.quote?.predictionId === prediction.id &&
+                      ready.quote.book
+                        ? ready.quote.book
+                        : prediction.bookSummary;
+                    return (
+                      <PredictionGridTile
+                        key={prediction.id}
+                        prediction={prediction}
+                        index={index}
+                        isSelected={isSelected}
+                        yesChance={liveBook?.yesChance ?? null}
+                        noChance={liveBook?.noChance ?? null}
+                        setName={
+                          prediction.card.setName ??
+                          setNameOf(prediction.card.setCode)
+                        }
+                        onSelect={() => {
+                          select(prediction.id);
+                          if (isCompact) setIsInspecting(true);
+                        }}
+                      />
+                    );
+                  })}
+                </div>
+                <div ref={endRef} />
+                {isExploreBacked && ready?.explore.isAppending && (
+                  <EmblemLoader label="Loading more predictions" size="sm" />
+                )}
+              </>
+            ) : (
+              <StageEmpty>
+                {source.status === "signed-out" ||
                 source.status === "unregistered" ? (
-                <EmptyState {...GAP_COPY[source.status]} />
-              ) : source.status === "unavailable" ? (
-                <EmptyState title="Predictions unavailable" />
-              ) : isFiltered ? (
-                <EmptyState
-                  title="No matching predictions"
-                  action={
-                    <ActionButton
-                      treatment="compact-form"
-                      onClick={clearSearchAndFilters}
-                    >
-                      {hasSearch && filterCount > 0
-                        ? "Clear search and filters"
-                        : filterCount > 0
-                          ? "Clear filters"
-                          : "Clear search"}
-                    </ActionButton>
-                  }
-                />
-              ) : scope === "bets" ? (
-                <EmptyState
-                  illustration="predictions"
-                  title="No bets yet"
-                  action={
-                    <ActionButton
-                      treatment="compact-form"
-                      onClick={() => void setParams({ scope: null })}
-                    >
-                      Explore predictions
-                    </ActionButton>
-                  }
-                />
-              ) : scope === "awaiting" ? (
-                <EmptyState
-                  illustration="predictions"
-                  title="No predictions awaiting result"
-                  action={
-                    <ActionButton
-                      treatment="compact-form"
-                      onClick={() => void setParams({ scope: null })}
-                    >
-                      View open predictions
-                    </ActionButton>
-                  }
-                />
-              ) : scope === "resolved" ? (
-                <EmptyState
-                  illustration="predictions"
-                  title="No resolved predictions yet"
-                  action={
-                    <ActionButton
-                      treatment="compact-form"
-                      onClick={() => void setParams({ scope: null })}
-                    >
-                      View open predictions
-                    </ActionButton>
-                  }
-                />
-              ) : (
-                <EmptyState
-                  illustration="predictions"
-                  title="No predictions yet"
-                  action={
-                    <ActionButton
-                      treatment="compact-form"
-                      onClick={() => setIsCreating(true)}
-                    >
-                      Create prediction
-                    </ActionButton>
-                  }
-                />
-              )}
-            </StageEmpty>
+                  <EmptyState {...GAP_COPY[source.status]} />
+                ) : source.status === "unavailable" ? (
+                  <EmptyState title="Predictions unavailable" />
+                ) : isFiltered ? (
+                  <EmptyState
+                    title="No matching predictions"
+                    action={
+                      <ActionButton
+                        treatment="compact-form"
+                        onClick={clearSearchAndFilters}
+                      >
+                        {hasSearch && filterCount > 0
+                          ? "Clear search and filters"
+                          : filterCount > 0
+                            ? "Clear filters"
+                            : "Clear search"}
+                      </ActionButton>
+                    }
+                  />
+                ) : scope === "bets" ? (
+                  <EmptyState
+                    illustration="predictions"
+                    title="No bets yet"
+                    action={
+                      <ActionButton
+                        treatment="compact-form"
+                        onClick={() => void setParams({ scope: null })}
+                      >
+                        Explore predictions
+                      </ActionButton>
+                    }
+                  />
+                ) : scope === "awaiting" ? (
+                  <EmptyState
+                    illustration="predictions"
+                    title="No predictions awaiting result"
+                    action={
+                      <ActionButton
+                        treatment="compact-form"
+                        onClick={() => void setParams({ scope: null })}
+                      >
+                        View open predictions
+                      </ActionButton>
+                    }
+                  />
+                ) : scope === "resolved" ? (
+                  <EmptyState
+                    illustration="predictions"
+                    title="No resolved predictions yet"
+                    action={
+                      <ActionButton
+                        treatment="compact-form"
+                        onClick={() => void setParams({ scope: null })}
+                      >
+                        View open predictions
+                      </ActionButton>
+                    }
+                  />
+                ) : (
+                  <EmptyState
+                    illustration="predictions"
+                    title="No predictions yet"
+                    action={
+                      <ActionButton
+                        treatment="compact-form"
+                        onClick={() => setIsCreating(true)}
+                      >
+                        Create prediction
+                      </ActionButton>
+                    }
+                  />
+                )}
+              </StageEmpty>
+            )}
+          </div>
+
+          {showDesktopInspector && selected && ready && (
+            <InspectorStage
+              className={m.inspectorStage}
+              label="Selected prediction"
+              selectionKey={selected.id}
+              covered={isFilterOpen}
+            >
+              <PredictionInspector
+                prediction={selected}
+                source={ready}
+                artUrl={selectedArtUrl}
+              />
+            </InspectorStage>
           )}
         </div>
-
-        {showDesktopInspector && selected && ready && (
-          <InspectorStage
-            label="Selected prediction"
-            backdropArtUrl={
-              toArtCropUrl(selected.card.faceUrl) ??
-              selected.card.faceUrl ??
-              null
-            }
-            selectionKey={selected.id}
-            covered={isFilterOpen}
-          >
-            <PredictionInspector prediction={selected} source={ready} />
-          </InspectorStage>
-        )}
-      </div>
       )}
 
       {isFilterOpen && filters && !isCompact && (
@@ -1226,12 +1251,18 @@ export function PredictionsPage({
             resolveCardDisplayName(selected.card.name, selected.card.flavorName)
               .inlineText
           }
+          chrome="bare"
+          className={m.inspectorSheet}
           onClose={() => {
             ready.dismissCommandFailure();
             setIsInspecting(false);
           }}
         >
-          <PredictionInspector prediction={selected} source={ready} />
+          <PredictionInspector
+            prediction={selected}
+            source={ready}
+            artUrl={selectedArtUrl}
+          />
         </Dialog>
       )}
 

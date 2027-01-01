@@ -1,5 +1,5 @@
 import { style } from "@vanilla-extract/css";
-import { controlTokens as t } from "../controls.css";
+import { controlTokens as t, dividerBottom } from "../controls.css";
 
 const touch = "(pointer: coarse)";
 
@@ -32,9 +32,7 @@ export const listInline = style({
   },
 });
 
-export const listBordered = style({
-  borderBottom: `1px solid ${t.glass.divider}`,
-});
+export const listBordered = style([dividerBottom, {}]);
 
 export const tab = style({
   position: "relative",

@@ -35,6 +35,7 @@ import { tradePath } from "../trade/trade-sources";
 
 import { OverlayErrorBoundary } from "../components/OverlayErrorBoundary";
 import { loadWithRetry } from "../routes/route-preload";
+import * as s from "./messages-overlay.css";
 
 const LazyMessagesPanel = lazy(
   loadWithRetry(() =>
@@ -218,6 +219,7 @@ function Host({
         open
         title="Messages"
         chrome="bare"
+        className={s.drawer}
         onClose={close}
         returnFocusRef={trigger}
       >

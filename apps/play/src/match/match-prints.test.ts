@@ -340,4 +340,19 @@ describe("materialized token scans", () => {
     expect(face("blue")).toBeTruthy();
     expect(face("white")).not.toBe(face("blue"));
   });
+
+  test("preserves squareCorners and serialNumber treatment metadata in matchPrint", () => {
+    const serialized = matchPrint({
+      externalPrintingRef: "44444444-4444-4444-4444-444444444444",
+      finish: "foil",
+      borderColor: "gold",
+      squareCorners: true,
+      serialNumber: "042 / 500",
+    });
+    expect(serialized.squareCorners).toBe(true);
+    expect(serialized.treatment.squareCorners).toBe(true);
+    expect(serialized.treatment.borderColor).toBe("gold");
+    expect(serialized.treatment.serialNumber).toBe("042 / 500");
+    expect(serialized.treatment.finish).toBe("double_rainbow");
+  });
 });

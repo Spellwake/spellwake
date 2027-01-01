@@ -34,8 +34,8 @@ export const strip = style({
       inset: "-18px -36px 0 -36px",
       zIndex: -1,
       pointerEvents: "none",
-      backdropFilter: "blur(16px) saturate(1.06)",
-      WebkitBackdropFilter: "blur(16px) saturate(1.06)",
+      backdropFilter: t.glass.blurPanel,
+      WebkitBackdropFilter: t.glass.blurPanel,
       WebkitMaskImage:
         "radial-gradient(64% 88% at 50% 62%, #000 46%, rgba(0, 0, 0, 0.6) 68%, transparent 100%)",
       maskImage:
@@ -131,7 +131,7 @@ export const manaPip = style({
   width: "20px",
   height: "20px",
   borderRadius: "50%",
-  boxShadow: "0 1px 4px rgba(0, 0, 0, 0.65)",
+  boxShadow: t.shadow.card,
 });
 
 export const crestGlyph = style({

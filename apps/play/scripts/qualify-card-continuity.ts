@@ -25,14 +25,19 @@
  * Usage:
  *   bun run play:qualify-card-continuity -- --baseline
  *   bun run play:qualify-card-continuity -- --strict --phase=3
+ *   bun run play:qualify-card-continuity -- --strict --swiftshader --soak-cycles=2
  */
 import type { BrowserContext, Page } from "@playwright/test";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { deflateSync } from "node:zlib";
 import type { PlayerObject, PlayerSnapshot } from "@spellwake/application-contracts";
 import type { CardDiagnosticsSnapshot } from "@spellwake/game-scene";
+import { sampleMidLift, type LiftTarget } from "../src/match/card-continuity-sampler.ts";
 import { previewSnapshot } from "../src/match/preview-table.ts";
 import {
   evaluateContinuityReport,
+  isSoftwareRenderer,
   parseContinuityCliArgs,
   summarizeDistributionMs,
   type CardContinuityReport,
@@ -43,6 +48,7 @@ import {
   apiFail,
   apiSuccess,
   assertCondition,
+  holdCastResponse,
   makeUuid,
   withPlayE2eRuntime,
   type ApiReply,
@@ -501,14 +507,54 @@ const streamPayload = () => {
 };
 
 const WEBGL_INSTRUMENTATION_SCRIPT = () => {
+  const seenWebgl2 = new WeakSet<WebGL2RenderingContext>();
   const stats = {
     webgl2Contexts: 0,
     tabletopDrawCalls: 0,
+    readPixelsCount: 0,
+    readPixelsMs: 0,
+    dataUrlEncodeCount: 0,
+    dataUrlEncodeMs: 0,
     contextLost: false,
     renderer: null as string | null,
   };
   (window as unknown as Record<string, unknown>)["__spellwakeContinuityGl"] =
     stats;
+
+  // Instrument real canvas data-URL / blob encoding calls in the browser so the
+  // zero-readback/zero-encode gate detects any unguarded production encoder.
+  const origToDataURL = HTMLCanvasElement.prototype.toDataURL;
+  HTMLCanvasElement.prototype.toDataURL = function (
+    this: HTMLCanvasElement,
+    ...args: Parameters<HTMLCanvasElement["toDataURL"]>
+  ) {
+    const t0 = performance.now();
+    try {
+      return origToDataURL.apply(this, args);
+    } finally {
+      stats.dataUrlEncodeCount += 1;
+      stats.dataUrlEncodeMs += performance.now() - t0;
+    }
+  };
+  const origToBlob = HTMLCanvasElement.prototype.toBlob;
+  HTMLCanvasElement.prototype.toBlob = function (
+    this: HTMLCanvasElement,
+    callback: BlobCallback,
+    type?: string,
+    quality?: number,
+  ) {
+    const t0 = performance.now();
+    stats.dataUrlEncodeCount += 1;
+    return origToBlob.call(
+      this,
+      (blob) => {
+        stats.dataUrlEncodeMs += performance.now() - t0;
+        callback(blob);
+      },
+      type,
+      quality,
+    );
+  };
 
   const origGetContext = HTMLCanvasElement.prototype.getContext;
   HTMLCanvasElement.prototype.getContext = function (
@@ -521,37 +567,58 @@ const WEBGL_INSTRUMENTATION_SCRIPT = () => {
       type as "webgl2",
       attrs as WebGLContextAttributes,
     );
-    if (ctx && (type === "webgl2" || type === "webgl")) {
-      const isTabletop = () =>
-        this.closest('[data-renderer="three-webgl2"]') !== null;
-      stats.webgl2Contexts += 1;
+    if (ctx && type === "webgl2") {
       const gl = ctx as WebGL2RenderingContext;
-      try {
-        const dbg = gl.getExtension("WEBGL_debug_renderer_info");
-        stats.renderer = dbg
-          ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL))
-          : String(gl.getParameter(gl.RENDERER));
-      } catch {
-        // Ignore privacy-restricted renderer queries.
-      }
-      this.addEventListener("webglcontextlost", () => {
-        stats.contextLost = true;
-      });
-      for (const methodName of [
-        "drawArrays",
-        "drawElements",
-        "drawArraysInstanced",
-        "drawElementsInstanced",
-      ] as const) {
-        const original = (gl as unknown as Record<string, unknown>)[methodName];
-        if (typeof original === "function") {
-          Object.defineProperty(gl, methodName, {
+      if (!seenWebgl2.has(gl)) {
+        seenWebgl2.add(gl);
+        const isTabletop = () =>
+          this.closest('[data-renderer="three-webgl2"]') !== null;
+        stats.webgl2Contexts += 1;
+        try {
+          const dbg = gl.getExtension("WEBGL_debug_renderer_info");
+          stats.renderer = dbg
+            ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL))
+            : String(gl.getParameter(gl.RENDERER));
+        } catch {
+          // Ignore privacy-restricted renderer queries.
+        }
+        this.addEventListener("webglcontextlost", () => {
+          stats.contextLost = true;
+        });
+        const origReadPixels = gl.readPixels;
+        if (typeof origReadPixels === "function") {
+          Object.defineProperty(gl, "readPixels", {
             configurable: true,
             value: (...args: unknown[]) => {
-              if (isTabletop()) stats.tabletopDrawCalls += 1;
-              return (original as (...a: unknown[]) => unknown).apply(gl, args);
+              const t0 = performance.now();
+              try {
+                return (origReadPixels as (...a: unknown[]) => unknown).apply(
+                  gl,
+                  args,
+                );
+              } finally {
+                stats.readPixelsCount += 1;
+                stats.readPixelsMs += performance.now() - t0;
+              }
             },
           });
+        }
+        for (const methodName of [
+          "drawArrays",
+          "drawElements",
+          "drawArraysInstanced",
+          "drawElementsInstanced",
+        ] as const) {
+          const original = (gl as unknown as Record<string, unknown>)[methodName];
+          if (typeof original === "function") {
+            Object.defineProperty(gl, methodName, {
+              configurable: true,
+              value: (...args: unknown[]) => {
+                if (isTabletop()) stats.tabletopDrawCalls += 1;
+                return (original as (...a: unknown[]) => unknown).apply(gl, args);
+              },
+            });
+          }
         }
       }
     }
@@ -922,6 +989,27 @@ async function readDiagnostics(page: Page): Promise<CardDiagnosticsSnapshot> {
   return snap;
 }
 
+// Board hit boxes follow the 3D projection at subpixel precision. Wait for a
+// clickable center instead of requiring identical bounds on consecutive frames.
+async function clickBoardButton(page: Page, selector: string): Promise<void> {
+  const pointHandle = await page.waitForFunction(
+    (selector) => {
+      const button = document.querySelector<HTMLButtonElement>(selector);
+      if (!button || button.matches(":disabled")) return null;
+      const rect = button.getBoundingClientRect();
+      const x = rect.left + rect.width / 2;
+      const y = rect.top + rect.height / 2;
+      return button.contains(document.elementFromPoint(x, y)) ? { x, y } : null;
+    },
+    selector,
+    { timeout: 15_000 },
+  );
+  const point = await pointHandle.jsonValue();
+  assertCondition(point !== null, `Missing clickable center for ${selector}`);
+  await page.mouse.click(point.x, point.y);
+  await pointHandle.dispose();
+}
+
 async function waitForTabletopReady(page: Page): Promise<void> {
   await page
     .locator("[data-match-table][data-room-id]:not([inert])")
@@ -995,7 +1083,7 @@ const matchUrl = (origin: string) =>
 
 await withPlayE2eRuntime(
   "card-continuity",
-  { authPort: 59961, apiPort: 59962 },
+  { authPort: 59961, apiPort: 59962, swiftShader: cliOptions.swiftShader },
   async (runtime) => {
     const wireMatchRoutes = async (context: BrowserContext): Promise<void> => {
       await context.addInitScript(WEBGL_INSTRUMENTATION_SCRIPT);
@@ -1125,18 +1213,31 @@ await withPlayE2eRuntime(
         const glInfo = await page.evaluate(() => {
           const gl = (
             window as unknown as {
-              __spellwakeContinuityGl?: { renderer: string | null };
+              __spellwakeContinuityGl?: {
+                renderer: string | null;
+                webgl2Contexts: number;
+                contextLost: boolean;
+              };
             }
           ).__spellwakeContinuityGl;
           const renderer = gl?.renderer ?? null;
           return {
             renderer,
-            isSoftwareRenderer:
-              /swiftshader|llvmpipe|softpipe|software|basic render/i.test(
-                renderer ?? "",
-              ),
+            webgl2ContextsBaseline: gl?.webgl2Contexts ?? 0,
           };
         });
+        if (cliOptions.swiftShader) {
+          assertCondition(
+            /swiftshader/i.test(glInfo.renderer ?? ""),
+            `Requested SwiftShader, got ${glInfo.renderer ?? "unknown renderer"}`,
+          );
+        }
+        const softwareRenderer = isSoftwareRenderer(glInfo.renderer);
+        // Scene physics advances at most 50 ms per frame. Software WebGL can
+        // take much longer to draw each frame, especially during pile travel.
+        // Keep the measured frame budgets independent of these wait deadlines.
+        const settleTimeout = (hardwareMs: number) =>
+          softwareRenderer ? 45_000 : hardwareMs;
 
         // ── Scenario 1: Hand hover sweep (7 cards) ──────────────────────────
         const handHoverSweep = await (async () => {
@@ -1177,12 +1278,48 @@ await withPlayE2eRuntime(
           const frameIntervals: number[] = [];
           const inputToRenderSamples: number[] = [];
 
-          // Record rAF intervals continuously while sweeping across all 7 cards.
+          // Record rAF intervals & in-page pointer-to-render latency across both the
+          // initial 7-card pass and the rapid continuous back-and-forth sweep.
+          // Each latency sample waits for BOTH `actor.raised === true` AND a real
+          // subsequent tabletop WebGL2 draw call so pre-render state flips never
+          // masquerade as rendered frames.
           await page.evaluate(() => {
+            const getTabletopDraws = () =>
+              (
+                window as unknown as {
+                  __spellwakeContinuityGl?: { tabletopDrawCalls: number };
+                }
+              ).__spellwakeContinuityGl?.tabletopDrawCalls ?? 0;
             const state = {
               active: true,
+              inRapidSweep: false,
               intervals: [] as number[],
+              inputLatencies: [] as number[],
+              rapidSweepLatencies: [] as number[],
+              pendingHoverHandle: null as string | null,
+              pendingHoverAt: 0,
+              pendingDrawCallsAtInput: 0,
+              pendingIsRapid: false,
               last: performance.now(),
+              cleanup: () => {},
+            };
+            const onPointerOver = (ev: PointerEvent) => {
+              const btn = (ev.target as Element | null)?.closest?.(
+                'button[data-zone="hand"]:enabled',
+              );
+              const anchor = btn?.parentElement?.getAttribute("data-anchor") ?? "";
+              if (!anchor.startsWith("card:")) return;
+              const handle = anchor.slice("card:".length);
+              if (handle && state.pendingHoverHandle !== handle) {
+                state.pendingHoverHandle = handle;
+                state.pendingHoverAt = performance.now();
+                state.pendingDrawCallsAtInput = getTabletopDraws();
+                state.pendingIsRapid = state.inRapidSweep;
+              }
+            };
+            window.addEventListener("pointerover", onPointerOver, true);
+            state.cleanup = () => {
+              window.removeEventListener("pointerover", onPointerOver, true);
             };
             (window as unknown as Record<string, unknown>)["__hoverFrameSampler"] =
               state;
@@ -1190,13 +1327,36 @@ await withPlayE2eRuntime(
               const now = performance.now();
               state.intervals.push(now - state.last);
               state.last = now;
+              if (state.pendingHoverHandle) {
+                const diag = (
+                  window as unknown as {
+                    __SPELLWAKE_CARD_DIAGNOSTICS__?: {
+                      getSnapshot: () => CardDiagnosticsSnapshot;
+                    };
+                  }
+                ).__SPELLWAKE_CARD_DIAGNOSTICS__?.getSnapshot();
+                const drewAfterInput =
+                  getTabletopDraws() > state.pendingDrawCallsAtInput;
+                if (
+                  drewAfterInput &&
+                  diag?.scene?.actorsByKey[state.pendingHoverHandle]?.raised ===
+                    true
+                ) {
+                  const elapsed = now - state.pendingHoverAt;
+                  if (state.pendingIsRapid) {
+                    state.rapidSweepLatencies.push(elapsed);
+                  } else {
+                    state.inputLatencies.push(elapsed);
+                  }
+                  state.pendingHoverHandle = null;
+                }
+              }
               if (state.active) requestAnimationFrame(step);
             };
             requestAnimationFrame(step);
           });
 
           for (const slot of sweepTargets) {
-            const started = performance.now();
             await page.mouse.move(slot.x, slot.y);
             await page.waitForFunction(
               (handle: string) => {
@@ -1212,11 +1372,32 @@ await withPlayE2eRuntime(
               slot.handle,
               { timeout: 10_000 },
             );
-            // Wait one animation frame for the raised card render to commit.
+            // Wait two animation frames so the raised card draw commits and is sampled.
             await page.evaluate(
-              () => new Promise<void>((r) => requestAnimationFrame(() => r())),
+              () =>
+                new Promise<void>((r) =>
+                  requestAnimationFrame(() => requestAnimationFrame(() => r())),
+                ),
             );
-            inputToRenderSamples.push(performance.now() - started);
+          }
+
+          // Mark start of rapid continuous back-and-forth sweep across the 7-card fan.
+          await page.evaluate(() => {
+            const st = (
+              window as unknown as {
+                __hoverFrameSampler?: { inRapidSweep: boolean };
+              }
+            ).__hoverFrameSampler;
+            if (st) st.inRapidSweep = true;
+          });
+          for (const slot of [...sweepTargets.slice().reverse(), ...sweepTargets]) {
+            await page.mouse.move(slot.x, slot.y, { steps: 2 });
+            await page.evaluate(
+              () =>
+                new Promise<void>((r) =>
+                  requestAnimationFrame(() => requestAnimationFrame(() => r())),
+                ),
+            );
           }
 
           await page.mouse.move(40, 120);
@@ -1227,17 +1408,35 @@ await withPlayE2eRuntime(
               ),
           );
 
-          const sampledFrames = await page.evaluate(() => {
+          const sampled = await page.evaluate(() => {
             const state = (
               window as unknown as {
-                __hoverFrameSampler?: { active: boolean; intervals: number[] };
+                __hoverFrameSampler?: {
+                  active: boolean;
+                  intervals: number[];
+                  inputLatencies: number[];
+                  rapidSweepLatencies: number[];
+                  cleanup: () => void;
+                };
               }
             ).__hoverFrameSampler;
-            if (!state) return [];
+            if (!state) {
+              return {
+                intervals: [] as number[],
+                inputLatencies: [] as number[],
+                rapidSweepLatencies: [] as number[],
+              };
+            }
             state.active = false;
-            return state.intervals;
+            state.cleanup();
+            return {
+              intervals: state.intervals,
+              inputLatencies: state.inputLatencies,
+              rapidSweepLatencies: state.rapidSweepLatencies,
+            };
           });
-          frameIntervals.push(...sampledFrames);
+          frameIntervals.push(...sampled.intervals);
+          inputToRenderSamples.push(...sampled.inputLatencies);
 
           const after = await readDiagnostics(page);
           return {
@@ -1253,8 +1452,19 @@ await withPlayE2eRuntime(
               after.scene!.actorsDisposed - before.scene!.actorsDisposed,
             frameTimesMs: summarizeDistributionMs(frameIntervals),
             inputToRenderLatencyMs: summarizeDistributionMs(inputToRenderSamples),
+            rapidSweepInputToRenderLatencyMs: summarizeDistributionMs(
+              sampled.rapidSweepLatencies,
+            ),
           };
         })();
+
+        // This card has one cast offer. Primary click and Enter cast it, while
+        // the pointer and keyboard context-menu gestures open inspection.
+        const handInspectTarget = page
+          .locator(`[data-anchor="card:${CAST_SOURCE_HANDLE}"] > button`)
+          .first();
+        const inspectHandCard = () =>
+          handInspectTarget.click({ button: "right", timeout: 15_000 });
 
         // ── Scenario 2: Mid-lift interruption (hand hover + foreground inspect) ──
         const midLiftInterruption = await (async () => {
@@ -1276,6 +1486,32 @@ await withPlayE2eRuntime(
             vel?: { x: number; y: number; z: number } | undefined,
           ): number =>
             vel ? Number(Math.hypot(vel.x, vel.y, vel.z).toFixed(4)) : 0;
+
+          // Arm the frame observer before sending input. Waiting for Playwright
+          // to finish the input and then reading diagnostics can skip the first
+          // return frame, especially with 50 ms simulation steps on SwiftShader.
+          const interruptLift = async (
+            target: LiftTarget,
+            interrupt: () => Promise<void>,
+          ) => {
+            const sample = await page.waitForFunction(sampleMidLift, target, {
+              timeout: 10_000,
+              polling: "raf",
+            });
+            await interrupt();
+            await page.waitForFunction((s) => s?.firstReverse !== undefined, sample, {
+              timeout: 10_000,
+            });
+            const result = await sample.jsonValue();
+            await sample.dispose();
+            assertCondition(result?.firstReverse, `Missing reversing actor for ${target.handle}`);
+            assertCondition(
+              result.mid.actorInstanceId === result.firstReverse.actorInstanceId &&
+                result.mid.materialInstanceId === result.firstReverse.materialInstanceId,
+              `Actor or material changed during reversal for ${target.handle}`,
+            );
+            return { mid: result.mid, firstReverse: result.firstReverse };
+          };
 
           // 2A. Hand hover mid-lift reversal
           await page.mouse.move(40, 120);
@@ -1301,47 +1537,13 @@ await withPlayE2eRuntime(
             handBox.x + handBox.width / 2,
             Math.min(CI_VIEWPORT.height - 10, handBox.y + handBox.height - 10),
           );
-          // Capture live mid-air pose & non-zero spring velocity before settle.
-          const handMidHandle = await page.waitForFunction(
-            ({ handle, restY }: { handle: string; restY: number }) => {
-              const diag = (
-                window as unknown as {
-                  __SPELLWAKE_CARD_DIAGNOSTICS__?: {
-                    getSnapshot: () => CardDiagnosticsSnapshot;
-                  };
-                }
-              ).__SPELLWAKE_CARD_DIAGNOSTICS__?.getSnapshot();
-              const a = diag?.scene?.actorsByKey[handle];
-              if (!a || !a.raised) return null;
-              const spd = a.velocity
-                ? Math.hypot(a.velocity.x, a.velocity.y, a.velocity.z)
-                : 0;
-              if (a.position.y > restY + 0.004 && spd > 0.005) {
-                return {
-                  actorInstanceId: a.actorInstanceId,
-                  y: a.position.y,
-                  speed: Number(spd.toFixed(4)),
-                };
-              }
-              return null;
-            },
-            { handle: MID_LIFT_HAND_HANDLE, restY: restingY },
-            { timeout: 10_000, polling: "raf" },
+          const { mid: handMid, firstReverse: handFirstRev } = await interruptLift(
+            { kind: "hand", handle: MID_LIFT_HAND_HANDLE, restY: restingY },
+            () => page.mouse.move(40, 120),
           );
-          const handMid = (await handMidHandle.jsonValue()) as {
-            actorInstanceId: number;
-            y: number;
-            speed: number;
-          };
-
-          // Interrupt immediately mid-lift!
-          await page.mouse.move(40, 120);
-          await waitFrames(1);
-          const firstReverseDiag = await readDiagnostics(page);
-          const handFirstRev =
-            firstReverseDiag.scene!.actorsByKey[MID_LIFT_HAND_HANDLE] ?? null;
-          const firstReverseY = handFirstRev?.position.y ?? restingY;
-          const handFirstReverseSpeed = speedOf(handFirstRev?.velocity);
+          const handMidSpeed = speedOf(handMid.velocity);
+          const firstReverseY = handFirstRev.position.y;
+          const handFirstReverseSpeed = speedOf(handFirstRev.velocity);
 
           // Wait for smooth return to resting Y.
           await page.waitForFunction(
@@ -1359,15 +1561,15 @@ await withPlayE2eRuntime(
               );
             },
             { handle: MID_LIFT_HAND_HANDLE, restY: restingY },
-            { timeout: 10_000 },
+            { timeout: settleTimeout(10_000) },
           );
           const handAfterDiag = await readDiagnostics(page);
           const handAfter =
             handAfterDiag.scene!.actorsByKey[MID_LIFT_HAND_HANDLE] ?? null;
           const settledY = handAfter?.position.y ?? restingY;
           const handReversedSmoothly =
-            handMid.y > restingY + 0.004 &&
-            handMid.speed > 0 &&
+            handMid.position.y > restingY + 0.004 &&
+            handMidSpeed > 0 &&
             firstReverseY > restingY + 0.002 &&
             handFirstReverseSpeed > 0 &&
             Math.abs(settledY - restingY) < 0.02;
@@ -1382,57 +1584,15 @@ await withPlayE2eRuntime(
             inspectBefore !== null,
             `Expected hand actor for ${CAST_SOURCE_HANDLE}`,
           );
-          const inspectTarget = page
-            .locator(`[data-anchor="card:${CAST_SOURCE_HANDLE}"] > button`)
-            .first();
-          await inspectTarget.click({ timeout: 15_000 });
-          const inspectMidHandle = await page.waitForFunction(
-            (handle: string) => {
-              const diag = (
-                window as unknown as {
-                  __SPELLWAKE_CARD_DIAGNOSTICS__?: {
-                    getSnapshot: () => CardDiagnosticsSnapshot;
-                  };
-                }
-              ).__SPELLWAKE_CARD_DIAGNOSTICS__?.getSnapshot();
-              const a = diag?.scene?.actorsByKey[handle];
-              if (!a || !a.inspected || a.currentSpace !== "foreground") {
-                return null;
-              }
-              const spd = a.velocity
-                ? Math.hypot(a.velocity.x, a.velocity.y, a.velocity.z)
-                : 0;
-              if (spd > 0.01) {
-                return {
-                  actorInstanceId: a.actorInstanceId,
-                  scale: a.scale,
-                  visible: a.visible,
-                  speed: Number(spd.toFixed(4)),
-                };
-              }
-              return null;
-            },
-            CAST_SOURCE_HANDLE,
-            { timeout: 10_000, polling: "raf" },
+          await inspectHandCard();
+          const { mid: inspectMid, firstReverse: inspectRev } = await interruptLift(
+            { kind: "inspect", handle: CAST_SOURCE_HANDLE },
+            () => page.keyboard.press("Escape"),
           );
-          const inspectMid = (await inspectMidHandle.jsonValue()) as {
-            actorInstanceId: number;
-            scale: number;
-            visible: boolean;
-            speed: number;
-          };
-
-          // Interrupt inspection mid-lift via Escape!
-          await page.keyboard.press("Escape");
-          await waitFrames(1);
-          const inspectRevDiag = await readDiagnostics(page);
-          const inspectRev =
-            inspectRevDiag.scene!.actorsByKey[CAST_SOURCE_HANDLE] ?? null;
-          const firstReverseScale = inspectRev?.scale ?? 0;
-          const inspectFirstReverseSpeed = speedOf(inspectRev?.velocity);
-          const inspectReturningOnFirstReverse = Boolean(
-            inspectRev?.inspectReturning,
-          );
+          const inspectMidSpeed = speedOf(inspectMid.velocity);
+          const firstReverseScale = inspectRev.scale;
+          const inspectFirstReverseSpeed = speedOf(inspectRev.velocity);
+          const inspectReturningOnFirstReverse = Boolean(inspectRev.inspectReturning);
 
           await page.waitForFunction(
             (handle: string) => {
@@ -1453,18 +1613,18 @@ await withPlayE2eRuntime(
               );
             },
             CAST_SOURCE_HANDLE,
-            { timeout: 10_000 },
+            { timeout: settleTimeout(10_000) },
           );
           const inspectAfterDiag = await readDiagnostics(page);
           const inspectAfter =
             inspectAfterDiag.scene!.actorsByKey[CAST_SOURCE_HANDLE] ?? null;
           const inspectVisibleThroughout = Boolean(
             inspectMid.visible &&
-              (inspectRev?.visible ?? false) &&
+              inspectRev.visible &&
               (inspectAfter?.visible ?? false),
           );
           const inspectReversedSmoothly =
-            inspectMid.speed > 0 &&
+            inspectMidSpeed > 0 &&
             inspectReturningOnFirstReverse &&
             inspectFirstReverseSpeed > 0 &&
             firstReverseScale > (inspectAfter?.scale ?? 0) + 0.01;
@@ -1478,11 +1638,11 @@ await withPlayE2eRuntime(
               materialInstanceIdBefore: handBefore.materialInstanceId,
               materialInstanceIdAfter: handAfter?.materialInstanceId ?? null,
               restingY,
-              midAirY: handMid.y,
+              midAirY: handMid.position.y,
               firstReverseY,
               firstReverseSpeed: handFirstReverseSpeed,
               settledY,
-              midAirSpeed: handMid.speed,
+              midAirSpeed: handMidSpeed,
               reversedFromLivePoseWithoutSnap: handReversedSmoothly,
               fullSceneRebuildsDelta:
                 handAfterDiag.scene!.fullSceneRebuilds -
@@ -1506,7 +1666,7 @@ await withPlayE2eRuntime(
               firstReverseSpeed: inspectFirstReverseSpeed,
               inspectReturningOnFirstReverse,
               settledScale: inspectAfter?.scale ?? 0,
-              midAirSpeed: inspectMid.speed,
+              midAirSpeed: inspectMidSpeed,
               visibleThroughout: inspectVisibleThroughout,
               reversedFromLivePoseWithoutSnap: inspectReversedSmoothly,
               actorsCreatedDelta:
@@ -1581,9 +1741,6 @@ await withPlayE2eRuntime(
 
         // ── Scenario 3: Card inspection (click + keyboard) & 50-cycle soak ──
         const cardInspection = await (async () => {
-          const targetLocator = page
-            .locator(`[data-anchor="card:${CAST_SOURCE_HANDLE}"] > button`)
-            .first();
           const inspectLocator = page
             .locator("[data-zoom-card], [data-physical-inspect]")
             .first();
@@ -1599,8 +1756,8 @@ await withPlayE2eRuntime(
           );
 
           const clickStart = performance.now();
-          await targetLocator.click({ timeout: 15_000 });
-          await inspectLocator.waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
+          await inspectHandCard();
+          await inspectLocator.waitFor({ state: "visible", timeout: 15_000 });
           const clickToInspectLatencyMs = Number(
             (performance.now() - clickStart).toFixed(2),
           );
@@ -1686,9 +1843,6 @@ await withPlayE2eRuntime(
 
           // 3A-2: Inspect a foil battlefield permanent
           await page.mouse.move(40, 120);
-          const bfFoilLocator = page
-            .locator(`[data-anchor="card:${BF_HOVER_HANDLE}"] > button`)
-            .first();
           const beforeBfFoil = await readDiagnostics(page);
           const actorBeforeBfFoil =
             beforeBfFoil.scene!.actorsByKey[BF_HOVER_HANDLE] ?? null;
@@ -1696,7 +1850,7 @@ await withPlayE2eRuntime(
             actorBeforeBfFoil !== null,
             `Expected foil battlefield actor for ${BF_HOVER_HANDLE}`,
           );
-          await bfFoilLocator.click({ timeout: 15_000 });
+          await clickBoardButton(page, `[data-anchor="card:${BF_HOVER_HANDLE}"] > button`);
           await inspectLocator.waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
           await page.waitForFunction(
             (handle: string) => {
@@ -1767,9 +1921,6 @@ await withPlayE2eRuntime(
 
           // 3A-3: Inspect a tapped battlefield permanent
           await page.mouse.move(40, 120);
-          const tappedLocator = page
-            .locator(`[data-anchor="card:${TAPPED_BF_HANDLE}"] > button`)
-            .first();
           const beforeTapped = await readDiagnostics(page);
           const actorBeforeTapped =
             beforeTapped.scene!.actorsByKey[TAPPED_BF_HANDLE] ?? null;
@@ -1777,7 +1928,7 @@ await withPlayE2eRuntime(
             actorBeforeTapped !== null,
             `Expected tapped battlefield actor for ${TAPPED_BF_HANDLE}`,
           );
-          await tappedLocator.click({ timeout: 15_000 });
+          await clickBoardButton(page, `[data-anchor="card:${TAPPED_BF_HANDLE}"] > button`);
           await inspectLocator.waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
           // Wait until foreground inspection rotates the tapped card cleanly upright.
           await page.waitForFunction(
@@ -1867,14 +2018,14 @@ await withPlayE2eRuntime(
               afterTapped.scene!.actorsDisposed - beforeTapped.scene!.actorsDisposed,
           };
 
-          // 3B. Keyboard inspection (focus button + Enter)
+          // 3B. Keyboard inspection via the focused card's context menu
           const beforeKey = await readDiagnostics(page);
           const actorBeforeKey =
             beforeKey.scene!.actorsByKey[CAST_SOURCE_HANDLE] ?? null;
-          await targetLocator.focus();
+          await handInspectTarget.focus();
           const keyStart = performance.now();
-          await page.keyboard.press("Enter");
-          await inspectLocator.waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
+          await page.keyboard.press("Shift+F10");
+          await inspectLocator.waitFor({ state: "visible", timeout: 15_000 });
           const keyToInspectLatencyMs = Number(
             (performance.now() - keyStart).toFixed(2),
           );
@@ -1958,8 +2109,8 @@ await withPlayE2eRuntime(
           for (let cycle = 1; cycle <= totalCycles; cycle += 1) {
             const preCycle = await readDiagnostics(page);
             const tOpen = performance.now();
-            await targetLocator.click({ timeout: 15_000 });
-            await inspectLocator.waitFor({ state: "visible", timeout: 10_000 }).catch(() => {});
+            await inspectHandCard();
+            await inspectLocator.waitFor({ state: "visible", timeout: 10_000 });
             openLatencies.push(performance.now() - tOpen);
 
             if (clickHasLegacyZoom) {
@@ -2068,23 +2219,181 @@ await withPlayE2eRuntime(
         })();
 
         // ── Scenario 4: Graveyard open -> inspect -> dismiss ────────────────
+        const graveyardButton = `button[data-board-card="${VIEWER_SEAT}"][data-pile="graveyard"]`;
         const graveyardBrowseInspect = await (async () => {
-          const gyButton = page
-            .locator(
-              `button[data-board-card="${BASE_SNAPSHOT.viewerSeatId}"][data-pile="graveyard"]`,
-            )
-            .first();
-          await gyButton.waitFor({ state: "visible", timeout: 15_000 });
+          await page.locator(graveyardButton).first().waitFor({ state: "visible", timeout: 15_000 });
 
           const pileDialogSelector =
             'dialog:has([role="listbox"][aria-orientation="horizontal"])';
           const physicalGySelector = '[data-physical-pile="graveyard"]';
+          // Install an in-page rAF observer BEFORE clicking the board graveyard pile
+          // so we capture the very first frame the physical fan actor spawns, compare
+          // its initial 3D position directly against the board pile's foreground-space
+          // origin pose (`activePileOriginPose`), and track the exact same actorInstanceId
+          // as it travels to its settled foreground fan destination.
+          await page.evaluate(() => {
+            const state = {
+              active: true,
+              origin3d: null as { x: number; y: number; z: number } | null,
+              first: null as {
+                key: string;
+                actorInstanceId: number;
+                pos3d: { x: number; y: number; z: number };
+              } | null,
+              last: null as {
+                key: string;
+                actorInstanceId: number;
+                pos3d: { x: number; y: number; z: number };
+              } | null,
+              identityChanged: false,
+              framesSinceFirst: 0,
+              settledConsecutiveFrames: 0,
+            };
+            (window as unknown as Record<string, unknown>)["__gyEmergeTracker"] =
+              state;
+            const step = () => {
+              const cardEl = document.querySelector<HTMLElement>('[data-pile-index="0"]');
+              const cardKey = cardEl?.dataset.pileCardKey ?? null;
+              const diag = (
+                window as unknown as {
+                  __SPELLWAKE_CARD_DIAGNOSTICS__?: {
+                    getSnapshot: () => CardDiagnosticsSnapshot;
+                  };
+                }
+              ).__SPELLWAKE_CARD_DIAGNOSTICS__?.getSnapshot();
+              const actor = cardKey ? diag?.scene?.actorsByKey[cardKey] : undefined;
+              const origin = diag?.scene?.activePileOriginPose ?? null;
+              if (cardKey && actor && actor.zone === "pile" && origin) {
+                const sample = {
+                  key: cardKey,
+                  actorInstanceId: actor.actorInstanceId,
+                  pos3d: { ...actor.position },
+                };
+                if (!state.first) {
+                  state.origin3d = { ...origin };
+                  state.first = sample;
+                } else {
+                  state.framesSinceFirst += 1;
+                  if (
+                    sample.key !== state.first.key ||
+                    sample.actorInstanceId !== state.first.actorInstanceId
+                  ) {
+                    state.identityChanged = true;
+                  }
+                  const prev = state.last?.pos3d ?? state.first.pos3d;
+                  const stepDelta = Math.hypot(
+                    sample.pos3d.x - prev.x,
+                    sample.pos3d.y - prev.y,
+                    sample.pos3d.z - prev.z,
+                  );
+                  const speed = Math.hypot(
+                    actor.velocity?.x ?? 0,
+                    actor.velocity?.y ?? 0,
+                    actor.velocity?.z ?? 0,
+                  );
+                  if (
+                    state.framesSinceFirst >= 6 &&
+                    stepDelta < 0.002 &&
+                    speed < 0.015
+                  ) {
+                    state.settledConsecutiveFrames += 1;
+                  } else {
+                    state.settledConsecutiveFrames = 0;
+                  }
+                }
+                state.last = sample;
+              }
+              if (state.active) requestAnimationFrame(step);
+            };
+            requestAnimationFrame(step);
+          });
+
           const openStart = performance.now();
-          await gyButton.click({ timeout: 15_000 });
+          await clickBoardButton(page, graveyardButton);
           const pileCard = page.locator('[data-pile-index="0"]').first();
           await pileCard.waitFor({ state: "visible", timeout: 15_000 });
           const openToFanLatencyMs = Number(
             (performance.now() - openStart).toFixed(2),
+          );
+          await page.waitForFunction(
+            () => {
+              const st = (
+                window as unknown as {
+                  __gyEmergeTracker?: { settledConsecutiveFrames: number };
+                }
+              ).__gyEmergeTracker;
+              return Boolean(st && st.settledConsecutiveFrames >= 3);
+            },
+            undefined,
+            { timeout: settleTimeout(10_000) },
+          );
+          const emergeResult = await page.evaluate(() => {
+            const st = (
+              window as unknown as {
+                __gyEmergeTracker?: {
+                  active: boolean;
+                  origin3d: { x: number; y: number; z: number } | null;
+                  first: {
+                    key: string;
+                    actorInstanceId: number;
+                    pos3d: { x: number; y: number; z: number };
+                  } | null;
+                  last: {
+                    key: string;
+                    actorInstanceId: number;
+                    pos3d: { x: number; y: number; z: number };
+                  } | null;
+                  identityChanged: boolean;
+                  settledConsecutiveFrames: number;
+                };
+              }
+            ).__gyEmergeTracker;
+            if (!st) return null;
+            st.active = false;
+            return {
+              origin3d: st.origin3d,
+              first: st.first,
+              last: st.last,
+              identityChanged: st.identityChanged,
+              settled: st.settledConsecutiveFrames >= 3,
+            };
+          });
+          const emergedFromBoardPile = Boolean(
+            emergeResult?.origin3d &&
+              emergeResult.first &&
+              emergeResult.last &&
+              emergeResult.settled &&
+              !emergeResult.identityChanged &&
+              emergeResult.first.actorInstanceId ===
+                emergeResult.last.actorInstanceId &&
+              (() => {
+                const origin = emergeResult.origin3d;
+                const first = emergeResult.first.pos3d;
+                const last = emergeResult.last.pos3d;
+                const originToFirst = Math.hypot(
+                  first.x - origin.x,
+                  first.y - origin.y,
+                  first.z - origin.z,
+                );
+                const originToLast = Math.hypot(
+                  last.x - origin.x,
+                  last.y - origin.y,
+                  last.z - origin.z,
+                );
+                const travel3d = Math.hypot(
+                  last.x - first.x,
+                  last.y - first.y,
+                  last.z - first.z,
+                );
+                // First observed pose must start in the near half next to the
+                // actual board graveyard origin in shared foreground 3D space,
+                // then travel substantially outward toward the settled fan slot.
+                return (
+                  originToLast > 0.25 &&
+                  originToFirst <= originToLast * 0.55 &&
+                  travel3d >= originToLast * 0.35
+                );
+              })(),
           );
 
           const openState = await page.evaluate(
@@ -2120,7 +2429,7 @@ await withPlayE2eRuntime(
           const inspectLocator = page
             .locator("[data-physical-inspect], [data-zoom-card]")
             .first();
-          await inspectLocator.waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
+          await inspectLocator.waitFor({ state: "visible", timeout: 15_000 });
           const fanToInspectLatencyMs = Number(
             (performance.now() - inspectStart).toFixed(2),
           );
@@ -2163,7 +2472,7 @@ await withPlayE2eRuntime(
 
           const dismissStart = performance.now();
           await page.keyboard.press("Escape");
-          await inspectLocator.waitFor({ state: "hidden", timeout: 10_000 }).catch(() => {});
+          await inspectLocator.waitFor({ state: "hidden", timeout: 10_000 });
           await pileCard.waitFor({ state: "visible", timeout: 10_000 });
           const inspectDismissToFanLatencyMs = Number(
             (performance.now() - dismissStart).toFixed(2),
@@ -2181,8 +2490,7 @@ await withPlayE2eRuntime(
           await page.keyboard.press("Escape");
           await page
             .locator(`${physicalGySelector}, ${pileDialogSelector}`)
-            .waitFor({ state: "hidden", timeout: 10_000 })
-            .catch(() => {});
+            .waitFor({ state: "hidden", timeout: 10_000 });
 
           return {
             foldedStackDialogMounted: openState.foldedStackDialogMounted,
@@ -2194,17 +2502,36 @@ await withPlayE2eRuntime(
             inspectDismissToFanLatencyMs,
             graveyardActorCount,
             inspectedActorPreserved,
+            emergedFromBoardPile,
           };
         })();
 
         // ── Scenario 5: Library open & scrub ────────────────────────────────
         const libraryOpenScrub = await (async () => {
-          const libButton = page.locator("button[data-home-library]").first();
-          await libButton.waitFor({ state: "visible", timeout: 15_000 });
+          const libButton = "button[data-home-library]";
+          await page.locator(libButton).first().waitFor({ state: "visible", timeout: 15_000 });
 
           const before = await readDiagnostics(page);
+          const glReadbackBefore = await page.evaluate(() => {
+            const gl = (
+              window as unknown as {
+                __spellwakeContinuityGl?: {
+                  readPixelsCount: number;
+                  readPixelsMs: number;
+                  dataUrlEncodeCount: number;
+                  dataUrlEncodeMs: number;
+                };
+              }
+            ).__spellwakeContinuityGl;
+            return {
+              readPixelsCount: gl?.readPixelsCount ?? 0,
+              readPixelsMs: gl?.readPixelsMs ?? 0,
+              dataUrlEncodeCount: gl?.dataUrlEncodeCount ?? 0,
+              dataUrlEncodeMs: gl?.dataUrlEncodeMs ?? 0,
+            };
+          });
           const openStart = performance.now();
-          await libButton.click({ timeout: 15_000 });
+          await clickBoardButton(page, libButton);
 
           const pileDialogSelector =
             'dialog:has([role="listbox"][aria-orientation="horizontal"])';
@@ -2215,7 +2542,6 @@ await withPlayE2eRuntime(
             (performance.now() - openStart).toFixed(2),
           );
 
-          const afterOpen = await readDiagnostics(page);
           const libDom = await page.evaluate(
             ({ dialogSel, physicalSel }: { dialogSel: string; physicalSel: string }) => {
               const dlg = document.querySelector<HTMLDialogElement>(dialogSel);
@@ -2247,18 +2573,151 @@ await withPlayE2eRuntime(
               ? Math.round(sliderMax) + 1
               : 0;
 
-          // Scrub through the library with keyboard arrows on the slider.
+          // Newly mounted actors have zero velocity until the first scene tick.
+          // Let the fan start moving before testing for a settled scrub baseline.
+          await page.evaluate(
+            () =>
+              new Promise<void>((r) =>
+                requestAnimationFrame(() => requestAnimationFrame(() => r())),
+              ),
+          );
+          await page.waitForFunction(
+            () => {
+              const diag = (
+                window as unknown as {
+                  __SPELLWAKE_CARD_DIAGNOSTICS__?: {
+                    getSnapshot: () => CardDiagnosticsSnapshot;
+                  };
+                }
+              ).__SPELLWAKE_CARD_DIAGNOSTICS__?.getSnapshot();
+              const pile = (diag?.scene?.actors ?? []).filter((a) => a.zone === "pile");
+              if (pile.length === 0) return false;
+              return pile.every(
+                (a) =>
+                  Math.hypot(
+                    a.velocity?.x ?? 0,
+                    a.velocity?.y ?? 0,
+                    a.velocity?.z ?? 0,
+                  ) < 0.02,
+              );
+            },
+            undefined,
+            { timeout: settleTimeout(10_000) },
+          );
+
+          // Scrub through the library with 5 confirmed keyboard increments while
+          // sampling rAF intervals and tracking surviving actor displacement.
           await scrubSlider.focus();
+          const beforeScrubActors = await page.evaluate(() => {
+            const diag = (
+              window as unknown as {
+                __SPELLWAKE_CARD_DIAGNOSTICS__?: {
+                  getSnapshot: () => CardDiagnosticsSnapshot;
+                };
+              }
+            ).__SPELLWAKE_CARD_DIAGNOSTICS__?.getSnapshot();
+            return (diag?.scene?.actors ?? [])
+              .filter((a) => a.zone === "pile")
+              .map((a) => ({
+                key: a.key,
+                actorInstanceId: a.actorInstanceId,
+                x: a.position.x,
+                y: a.position.y,
+                z: a.position.z,
+              }));
+          });
+          await page.evaluate(() => {
+            const state = { active: true, intervals: [] as number[], last: performance.now() };
+            (window as unknown as Record<string, unknown>)["__libScrubSampler"] = state;
+            const step = () => {
+              const now = performance.now();
+              state.intervals.push(now - state.last);
+              state.last = now;
+              if (state.active) requestAnimationFrame(step);
+            };
+            requestAnimationFrame(step);
+          });
           let scrubSteps = 0;
-          const initialVal = await scrubSlider.inputValue();
-          for (let s = 0; s < 3; s += 1) {
+          const initialVal = Number(await scrubSlider.inputValue());
+          let prevVal = initialVal;
+          for (let s = 0; s < 5; s += 1) {
             await page.keyboard.press("ArrowRight");
-            scrubSteps += 1;
+            await page.waitForFunction(
+              (expectedMin: number) => {
+                const input = document.querySelector<HTMLInputElement>('input[type="range"]');
+                return input !== null && Number(input.value) >= expectedMin;
+              },
+              prevVal + 1,
+              { timeout: 5_000 },
+            );
+            const nextVal = Number(await scrubSlider.inputValue());
+            if (nextVal > prevVal) {
+              scrubSteps += 1;
+              prevVal = nextVal;
+            }
+            await page.evaluate(
+              () => new Promise<void>((r) => requestAnimationFrame(() => r())),
+            );
           }
-          const afterVal = await scrubSlider.inputValue();
-          const scrubCompleted = Number(afterVal) > Number(initialVal);
+          await page.evaluate(
+            () =>
+              new Promise<void>((r) =>
+                requestAnimationFrame(() => requestAnimationFrame(() => r())),
+              ),
+          );
+          const scrubIntervals = await page.evaluate(() => {
+            const state = (
+              window as unknown as {
+                __libScrubSampler?: { active: boolean; intervals: number[] };
+              }
+            ).__libScrubSampler;
+            if (!state) return [];
+            state.active = false;
+            return state.intervals;
+          });
+          const afterVal = Number(await scrubSlider.inputValue());
+          const scrubCompleted = scrubSteps >= 5 && afterVal >= initialVal + 5;
 
           const afterScrubDiag = await readDiagnostics(page);
+          const glReadbackAfter = await page.evaluate(() => {
+            const gl = (
+              window as unknown as {
+                __spellwakeContinuityGl?: {
+                  readPixelsCount: number;
+                  readPixelsMs: number;
+                  dataUrlEncodeCount: number;
+                  dataUrlEncodeMs: number;
+                };
+              }
+            ).__spellwakeContinuityGl;
+            return {
+              readPixelsCount: gl?.readPixelsCount ?? 0,
+              readPixelsMs: gl?.readPixelsMs ?? 0,
+              dataUrlEncodeCount: gl?.dataUrlEncodeCount ?? 0,
+              dataUrlEncodeMs: gl?.dataUrlEncodeMs ?? 0,
+            };
+          });
+          const beforeByKey = new Map(
+            beforeScrubActors.map((a) => [a.key, a]),
+          );
+          let movedMatchingActorCount = 0;
+          for (const a of (afterScrubDiag.scene?.actors ?? []).filter(
+            (actor) => actor.zone === "pile",
+          )) {
+            const prev = beforeByKey.get(a.key);
+            if (!prev || prev.actorInstanceId !== a.actorInstanceId) continue;
+            if (
+              Math.hypot(
+                a.position.x - prev.x,
+                a.position.y - prev.y,
+                a.position.z - prev.z,
+              ) > 0.02
+            ) {
+              movedMatchingActorCount += 1;
+            }
+          }
+          const scrubActorsMoved = movedMatchingActorCount > 0;
+          const scrubFrameTimesMs = summarizeDistributionMs(scrubIntervals);
           const hiddenCardsConcealed = await page.evaluate(() => {
             const items = Array.from(
               document.querySelectorAll<HTMLElement>('[role="option"][data-pile-index]'),
@@ -2281,33 +2740,43 @@ await withPlayE2eRuntime(
           await page.keyboard.press("Escape");
           await page
             .locator(`${physicalLibSelector}, ${pileDialogSelector}`)
-            .waitFor({ state: "hidden", timeout: 10_000 })
-            .catch(() => {});
+            .waitFor({ state: "hidden", timeout: 10_000 });
 
           return {
             foldedStackDialogMounted: libDom.foldedStackDialogMounted,
             gpuReadbackCountDelta:
-              afterOpen.libraryBack.gpuReadbackCount -
-              before.libraryBack.gpuReadbackCount,
+              afterScrubDiag.libraryBack.gpuReadbackCount -
+              before.libraryBack.gpuReadbackCount +
+              (glReadbackAfter.readPixelsCount -
+                glReadbackBefore.readPixelsCount),
             gpuReadbackTotalMsDelta: Number(
               (
-                afterOpen.libraryBack.gpuReadbackTotalMs -
-                before.libraryBack.gpuReadbackTotalMs
+                afterScrubDiag.libraryBack.gpuReadbackTotalMs -
+                before.libraryBack.gpuReadbackTotalMs +
+                (glReadbackAfter.readPixelsMs - glReadbackBefore.readPixelsMs)
               ).toFixed(3),
             ),
             dataUrlEncodeCountDelta:
-              afterOpen.libraryBack.dataUrlEncodeCount -
-              before.libraryBack.dataUrlEncodeCount,
+              afterScrubDiag.libraryBack.dataUrlEncodeCount -
+              before.libraryBack.dataUrlEncodeCount +
+              (glReadbackAfter.dataUrlEncodeCount -
+                glReadbackBefore.dataUrlEncodeCount),
             dataUrlEncodeTotalMsDelta: Number(
               (
-                afterOpen.libraryBack.dataUrlEncodeTotalMs -
-                before.libraryBack.dataUrlEncodeTotalMs
+                afterScrubDiag.libraryBack.dataUrlEncodeTotalMs -
+                before.libraryBack.dataUrlEncodeTotalMs +
+                (glReadbackAfter.dataUrlEncodeMs -
+                  glReadbackBefore.dataUrlEncodeMs)
               ).toFixed(3),
             ),
             captureTotalMsDelta: Number(
               (
-                afterOpen.libraryBack.captureTotalMs -
-                before.libraryBack.captureTotalMs
+                afterScrubDiag.libraryBack.captureTotalMs -
+                before.libraryBack.captureTotalMs +
+                (glReadbackAfter.readPixelsMs -
+                  glReadbackBefore.readPixelsMs) +
+                (glReadbackAfter.dataUrlEncodeMs -
+                  glReadbackBefore.dataUrlEncodeMs)
               ).toFixed(3),
             ),
             clickToOpenLatencyMs,
@@ -2315,6 +2784,8 @@ await withPlayE2eRuntime(
             scrubSteps,
             hiddenCardsConcealed,
             libraryCardCount,
+            scrubFrameTimesMs,
+            scrubActorsMoved,
           };
         })();
 
@@ -2330,9 +2801,11 @@ await withPlayE2eRuntime(
             );
           }, detail);
         };
-        const waitTravelSettled = async () => {
+        // No actors are moving on the frame before an SSE update either.
+        // Require the expected movement sequence before sampling the outcome.
+        const waitTravelSettled = async (sequence: string) => {
           await page.waitForFunction(
-            () => {
+            (expectedSequence) => {
               const diag = (
                 window as unknown as {
                   __SPELLWAKE_CARD_DIAGNOSTICS__?: {
@@ -2341,12 +2814,13 @@ await withPlayE2eRuntime(
                 }
               ).__SPELLWAKE_CARD_DIAGNOSTICS__?.getSnapshot();
               return (
-                (diag?.scene?.activeTransientTravelCount ?? 0) === 0 &&
-                (diag?.scene?.leavingActorCount ?? 0) === 0
+                diag?.scene?.lastMovementSequence === expectedSequence &&
+                diag.scene.activeTransientTravelCount === 0 &&
+                diag.scene.leavingActorCount === 0
               );
             },
-            undefined,
-            { timeout: 15_000 },
+            sequence,
+            { timeout: settleTimeout(15_000) },
           );
         };
         const dragHandCard = async (handle: string) => {
@@ -2840,7 +3314,7 @@ await withPlayE2eRuntime(
               await page
                 .locator('[data-physical-stack="1"]')
                 .waitFor({ state: "visible", timeout: 15_000 });
-              await waitTravelSettled();
+              await waitTravelSettled(resolveInstSeq);
               const afterInstant = await readDiagnostics(page);
               const instantTravel =
                 [...(afterInstant.scene!.recentTravelEvents ?? [])]
@@ -2959,10 +3433,6 @@ await withPlayE2eRuntime(
         const dragCastStackResolve = await (async () => {
           const paySources = ["obj-s1-mountain-0", "obj-s1-mountain-1"];
           const batchUrl = `${runtime.apiOrigin}/v1/games/${GAME_ID}/cast-batch`;
-          let finishCast!: () => void;
-          const holdCast = new Promise<void>((resolve) => {
-            finishCast = resolve;
-          });
 
           const handCardObj = BASE_SNAPSHOT.visibleObjects.find(
             (o) => o.handle === CAST_SOURCE_HANDLE,
@@ -3124,12 +3594,11 @@ await withPlayE2eRuntime(
             };
           };
 
+          const castGate = await holdCastResponse(page, batchUrl);
+          const snapshot = buildStackSnapshot();
           await page.route(batchUrl, async (route) => {
             if (route.request().method() !== "POST") return route.fallback();
             const { requestId } = route.request().postDataJSON().commands.at(-1);
-            await holdCast;
-            const snapshot = buildStackSnapshot();
-            currentView = snapshot;
             await route.fulfill({
               headers: CORS_HEADERS,
               json: {
@@ -3156,40 +3625,15 @@ await withPlayE2eRuntime(
             const handActorInstanceId = handActor.actorInstanceId;
             const handActorMaterialId = handActor.materialInstanceId;
 
-            const cardBtn = page
-              .locator(
-                `[data-anchor="card:${CAST_SOURCE_HANDLE}"] > button[data-playable="true"]`,
-              )
-              .first();
-            const slot = await cardBtn.boundingBox();
-            assertCondition(slot !== null, "Missing hand card bounding box for cast");
-
-            await page.mouse.move(
-              slot.x + slot.width / 2,
-              Math.min(CI_VIEWPORT.height - 14, slot.y + slot.height - 10),
-            );
-            await page.mouse.down();
-            await page.mouse.move(
-              CI_VIEWPORT.width / 2,
-              CI_VIEWPORT.height * 0.42,
-              { steps: 8 },
-            );
-
-            await Promise.all([
-              page.waitForRequest(
-                (req) => req.method() === "POST" && req.url() === batchUrl,
-                { timeout: 20_000 },
-              ),
-              page.mouse.up(),
-            ]);
+            await dragHandCard(CAST_SOURCE_HANDLE);
+            await page.waitForFunction((gate) => gate.buffered, castGate, { timeout: 20_000 });
 
             const castEl = page
               .locator(
                 `[data-physical-cast="${CAST_SOURCE_HANDLE}"], [data-cast-handle="${CAST_SOURCE_HANDLE}"]`,
               )
               .first();
-            await castEl.waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
-            const castBox = await castEl.boundingBox();
+            await castEl.waitFor({ state: "visible", timeout: 15_000 });
             const domCastSourceMounted = await page.evaluate(() => {
               return (
                 document.querySelector("[data-cast-handle]") !== null ||
@@ -3213,12 +3657,55 @@ await withPlayE2eRuntime(
               duringCasting.scene!.actorsDisposed >
                 beforeCast.scene!.actorsDisposed;
 
+            // Prove input stays responsive while the cast response is held.
+            let inputResponsiveWhileHeld = false;
+            const heldHoverTarget = page
+              .locator(`[data-anchor="card:${BF_HOVER_HANDLE}"] > button`)
+              .first();
+            const heldTargetBox = await heldHoverTarget.boundingBox().catch(() => null);
+            if (heldTargetBox) {
+              await page.mouse.move(
+                heldTargetBox.x + heldTargetBox.width / 2,
+                heldTargetBox.y + heldTargetBox.height / 2,
+              );
+              await page
+                .waitForFunction(
+                  (handle: string) => {
+                    const diag = (
+                      window as unknown as {
+                        __SPELLWAKE_CARD_DIAGNOSTICS__?: {
+                          getSnapshot: () => CardDiagnosticsSnapshot;
+                        };
+                      }
+                    ).__SPELLWAKE_CARD_DIAGNOSTICS__?.getSnapshot();
+                    return diag?.scene?.actorsByKey[handle]?.raised === true;
+                  },
+                  BF_HOVER_HANDLE,
+                  // Allow several software frames for pointer input and the raised pose.
+                  { timeout: softwareRenderer ? 12_000 : 3_000 },
+                )
+                .then(() => {
+                  inputResponsiveWhileHeld = true;
+                })
+                .catch(() => {
+                  inputResponsiveWhileHeld = false;
+                });
+              await page.mouse.move(40, 120);
+            }
+
+            // The casting caption tracks the moving card from its release point.
+            // Measure its destination while the server response is still held.
+            const castHost = await castEl.elementHandle();
+            await castHost.waitForElementState("stable", { timeout: settleTimeout(15_000) });
+            const castBox = await castHost.boundingBox();
+
             // Release cast-batch -> spell commits to stack with rotated handle.
-            finishCast();
+            currentView = snapshot;
+            await castGate.evaluate(({ release }) => release());
             const stackLocator = page
               .locator('[data-physical-stack="1"], [data-match-stack="1"]')
               .first();
-            await stackLocator.waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
+            await stackLocator.waitFor({ state: "visible", timeout: 15_000 });
             const stackFrontBox = await page
               .locator('[data-physical-stack="1"] [data-front]')
               .first()
@@ -3295,6 +3782,7 @@ await withPlayE2eRuntime(
               resolvedActorMaterialId,
               originatingActorSurvivedToDestination:
                 resolvedActorInstanceId === handActorInstanceId,
+              inputResponsiveWhileHeld,
               actorsCreatedDelta:
                 afterResolve.scene!.actorsCreated -
                 beforeCast.scene!.actorsCreated,
@@ -3303,7 +3791,8 @@ await withPlayE2eRuntime(
                 beforeCast.scene!.actorsDisposed,
             };
           } finally {
-            finishCast();
+            await castGate.evaluate(({ restore }) => restore());
+            await castGate.dispose();
             await page.unroute(batchUrl);
           }
         })();
@@ -3419,7 +3908,7 @@ await withPlayE2eRuntime(
             secondRotatedHandle,
             { timeout: 15_000 },
           );
-          await waitTravelSettled();
+          await waitTravelSettled(seq1);
           const afterFirst = await readDiagnostics(page);
           const firstTravel =
             [...(afterFirst.scene!.recentTravelEvents ?? [])]
@@ -3492,7 +3981,7 @@ await withPlayE2eRuntime(
                     : z,
             ),
           });
-          await waitTravelSettled();
+          await waitTravelSettled(seq2);
           const afterSecond = await readDiagnostics(page);
           const secondTravel =
             [...(afterSecond.scene!.recentTravelEvents ?? [])]
@@ -3639,15 +4128,10 @@ await withPlayE2eRuntime(
               return z;
             }),
           });
-          await waitTravelSettled();
+          await waitTravelSettled(seq);
 
           // Open and close graveyard once more to exercise CardActorPool reuse live on the pooled actors!
-          const gyBtn = page
-            .locator(
-              `button[data-board-card="${VIEWER_SEAT}"][data-pile="graveyard"]`,
-            )
-            .first();
-          await gyBtn.click({ timeout: 15_000 });
+          await clickBoardButton(page, graveyardButton);
           await page
             .locator('[data-pile-index="0"]')
             .first()
@@ -3655,9 +4139,8 @@ await withPlayE2eRuntime(
           await page.keyboard.press("Escape");
           await page
             .locator('[data-physical-pile="graveyard"]')
-            .waitFor({ state: "hidden", timeout: 10_000 })
-            .catch(() => {});
-          await waitTravelSettled();
+            .waitFor({ state: "hidden", timeout: 10_000 });
+          await waitTravelSettled(seq);
 
           const after = await readDiagnostics(page);
           const wipeTravels = (after.scene!.recentTravelEvents ?? []).filter(
@@ -3769,7 +4252,7 @@ await withPlayE2eRuntime(
             probeHandle,
             { timeout: 20_000 },
           );
-          await waitTravelSettled();
+          await waitTravelSettled(seq);
 
           const after = await readDiagnostics(page);
           const presentAuthoritativeHandlesCount = expectedActiveHandles.filter(
@@ -3800,6 +4283,23 @@ await withPlayE2eRuntime(
             duplicateActorInstanceIdsCount,
           };
         })();
+
+        // Snapshot live-match WebGL2 context count & loss BEFORE navigating to the
+        // replay document so match-page evidence is never wiped by navigation.
+        const glAfterMatch = await page.evaluate(() => {
+          const gl = (
+            window as unknown as {
+              __spellwakeContinuityGl?: {
+                webgl2Contexts: number;
+                contextLost: boolean;
+              };
+            }
+          ).__spellwakeContinuityGl;
+          return {
+            webgl2Contexts: gl?.webgl2Contexts ?? 0,
+            contextLost: Boolean(gl?.contextLost),
+          };
+        });
 
         // ── Scenario 16: Replay forward single-step & backward seek ─────────
         const replaySeekAndStep = await (async () => {
@@ -3842,7 +4342,7 @@ await withPlayE2eRuntime(
             BF_HOVER_HANDLE,
             { timeout: 15_000 },
           );
-          await waitTravelSettled();
+          await waitTravelSettled("2");
           const afterFwd1 = await readDiagnostics(page);
           const fwdReq1 =
             replayRequestsObserved.find((r) => r.atEventSequence === "2") ??
@@ -3873,7 +4373,7 @@ await withPlayE2eRuntime(
             undefined,
             { timeout: 15_000 },
           );
-          await waitTravelSettled();
+          await waitTravelSettled("3");
 
           // Seek backward 2 -> 1 (seq "3" -> "2"): MUST emit replay-seek with ZERO invented transitions!
           const beforeBackDiag = await readDiagnostics(page);
@@ -3903,7 +4403,7 @@ await withPlayE2eRuntime(
             undefined,
             { timeout: 15_000 },
           );
-          await waitTravelSettled();
+          await waitTravelSettled("2");
           const afterBackDiag = await readDiagnostics(page);
           const backReq =
             replayRequestsObserved.slice(reqCountBeforeBack).at(-1) ?? null;
@@ -3934,10 +4434,34 @@ await withPlayE2eRuntime(
 
         currentView = BASE_SNAPSHOT;
 
+        const glAfterReplay = await page.evaluate(() => {
+          const gl = (
+            window as unknown as {
+              __spellwakeContinuityGl?: {
+                webgl2Contexts: number;
+                contextLost: boolean;
+              };
+            }
+          ).__spellwakeContinuityGl;
+          return {
+            webgl2Contexts: gl?.webgl2Contexts ?? 0,
+            contextLost: Boolean(gl?.contextLost),
+          };
+        });
+
+        const matchContextsDelta = Math.max(
+          0,
+          glAfterMatch.webgl2Contexts - glInfo.webgl2ContextsBaseline,
+        );
+        const replayContextsDelta = Math.max(0, glAfterReplay.webgl2Contexts - 1);
+
         report = {
           viewport: { ...CI_VIEWPORT },
           renderer: glInfo.renderer,
-          isSoftwareRenderer: glInfo.isSoftwareRenderer,
+          isSoftwareRenderer: softwareRenderer,
+          webgl2ContextsDelta: matchContextsDelta + replayContextsDelta,
+          webgl2ContextLost:
+            glAfterMatch.contextLost || glAfterReplay.contextLost,
           handHoverSweep,
           midLiftInterruption,
           battlefieldHover,
@@ -3966,24 +4490,24 @@ await withPlayE2eRuntime(
 
     const passedCount = runtime.checks.filter((c) => c.pass).length;
     const failedCount = runtime.checks.length - passedCount;
+    const summaryPayload = {
+      suite: "card-continuity",
+      mode: cliOptions.mode,
+      phases: cliOptions.phases,
+      passed: failedCount === 0,
+      total: runtime.checks.length,
+      passedCount,
+      failedCount,
+      report,
+      gates,
+    };
+    const serialized = JSON.stringify(summaryPayload, null, 2);
+    if (cliOptions.reportOut) {
+      mkdirSync(dirname(cliOptions.reportOut), { recursive: true });
+      writeFileSync(cliOptions.reportOut, serialized, "utf8");
+    }
     console.log(`\n${passedCount} pass\n${failedCount} fail`);
-    console.log(
-      JSON.stringify(
-        {
-          suite: "card-continuity",
-          mode: cliOptions.mode,
-          phases: cliOptions.phases,
-          passed: failedCount === 0,
-          total: runtime.checks.length,
-          passedCount,
-          failedCount,
-          report,
-          gates,
-        },
-        null,
-        2,
-      ),
-    );
+    console.log(serialized);
     if (failedCount > 0) {
       process.exitCode = 1;
     }

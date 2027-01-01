@@ -1,5 +1,8 @@
 import { keyframes, style } from "@vanilla-extract/css";
-import { controlTokens as t } from "@spellwake/ui/tokens";
+import {
+  controlTokens as t,
+  splitStageTokens as stage,
+} from "@spellwake/ui/tokens";
 import { standardMotion } from "@spellwake/ui/motion";
 
 const compact = ':root[data-shell="compact"] &';
@@ -104,8 +107,8 @@ export const tileCard = style({
   gap: "12px",
   padding: "14px",
   borderRadius: t.radius.xl,
-  border: `1px solid ${t.glass.border}`,
-  backgroundColor: t.glass.panel,
+  border: `1px solid ${stage.shellBorder}`,
+  backgroundColor: stage.controlsBg,
   boxShadow: t.shadow.card,
   "@media": {
     [standardMotion]: {
@@ -118,7 +121,7 @@ export const tileArt = style({
   width: "100%",
   aspectRatio: "4 / 4.35",
   borderRadius: t.radius.lg,
-  backgroundColor: t.glass.recessed,
+  backgroundColor: stage.showcaseFallbackBg,
   border: `1px solid ${t.glass.divider}`,
 });
 
@@ -126,7 +129,7 @@ export const tileArtWide = style({
   width: "100%",
   aspectRatio: "4 / 3.05",
   borderRadius: t.radius.lg,
-  backgroundColor: t.glass.recessed,
+  backgroundColor: stage.showcaseFallbackBg,
   border: `1px solid ${t.glass.divider}`,
 });
 
@@ -145,8 +148,8 @@ export const cardFaceArt = style({
   width: "100%",
   aspectRatio: "63 / 88",
   borderRadius: t.radius.lg,
-  backgroundColor: t.glass.panel,
-  border: `1px solid ${t.glass.border}`,
+  backgroundColor: stage.controlsBg,
+  border: `1px solid ${stage.shellBorder}`,
   boxShadow: t.shadow.card,
 });
 
@@ -170,10 +173,10 @@ export const inspectorPane = style({
   flexDirection: "column",
   gap: "18px",
   padding: "24px",
-  borderRadius: t.radius.xl,
-  border: `1px solid ${t.glass.border}`,
-  backgroundColor: t.glass.panel,
-  boxShadow: t.shadow.panel,
+  borderRadius: stage.shellRadius,
+  border: `1px solid ${stage.shellBorder}`,
+  backgroundColor: stage.shellBg,
+  boxShadow: stage.shellShadow,
   selectors: {
     [compact]: { display: "none" },
   },
@@ -189,7 +192,7 @@ export const inspectorArt = style({
   aspectRatio: "63 / 88",
   marginInline: "auto",
   borderRadius: t.radius.lg,
-  backgroundColor: t.glass.recessed,
+  backgroundColor: stage.showcaseFallbackBg,
   border: `1px solid ${t.glass.divider}`,
 });
 
@@ -199,7 +202,7 @@ export const inspectorCardBox = style({
   gap: "12px",
   padding: "16px",
   borderRadius: t.radius.lg,
-  backgroundColor: t.glass.recessed,
+  backgroundColor: stage.controlsBg,
   border: `1px solid ${t.glass.divider}`,
 });
 

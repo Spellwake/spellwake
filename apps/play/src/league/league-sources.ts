@@ -302,6 +302,36 @@ export function seasonOf(now: Date): {
   };
 }
 
+/**
+ * Selects the current competitive season from `/v1/seasons` using the same
+ * UTC `[startAt, endAt)` clock boundary as match completion so a quarter
+ * rollover never stays stuck on an expired `"active"` row showing 0d 00h 00m 00s.
+ */
+export function pickCurrentSeason<
+  T extends { readonly startAt: string; readonly endAt: string; readonly state: string },
+>(seasons: readonly T[], nowMs: number = Date.now()): T | null {
+  if (seasons.length === 0) return null;
+  const byNewest = [...seasons].sort((a, b) => {
+    const aStart = Date.parse(a.startAt);
+    const bStart = Date.parse(b.startAt);
+    return (Number.isFinite(bStart) ? bStart : 0) - (Number.isFinite(aStart) ? aStart : 0);
+  });
+  const spanning = byNewest.filter((item) => {
+    const start = Date.parse(item.startAt);
+    const end = Date.parse(item.endAt);
+    return Number.isFinite(start) && Number.isFinite(end) && start <= nowMs && nowMs < end;
+  });
+  if (spanning.length > 0) {
+    return spanning.find((item) => item.state === "active") ?? spanning[0]!;
+  }
+  const activeUnexpired = byNewest.find((item) => {
+    const end = Date.parse(item.endAt);
+    return item.state === "active" && Number.isFinite(end) && end > nowMs;
+  });
+  if (activeUnexpired) return activeUnexpired;
+  return byNewest.find((item) => item.state === "active") ?? byNewest[0] ?? null;
+}
+
 export interface LeagueFormat {
   id: string;
   name: string;

@@ -4,6 +4,7 @@ import type { ManaStepUi } from "../../match/mana-allocation";
 import { formatFaceUpCost } from "../../match/action-wiring";
 import type { PlayerTarget } from "@spellwake/application-contracts";
 import type { CardMark, SeatMark } from "./combat";
+import { manaName } from "./DecisionCard";
 import { RulesText } from "./DecisionStage";
 
 export const anchorOf = (target: PlayerTarget): string =>
@@ -63,7 +64,7 @@ export function CastAmount({ label, value, cost, less, more, onStep }: {
       <span>{label}</span>
       <QuantityControl
         label={label === "X" ? "Value of X" : label}
-        treatment="joined"
+        size="xs"
         value={value}
         canDecrease={less}
         canIncrease={more}
@@ -83,16 +84,17 @@ export function ManaAllocation({ step, onChange, paying = false }: {
   const { color, edit, amount, min, max, command } = step;
   const customLabel = "label" in step ? step.label : undefined;
   const count = amount ?? min;
-  const label = customLabel ?? ((paying ? "Spend " : "Add ") + color + " mana");
+  const colorLabel = manaName(color);
+  const label = customLabel ?? ((paying ? "Spend " : "Add ") + colorLabel + " mana");
   const chosen = command && (paying && "payment" in command ? command.payment?.spend :
     !paying && "bundle" in command ? command.bundle?.spend : null);
   const price = formatFaceUpCost({ generic: "0", required: chosen ?? [{ color, amount: "1" }] });
   return (
     <div className={hud.castControl}>
-      <span>{customLabel ?? (paying ? "Pay " + color : color === "colourless" ? "Remove" : color)}</span>
+      <span>{customLabel ?? (paying ? `Pay ${colorLabel}` : colorLabel)}</span>
       <QuantityControl
         label={label}
-        treatment="joined"
+        size="xs"
         value={edit}
         edit={{ draft: edit, onChange: text => {
           if (/^[0-9]*$/.test(text) && text.length <= String(max).length)
@@ -119,12 +121,13 @@ export function castMarks(
   const seatMarks = new Map<string, SeatMark>();
   for (const target of locked) {
     if (target.kind === "object") marks.set(target.handle, "linked");
-    if (target.kind === "seat") seatMarks.set(target.seatId, "marked");
+    if (target.kind === "seat") seatMarks.set(target.seatId, "assigned");
   }
   for (const target of offered) {
     if (target.kind === "object" && !marks.has(target.handle))
       marks.set(target.handle, "teal");
-    if (target.kind === "seat") seatMarks.set(target.seatId, "target");
+    if (target.kind === "seat" && !seatMarks.has(target.seatId))
+      seatMarks.set(target.seatId, "target");
   }
   for (const handle of taps) if (!marks.has(handle)) marks.set(handle, "gold");
   return { marks, seatMarks };

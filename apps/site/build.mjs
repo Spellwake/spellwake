@@ -164,6 +164,7 @@ function asset(name) {
     name === "gameplay.mp4" ? video : name === "opening.jpg" ? join(tmp, name) : runtimePath(name);
   const bytes = readFileSync(path);
   const type = {
+    mp3: "audio/mpeg",
     mp4: "video/mp4",
     bin: "application/octet-stream",
     glb: "model/gltf-binary",

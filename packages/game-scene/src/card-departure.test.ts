@@ -52,15 +52,12 @@ describe("departure timeline", () => {
     for (let i = 1; i < six.length; i++) expect(six[i]!).toBeGreaterThan(six[i - 1]!);
   });
 
-  test("accents mark the tear, ignition, lift and landing, and scale with Fast Mode", () => {
+  test("accents mark the tear, ignition, lift and landing", () => {
     const [rip, burn, hand, library] = departureSchedule(["rip", "burn", "hand", "library"]);
     expect(rip!.accent - rip!.start).toBeCloseTo(DEPARTURE_ACCENT.rip);
     expect(burn!.accent - burn!.start).toBeCloseTo(DEPARTURE_ACCENT.burn);
     expect(hand!.accent - hand!.start).toBeCloseTo(DEPARTURE_ACCENT.hand);
     expect(library!.end - library!.start).toBeCloseTo(DEPARTURE_DURATION.library);
-    const fast = departureSchedule(["rip", "rip"], 0.55);
-    expect(fast[1]!.start).toBeCloseTo(0.075 * 0.55);
-    expect(fast[0]!.accent).toBeCloseTo(DEPARTURE_ACCENT.rip * 0.55);
   });
 });
 

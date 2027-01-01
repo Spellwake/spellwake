@@ -29,7 +29,6 @@ import { MatchLoadingScreen } from "./MatchLoadingScreen";
 import { useOpeningLoad } from "./use-opening-load";
 import { watchOpeningProgress } from "../../match/opening-load";
 import * as s from "./opening.css";
-import * as progress from "./match-progress.css";
 
 function seatName(
   seat: TableOpening["seats"][number],
@@ -42,18 +41,27 @@ function seatName(
   );
 }
 
-function RollPanel({ children, label }: { children: ReactNode; label?: string }) {
+function RollPanel({
+  children,
+  label,
+  compact = false,
+}: {
+  children: ReactNode;
+  label?: string;
+  compact?: boolean;
+}) {
   const present = useIsPresent();
   return (
     <animated.section
       aria-label={label}
       inert={!present}
       className={s.rollPanel}
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
+      data-compact={compact || undefined}
+      initial={{ opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, y: 6 }}
     >
-      {children}
+      <div className={compact ? s.rollPill : s.rollCard}>{children}</div>
     </animated.section>
   );
 }
@@ -83,14 +91,8 @@ function OpeningChoice({
     (seat) => seat.seatId === opening.firstSeatId,
   );
   const canChoose = opening.yourChoice && !first && !!refresh;
-  const choices =
-    seats.length === 2
-      ? [...seats].sort(
-          (a, b) =>
-            Number(a.seat.seatId === opening.chooserSeatId) -
-            Number(b.seat.seatId === opening.chooserSeatId),
-        )
-      : seats;
+  const layout =
+    seats.length === 2 ? "2" : seats.length === 4 ? "4" : "pod";
   function avatar(seat: TableOpening["seats"][number], diameter: number) {
     const badge = badges?.get(seat.seatId);
     if (badge?.portrait) return <Portrait {...badge} diameter={diameter} />;
@@ -129,7 +131,7 @@ function OpeningChoice({
   return (
     <RollPanel label="Starting player">
       <div className={s.rollFocus}>
-        <h2 className={s.title} role="status">
+        <h2 className={s.rollTitle} role="status">
           {first
             ? `${seatName(first, seatNames)} plays first`
             : canChoose
@@ -140,47 +142,54 @@ function OpeningChoice({
                 ? `${seatName(chooser, seatNames)} chooses who plays first`
                 : "Opening roll"}
         </h2>
-        {!opening.fromPreviousGame && (
-          <div className={s.results} aria-label="Opening rolls">
-            {seats.map(({ seat, faces }) => (
-              <span
-                key={seat.seatId}
-                className={s.roll}
-                data-winner={seat.seatId === opening.chooserSeatId}
-              >
-                {avatar(seat, 36)}
-                {seatName(seat, seatNames)} · {faces.join(" → ")}
+        <div
+          className={s.rollActions}
+          data-layout={layout}
+          aria-label="Opening rolls"
+        >
+          {seats.map(({ seat, faces }) => {
+            const name = seatName(seat, seatNames);
+            const isWinner = seat.seatId === opening.chooserSeatId;
+            const isChosen = seat.seatId === opening.firstSeatId;
+            const score = !opening.fromPreviousGame && faces.length > 0
+              ? faces.join(" → ")
+              : null;
+            const content = (
+              <span className={s.choiceContent}>
+                <span className={s.choiceLead}>
+                  {avatar(seat, 22)}
+                  <span className={s.choiceName}>{name}</span>
+                </span>
+                {score && <span className={s.choiceScore}>{score}</span>}
               </span>
-            ))}
-          </div>
-        )}
-        <div className={s.rollActions} data-pod={seats.length > 2}>
-          {!canChoose && <span className={s.rollWait} role="status">Waiting for a choice…</span>}
-          {canChoose &&
-            choices.map(({ seat }) => {
-              const self = seat.seatId === opening.chooserSeatId;
+            );
+            if (!canChoose) {
               return (
-                <ActionButton
+                <div
                   key={seat.seatId}
-                  title={seats.length > 2 ? seatName(seat, seatNames) : undefined}
-                  className={self ? progress.next : progress.other}
-                  icon={seats.length > 2 ? avatar(seat, 36) : undefined}
-                  pending={pending === seat.seatId}
-                  disabled={!!pending}
-                  onClick={() => void choose(seat.seatId)}
+                  className={s.rollSeatTile}
+                  data-winner={isWinner}
+                  data-chosen={isChosen || undefined}
                 >
-                  {opening.seats.length === 2 ? (
-                    self ? (
-                      "Play first"
-                    ) : (
-                      "Draw first"
-                    )
-                  ) : (
-                    <span className={s.choiceName}>{seatName(seat, seatNames)}</span>
-                  )}
-                </ActionButton>
+                  {content}
+                </div>
               );
-            })}
+            }
+            return (
+              <ActionButton
+                key={seat.seatId}
+                treatment="form"
+                emphasis={isWinner ? "primary" : "neutral"}
+                title={score ? `${name} (${score})` : name}
+                className={s.rollChoiceBtn}
+                pending={pending === seat.seatId}
+                disabled={!!pending}
+                onClick={() => void choose(seat.seatId)}
+              >
+                {content}
+              </ActionButton>
+            );
+          })}
         </div>
       </div>
     </RollPanel>
@@ -199,11 +208,12 @@ function RollPrompt({ scene, anchor, onThrow }: {
   const [dragging, setDragging] = useState(false);
   const present = useIsPresent();
   useEffect(() => {
+    if (dragging) return;
     // The opening decision has a server deadline. An unattended client
     // must still uncover that decision and admit the incoming game.
-    const timer = window.setTimeout(() => onThrow(), 10000);
+    const timer = window.setTimeout(() => onThrow(), 25000);
     return () => window.clearTimeout(timer);
-  }, [onThrow]);
+  }, [dragging, onThrow]);
   return (
     <>
       <button
@@ -259,18 +269,24 @@ function RollPrompt({ scene, anchor, onThrow }: {
           setDragging(false);
           scene.openingGesture({ kind: "cancel" });
         }}
-        onClick={() => onThrow()}
+        onClick={(e) => {
+          if (e.detail === 0) onThrow();
+        }}
       />
-      <RollPanel>
-        <div className={s.rollFocus}>
+      <RollPanel compact>
+        <div className={s.rollPromptStack}>
           <span key={dragging ? "release" : "grab"} className={s.throwHint}>
-            {dragging ? "Release to throw" : "Throw or click your die"}
+            {dragging ? "Release to throw" : "Drag or click your die"}
           </span>
-          <div className={s.rollActions}>
-            <ActionButton className={`${progress.next} ${s.throwButton}`} icon={<DiceD20 />} onClick={() => onThrow()}>
-              Roll
-            </ActionButton>
-          </div>
+          <ActionButton
+            emphasis="primary"
+            treatment="form"
+            className={s.rollActionBtn}
+            icon={<DiceD20 size={16} />}
+            onClick={() => onThrow()}
+          >
+            Roll
+          </ActionButton>
         </div>
       </RollPanel>
     </>
@@ -336,14 +352,14 @@ export function OpeningTable({
   const motion = useAllowsControlMotion();
   const roll = !opening.fromPreviousGame;
   const { request, preferences, onFailure } = room;
-  const { spikeFastMode, graphicsQuality, cameraAngle } = preferences;
+  const { graphicsQuality, cameraAngle } = preferences;
   const effectsVolume = (preferences.master * preferences.effects) / 10000;
   const effectsVolumeRef = useRef(effectsVolume);
   effectsVolumeRef.current = effectsVolume;
-  const playDieCue = useCallback(() => {
-    playMatchOneShot({ kind: "dice-roll" }, effectsVolumeRef.current);
+  const playDieCue = useCallback((contact: number, settle: number) => {
+    playMatchOneShot({ kind: "dice-roll", contact, settle }, effectsVolumeRef.current);
   }, []);
-  const load = useOpeningLoad(opening, !children, motion && !spikeFastMode, refresh, onCanceled);
+  const load = useOpeningLoad(opening, !children, motion, refresh, onCanceled);
   const { setLoaded, released: showTable } = load;
   useEffect(() => {
     if (children || !opening.preparing) return;
@@ -373,36 +389,29 @@ export function OpeningTable({
   const toss = useCallback((vx = 0, vy = 0) => {
     if (scene?.openingGesture({ kind: "throw", vx, vy })) {
       setReleased(true);
-      playDieCue();
     }
-  }, [scene, playDieCue]);
-  useEffect(() => {
-    if (
-      waiting &&
-      (spikeFastMode || (!chooserIsAi && (children || opening.firstSeatId)))
-    ) {
-      toss();
-    }
-  }, [waiting, children, opening.firstSeatId, chooserIsAi, spikeFastMode, toss]);
-  const syncThrow = services?.openingThrow;
+  }, [scene]);
   const admitted = !chooserIsAi && (!!children || !!opening.firstSeatId);
+  useEffect(() => {
+    if (waiting && admitted) toss();
+  }, [waiting, admitted, toss]);
+  const syncThrow = services?.openingThrow;
   const releasePeer = useCallback((index: number) => {
     if (scene?.openingGesture({ kind: "peer", index })) {
       setPeerCount(count => count + 1);
-      playDieCue();
     }
-  }, [scene, playDieCue]);
+  }, [scene]);
   // The first toss belongs to its seat. Poll only during the short opening
   // window. Missing signals, older clients and bots cannot stall admission.
   useEffect(() => {
     if (!scene || !anchor || settled) return;
-    if (waiting && !admitted && !spikeFastMode) return;
+    if (waiting && !admitted) return;
     const timers = seats.slice(1).map(({ seat }, i) => {
-      const delay = admitted || spikeFastMode ? 0 : seat.aiTier ? 280 + i * 260 : 10000;
+      const delay = admitted ? 0 : seat.aiTier ? 280 + i * 260 : 10000;
       return window.setTimeout(() => releasePeer(i + 1), delay);
     });
     return () => timers.forEach(id => window.clearTimeout(id));
-  }, [scene, anchor, settled, waiting, seats, admitted, spikeFastMode, releasePeer]);
+  }, [scene, anchor, settled, waiting, seats, admitted, releasePeer]);
   useEffect(() => {
     if (!scene || !anchor || !syncThrow || admitted || settled) return;
     const controller = new AbortController();
@@ -455,7 +464,6 @@ export function OpeningTable({
           hoveredKey: null,
           tilted: true,
           reducedMotion: !motion,
-          fastMode: spikeFastMode,
           seatCount: seats.length,
           graphicsQuality,
           cameraAngle,
@@ -474,7 +482,6 @@ export function OpeningTable({
     viewer,
     seatIds,
     motion,
-    spikeFastMode,
     graphicsQuality,
     cameraAngle,
   ]);
@@ -520,17 +527,13 @@ export function OpeningTable({
       setSettled(true);
       return;
     }
-    scene.setOpeningRoll(seats, () => setSettled(true), interactive ? setAnchor : undefined);
-    if (!interactive) playDieCue();
+    scene.setOpeningRoll(seats, () => setSettled(true), interactive ? setAnchor : undefined, undefined, playDieCue);
   }, [showTable, arrival.preparing, scene, seats, roll, interactive, onFailure, playDieCue]);
   useEffect(() => {
     if (!settled || !roll) return;
-    const timer = window.setTimeout(
-      () => setShown(true),
-      spikeFastMode ? 90 : 320,
-    );
+    const timer = window.setTimeout(() => setShown(true), 320);
     return () => window.clearTimeout(timer);
-  }, [settled, spikeFastMode, roll]);
+  }, [settled, roll]);
   useEffect(() => {
     // Keep the dice in view until the real board can take over, so there
     // is no intermediate empty table or second loading screen.
@@ -564,14 +567,14 @@ export function OpeningTable({
         <div ref={host} className={s.rollStage} aria-hidden="true" />
       )}
       {!arrived && (
-        <div className={s.rollStage} data-opening-table="" data-motion={motion && !spikeFastMode}>
-          <MotionConfig transition={{ duration: motion && !spikeFastMode ? 0.15 : 0 }}>
+        <div className={s.rollStage} data-opening-table="" data-motion={motion}>
+          <MotionConfig transition={{ duration: motion ? 0.15 : 0 }}>
             <AnimatePresence>
-              {waiting && scene && !spikeFastMode && (
+              {waiting && scene && (
                 <RollPrompt key="roll" anchor={anchor} scene={scene} onThrow={toss} />
               )}
               {waitingForRoll && peerCount < seats.length - 1 && !settled && (
-                <RollPanel key="waiting">
+                <RollPanel key="waiting" compact>
                   <span className={s.throwHint} role="status">
                     Waiting for the other {seats.length === 2 ? "roll" : "rolls"}…
                   </span>
@@ -587,13 +590,6 @@ export function OpeningTable({
                   refresh={refresh}
                   onDecided={setDecided}
                 />
-              )}
-              {settled && Boolean(firstSeatId) && !live && (
-                <RollPanel key="starting" label="Starting game">
-                  <span className={s.throwHint} role="status">
-                    Starting game…
-                  </span>
-                </RollPanel>
               )}
             </AnimatePresence>
           </MotionConfig>

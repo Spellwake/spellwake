@@ -281,13 +281,25 @@ describe("Zero-legacy unified physical card architecture", () => {
     }
   });
 
-  test("@spellwake/ui and control-gallery contain zero legacy CompactSpellStack or OriginalCardFace files or exports", () => {
-    expect(
-      existsSync(join(REPO_ROOT, "packages/ui/src/stack/CompactSpellStack.tsx")),
-    ).toBe(false);
-    expect(
-      existsSync(join(REPO_ROOT, "packages/ui/src/cards/OriginalCardFace.tsx")),
-    ).toBe(false);
+  test("@spellwake/ui, play match routes, and control-gallery contain zero legacy retired files or exports", () => {
+    for (const rel of [
+      "packages/ui/src/stack/CompactSpellStack.tsx",
+      "packages/ui/src/stack/TargetConnection.tsx",
+      "packages/ui/src/stack/TriggeredAbilityFace.tsx",
+      "packages/ui/src/stack/stack.css.ts",
+      "packages/ui/src/cards/OriginalCardFace.tsx",
+      "packages/ui/src/cards/cards.css.ts",
+      "packages/ui/src/identity/PlayerAvatar.tsx",
+      "packages/ui/src/identity/identity.css.ts",
+      "apps/play/src/routes/match/ActionSheet.tsx",
+      "apps/play/src/routes/match/action-sheet.css.ts",
+      "apps/play/src/routes/match/FireflySwarmCanvas.tsx",
+      "apps/play/src/routes/match/spectator-connecting.css.ts",
+    ]) {
+      expect(existsSync(join(REPO_ROOT, rel)), `${rel} must remain deleted`).toBe(
+        false,
+      );
+    }
 
     const uiIndex = stripComments(
       readFileSync(join(REPO_ROOT, "packages/ui/src/index.ts"), "utf8"),
@@ -344,6 +356,9 @@ describe("Zero-legacy unified physical card architecture", () => {
       "apps/play/src/routes/match/PhysicalPileChrome.tsx",
       "apps/play/src/routes/match/OpeningHand.tsx",
       "apps/play/src/routes/match/PhysicalDecisionHost.tsx",
+      "apps/play/src/routes/match/PhysicalInspectChrome.tsx",
+      "apps/play/src/routes/cards/CardPreviewStage.tsx",
+      "apps/site/src/hand.ts",
     ]) {
       const code = stripComments(readFileSync(join(REPO_ROOT, rel), "utf8"));
       expect(code, `${rel} must use CardInteractionController`).toContain(
@@ -356,5 +371,76 @@ describe("Zero-legacy unified physical card architecture", () => {
         "handlePointerMove",
       );
     }
+  });
+
+  test("cursor CSS and cursor resolution use a single canonical source of truth and zero legacy visualIdentity fallbacks remain", () => {
+    for (const rel of [
+      "apps/play/src/routes/match/match-table.css.ts",
+      "apps/play/src/routes/match/card-overlays.css.ts",
+      "apps/play/src/routes/match/decision-fields.css.ts",
+      "apps/play/src/routes/match/match-hud.css.ts",
+      "apps/play/src/routes/match/opening.css.ts",
+    ]) {
+      const code = stripComments(readFileSync(join(REPO_ROOT, rel), "utf8"));
+      expect(code, `${rel} must spread CARD_CURSOR_SELECTORS`).toMatch(
+        /\.\.\.\s*CARD_CURSOR_SELECTORS\b/,
+      );
+      expect(
+        code,
+        `${rel} must not inline duplicate [data-card-cursor="..."] CSS selectors`,
+      ).not.toMatch(/\[data-card-cursor\s*=/);
+    }
+
+    for (const rel of [
+      "apps/play/src/routes/match/DecisionCard.tsx",
+      "apps/play/src/routes/match/OpeningHand.tsx",
+      "apps/play/src/routes/match/PhysicalInspectChrome.tsx",
+    ]) {
+      const code = stripComments(readFileSync(join(REPO_ROOT, rel), "utf8"));
+      expect(code, `${rel} must invoke resolveCardCursor(...)`).toMatch(
+        /\bresolveCardCursor\s*\(/,
+      );
+      expect(code, `${rel} must not hardcode data-card-cursor="grab"`).not.toContain(
+        'data-card-cursor="grab"',
+      );
+    }
+
+    for (const rel of [
+      "apps/play/src/routes/cards/CardFace.tsx",
+      "apps/play/src/routes/cards/CardPreviewStage.tsx",
+      "apps/play/src/routes/cards/CardZoomOverlay.tsx",
+      "apps/play/src/routes/league/EventsPage.tsx",
+    ]) {
+      const code = stripComments(readFileSync(join(REPO_ROOT, rel), "utf8"));
+      expect(code, `${rel} must invoke resolveMenuCardCursor(...)`).toMatch(
+        /\bresolveMenuCardCursor\s*\(/,
+      );
+    }
+
+    const matchTable = stripComments(
+      readFileSync(
+        join(REPO_ROOT, "apps/play/src/routes/match/MatchTable.tsx"),
+        "utf8",
+      ),
+    );
+    expect(
+      matchTable,
+      "MatchTable.tsx must not retain legacy visualIdentity fallback",
+    ).not.toContain("visualIdentity");
+
+    const liveScene = stripComments(
+      readFileSync(
+        join(REPO_ROOT, "packages/game-scene/src/live-match-scene.ts"),
+        "utf8",
+      ),
+    );
+    expect(
+      liveScene,
+      "live-match-scene.ts must not retain legacy card.visualIdentity fallback",
+    ).not.toContain("card.visualIdentity");
+    expect(
+      liveScene,
+      "live-match-scene.ts must not retain legacy actorsByIdentity fallback",
+    ).not.toContain("actorsByIdentity");
   });
 });

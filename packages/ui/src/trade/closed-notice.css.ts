@@ -1,5 +1,5 @@
 import { globalStyle, style } from "@vanilla-extract/css";
-import { controlTokens as t } from "../controls.css";
+import { controlTokens as t, dividerTop } from "../controls.css";
 
 const serif = '"Lora", Georgia, serif';
 
@@ -46,11 +46,13 @@ export const detail = style({
   overflowWrap: "anywhere",
 });
 
-export const footer = style({
-  marginTop: 20,
-  borderTop: "1px solid rgba(255, 244, 214, 0.12)",
-  paddingTop: 18,
-});
+export const footer = style([
+  dividerTop,
+  {
+    marginTop: 20,
+    paddingTop: 18,
+  },
+]);
 
 export const back = style({
   selectors: {

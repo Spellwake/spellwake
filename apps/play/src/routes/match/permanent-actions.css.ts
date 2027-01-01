@@ -1,87 +1,84 @@
 import { globalStyle, style } from "@vanilla-extract/css";
 import { controlTokens as t } from "@spellwake/ui/tokens";
-import { glassEdge } from "../../components/shell/glass.css";
 
 export const layer = style({
   position: "absolute",
   inset: 0,
-  zIndex: 1,
+  zIndex: 12,
   pointerEvents: "auto",
 });
+
 export const wheel = style({
   position: "absolute",
   boxSizing: "border-box",
   transform: "translate(-50%, -50%)",
   borderRadius: "50%",
-  overflow: "hidden",
-  border: `2px solid ${t.ink.inverse}`,
-  background: t.glass.elevated,
-  boxShadow: t.shadow.modal,
+  filter: "drop-shadow(0 12px 28px rgba(0, 0, 0, 0.72))",
 });
-export const hub = style({
-  position: "absolute",
-  inset: "34%",
-  display: "grid",
-  placeItems: "center",
-  borderRadius: "50%",
-  background: t.glass.elevated,
-  border: `1px solid ${glassEdge}`,
-  boxShadow: t.shadow.card,
+
+export const svg = style({
+  display: "block",
+  width: "100%",
+  height: "100%",
+  overflow: "visible",
+});
+
+export const slice = style({
+  cursor: "pointer",
+  outline: "none",
+  transition: "filter 120ms ease-out",
+  selectors: {
+    "&:hover": {
+      filter: "brightness(1.16) saturate(1.08)",
+    },
+    "&:focus-visible": {
+      filter: "brightness(1.22) saturate(1.12)",
+    },
+    '&[aria-disabled="true"]': {
+      cursor: "default",
+      filter: "saturate(0.45) brightness(0.7)",
+    },
+  },
+});
+
+export const slicePath = style({
+  stroke: "rgba(9, 12, 18, 0.88)",
+  strokeWidth: 2.2,
+  strokeLinejoin: "round",
+  selectors: {
+    [`${slice}:focus-visible &`]: {
+      stroke: t.ink.goldBright,
+      strokeWidth: 3.2,
+    },
+  },
+});
+
+globalStyle(`${slice} image`, {
   pointerEvents: "none",
 });
-globalStyle(`${hub} img`, {
-  width: "75%",
-  height: "75%",
-  filter: "brightness(.62)",
+
+export const rim = style({
+  fill: "none",
+  stroke: "rgba(232, 196, 122, 0.42)",
+  strokeWidth: 2,
+  pointerEvents: "none",
 });
-export const color = style({
-  position: "absolute",
-  inset: 0,
-  border: 0,
-  cursor: "pointer",
-  filter: "brightness(.77) saturate(.85)",
-  padding: 0,
-  selectors: {
-    "&:first-child:nth-last-child(3)::after": {
-      content: '""',
-      position: "absolute",
-      inset: "0 -1px 0 auto",
-      width: "2PX",
-      background: t.ink.inverse,
-    },
-    '&[data-symbol="W"]': {
-      background: "#f8f1d5" /* token-allow: white mana */,
-    },
-    '&[data-symbol="U"]': {
-      background:
-        "linear-gradient(135deg,#cff1ff,#84b5db 85%)" /* token-allow: blue mana */,
-    },
-    '&[data-symbol="B"]': {
-      background: "#ab9baa" /* token-allow: black mana */,
-    },
-    '&[data-symbol="R"]': {
-      background:
-        "linear-gradient(225deg,#ffc7a4,#d8866c 85%)" /* token-allow: red mana */,
-    },
-    '&[data-symbol="G"]': {
-      background: "#88c7a1" /* token-allow: green mana */,
-    },
-    '&[data-symbol="C"]': {
-      background: "#bebfbd" /* token-allow: colorless mana */,
-    },
-    "&:hover, &:focus-visible": { filter: "brightness(1)" },
-    "&:disabled": { filter: "saturate(.45)" },
-  },
+
+export const outerRim = style({
+  fill: "none",
+  stroke: "rgba(7, 10, 16, 0.92)",
+  strokeWidth: 4.5,
+  pointerEvents: "none",
 });
-globalStyle(`${color} img`, {
-  position: "absolute",
-  width: "26%",
-  height: "26%",
-  transform: "translate(-50%, -50%)",
+
+export const hubCircle = style({
+  fill: "#12151e",
+  stroke: "rgba(232, 196, 122, 0.42)",
+  strokeWidth: 2,
+  pointerEvents: "none",
 });
-globalStyle(
-  `${color}:first-child:nth-last-child(3) img, ${color}:nth-child(2):nth-last-child(2) img`,
-  {
-    width: "52%",
-  },
-);
+
+export const hubIcon = style({
+  pointerEvents: "none",
+  opacity: 0.82,
+});

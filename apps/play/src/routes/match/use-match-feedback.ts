@@ -16,7 +16,9 @@ import {
 } from "../../match/match-audio";
 import {
   diffMatchFeedback,
+  liveResultArrived,
   type MatchEventCursor,
+  type MatchOutcomeSound,
   type MatchEventTarget,
 } from "../../match/match-events";
 import type { ReconciledMovementFrame } from "../../match/movement-reconciler";
@@ -37,7 +39,7 @@ export interface MatchFeedbackOptions {
   /** Combined effects volume in [0, 1] (`master * effects / 10000`). */
   volume: number;
   /** Terminal match outcome when the game finishes. */
-  outcome?: "victory" | "defeat" | null | undefined;
+  outcome?: MatchOutcomeSound | null | undefined;
 }
 
 function resolveTargetPoint(
@@ -126,12 +128,15 @@ export function useMatchFeedback({
       setMatchMusicIntensity(nextIntensity);
     }
 
-    const hadPrevCursor = cursorRef.current !== null;
+    const previous = cursorRef.current;
     const { cursor, events } = diffMatchFeedback(cursorRef.current, snapshot, {
       outcome,
       movementFrame,
     });
     cursorRef.current = cursor;
+    if (outcome && audible && volume > 0 && liveResultArrived(previous, cursor, snapshot, movementFrame)) {
+      audioRef.current?.play({ kind: "game-end", outcome });
+    }
 
     // Replay-seek, reconnects, explicit server resets, and mid-game sequence-gap
     // snapshot-resets must NEVER trigger invented forward combat strikes or audio cues!
@@ -146,7 +151,7 @@ export function useMatchFeedback({
       rawMode === "snapshot-reset" ||
       reconciledMode === "replay-seek" ||
       (frameMatchesSnapshot && movementFrame?.delivery === "reconnect") ||
-      (hadPrevCursor &&
+      (previous &&
         reconciledMode === "snapshot-reset" &&
         snapshot.movements !== undefined)
     ) {
@@ -163,18 +168,45 @@ export function useMatchFeedback({
         case "combat-strikes": {
           // Physical strike lunge drives `combat-strike` lifecycle events
           // (`leave -> impact -> settle`) for synchronized VFX and contact foley.
-          if (scene && event.strikes.length > 0) {
-            scene.playAttacks(
-              event.strikes.map(({ attacker, target, power }) => ({
+          // Include additional multi-blockers from `blockerCounterStrikes` that
+          // were not already targeted by a primary attacker strike.
+          if (scene) {
+            const targetedCards = new Set(
+              event.strikes
+                .map((s) => ("card" in s.target ? s.target.card : null))
+                .filter((k): k is string => k !== null),
+            );
+            const seenStrikers = new Set(event.strikes.map((s) => s.attacker));
+            const allStrikes: {
+              attacker: string;
+              target: { seat: string } | { card: string };
+              power: number;
+            }[] = [
+              ...event.strikes.map(({ attacker, target, power }) => ({
                 attacker,
                 target,
                 power,
               })),
-            );
+            ];
+            for (const { from, to, power } of event.blockerCounterStrikes) {
+              if (targetedCards.has(from) || seenStrikers.has(from)) continue;
+              seenStrikers.add(from);
+              allStrikes.push({
+                attacker: from,
+                target: { card: to },
+                power,
+              });
+            }
+            if (allStrikes.length > 0) {
+              scene.playAttacks(allStrikes);
+            }
           }
           break;
         }
 
+        case "counter-change":
+          audio?.play({ kind: "counter-change" });
+          break;
         case "damage-hit": {
           // Combat damage is carried by the strike itself (impact light,
           // sparks, camera thump and slap); only non-combat damage fires here.
@@ -220,15 +252,16 @@ export function useMatchFeedback({
           break;
         }
 
+        case "coin-flip":
         case "dice-roll": {
-          audio?.play({ kind: "dice-roll" });
+          const coin = event.kind === "coin-flip";
+          audio?.play({ kind: event.kind, settle: coin ? 0.9 : 0.84 });
           break;
         }
 
-        case "game-end": {
-          audio?.play({ kind: "game-end", outcome: event.outcome });
+        case "game-end":
+          // The independently delivered live result was handled above.
           break;
-        }
       }
     }
   }, [snapshot, movementFrame, mountedScene, sceneRef, active, audible, volume, outcome]);

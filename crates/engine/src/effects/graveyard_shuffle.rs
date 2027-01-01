@@ -81,7 +81,7 @@ impl EffectWindow {
                 battlefield_batch: false,
                 batch_limit: None,
                 shared_land_type: false,
-                forest_and_plains: false,
+                distinct_land_types: None,
                 required: false,
                 entry_colors: BTreeMap::new(),
                 entry_reveals: BTreeMap::new(),

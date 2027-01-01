@@ -215,6 +215,11 @@ impl Projection<'_, '_> {
                     .normal_price
                     .as_ref()
                     .ok_or(NativeProjectionError::MissingNativeValue)?;
+                let mode_labels = if offer.modes.is_some() {
+                    self.spell_mode_labels(offer.spell)?
+                } else {
+                    Vec::new()
+                };
                 let modes = offer
                     .modes
                     .as_ref()
@@ -256,7 +261,9 @@ impl Projection<'_, '_> {
                                     .iter()
                                     .map(|mode| {
                                         Ok(PlayerImpulseMode {
-                                            label: None,
+                                            label: mode_labels
+                                                .get(usize::from(mode.index))
+                                                .cloned(),
                                             multiple: mode.multiple.map(|(min, max)| [min, max]),
                                             index: mode.index,
                                             target_required: mode.targets.is_some(),
@@ -1327,6 +1334,9 @@ impl Projection<'_, '_> {
                         },
                         shared_land_type: frame.requires_shared_land_type(),
                         forest_and_plains: frame.requires_forest_and_plains(),
+                        distinct_land_types: frame
+                            .distinct_land_types()
+                            .map(|(a, b)| [a.wire_label().to_owned(), b.wire_label().to_owned()]),
                         maximum: (frame.is_bounded_batch_search()
                             || frame.is_battlefield_batch_search())
                         .then(|| frame.search_batch_limit()),
@@ -1917,6 +1927,7 @@ impl Projection<'_, '_> {
                                     shared_land_type: false,
                                     restriction: None,
                                     forest_and_plains: false,
+                                    distinct_land_types: None,
                                     inspected: options
                                         .iter()
                                         .map(|option| option.label.clone())
@@ -2250,6 +2261,7 @@ impl Projection<'_, '_> {
                         maximum: modal.maximum,
                         distinct_targets: modal.distinct_targets,
                         allow_repeat: modal.allow_repeat,
+                        optional: modal.optional,
                         modes,
                     },
                 )

@@ -12,7 +12,7 @@ import {
 import { StageEmpty } from "../../components/StageEmpty";
 import { toArtCropUrl } from "../../data/scryfall-images";
 import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
-import { caseStatus, openCube } from "./cube-case.css";
+import { caseStatus, cubeTile, openCube } from "./cube-case.css";
 import { ImportCubeDialog } from "./ImportCubeDialog";
 import {
   HostTableOverlay,
@@ -92,9 +92,8 @@ function cubeShelfIssues(cube: CubeSummary): string[] | null {
 }
 
 function cubeSubtitle(cube: CubeSummary): string {
-  const kind = cube.isCommanderCube ? "Commander Cube" : "Cube";
   const count = `${cube.cardCount} ${cube.cardCount === 1 ? "card" : "cards"}`;
-  return `${kind} · ${count}`;
+  return cube.isCommanderCube ? `${count} · Commander` : count;
 }
 
 /**
@@ -203,46 +202,49 @@ export function CubeShelfPage({
       onCreateClick={() => handleCreate()}
       scrollRef={scrollRef}
       listLabel="Cube library"
+      loading={source.status === "loading"}
+      loadingLabel="Loading cubes"
       hasItems={source.status === "ready" && visible.length > 0}
       items={visible.map((cube, index) => (
-        <ShelfTile
-          key={cube.id}
-          index={index}
-          title={cube.name}
-          subtitle={cubeSubtitle(cube)}
-          subtitleClassName={shelfStyles.cubeSubtitleLine}
-          issues={cubeShelfIssues(cube)}
-          onOpenIssues={() => void navigate(`/cubes/${cube.id}`)}
-          actionLabel="Host"
-          actionAriaLabel={`Host ${cube.name}`}
-          onAction={() =>
-            setHosting({
-              mode,
-              initialCubeId: cube.id,
-            })
-          }
-          box={
-            <CubeBox
-              name={cube.name}
-              faceArt={
-                cube.faceArtUrl
-                  ? (toArtCropUrl(cube.faceArtUrl) ?? cube.faceArtUrl)
-                  : (cube.facePrintingId
-                      ? ready?.faceArtByDefinitionId?.get(cube.facePrintingId)
-                      : undefined) ??
-                    (cube.faceDefinitionId
-                      ? ready?.faceArtByDefinitionId?.get(cube.faceDefinitionId)
-                      : undefined) ??
-                    null
-              }
-              assetBaseUrl={import.meta.env.BASE_URL}
-              className={openCube}
-              stageClassName={shelfStyles.boxStage}
-              statusClassName={caseStatus}
-              onInspect={() => void navigate(`/cubes/${cube.id}`)}
-            />
-          }
-        />
+        <div key={cube.id} className={cubeTile}>
+          <ShelfTile
+            index={index}
+            title={cube.name}
+            subtitle={cubeSubtitle(cube)}
+            subtitleClassName={shelfStyles.cubeSubtitleLine}
+            issues={cubeShelfIssues(cube)}
+            onOpenIssues={() => void navigate(`/cubes/${cube.id}`)}
+            actionLabel="Host"
+            actionAriaLabel={`Host ${cube.name}`}
+            onAction={() =>
+              setHosting({
+                mode,
+                initialCubeId: cube.id,
+              })
+            }
+            box={
+              <CubeBox
+                name={cube.name}
+                faceArt={
+                  cube.faceArtUrl
+                    ? (toArtCropUrl(cube.faceArtUrl) ?? cube.faceArtUrl)
+                    : (cube.facePrintingId
+                        ? ready?.faceArtByDefinitionId?.get(cube.facePrintingId)
+                        : undefined) ??
+                      (cube.faceDefinitionId
+                        ? ready?.faceArtByDefinitionId?.get(cube.faceDefinitionId)
+                        : undefined) ??
+                      null
+                }
+                assetBaseUrl={import.meta.env.BASE_URL}
+                className={openCube}
+                stageClassName={shelfStyles.boxStage}
+                statusClassName={caseStatus}
+                onInspect={() => void navigate(`/cubes/${cube.id}`)}
+              />
+            }
+          />
+        </div>
       ))}
       empty={
         <StageEmpty>

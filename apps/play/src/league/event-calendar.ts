@@ -425,3 +425,58 @@ export function formatEventEntrySummary(ev: CollectionCalendarEvent): string {
   }
   return parts.length > 0 ? parts.join(" + ") : "Free entry";
 }
+
+export function startOfLocalWeek(anchor: Date, weekOffset: number): Date {
+  const d = new Date(
+    anchor.getFullYear(),
+    anchor.getMonth(),
+    anchor.getDate(),
+  );
+  const mondayShift = (d.getDay() + 6) % 7;
+  d.setDate(d.getDate() - mondayShift + weekOffset * 7);
+  return d;
+}
+
+/**
+ * Computes the stable multi-week query window shared between `EventsPage` and
+ * navigation hover prefetching (`route-preload.ts`) so React Query cache keys
+ * match identically and adjacent week jumps never flicker.
+ */
+export function eventsCalendarWindow(
+  anchor: Date,
+  weekOffset = 0,
+): { from: string; until: string } {
+  const currentWeekMonday = startOfLocalWeek(anchor, 0);
+  const weekMonday = startOfLocalWeek(anchor, weekOffset);
+  const defaultFromMs = currentWeekMonday.getTime() - 8 * 86_400_000;
+  const fromMs = Math.min(defaultFromMs, weekMonday.getTime() - 86_400_000);
+  const rawUntilMs = Math.max(
+    currentWeekMonday.getTime() + 15 * 86_400_000,
+    weekMonday.getTime() + 8 * 86_400_000,
+  );
+  const maxUntilMs = fromMs + 58 * 86_400_000;
+  return {
+    from: new Date(fromMs).toISOString(),
+    until: new Date(Math.min(rawUntilMs, maxUntilMs)).toISOString(),
+  };
+}
+
+/**
+ * Computes the initial vertical scroll offset for an overflowing calendar day
+ * column based on the viewer's local time of day:
+ * - Earlier in the day (before 12:00): top (`0`).
+ * - Midday (12:00–16:00): smooth proportional progression.
+ * - Later in the day (16:00+): bottom (`scrollHeight - clientHeight`).
+ */
+export function initialDayColumnScrollTop(
+  scrollHeight: number,
+  clientHeight: number,
+  now: Date = new Date(),
+): number {
+  const maxScroll = Math.max(0, scrollHeight - clientHeight);
+  if (maxScroll <= 0) return 0;
+  const hour = now.getHours() + now.getMinutes() / 60;
+  if (hour < 12) return 0;
+  if (hour >= 16) return maxScroll;
+  return Math.round(((hour - 12) / 4) * maxScroll);
+}

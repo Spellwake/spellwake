@@ -105,7 +105,7 @@ function DeckCopies() {
               <QuantityControl
                 label="deck copies"
                 value={quantity}
-                treatment="joined"
+                size="md"
                 edit={{
                   draft,
                   onChange: setDraft,

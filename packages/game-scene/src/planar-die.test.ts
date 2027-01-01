@@ -137,7 +137,7 @@ test("only a special roll lights the inlay fully and a turn reset returns to idl
 
 test("a single tabletop die animates new authoritative rolls, never reconnects or repeated snapshots", () => {
   const die = tablePlanarDie(() => {});
-  const show = (key: string, reduced = false) => die.sync(2, 0, .8, key, "chaos", 1, false, reduced);
+  const show = (key: string, reduced = false) => die.sync(2, 0, .8, key, "chaos", 1, reduced);
   show("initial");
   expect(die.step(0, .05)).toBe(false);
   const rest = die.pivot.position.clone();

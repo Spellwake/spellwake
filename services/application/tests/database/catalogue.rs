@@ -9,6 +9,68 @@ use uuid::Uuid;
 
 #[tokio::test]
 #[ignore = "requires migrated isolated Postgres and SPELLWAKE_TEST_DATABASE_URL"]
+async fn concurrent_constructed_registration_reuses_the_committed_successor() -> TestResult {
+    let mut first = connection().await?;
+    let second = connection().await?;
+    let parent = Uuid::new_v4();
+    let successor = Uuid::new_v4();
+    let card = Uuid::new_v4();
+    let revision = Uuid::new_v4();
+    let hash = format!("sha256:{}", "a".repeat(64));
+    first.execute(
+        "WITH parent AS (
+           INSERT INTO app.qualified_release(id,release_ref,kernel_ref,rules_ref,program_manifest_ref,evidence_ref)
+           VALUES($1,$1::uuid::text,$2,$2,$2,$2)
+         ), card AS (
+           INSERT INTO app.card_definition(id,oracle_ref,name)
+           VALUES($3,'scryfall:oracle:' || $3::uuid::text,'Concurrent registration') RETURNING id
+         )
+         INSERT INTO app.card_definition_revision(id,definition_id,revision_ref,rules_text_ref)
+         SELECT $4,id,$4::uuid::text,'fixture' FROM card",
+        &[&parent, &hash, &card, &revision],
+    ).await?;
+    let manifest = json!({
+        "schema": "spellwake-accepted-constructed-v2",
+        "releaseId": successor,
+        "cards": [{"definitionRevisionId":revision,"oracleId":card,"program":hash,"standardLegal":true}]
+    }).to_string();
+    const REGISTER: &str = "SELECT app.register_dynamic_constructed_release($1,$2,$2,$2,$2,$3)";
+    let pid: i32 = second
+        .query_one("SELECT pg_backend_pid()", &[])
+        .await?
+        .get(0);
+    let tx = first.transaction().await?;
+    let evidence: String = tx
+        .query_one(REGISTER, &[&parent, &hash, &manifest])
+        .await?
+        .get(0);
+    // Keep the first insert uncommitted until the second session is actually waiting.
+    let waiting = tokio::spawn(async move {
+        second
+            .query_one(REGISTER, &[&parent, &hash, &manifest])
+            .await
+    });
+    super::wait_for_database_lock(tx.client(), pid).await?;
+    tx.commit().await?;
+    assert_eq!(waiting.await??.get::<_, String>(0), evidence);
+    let row = first
+        .query_one(
+            "SELECT q.evidence_ref, p.definition_revision_id, s.definition_ids
+         FROM app.qualified_release q
+         JOIN app.release_card_program p ON p.release_id=q.id
+         JOIN app.release_standard_admission s ON s.release_id=q.id
+         WHERE q.id=$1",
+            &[&successor],
+        )
+        .await?;
+    assert_eq!(row.get::<_, String>(0), evidence);
+    assert_eq!(row.get::<_, Uuid>(1), revision);
+    assert_eq!(row.get::<_, Vec<Uuid>>(2), vec![card]);
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires migrated isolated Postgres and SPELLWAKE_TEST_DATABASE_URL"]
 async fn standard_bot_draw_obeys_db_and_native_release() -> TestResult {
     let mut client = connection().await?;
     let tx = client.transaction().await?;

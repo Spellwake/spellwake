@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { DEPARTURE_ACCENT, departureSchedule, strikeSchedule } from "@spellwake/game-scene";
+import { playerMovementReasonSchema, type PlayerMovementReason } from "@spellwake/application-contracts";
+import {
+  DEPARTURE_ACCENT, departureSchedule, strikeSchedule,
+  MovementLifecycleBus, MovementLifecycleFxCoordinator, type MovementLifecycleMetadata,
+} from "@spellwake/game-scene";
 import {
   createMatchAudioEngine,
   lifecycleCueToMatchSoundCue,
@@ -88,17 +92,37 @@ describe("matchCueVoices", () => {
     expect(seat.gain).toBeGreaterThan(creature.gain);
   });
 
-  test("preserves softer physical card feel for lands, untaps, draw settle, pile fan, and inspection", () => {
+  test("draws, placements and committed spells play the authored take once", () => {
+    for (const [cue, sample, file, gain] of [
+      [{ kind: "draw" }, "draw", "card-draw", 1],
+      [{ kind: "play", isLand: true }, "play", "card-place", 1],
+      [{ kind: "spell-cast" }, "spell-cast", "spell-cast", 1],
+    ] as const) {
+      const voices = matchCueVoices(cue, fixed);
+      expect(voices).toHaveLength(1);
+      expect(voices[0]!.sample).toBe(sample);
+      expect(voices[0]!.gain).toBeCloseTo(gain);
+      expect(voices[0]!.rate).toBe(1);
+      expect(MATCH_SAMPLE_URLS[sample]).toEndWith(`/effects/match/${file}.wav`);
+    }
+    expect(matchCueVoices({ kind: "draw-settle" }, fixed)).toEqual([]);
+    expect(matchCueVoices({ kind: "cast-release" }, fixed)).toEqual([]);
+    expect(matchCueVoices({ kind: "spell-cast", isAbility: true }, fixed)[0]!.sample).toBe("ability");
+    expect(matchCueVoices({ kind: "inspect-enter" }, fixed)[0]!.sample).toBe("slide");
+    expect(matchCueVoices({ kind: "pile-expand" }, fixed)[0]!.sample).toBe("slide");
+  });
+
+  test("shares placement and mana tap while keeping untap distinct and inspection subtle", () => {
     const [land] = matchCueVoices({ kind: "play", isLand: true, tier: "subtle" }, fixed);
     const [creature] = matchCueVoices({ kind: "play", isLand: false, tier: "standard" }, fixed);
     const [heavy] = matchCueVoices({ kind: "play", isLand: false, tier: "heavy" }, fixed);
-    expect(land!.gain).toBeLessThan(creature!.gain);
-    expect(creature!.gain).toBeLessThan(heavy!.gain);
+    expect(land).toEqual(creature);
+    expect(creature).toEqual(heavy);
 
     const [tap] = matchCueVoices({ kind: "tap", isMana: true }, fixed);
     const [untap] = matchCueVoices({ kind: "untap" }, fixed);
-    expect(untap!.gain).toBeLessThan(tap!.gain);
-    expect(untap!.rate).toBeGreaterThan(tap!.rate);
+    expect(tap).toEqual(matchCueVoices({ kind: "tap" })[0]!);
+    expect(untap).toMatchObject({ sample: "untap", gain: 1, rate: 1 });
 
     // Multi-land tap attenuates gain and varies pitch so 5+ lands never clip.
     const [singleTap] = matchCueVoices({ kind: "tap", isMana: true, batchIndex: 0, batchSize: 1 }, fixed);
@@ -108,21 +132,17 @@ describe("matchCueVoices", () => {
 
     // Subtle tactile cues stay quieter than primary card actions.
     const [drawLeave] = matchCueVoices({ kind: "draw" }, fixed);
-    const [drawSettle] = matchCueVoices({ kind: "draw-settle" }, fixed);
     const [pileOpen] = matchCueVoices({ kind: "pile-expand" }, fixed);
     const [pileClose] = matchCueVoices({ kind: "pile-collapse" }, fixed);
     const [inspectIn] = matchCueVoices({ kind: "inspect-enter" }, fixed);
     const [inspectOut] = matchCueVoices({ kind: "inspect-return" }, fixed);
-    const [castRel] = matchCueVoices({ kind: "cast-release" }, fixed);
-    expect(drawSettle!.gain).toBeLessThan(drawLeave!.gain * 0.5);
     expect(pileOpen!.gain).toBeLessThan(drawLeave!.gain * 0.6);
     expect(pileClose!.gain).toBeLessThan(pileOpen!.gain);
     expect(inspectIn!.gain).toBeLessThan(pileOpen!.gain);
     expect(inspectOut!.gain).toBeLessThan(land!.gain * 0.5);
-    expect(castRel!.sample).toBe("bounce");
   });
 
-  test("every gameplay cue maps to its dedicated grounded sample with no silent gaps", () => {
+  test("gameplay cues retain their dedicated samples and relative levels", () => {
     expect(matchCueVoices({ kind: "spell-cast" }, fixed).map((v) => v.sample)).toEqual(["spell-cast"]);
     expect(matchCueVoices({ kind: "stack-resolve" }, fixed).map((v) => v.sample)).toEqual(["stack-resolve"]);
     expect(matchCueVoices({ kind: "counterspell" }, fixed).map((v) => v.sample)).toEqual(["counterspell"]);
@@ -132,8 +152,8 @@ describe("matchCueVoices", () => {
     expect(matchCueVoices({ kind: "damage-hit", amount: 6 }, fixed).map((v) => v.sample)).toEqual(["damage-hit"]);
     expect(matchCueVoices({ kind: "life-gain", amount: 3 }, fixed).map((v) => v.sample)).toEqual(["life-gain"]);
     expect(matchCueVoices({ kind: "turn-start", isViewer: true }, fixed).map((v) => v.sample)).toEqual(["turn-start"]);
-    expect(matchCueVoices({ kind: "dice-roll" }, fixed).map((v) => v.sample)).toEqual(["dice-roll"]);
-    expect(matchCueVoices({ kind: "coin-flip" }, fixed)).toEqual([]);
+    expect(matchCueVoices({ kind: "game-end", outcome: "draw" })[0]!.sample).toBe("match-draw");
+    expect(matchCueVoices({ kind: "game-end", outcome: "no-result" })[0]!.sample).toBe("no-result");
     expect(matchCueVoices({ kind: "game-end", outcome: "victory" }, fixed).map((v) => v.sample)).toEqual(["victory"]);
     expect(matchCueVoices({ kind: "game-end", outcome: "defeat" }, fixed).map((v) => v.sample)).toEqual(["defeat"]);
     expect(matchCueVoices({ kind: "play" }, fixed).map((v) => v.sample)).toEqual(["play"]);
@@ -145,6 +165,19 @@ describe("matchCueVoices", () => {
     const [spell] = matchCueVoices({ kind: "spell-cast", isAbility: false }, fixed);
     const [ability] = matchCueVoices({ kind: "spell-cast", isAbility: true }, fixed);
     expect(spell!.gain).toBeGreaterThan(ability!.gain);
+  });
+
+  test("dice and coins follow the toss, including manual contact", () => {
+    for (const [kind, piece, settle] of [
+      ["dice-roll", "dice", 0.84], ["coin-flip", "coin", 0.9],
+    ] as const) {
+      const voices = matchCueVoices(lifecycleCueToMatchSoundCue({ kind, settle }));
+      expect(voices.map(v => v.sample)).toEqual([`${piece}-release`, `${piece}-contact`, `${piece}-settle`]);
+      expect(voices.map(v => v.delay)).toEqual([0, settle * 0.72, settle]);
+      expect(voices.every(v => v.rate === 1 && v.gain === 1)).toBe(true);
+    }
+    const manual = matchCueVoices({ kind: "dice-roll", delay: 0.1, contact: 0.4, settle: 1.25 });
+    expect(manual.map(v => v.delay)).toEqual([0.1, 0.5, 1.35]);
   });
 
   test("departures play real foley takes, never placeholders", () => {
@@ -193,10 +226,9 @@ describe("matchCueVoices", () => {
     expect(voices.map((v) => v.sample.replace(/-\d$/, ""))).toEqual(["rip", "burn", "bounce", "tuck"]);
   });
 
-  test("Fast Mode tightens the departure foley with the animation", () => {
-    const [normal] = matchCueVoices({ kind: "card-destroy", count: 1 }, fixed);
-    const [fast] = matchCueVoices({ kind: "card-destroy", count: 1, speed: 0.55 }, fixed);
-    expect(fast!.delay).toBeCloseTo(normal!.delay * 0.55);
+  test("the second tear follows the first by 150 ms", () => {
+    const [first, second] = matchCueVoices({ kind: "card-destroy", count: 1 }, fixed);
+    expect(second!.delay - first!.delay).toBeCloseTo(0.15);
   });
 
   test("lifecycleCueToMatchSoundCue maps coordinated board-wipe and physical lifecycle cues accurately", () => {
@@ -209,7 +241,6 @@ describe("matchCueVoices", () => {
       batchIndex: 3,
       batchSize: 10,
       accentDelaySec: 0.16,
-      speedScale: 1,
     });
     expect(wipeCue.kind).toBe("board-wipe");
     const voices = matchCueVoices(wipeCue, fixed);
@@ -226,7 +257,6 @@ describe("matchCueVoices", () => {
       batchIndex: 7,
       batchSize: 10,
       accentDelaySec: 0.16,
-      speedScale: 1,
     });
     expect(matchCueVoices(cappedCue, fixed)).toEqual([]);
 
@@ -238,5 +268,126 @@ describe("matchCueVoices", () => {
       delaySec: 0,
     });
     expect(strikeCue).toMatchObject({ kind: "combat-strike", impactOnly: true, seat: true });
+  });
+});
+
+describe("movement to audible match cues", () => {
+  function record(enabled = true) {
+    const bus = new MovementLifecycleBus();
+    const sounds: string[] = [];
+    const fx = new MovementLifecycleFxCoordinator({
+      nowMs: () => 1000,
+      audioEnabled: enabled,
+      reducedMotion: true,
+      onAudioCue(cue) {
+        const voices = matchCueVoices(lifecycleCueToMatchSoundCue(cue), fixed);
+        if (voices.length) {
+          for (const voice of voices) {
+            expect(MATCH_SAMPLE_URLS[voice.sample]).toBeTruthy();
+            expect(voice.gain).toBeGreaterThan(0);
+          }
+          sounds.push(cue.kind === "card-motion" ? cue.action : cue.kind);
+        }
+      },
+    });
+    fx.attach(bus);
+    function move(reason: string, meta?: MovementLifecycleMetadata) {
+      for (const phase of ["pickup", "leave", "travel", "impact", "settle"] as const) {
+        bus.emitQuick({
+          reason, phase, progress: 0, visualId: "card", actorInstanceId: 1,
+          fromSpace: "world", toSpace: "world", meta,
+        });
+      }
+    }
+    return { move, sounds, fx };
+  }
+
+  // Cast commit and the physical strike own the two otherwise silent events.
+  const expected = {
+    draw: ["draw"], "cast-announce": [], "cast-commit": ["spell-cast"],
+    "resolve-permanent": ["stack-resolve", "play"], "resolve-spell": ["stack-resolve"],
+    counter: ["counterspell"], discard: ["discard"], mill: ["discard"],
+    destroy: ["departure"], sacrifice: ["departure"], exile: ["departure"],
+    "return-to-hand": ["departure"], reanimate: ["reanimate", "play"], search: ["withdraw"],
+    "put-top": ["departure"], "put-bottom": ["departure"], tap: ["tap"], untap: ["untap"],
+    transform: ["flip"], "turn-face-up": ["flip"], "turn-face-down": ["flip"],
+    "declare-attacker": ["attack-declare"], "declare-blocker": ["block-declare"],
+    "combat-damage": [], "remove-from-combat": ["combat-return"],
+    "token-created": ["play"], "spell-copy-created": ["spell-cast"], "copy-ceased": ["copy-ceased"],
+    attach: ["attach"], detach: ["detach"], "control-change": ["control-change"],
+    merge: ["merge"], separate: ["separate"], reveal: ["flip"], conceal: ["flip"],
+    shuffle: ["shuffle"], reorder: ["reorder"], "zone-change": ["withdraw"],
+  } satisfies Record<PlayerMovementReason, string[]>;
+
+  for (const reason of playerMovementReasonSchema.options) {
+    test(reason, () => {
+      const { move, sounds } = record();
+      move(reason);
+      expect(sounds).toEqual(expected[reason]);
+    });
+  }
+
+  test("battlefield entries, combat contact and local interactions have one owner", () => {
+    const { move, sounds, fx } = record();
+    move("zone-change", { isLand: true });
+    move("combat-strike", { accentDelaySec: 0, power: 6, targetIsSeat: true });
+    move("inspect-enter");
+    move("inspect-flip");
+    move("reveal");
+    move("inspect-return");
+    move("pile-expand");
+    move("decision-return");
+    fx.playCardInteraction("target");
+    fx.playCardInteraction("target");
+    expect(sounds).toEqual([
+      "play", "combat-swish", "combat-strike", "combat-return", "inspect-enter", "flip", "inspect-return",
+      "pile-expand", "pile-collapse", "target",
+    ]);
+  });
+
+  test("opening hands, mulligans and pile gestures stay audible without extra landing cues", () => {
+    for (const reason of ["opening-deal", "mulligan-draw"]) {
+      const { move, sounds } = record();
+      move(reason);
+      expect(sounds).toEqual(["draw"]);
+    }
+    for (const reason of ["mulligan-return", "opening-keep", "pile-collapse"]) {
+      const { move, sounds } = record();
+      move(reason);
+      expect(sounds).toEqual(["pile-collapse"]);
+    }
+  });
+
+  test("generic departures retain their actual animation and mana uses the same tap", () => {
+    const { move, sounds, fx } = record();
+    const samples: string[] = [];
+    fx.onAudioCue(cue => {
+      for (const voice of matchCueVoices(lifecycleCueToMatchSoundCue(cue), fixed)) {
+        samples.push(voice.sample);
+      }
+    });
+    move("zone-change", { departureKind: "hand" });
+    move("zone-change", { departureKind: "burn" });
+    move("tap", { isLand: false });
+    fx.playCardInteraction("mana");
+    expect(sounds).toEqual(["departure", "departure", "tap", "tap"]);
+    expect(samples).toEqual(["bounce", "burn-1", "tap", "tap"]);
+    expect(matchCueVoices({ kind: "counter-change" }, fixed)[0]?.sample).toBe("play");
+  });
+
+  test("muting, replay seeks and initial hydration suppress movement audio", () => {
+    const { move, sounds, fx } = record(false);
+    for (const reason of playerMovementReasonSchema.options) move(reason);
+    fx.playCardInteraction("target");
+    fx.configure({ audioEnabled: true });
+    fx.resetTracking();
+    for (const reason of playerMovementReasonSchema.options) {
+      move(reason, { continuityMode: "snapshot-reset" });
+      move(reason, { continuityMode: "replay-seek" });
+    }
+    fx.setSuppressed(true);
+    fx.playCardInteraction("target");
+    move("inspect-flip");
+    expect(sounds).toEqual([]);
   });
 });

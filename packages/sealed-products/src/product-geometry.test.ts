@@ -12,11 +12,11 @@ import {
   resolveSealedModelKind,
 } from "./index";
 
-describe("sealed-products canonical 16-form 3D product lines", () => {
-  it("maps every one of the 22 Magic product lines cleanly onto the 16 supported 3D forms", () => {
+describe("sealed-products canonical 3D product lines", () => {
+  it("maps every one of the 22 Magic product lines cleanly onto the supported 3D forms", () => {
     expect(SEALED_PRODUCT_LINES.length).toBe(22);
-    expect(SEALED_PRODUCT_MODEL_KINDS.length).toBe(16);
-    expect(SEALED_MODEL_CATALOG.length).toBe(16);
+    expect(SEALED_PRODUCT_MODEL_KINDS.length).toBe(23);
+    expect(SEALED_MODEL_CATALOG.map((entry) => entry.kind)).toEqual([...SEALED_PRODUCT_MODEL_KINDS]);
 
     const covered = new Set<string>();
     for (const entry of SEALED_MODEL_CATALOG) {

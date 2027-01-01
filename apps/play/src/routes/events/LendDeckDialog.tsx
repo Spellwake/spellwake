@@ -4,6 +4,7 @@ import {
   DeckMultiSelector,
   type DeckMultiOption,
 } from "../../components/box-multi-selector/BoxMultiSelector";
+import * as d from "./event-dialog.css";
 
 export function LendDeckDialog({
   username,
@@ -31,10 +32,14 @@ export function LendDeckDialog({
     <Dialog
       open
       title={`Lend decks to ${username}`}
+      className={d.shell}
       busy={pending}
       onClose={onClose}
       actions={
         <>
+          {decks.length > 0 && (
+            <span className={d.footNote}>{selection.size} selected</span>
+          )}
           <ActionButton treatment="form" disabled={pending} onClick={onClose}>
             Cancel
           </ActionButton>

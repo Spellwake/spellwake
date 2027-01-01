@@ -4,7 +4,7 @@
 use crate::{
     ApiResponse,
     http_transport::{
-        HttpTransport, Origin, read_json_body, read_json_body_bounded, sensitive_key,
+        HttpTransport, Origin, bounded_body, read_json_body, read_json_body_bounded, sensitive_key,
     },
     inventory::InventoryPage,
 };
@@ -109,6 +109,21 @@ fn read_object_response_bounded<T: serde::de::DeserializeOwned>(
         .map(|response| response.0)
         .map_err(ActorError::caused)
 }
+
+/// Only retain the HTTP status and a known cancellation signal from PostgREST.
+#[derive(Debug)]
+pub(crate) struct RpcHttpFailure {
+    pub(crate) status: u16,
+    pub(crate) query_canceled: bool,
+}
+
+impl fmt::Display for RpcHttpFailure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "RPC failed with status {}", self.status)
+    }
+}
+
+impl std::error::Error for RpcHttpFailure {}
 
 /// Root formatting is safe; retained diagnostic sources must never be logged recursively.
 #[derive(Clone)]
@@ -1462,7 +1477,20 @@ impl ActorClient {
             return Err(ActorError::Unavailable);
         }
         if !response.status().is_success() {
-            return Err(ActorError::Unavailable);
+            // Only the pool route consumes this diagnostic. Other RPCs can
+            // still return immediately without waiting for an error body.
+            if name != "card_pools" {
+                return Err(ActorError::Unavailable);
+            }
+            let status = response.status().as_u16();
+            let query_canceled = bounded_body(response, 4096)
+                .ok()
+                .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+                .is_some_and(|body| body.get("code").and_then(Value::as_str) == Some("57014"));
+            return Err(ActorError::caused(RpcHttpFailure {
+                status,
+                query_canceled,
+            }));
         }
         let result: ApiResponse<Value> = read_object_response_bounded(response, maximum_bytes)?;
         if let ApiResponse::Fail { data } = &result

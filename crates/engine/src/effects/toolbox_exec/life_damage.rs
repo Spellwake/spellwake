@@ -4521,29 +4521,23 @@ impl EffectWindow {
                                     TargetRef::Object(host),
                                 );
                             }
-                            let after_snap = self.rules_snapshot(None)?;
-                            if let Some(after_app) = after_snap.view().appearance(new_id) {
-                                let mut before_app = after_app.clone();
-                                before_app.object = after_app.object.as_outside_the_game();
-                                before_app.attached_to = None;
-                                self.emit_from(
-                                    cause.clone(),
-                                    &before,
-                                    None,
-                                    ctx.append,
-                                    |_, _, _| {
-                                        Ok(vec![RulesOccurrence::ZoneChange(Box::new(
-                                            crate::occurrence::ZoneOccurrence {
-                                                additional_arrivals: Vec::new(),
-                                                madness: false,
-                                                before: before_app.clone(),
-                                                after: after_app.clone(),
-                                                reason: crate::occurrence::ZoneReason::Conjure,
-                                            },
-                                        ))])
+                        }
+                        let after_snap = self.rules_snapshot(None)?;
+                        if let Some(after_app) = after_snap.view().appearance(new_id) {
+                            let mut before_app = after_app.clone();
+                            before_app.object = after_app.object.as_outside_the_game();
+                            before_app.attached_to = None;
+                            self.emit_from(cause.clone(), &before, None, ctx.append, |_, _, _| {
+                                Ok(vec![RulesOccurrence::ZoneChange(Box::new(
+                                    crate::occurrence::ZoneOccurrence {
+                                        additional_arrivals: Vec::new(),
+                                        madness: false,
+                                        before: before_app.clone(),
+                                        after: after_app.clone(),
+                                        reason: crate::occurrence::ZoneReason::Conjure,
                                     },
-                                )?;
-                            }
+                                ))])
+                            })?;
                         }
                         if conjure.reveal {
                             let reveal_occ = match conjure.destination {

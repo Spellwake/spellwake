@@ -1,44 +1,28 @@
 import { createVar, globalStyle, keyframes, style } from "@vanilla-extract/css";
-import { controlTokens as t } from "@spellwake/ui/tokens";
+import {
+  controlTokens as t,
+  dividerBottom,
+  dividerTokens,
+  dividerTop,
+  splitStageTokens as stageTokens,
+} from "@spellwake/ui/tokens";
 import { standardMotion } from "@spellwake/ui/motion";
 
-// token-allow: theatrical washes, metallic highlights and print shadows belong to the artwork.
-const narrow = "(max-width: 660px)";
-const short = "(max-height: 510px)";
-const desktop = "(min-width: 661px) and (min-height: 511px)";
-const compactDesktop = `${desktop} and (max-height: 760px)`;
+// token-allow: metallic highlights and print shadows belong to the artwork.
+const narrow = "(max-width: 600px)";
+/** A phone on its side. Two panes still fit across, but the height runs out. */
+const short = "(min-width: 601px) and (max-height: 470px)";
+const mix = (color: string, amount: number) =>
+  `color-mix(in srgb, ${color} ${amount}%, transparent)`;
+
+/** What changed: a ban, a return, a rotation. */
 const accent = createVar();
-const tint = createVar();
-const copySpace = createVar();
-const dateSpace = createVar();
+/** The light in the chamber, from the kind of announcement. */
+const glow = createVar();
 export const delay = createVar();
 
-export const dialog = style({
-  selectors: {
-    "&&": { border: 0, background: t.ink.inverse, boxShadow: t.shadow.modal },
-    '&&[data-presentation="dialog"]': {
-      width: "100%",
-      maxWidth: "none",
-      maxHeight: "100dvh",
-      borderRadius: 0,
-    },
-    "&&::backdrop": { background: t.glass.panel },
-  },
-});
-globalStyle(`${dialog} > [data-dialog-body]`, {
-  padding: 0,
-  overscrollBehavior: "contain",
-  overflowY: "auto",
-});
-const settle = keyframes({
-  from: { transform: "scale(1.09)", opacity: 0 },
-  to: { transform: "none", opacity: 1 },
-});
 const lift = keyframes({
-  from: {
-    opacity: 0,
-    transform: "perspective(850px) translateY(12%) rotateX(16deg) scale(.82)",
-  },
+  from: { opacity: 0, transform: "translateY(14px) scale(.94)" },
   to: { opacity: 1, transform: "none" },
 });
 const strike = keyframes({
@@ -46,304 +30,371 @@ const strike = keyframes({
   "70%": { opacity: 1, scale: 0.94 },
   "100%": { opacity: 1, scale: 1 },
 });
-const drifting = keyframes({
-  from: { translate: "0 3%", opacity: 0 },
-  to: { translate: "0 -3%", opacity: 1 },
+const enter = keyframes({
+  from: { opacity: 0, transform: "translateX(18px)" },
+  to: { opacity: 1, transform: "none" },
 });
-export const stage = style({
-  vars: { [tint]: "220,165,82" },
-  isolation: "isolate",
-  position: "relative",
-  display: "flex",
-  flexDirection: "column",
-  justifyContent: "center",
-  alignItems: "center",
-  textAlign: "center",
-  boxSizing: "border-box",
-  color: t.ink.primary,
-  background: "#090c11",
-  minHeight: "min(86dvh,1100px)",
-  padding: "clamp(46px,5dvh,88px) 5vw",
-  gap: "clamp(26px,4dvh,58px)",
-  overflowWrap: "anywhere",
-  textShadow: "0 2px 12px #000",
+
+/** The Play dialog's two tones: what changed in the dark chamber, what it means beside it. */
+export const dialog = style({
   selectors: {
-    [`${dialog}[data-presentation=dialog] &, &[data-queued=true]`]: {
-      height: "70dvh",
-      minHeight: 0,
-      padding: "clamp(35px,4dvh,54px) 0 clamp(20px,3dvh,36px)",
-      gap: "clamp(12px,2dvh,28px)",
-      "@media": {
-        [desktop]: {
-          padding: "clamp(24px,2.8dvh,54px) 0 clamp(20px,2.5dvh,36px)",
-          gap: "clamp(12px,1.6dvh,28px)",
-        },
-        [compactDesktop]: { paddingBlock: "16px", gap: "8px" },
-        [narrow]: {
-          height: "min(88dvh,calc(100dvh - 60PX))",
-          paddingBlock: "44px 22px",
-        },
-        [short]: { height: "calc(100dvh - 62PX)", paddingBlock: "14px" },
-      },
+    "&&": {
+      background: stageTokens.shellBg,
+      borderColor: stageTokens.shellBorder,
+      backdropFilter: "none",
+      WebkitBackdropFilter: "none",
     },
-    '&[data-kind="supply_vote"]': { vars: { [tint]: "244,188,88" } },
-    '&[data-kind="ban_update"]': { vars: { [tint]: "207,63,42" } },
-    '&[data-kind="rotation"]': { vars: { [tint]: "76,173,199" } },
-    '&[data-kind="format_update"]': { vars: { [tint]: "91,142,223" } },
+    '&&[data-presentation="dialog"]': {
+      width: "min(1180px, 92vw)",
+      borderRadius: stageTokens.shellRadius,
+      boxShadow: stageTokens.shellShadow,
+    },
+    // The handle sits on the chamber and the safe area on the copy.
+    '&&[data-presentation="drawer"]': {
+      background: `linear-gradient(${stageTokens.showcaseBg} 50%, ${stageTokens.controlsBg} 50%)`,
+    },
+    // Stepping through several updates never moves the button under the thumb.
+    '&&[data-presentation="drawer"]:has([data-queued="true"])': {
+      height: "min(88dvh, calc(100dvh - 60PX))",
+    },
   },
   "@media": {
-    [narrow]: { minHeight: "78dvh", padding: "52px 4vw 38px", gap: "30px" },
-    [short]: { paddingBlock: "32px", gap: "22px" },
+    [short]: {
+      selectors: {
+        '&&&[data-presentation="drawer"]': {
+          height: "calc(100dvh - 20PX)",
+          maxHeight: "calc(100dvh - 20PX)",
+          background: `linear-gradient(90deg, ${stageTokens.showcaseBg} 50%, ${stageTokens.controlsBg} 50%)`,
+        },
+      },
+    },
   },
 });
-export const scene = style({
-  position: "absolute",
-  inset: 0,
+globalStyle(`${dialog} > [data-dialog-body]`, {
+  display: "flex",
+  flexDirection: "column",
+  padding: 0,
   overflow: "hidden",
-  zIndex: -1,
-  pointerEvents: "none",
-  background: `radial-gradient(ellipse at 50% 45%,rgba(${tint},.38),transparent 75%)`,
-  "::after": {
-    content: '""',
-    position: "absolute",
-    inset: 0,
-    borderBlock: "1px solid transparent",
-    borderImage:
-      "linear-gradient(90deg,transparent,rgba(235,199,136,.62),transparent) 1",
+  overscrollBehavior: "contain",
+  "@media": { [narrow]: { display: "block", overflowY: "auto" } },
+});
+
+export const stage = style({
+  vars: { [glow]: t.ink.gold },
+  flex: "1 1 auto",
+  display: "grid",
+  gridTemplateColumns: "minmax(0, 1.14fr) minmax(0, 1fr)",
+  gridTemplateRows: "minmax(0, 1fr)",
+  height: "min(760px, calc(100dvh - 48px))",
+  minHeight: 0,
+  overflowWrap: "anywhere",
+  selectors: {
+    '&[data-kind="ban_update"]': { vars: { [glow]: t.status.dangerInk } },
+    '&[data-kind="rotation"], &[data-kind="format_update"]': {
+      vars: { [glow]: t.status.infoInk },
+    },
+  },
+  "@media": {
+    [narrow]: {
+      display: "flex",
+      flexDirection: "column",
+      height: "auto",
+      minHeight: "100%",
+    },
+    [short]: {
+      gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)",
+      height: "100%",
+    },
   },
 });
-export const backdrop = style({
+
+/** The dark side, closed by a tapered slit toward the copy. */
+export const chamber = style({
+  position: "relative",
+  isolation: "isolate",
+  display: "flex",
+  minWidth: 0,
+  minHeight: 0,
+  overflow: "hidden",
+  background: stageTokens.showcaseFallbackBg,
+  selectors: {
+    "&::before": {
+      content: '""',
+      position: "absolute",
+      zIndex: 1,
+      inset: 0,
+      background: `radial-gradient(ellipse 62% 54% at 50% 46%, ${mix(glow, 17)}, ${mix(glow, 5)} 54%, transparent)`,
+      pointerEvents: "none",
+    },
+    // The artwork rises out of the handle's strip instead of starting under it.
+    [`${dialog}[data-presentation="drawer"] &::before`]: {
+      background: `linear-gradient(${stageTokens.showcaseBg}, transparent 34%), radial-gradient(ellipse 62% 54% at 50% 46%, ${mix(glow, 17)}, ${mix(glow, 5)} 54%, transparent)`,
+    },
+    "&::after": {
+      content: '""',
+      position: "absolute",
+      zIndex: 4,
+      top: "4px",
+      bottom: "4px",
+      right: 0,
+      width: "1px",
+      background: dividerTokens.cutY,
+      pointerEvents: "none",
+    },
+  },
+  "@media": {
+    [narrow]: {
+      flexShrink: 0,
+      selectors: {
+        "&::after": {
+          top: "auto",
+          bottom: 0,
+          left: "4px",
+          right: "4px",
+          width: "auto",
+          height: "1px",
+          background: dividerTokens.cutX,
+        },
+      },
+    },
+  },
+});
+/** With no cards to show, the artwork itself is the subject. */
+export const art = style({
   position: "absolute",
   inset: 0,
   width: "100%",
   height: "100%",
   objectFit: "cover",
   objectPosition: "50% 36%",
-  filter: "saturate(.84)",
-  "@media": { [standardMotion]: { animation: `${settle} 1.6s ease-out` } },
+  maskImage: "linear-gradient(#000 46%, rgba(0, 0, 0, .18))",
+  opacity: 0.82,
 });
-export const light = style({
-  position: "absolute",
-  inset: 0,
-  background: `linear-gradient(180deg,rgba(5,7,12,.88),rgba(5,7,12,.38) 40%,rgba(5,7,12,.68) 65%,#07090e 96%), radial-gradient(ellipse, rgba(${tint},.4),rgba(7,10,18,.42) 52%,rgba(7,10,18,.72))`,
-  selectors: {
-    [`${stage}[data-illustrated=true] &`]: {
-      background:
-        "linear-gradient(180deg, #06090f60, #080b13a8 44%,#07090ef2 87%),radial-gradient(ellipse,transparent 20%,#030509bf)",
-    },
-  },
-});
-export const sparks = style({
-  position: "absolute",
-  inset: "-6% 0",
-  backgroundImage: Array.from(
-    { length: 36 },
-    (_, i) =>
-      `radial-gradient(circle at ${(i * 73) % 101}% ${(i * i * 13 + 23) % 93}%,rgba(255,229,170,.${(i % 5) + 2}),rgba(${tint},.55) ${(i % 3) + 0.4}px,transparent ${(i % 4) + 3}px)`,
-  ).join(","),
-  "@media": { [standardMotion]: { animation: `${drifting} 4s ease-out both` } },
-});
-const enter = keyframes({
-  from: { opacity: 0, transform: "translateX(min(5vw,72px))" },
-  to: { opacity: 1, transform: "none" },
-});
-export const scroll = style({
-  width: "100%",
+export const subject = style({
+  position: "relative",
+  zIndex: 2,
+  flex: 1,
+  display: "flex",
+  minWidth: 0,
   minHeight: 0,
   boxSizing: "border-box",
-  selectors: {
-    [`${dialog}[data-presentation=dialog] &, ${stage}[data-queued=true] &`]: {
-      flex: "1 1 auto",
-      display: "flex",
-      flexDirection: "column",
-      overflowY: "auto",
-      overscrollBehavior: "contain",
-      paddingInline: "5vw",
-      scrollbarWidth: "thin",
-      "@media": { [narrow]: { paddingInline: "4vw" } },
+  padding: "36px 32px",
+  overflowY: "auto",
+  overscrollBehavior: "contain",
+  scrollbarWidth: "thin",
+  scrollbarColor: `${t.chrome.scrollbar} transparent`,
+  "@media": {
+    [narrow]: {
+      minHeight: "280px",
+      padding: "22px 24px 26px",
+      overflowY: "visible",
     },
+    [short]: { padding: "14px 20px 20px" },
+  },
+});
+globalStyle(`${subject} > *`, { margin: "auto" });
+
+/** The lighter side: the headline, what it means, and the way on. */
+export const pane = style({
+  display: "flex",
+  flexDirection: "column",
+  minWidth: 0,
+  minHeight: 0,
+  background: stageTokens.controlsBg,
+  "@media": { [narrow]: { flex: "1 0 auto" } },
+});
+export const copy = style({
+  flex: 1,
+  display: "flex",
+  flexDirection: "column",
+  minHeight: 0,
+  // Clear of the close button that floats in this corner.
+  marginTop: "54px",
+  padding: "0 36px 26px",
+  overflowY: "auto",
+  overscrollBehavior: "contain",
+  scrollbarWidth: "thin",
+  scrollbarColor: `${t.chrome.scrollbar} transparent`,
+  // Long copy dissolves into its own bottom margin rather than being cut off.
+  maskImage: "linear-gradient(#000 calc(100% - 26px), transparent)",
+  "@media": {
+    [narrow]: {
+      maskImage: "none",
+      marginTop: 0,
+      padding: "24px 24px 22px",
+      overflowY: "visible",
+    },
+    [short]: { marginTop: "16px", padding: "0 28px 14px" },
   },
 });
 export const content = style({
-  vars: { [copySpace]: "0px", [dateSpace]: "0px" },
+  display: "flex",
+  flexDirection: "column",
+  gap: "20px",
   marginBlock: "auto",
   selectors: {
     [`${stage}[data-queued=true] &`]: {
-      gap: "clamp(16px,2.6dvh,34px)",
-      paddingBlock: "10px",
       "@media": {
         [standardMotion]: { animation: `${enter} .28s ease-out both` },
       },
     },
-    [`${dialog}[data-presentation=dialog] &`]: {
-      gap: "clamp(16px,2dvh,34px)",
-      paddingBlock: "10px",
-      "@media": { [compactDesktop]: { gap: "12px", paddingBlock: "6px" } },
-    },
-    "&:has(> p)": { vars: { [copySpace]: "86px" } },
-    "&:has(> time)": { vars: { [dateSpace]: "40px" } },
   },
-  width: "100%",
-  display: "flex",
-  alignItems: "center",
-  flexDirection: "column",
-  gap: "clamp(20px,3.25dvh,48px)",
-
-  "@media": { [narrow]: { gap: "26px" }, [short]: { gap: "16px" } },
-});
-const smallType = {
-  font: `700 ${t.type.sm}/1.4 ${t.font.face}`,
-  letterSpacing: ".17em",
-  textTransform: "uppercase" as const,
-};
-const rule = {
-  content: '""',
-  height: "1px",
-  width: "min(12vw,172px)",
-  background: "linear-gradient(90deg,transparent,currentColor)",
-};
-export const meta = style({
-  ...smallType,
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "center",
-  gap: "18px",
-  color: t.ink.goldBright,
-  "::before": rule,
-  "::after": { ...rule, transform: "rotate(180deg)" },
   "@media": {
-    [narrow]: {
-      fontSize: t.type.xs,
-      letterSpacing: ".12em",
-      gap: "10px",
-      "::after": { width: "6vw" },
-      "::before": { width: "6vw" },
-    },
+    [narrow]: { gap: "16px", marginBlock: "0 auto" },
+    [short]: { gap: "12px" },
   },
-});
-globalStyle(`${meta} time`, {
-  display: "flex",
-  alignItems: "center",
-  gap: "inherit",
-  fontWeight: 500,
-  letterSpacing: ".09em",
-  color: t.ink.secondary,
-});
-globalStyle(`${meta} time::before`, {
-  content: '""',
-  background: t.ink.gold,
-  width: "6px",
-  height: "6px",
-  transform: "rotate(45deg)",
 });
 export const title = style({
-  margin: "14px auto 0",
-  maxWidth: "26em",
-  font: `500 clamp(${t.type.hero},min(4.1vw,7dvh),84px)/1.12 ${t.font.display}`,
-  letterSpacing: "-.035em",
+  margin: 0,
+  color: t.ink.primary,
+  font: `500 ${t.type.hero}/1.16 ${t.font.display}`,
+  letterSpacing: "-0.015em",
   textWrap: "balance",
-  textShadow: "0 3px 20px #000",
   "@media": {
-    [narrow]: { fontSize: "clamp(36px,7.5vw,52px)" },
-    [short]: { fontSize: t.type.hero },
+    [narrow]: { fontSize: t.type.display },
+    // The heading reaches the close button's corner here.
+    [short]: { fontSize: t.type.xl, paddingInlineEnd: "44PX" },
   },
 });
+export const meta = style({
+  display: "flex",
+  flexWrap: "wrap",
+  gap: "2px 8px",
+  margin: "10px 0 0",
+  color: t.ink.muted,
+  font: `500 ${t.type.sm}/1.4 ${t.font.face}`,
+  "@media": { [short]: { marginTop: "5px" } },
+});
+export const kind = style({ color: t.ink.gold });
 export const summary = style({
   margin: 0,
-  maxWidth: "54ch",
   whiteSpace: "pre-line",
-  textWrap: "balance",
-  color: t.ink.ivory,
-  font: `500 ${t.type.xl}/1.55 ${t.font.face}`,
-  "@media": { [narrow]: { fontSize: t.type.lg } },
+  color: t.ink.secondary,
+  font: `400 ${t.type.md}/1.58 ${t.font.face}`,
+  textWrap: "pretty",
+  "@media": { [short]: { lineHeight: 1.48 } },
 });
 export const effective = style({
-  marginTop: "-10px",
-  font: `600 ${t.type.lg}/1.4 ${t.font.face}`,
   color: t.ink.goldBright,
+  font: `600 ${t.type.sm}/1.4 ${t.font.face}`,
 });
-export const mark = style({
-  width: "clamp(120px,15dvh,200px)",
-  filter: "drop-shadow(0 0 40px rgba(238,159,57,.45))",
-  "@media": { [standardMotion]: { animation: `${lift} .7s ease-out both` } },
-});
-export const footer = style({
-  display: "grid",
-  justifyItems: "center",
-  gap: "16px",
-  flexShrink: 0,
-});
+
+export const footer = style([
+  dividerTop,
+  {
+    flexShrink: 0,
+    display: "flex",
+    flexDirection: "column",
+    gap: "16px",
+    padding: "22px 36px 28px",
+    background: stageTokens.controlsBg,
+    "@media": {
+      [narrow]: {
+        position: "sticky",
+        zIndex: 3,
+        bottom: 0,
+        gap: "14px",
+        padding: "16px 24px 20px",
+      },
+      [short]: { gap: "10px", padding: "12px 28px 16px" },
+    },
+  },
+]);
+export const action = style({ width: "100%" });
 export const steps = style({ display: "flex", gap: "6px" });
 globalStyle(`${steps} i`, {
+  flex: 1,
   height: "3px",
-  width: "min(5vw,34px)",
   borderRadius: t.radius.pill,
   background: t.glass.border,
 });
 globalStyle(`${steps} i[data-step=seen]`, {
   background: t.ink.gold,
-  opacity: 0.54,
+  opacity: 0.5,
 });
-globalStyle(`${steps} i[data-step=current]`, {
-  background: t.ink.goldBright,
-  boxShadow: `0 0 10px ${t.ink.gold}`,
-});
-export const actions = style({
-  display: "flex",
-  flexWrap: "wrap",
-  gap: "16px",
-  justifyContent: "center",
-  textShadow: "none",
-});
-globalStyle(`${actions} button`, {
-  minWidth: "184px",
-  "@media": { [narrow]: { minWidth: "152px" } },
-});
+globalStyle(`${steps} i[data-step=current]`, { background: t.ink.goldBright });
 
+/** Up to four cards fill the chamber; a longer list scrolls in threes. */
 export const lineup = style({
   width: "100%",
   display: "flex",
+  flexWrap: "wrap",
   alignItems: "flex-start",
   justifyContent: "center",
-  flexWrap: "wrap",
-  gap: "clamp(24px,3vw,62px)",
-  maxWidth: "min(1380px,158dvh)",
-  "@media": { [narrow]: { gap: "24px 4vw" } },
+  gap: "26px 24px",
+  selectors: {
+    // Two over two, never three and a straggler.
+    '&[data-count="4"]': { maxWidth: "460px" },
+  },
+  "@media": {
+    [narrow]: { gap: "20px 18px" },
+    [short]: { selectors: { '&[data-count="4"]': { maxWidth: "none" } } },
+  },
 });
-const singleSize = "min(34vw,28dvh,345px)";
+// On a phone a long list becomes one row to swipe along, not a wall to scroll past.
+const row = {
+  justifyContent: "flex-start",
+  flexWrap: "nowrap",
+  overflowX: "auto",
+  scrollSnapType: "x proximity",
+  scrollbarWidth: "none",
+  // Room for the seals and shadows that overhang a card.
+  paddingBlock: "8px 4px",
+} as const;
+globalStyle(`${subject} > ${lineup}[data-count="5"]`, {
+  "@media": { [narrow]: row, [short]: row },
+});
+globalStyle(
+  `${subject} > ${lineup}:is([data-count="3"], [data-count="4"])`,
+  { "@media": { [short]: row } },
+);
 export const feature = style({
   vars: { [accent]: t.ink.gold },
-  width: "min(55vw,27dvh,300px)",
+  width: "min(74%, 330px)",
+  "@media": {
+    [narrow]: { width: "min(48%, 24dvh)" },
+    [short]: { width: "min(60%, 42dvh)" },
+  },
 });
 export const figure = style({
   vars: { [accent]: t.status.warningInk },
-  margin: 0,
   flexShrink: 0,
-  width: "min(23%,29dvh,340px)",
+  width: "min(29%, 170px)",
+  margin: 0,
+  textAlign: "center",
+  scrollSnapAlign: "start",
   selectors: {
-    [`${lineup}[data-count="1"] &`]: { width: singleSize },
-    [`${lineup}[data-count="2"] &`]: { width: "min(38%,31dvh,358px)" },
-    [`${lineup}[data-count="4"] &`]: { width: "min(21%,25dvh,310px)" },
-    [`${lineup}[data-sets=true] &`]: { width: "min(29%,35dvh,430px)" },
+    [`${lineup}[data-count="1"] &`]: { width: "min(66%, 318px)" },
+    [`${lineup}[data-count="2"] &`]: { width: "min(46%, 250px)" },
+    [`${lineup}[data-count="3"] &`]: { width: "min(29%, 200px)" },
+    [`${lineup}[data-count="4"] &`]: { width: "min(44%, 164px)" },
     [`${lineup}[data-sets=true][data-count="4"] &`]: {
-      width: "min(21%,33dvh,370px)",
+      width: "min(46%, 206px)",
     },
-    '&[data-action="Banned"]': { vars: { [accent]: "#ff8876" } },
-    '&[data-action="Now legal"], &[data-action="Added"], &[data-action="Off watchlist"]':
+    '&[data-action="Banned"], &[data-action="Removed"], &[data-action="Rotated out"]':
+      { vars: { [accent]: t.status.dangerInk } },
+    '&[data-action="Now legal"], &[data-action="Added"], &[data-action="Off watchlist"], &[data-action="Rotated in"]':
       { vars: { [accent]: t.status.liveInk } },
-    '&[data-action="Removed"], &[data-action="Rotated out"]': {
-      vars: { [accent]: "#f3ae98" },
-    },
   },
   "@media": {
     [standardMotion]: {
-      animation: `${lift} .54s cubic-bezier(.2,.8,.16,1) ${delay} both`,
+      animation: `${lift} .44s cubic-bezier(.2,.8,.16,1) ${delay} both`,
     },
     [narrow]: {
       selectors: {
-        "&&&&": { width: "42vw" },
-        [`${lineup}[data-count="1"] &&&&`]: { width: "min(58vw,30dvh)" },
-        [`${lineup}[data-count="3"] &&&&`]: { width: "28vw" },
+        // Two and a half to a screen, so the row shows that it carries on.
+        "&&&&": { width: "36%" },
+        [`${lineup}[data-count="1"] &&&&`]: { width: "min(46%, 24dvh)" },
+        [`${lineup}[data-count="2"] &&&&`]: { width: "min(43%, 23dvh)" },
+        [`${lineup}[data-count="3"] &&&&`]: { width: "29%" },
+        [`${lineup}[data-count="4"] &&&&`]: { width: "min(34%, 15dvh)" },
+      },
+    },
+    [short]: {
+      selectors: {
+        "&&&&": { width: "27dvh" },
+        [`${lineup}[data-count="1"] &&&&`]: { width: "40dvh" },
+        [`${lineup}[data-count="2"] &&&&`]: { width: "min(44%, 36dvh)" },
       },
     },
   },
@@ -351,41 +402,35 @@ export const figure = style({
 export const caption = style({
   display: "flex",
   flexDirection: "column",
-  marginTop: "30px",
-  gap: "6px",
+  gap: "4px",
+  // Clear of the seal that hangs over the card's foot.
+  marginTop: "24px",
   "@media": {
-    [desktop]: {
-      marginInline: "max(-1.25vw,-26px)",
-      selectors: { [`${lineup}[data-count="1"] &`]: { marginInline: "-12vw" } },
+    [narrow]: { gap: "2px", marginTop: "18px" },
+    [short]: { gap: "2px", marginTop: "16px" },
+  },
+});
+export const name = style({
+  color: t.ink.primary,
+  font: `500 ${t.type.md}/1.22 ${t.font.display}`,
+  textWrap: "balance",
+  selectors: {
+    [`${lineup}:is([data-count="1"], [data-count="2"]) &`]: {
+      fontSize: t.type.lg,
     },
-    [narrow]: { marginTop: "20px", gap: "4px" },
-    [compactDesktop]: { marginTop: "22px", gap: "4px" },
   },
 });
 export const status = style({
-  ...smallType,
   color: accent,
-  "@media": { [narrow]: { fontSize: t.type.xs, letterSpacing: ".07em" } },
+  font: `600 ${t.type.xs}/1.3 ${t.font.face}`,
 });
-export const name = style({
-  font: `500 ${t.type.display}/1.18 ${t.font.display}`,
-  textWrap: "balance",
-  "@media": { [narrow]: { fontSize: t.type.lg } },
-});
+
 export const card = style({
   position: "relative",
   aspectRatio: "488 / 680",
   borderRadius: "5% / 3.6%",
-  background: `linear-gradient(145deg,#262938,#090c11)`,
-  boxShadow: `0 20px 46px #000d,0 0 50px color-mix(in srgb, ${accent} 24%,transparent), inset 0 0 0 1px #fce6be55`,
-  "::after": {
-    content: '""',
-    position: "absolute",
-    inset: 0,
-    borderRadius: "inherit",
-    boxShadow: "inset 0 1px 2px #ffffff78, inset 0 -1px 1px #ffffff30",
-    background: "linear-gradient(130deg,rgba(255,255,255,.1),transparent 28%)",
-  },
+  background: `linear-gradient(145deg, #262938, ${stageTokens.showcaseBg})`,
+  boxShadow: `${t.shadow.card}, 0 0 38px ${mix(accent, 14)}, inset 0 0 0 1px ${t.glass.border}`,
 });
 export const fallback = style({
   position: "absolute",
@@ -408,7 +453,7 @@ export const face = style({
 });
 const impact = {
   [standardMotion]: {
-    animation: `${strike} .32s cubic-bezier(.25,.7,.1,1) calc(${delay} + .44s) both`,
+    animation: `${strike} .32s cubic-bezier(.25,.7,.1,1) calc(${delay} + .34s) both`,
   },
 };
 const enamel =
@@ -421,8 +466,7 @@ export const ban = style({
   top: "51%",
   left: "50%",
   translate: "-50% -50%",
-  filter:
-    "drop-shadow(0 3px 1px #440501) drop-shadow(0 6px 8px #170202bf) drop-shadow(0 0 12px #ff281984)",
+  filter: "drop-shadow(0 3px 1px #440501) drop-shadow(0 6px 8px #170202bf)",
   transform: "rotate(-9deg)",
   "::before": {
     content: '""',
@@ -452,41 +496,35 @@ export const seal = style({
   bottom: "-5%",
   left: "50%",
   translate: "-50% 0",
-  width: "25%",
+  width: "24%",
   aspectRatio: "1",
   borderRadius: "50%",
   display: "grid",
   placeItems: "center",
   color: accent,
-  background: `radial-gradient(circle at 50% 0,color-mix(in srgb,${accent} 25%,#090b12),#090b12 80%)`,
-  border: "2px solid currentColor",
-  boxShadow: `0 4px 14px #000,0 0 24px color-mix(in srgb,${accent} 55%,transparent)`,
+  background: `radial-gradient(circle at 50% 0, color-mix(in srgb, ${accent} 22%, ${stageTokens.showcaseBg}), ${stageTokens.showcaseBg} 80%)`,
+  border: "1.5px solid currentColor",
+  boxShadow: t.shadow.card,
   "@media": impact,
 });
 globalStyle(`${seal} svg`, { width: "57%", height: "57%" });
+
+/** A set is its artwork under an arch, with its symbol set into the foot. */
 export const set = style({
   aspectRatio: "1 / 1.13",
   position: "relative",
   overflow: "hidden",
-  borderRadius: "50% 50% 3% 3% / 42% 42% 3% 3%",
-  background: `linear-gradient(145deg, color-mix(in srgb, ${accent} 46%,#0c121b),#070a0d)`,
-  boxShadow: `0 0 50px color-mix(in srgb,${accent} 18%,transparent),0 14px 40px #030406b3`,
+  borderRadius: "50% 50% 4% 4% / 42% 42% 4% 4%",
+  background: `linear-gradient(145deg, color-mix(in srgb, ${accent} 24%, ${stageTokens.showcaseBg}), ${stageTokens.showcaseBg})`,
+  boxShadow: t.shadow.card,
   "::after": {
     content: '""',
     position: "absolute",
     inset: 0,
     borderRadius: "inherit",
-    boxShadow: `inset 0 2px 1px ${accent},inset 0 0 0 1px #ffefc061`,
+    boxShadow: `inset 0 1.5px 1px ${mix(accent, 70)}, inset 0 0 0 1px ${t.glass.border}`,
     background:
       "linear-gradient(transparent 32%,rgba(6,9,16,.4) 55%,#070a10 100%)",
-  },
-  "@media": {
-    [narrow]: {
-      aspectRatio: "1 / 1.52",
-      selectors: {
-        [`${lineup}[data-count="4"] &`]: { aspectRatio: "1 / 1.16" },
-      },
-    },
   },
 });
 export const landscape = style({
@@ -501,9 +539,9 @@ export const landscape = style({
 });
 export const symbol = style({
   position: "absolute",
-  inset: "46% 26% 8%",
+  inset: "48% 28% 10%",
   zIndex: 1,
-  filter: "drop-shadow(0 2px 3px #000) drop-shadow(0 0 15px #030409c9)",
+  filter: "drop-shadow(0 2px 3px #000)",
 });
 export const glyph = style({
   width: "100%",
@@ -517,103 +555,76 @@ export const glyph = style({
     },
   },
 });
+
 export const brackets = style({
-  display: "flex",
-  justifyContent: "center",
-  position: "relative",
-  alignItems: "stretch",
-  font: `500 ${t.type.xl}/1.45 ${t.font.face}`,
+  width: "100%",
+  maxWidth: "400px",
+  textAlign: "center",
+  color: t.ink.secondary,
+  font: `400 ${t.type.md}/1.5 ${t.font.face}`,
   textWrap: "balance",
-  color: t.ink.ivory,
-  "::after": {
-    content: '""',
-    position: "absolute",
-    width: "1px",
-    height: "100%",
-    background: "linear-gradient(transparent,#f4d399,transparent)",
-  },
-  "@media": { [narrow]: { fontSize: t.type.lg } },
 });
 globalStyle(`${brackets} section`, {
-  width: "min(43vw,430px)",
-  boxSizing: "border-box",
-  padding: "24px min(3vw,40px)",
+  padding: "30px 0",
+  "@media": {
+    [narrow]: { padding: "18px 0" },
+    [short]: { padding: "12px 0" },
+  },
 });
+export const bracketCut = style([dividerBottom]);
 globalStyle(`${brackets} strong`, {
   display: "block",
-  font: `500 clamp(${t.type.display},3.5vw,64px)/1.2 ${t.font.display}`,
-  marginBottom: "18px",
+  marginBottom: "10px",
   color: t.ink.goldBright,
+  font: `500 ${t.type.hero}/1.2 ${t.font.display}`,
+  "@media": {
+    [narrow]: { fontSize: t.type.display },
+    [short]: { marginBottom: "4px", fontSize: t.type.xl },
+  },
 });
 
-// Leave room for the title, captions and controls, plus optional copy and dates.
-const artHeight = `clamp(19dvh, 50dvh - 186px - ${copySpace} - ${dateSpace}, 36dvh)`;
-globalStyle(
-  `${dialog}[data-presentation=dialog] ${lineup}[data-sets=true] ${figure}`,
-  {
-    "@media": { [desktop]: { maxWidth: `calc(${artHeight} / 1.13)` } },
-  },
-);
-globalStyle(
-  `${dialog}[data-presentation=dialog] ${lineup}[data-sets=false] ${figure}`,
-  {
-    "@media": { [desktop]: { maxWidth: `calc(${artHeight} * 488 / 680)` } },
-  },
-);
 export const picks = style({
+  width: "100%",
   display: "flex",
   justifyContent: "center",
-  alignItems: "start",
-  gap: "clamp(12px,3vw,66px)",
-  marginBlock: "min(2vh,30px)",
-  "@media": {
-    [`${desktop} and (max-height: 820px)`]: {
-      marginBlock: 0,
-    },
-  },
+  alignItems: "flex-start",
+  gap: "20px",
 });
 export const pick = style({
-  width: "min(23vw,28dvh,300px)",
+  flex: "0 1 156px",
   display: "grid",
   justifyItems: "center",
-  gap: "26px",
-  color: t.ink.ivory,
+  gap: "20px",
+  minWidth: 0,
+  textAlign: "center",
   "@media": {
-    [standardMotion]: { animation: `${lift} .54s ease-out ${delay} both` },
-    [narrow]: { width: "28vw", gap: "18px" },
-    [compactDesktop]: { width: "23dvh", gap: "16px" },
+    [standardMotion]: {
+      animation: `${lift} .44s cubic-bezier(.2,.8,.16,1) ${delay} both`,
+    },
+    [narrow]: { gap: "12px" },
+    [short]: { gap: "10px" },
   },
 });
+/** How many picks a player has, cut like the navigation's own diamond. */
 export const quota = style({
   display: "grid",
   placeItems: "center",
-  width: "68%",
-  aspectRatio: "1",
   position: "relative",
   isolation: "isolate",
-  font: `500 clamp(${t.type.hero},min(6vw,10dvh),116px)/1 ${t.font.display}`,
-  color: t.ink.goldBright,
-  textShadow: "0 0 30px #ffce7290,0 2px 3px #09070a",
+  width: "62%",
+  aspectRatio: "1",
   marginBlock: "12%",
+  color: t.ink.goldBright,
+  font: `500 ${t.type.hero}/1 ${t.font.display}`,
   "::before": {
     content: '""',
     position: "absolute",
+    zIndex: -1,
     inset: "3%",
     transform: "rotate(45deg)",
-    zIndex: -1,
-    border: "1px solid currentColor",
-    background:
-      "linear-gradient(135deg,#ad834c,#1b191b 23%,#101823 67%,#966230)",
-    boxShadow:
-      "0 0 52px #f1ac4340, 0 14px 44px #05070993,inset 0 0 14px #fac05c55",
-  },
-  "::after": {
-    content: '""',
-    position: "absolute",
-    inset: "8%",
-    transform: "rotate(45deg)",
-    zIndex: -1,
-    border: "1px solid #edd29277",
-    background: "radial-gradient(ellipse,#57463288,#0b1019b0)",
+    border: `1px solid ${mix(t.ink.gold, 62)}`,
+    borderRadius: t.radius.sm,
+    background: `linear-gradient(135deg, ${mix(t.ink.gold, 26)}, ${stageTokens.showcaseBg} 58%)`,
+    boxShadow: t.shadow.card,
   },
 });

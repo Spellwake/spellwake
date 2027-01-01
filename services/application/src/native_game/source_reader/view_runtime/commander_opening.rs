@@ -256,7 +256,14 @@ pub(crate) fn sweep_due_response_clocks_with_runtime(
             if job.id != job.basis.game_id {
                 continue;
             }
-            let _ = runtime.flush_live_game(&repository, job.id);
+            if let Err(err) = runtime.flush_live_game(&repository, job.id) {
+                tracing::warn!(
+                    game_id = %job.id,
+                    error = %err,
+                    "skipping native response clock expiry because RAM flush failed"
+                );
+                continue;
+            }
             match expire_response_clock_job(&repository, runtime, release_id, owner, job) {
                 Ok(true) => {
                     expired += 1;

@@ -1,5 +1,5 @@
 import { SLEEVE_HEIGHT, SLEEVE_WIDTH } from "spellwake-renderer-benchmark/card-geometry";
-import { foldedFan } from "./folded-fan";
+import { foldedFanAt } from "./folded-fan";
 import type { TablePrint } from "@spellwake/booster-pack/table-foil";
 import type { LiveCardFallback, LiveSceneCard } from "./live-match-scene";
 
@@ -221,24 +221,23 @@ export function computePhysicalPileLayout(options: {
   const stageCenterY = options.kind === "library" ? height * 0.45 : height * 0.5;
   const stageCenterX = width * 0.5;
 
-  const poses = foldedFan(count, center);
   const visibleIndices = computePhysicalPileWindow(count, scrollPosition, inspectedIndex);
+  const visiblePoses = visibleIndices.map((index) => ({
+    index,
+    pose: foldedFanAt(count, center, index),
+  }));
   const slots: PhysicalPileSlotPose[] = [];
   const slotsByIndex = new Map<number, PhysicalPileSlotPose>();
   const maxDepth = Math.max(1, count);
   let minVisibleDepth = Infinity;
   let maxVisibleDepth = -Infinity;
-  for (const index of visibleIndices) {
-    const pose = poses[index];
-    if (!pose) continue;
+  for (const { pose } of visiblePoses) {
     if (pose.depth < minVisibleDepth) minVisibleDepth = pose.depth;
     if (pose.depth > maxVisibleDepth) maxVisibleDepth = pose.depth;
   }
   const visibleDepthSpan = Math.max(1, maxVisibleDepth - minVisibleDepth);
 
-  for (const index of visibleIndices) {
-    const pose = poses[index];
-    if (!pose) continue;
+  for (const { index, pose } of visiblePoses) {
     const reserved = inspectedIndex === index;
     const raised = !reserved && hoveredIndex === index;
     const baseAngle =

@@ -468,31 +468,34 @@ impl NativeGameRuntime {
                     return Ok(NativeReadOutcome::Refused(reason));
                 }
             };
-        let project = |checkpoint: &NativeCheckpoint| {
-            let provenance = checkpoint.provenance().ok_or_else(invalid)?;
-            let display = NativeImmutableDisplay::new(&self.programs, provenance)
-                .map_err(|error| NativeSourceError(Failure::Initial(error)))?;
-            let binding = checkpoint
-                .binding(access.seat())
-                .map_err(|error| NativeSourceError(Failure::Checkpoint(error)))?;
-            let (mut snapshot, handles) = NativeScope::new(checkpoint.state(), binding)
-                .map_err(|error| NativeSourceError(Failure::Bridge(error)))?
-                .project_spectator_with_handles(
-                    access.through.clone(),
-                    &display,
-                    access.hands(every_hand),
-                )
-                .map_err(cuts::projection_error)?;
-            let handles = handles.with_principal(access.account_id());
-            let batch = self.movements.project_for_delivery(
-                &checkpoint.roster,
-                &handles,
-                access.at_tip(),
-                crate::player_wire::PlayerMovementContinuityMode::SnapshotReset,
-            );
-            snapshot.movements = Some(batch);
-            Ok((snapshot, handles))
-        };
+        let project =
+            |checkpoint: &NativeCheckpoint,
+             observed_steps: &[crate::native_game::movements::RetainedMovementStep]| {
+                let provenance = checkpoint.provenance().ok_or_else(invalid)?;
+                let display = NativeImmutableDisplay::new(&self.programs, provenance)
+                    .map_err(|error| NativeSourceError(Failure::Initial(error)))?;
+                let binding = checkpoint
+                    .binding(access.seat())
+                    .map_err(|error| NativeSourceError(Failure::Checkpoint(error)))?;
+                let (mut snapshot, handles) = NativeScope::new(checkpoint.state(), binding)
+                    .map_err(|error| NativeSourceError(Failure::Bridge(error)))?
+                    .project_spectator_with_handles(
+                        access.through.clone(),
+                        &display,
+                        access.hands(every_hand),
+                    )
+                    .map_err(cuts::projection_error)?;
+                let handles = handles.with_principal(access.account_id());
+                let batch = self.movements.project_for_delivery_with_steps(
+                    &checkpoint.roster,
+                    &handles,
+                    true,
+                    crate::player_wire::PlayerMovementContinuityMode::SnapshotReset,
+                    observed_steps,
+                );
+                snapshot.movements = Some(batch);
+                Ok((snapshot, handles))
+            };
         let mut delayed = None;
         let recovered = if access.at_tip() {
             repository.recover_cached(
@@ -503,7 +506,16 @@ impl NativeGameRuntime {
                 &self.checkpoints,
             )?
         } else {
-            // Observe the verified walk without issuing or storing any seat views.
+            // Observe the verified walk without issuing or storing any seat views,
+            // capturing bounded observed transition steps up to `access.through` so
+            // delayed spectators stepping forward receive continuous forward batches.
+            let mut prev_observed: Option<(
+                Amount,
+                std::sync::Arc<crate::native_game::NativeCandidate>,
+            )> = None;
+            let mut observed_steps: std::collections::VecDeque<
+                crate::native_game::movements::RetainedMovementStep,
+            > = std::collections::VecDeque::with_capacity(16);
             repository.recover_observed(
                 request.game_id,
                 &self.store,
@@ -513,6 +525,24 @@ impl NativeGameRuntime {
                     let [event] = group.events.as_slice() else {
                         return Err(invalid());
                     };
+                    if event.sequence <= access.through {
+                        if let Some((prev_seq, prev_cand)) = prev_observed.take()
+                            && event.sequence > prev_seq
+                        {
+                            if observed_steps.len() >= 64 {
+                                observed_steps.pop_front();
+                            }
+                            observed_steps.push_back(
+                                crate::native_game::movements::RetainedMovementStep {
+                                    from_event_sequence: prev_seq,
+                                    event_sequence: event.sequence.clone(),
+                                    before: prev_cand,
+                                    after: checkpoint.candidate_arc(),
+                                },
+                            );
+                        }
+                        prev_observed = Some((event.sequence.clone(), checkpoint.candidate_arc()));
+                    }
                     if event.sequence == access.through {
                         if delayed.is_some()
                             || group.state_ref != *checkpoint.reference()
@@ -520,7 +550,8 @@ impl NativeGameRuntime {
                         {
                             return Err(invalid());
                         }
-                        delayed = Some(project(checkpoint)?);
+                        let slice: Vec<_> = observed_steps.iter().cloned().collect();
+                        delayed = Some(project(checkpoint, &slice)?);
                     }
                     Ok(())
                 },
@@ -533,7 +564,7 @@ impl NativeGameRuntime {
             return Ok(NativeReadOutcome::Refused(NativeReadRefusal::Stale));
         }
         let (snapshot, pending_handles) = if access.at_tip() {
-            project(recovered.checkpoint())?
+            project(recovered.checkpoint(), &[])?
         } else {
             delayed.ok_or_else(invalid)?
         };

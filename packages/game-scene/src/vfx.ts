@@ -343,7 +343,6 @@ export class SceneVfxManager {
   private seed = 0x2f6b3a1d;
   private enabled = true;
   private reducedMotion = false;
-  private fastMode = false;
   private disposed = false;
   private allocatedGeometries = 0;
   private allocatedMaterials = 0;
@@ -381,15 +380,13 @@ export class SceneVfxManager {
     return this.seed / 4294967296;
   }
 
-  /** Update graphics, reduced-motion, and Spike Fast Mode gates. */
+  /** Update graphics and reduced-motion gates. */
   configure(options: {
     enabled: boolean;
     reducedMotion: boolean;
-    fastMode?: boolean | undefined;
   }): void {
     this.enabled = options.enabled;
     this.reducedMotion = options.reducedMotion;
-    this.fastMode = Boolean(options.fastMode);
     if (!this.enabled || this.reducedMotion) {
       this.clear();
     }
@@ -431,7 +428,6 @@ export class SceneVfxManager {
    */
   impact(seam: ImpactSeam): boolean {
     if (this.disposed || !this.enabled || this.reducedMotion) return false;
-    // Callers pass schedule times that already include Spike Fast Mode.
     const delay = Math.max(0, seam.delay ?? 0);
     const flash = Math.min(1, Math.max(0, seam.flash));
     const { at, span } = seam;
@@ -448,23 +444,23 @@ export class SceneVfxManager {
     slot.active = true;
     slot.age = 0;
     slot.delay = delay;
-    slot.duration = this.speedAdjusted(0.3);
+    slot.duration = 0.3;
     // Small hits glint; heavy hits flare. Kept well under a blown-out hotspot.
     slot.peak = 3 + 24 * flash ** 1.5;
-    slot.decay = this.speedAdjusted(0.05 + 0.05 * flash);
+    slot.decay = 0.05 + 0.05 * flash;
     // High enough over the seam to wash both card edges and the mat, not a
     // pinpoint hotspot on one face.
     slot.light.position.set(at.x, at.y + 1.05, at.z);
     slot.light.intensity = 0;
 
-    const sparkCount = this.fastMode ? Math.ceil(seam.sparks * 0.6) : seam.sparks;
+    const sparkCount = seam.sparks;
     const reach = 0.6 + 0.6 * flash;
     this.spawnMotes({
       count: sparkCount,
       colorHex: IMPACT_SPARK_HEX,
       size: 0.13 + 0.07 * flash,
       opacity: 0.95,
-      duration: this.speedAdjusted(0.26 + 0.12 * flash),
+      duration: 0.26 + 0.12 * flash,
       gravity: 12,
       drag: 4.2,
       blending: THREE.AdditiveBlending,
@@ -482,13 +478,13 @@ export class SceneVfxManager {
         );
       },
     });
-    const dustCount = this.fastMode ? 3 : 4 + Math.round(4 * flash);
+    const dustCount = 4 + Math.round(4 * flash);
     this.spawnMotes({
       count: dustCount,
       colorHex: IMPACT_DUST_HEX,
       size: 0.5 + 0.3 * flash,
       opacity: 0.12 + 0.14 * flash,
-      duration: this.speedAdjusted(0.55 + 0.25 * flash),
+      duration: 0.55 + 0.25 * flash,
       gravity: -0.15,
       drag: 2.6,
       blending: THREE.NormalBlending,
@@ -507,22 +503,13 @@ export class SceneVfxManager {
     return true;
   }
 
-  private speedAdjusted(duration: number): number {
-    return this.fastMode ? Math.max(0.14, duration * 0.48) : duration;
-  }
-
-  private delayAdjusted(delay: number | undefined): number {
-    if (!delay || delay <= 0) return 0;
-    return this.fastMode ? delay * 0.5 : delay;
-  }
-
   /** Trigger a gameplay VFX event on the 3D tabletop. */
   trigger(event: SceneEffectEvent): boolean {
     if (this.disposed || !this.enabled || this.reducedMotion) {
       return false;
     }
 
-    const baseDelay = this.delayAdjusted(event.delay);
+    const baseDelay = event.delay && event.delay > 0 ? event.delay : 0;
 
     switch (event.kind) {
       case "card-play": {
@@ -531,7 +518,7 @@ export class SceneVfxManager {
         this.spawnBloom(
           event.at,
           color,
-          this.speedAdjusted(0.32 * cfg.duration),
+          0.32 * cfg.duration,
           0.95,
           2.05 * cfg.scale,
           event.impactTier === "subtle" ? 0.24 : 0.42,
@@ -542,8 +529,8 @@ export class SceneVfxManager {
           this.spawnSparks(
             event.at,
             color,
-            this.fastMode ? 5 : cfg.sparks,
-            this.speedAdjusted(0.46),
+            cfg.sparks,
+            0.46,
             2.2 * cfg.scale,
             4.8,
             0.22,
@@ -558,7 +545,7 @@ export class SceneVfxManager {
         this.spawnBloom(
           event.at,
           color,
-          this.speedAdjusted(0.26),
+          0.26,
           0.7,
           1.6,
           0.32,
@@ -568,8 +555,8 @@ export class SceneVfxManager {
         this.spawnSparks(
           event.at,
           color,
-          this.fastMode ? 4 : 6,
-          this.speedAdjusted(0.32),
+          6,
+          0.32,
           1.35,
           -1.6,
           0.16,
@@ -590,7 +577,7 @@ export class SceneVfxManager {
         this.spawnGlint(
           event.at,
           0xffc299,
-          this.speedAdjusted(0.24 * cfg.duration),
+          0.24 * cfg.duration,
           1.15 * cfg.scale,
           0.85,
           baseDelay,
@@ -598,7 +585,7 @@ export class SceneVfxManager {
         this.spawnBloom(
           event.at,
           DEFAULT_DAMAGE,
-          this.speedAdjusted(0.34 * cfg.duration),
+          0.34 * cfg.duration,
           0.7,
           2.2 * cfg.scale,
           0.48,
@@ -608,8 +595,8 @@ export class SceneVfxManager {
         this.spawnSparks(
           event.at,
           DEFAULT_DAMAGE,
-          this.fastMode ? 6 : cfg.sparks,
-          this.speedAdjusted(0.42 * cfg.duration),
+          cfg.sparks,
+          0.42 * cfg.duration,
           3.4 * cfg.scale,
           8.5,
           0.22,
@@ -622,7 +609,7 @@ export class SceneVfxManager {
         this.spawnBloom(
           event.at,
           DEFAULT_LIFE_GAIN,
-          this.speedAdjusted(0.46),
+          0.46,
           0.8,
           2.1,
           0.36,
@@ -632,8 +619,8 @@ export class SceneVfxManager {
         this.spawnSparks(
           event.at,
           DEFAULT_LIFE_GAIN,
-          this.fastMode ? 5 : 9,
-          this.speedAdjusted(0.52),
+          9,
+          0.52,
           1.4,
           -2.4,
           0.18,
@@ -645,12 +632,12 @@ export class SceneVfxManager {
       case "spell-cast": {
         const cfg = tierScale(event.impactTier ?? "standard");
         const color = event.colorHex ?? DEFAULT_ARC;
-        const dur = this.speedAdjusted(0.42 * cfg.duration);
+        const dur = 0.42 * cfg.duration;
         this.spawnComet(event.from, event.to, color, dur, 2.6 * cfg.scale, baseDelay);
         this.spawnBloom(
           event.to,
           color,
-          this.speedAdjusted(0.32),
+          0.32,
           0.55,
           1.75 * cfg.scale,
           0.36,
@@ -684,7 +671,7 @@ export class SceneVfxManager {
         this.spawnBloom(
           event.at,
           color,
-          this.speedAdjusted(0.34),
+          0.34,
           0.7,
           1.9,
           0.28,
@@ -699,7 +686,7 @@ export class SceneVfxManager {
         this.spawnGlint(
           event.at,
           0xe2f0ff,
-          this.speedAdjusted(0.32),
+          0.32,
           1.45,
           0.95,
           baseDelay,
@@ -707,7 +694,7 @@ export class SceneVfxManager {
         this.spawnBloom(
           event.at,
           DEFAULT_COUNTER,
-          this.speedAdjusted(0.34),
+          0.34,
           0.5,
           2.0,
           0.42,
@@ -717,8 +704,8 @@ export class SceneVfxManager {
         this.spawnSparks(
           event.at,
           DEFAULT_COUNTER,
-          this.fastMode ? 7 : 14,
-          this.speedAdjusted(0.42),
+          14,
+          0.42,
           3.4,
           5.2,
           0.2,
@@ -731,7 +718,7 @@ export class SceneVfxManager {
         this.spawnBloom(
           event.at,
           event.colorHex ?? DEFAULT_GOLD,
-          this.speedAdjusted(0.5),
+          0.5,
           1.1,
           3.2,
           0.22,
@@ -748,7 +735,7 @@ export class SceneVfxManager {
         this.spawnBloom(
           event.at,
           color,
-          this.speedAdjusted(0.44 * cfg.duration),
+          0.44 * cfg.duration,
           0.65,
           1.85 * cfg.scale,
           0.38,
@@ -764,7 +751,7 @@ export class SceneVfxManager {
         this.spawnBloom(
           event.at,
           DEFAULT_EXILE,
-          this.speedAdjusted(0.5 * cfg.duration),
+          0.5 * cfg.duration,
           0.6,
           1.75 * cfg.scale,
           0.34,
@@ -778,7 +765,7 @@ export class SceneVfxManager {
         this.spawnBloom(
           event.at,
           DEFAULT_BOUNCE,
-          this.speedAdjusted(0.28),
+          0.28,
           0.6,
           1.5,
           0.26,
@@ -803,7 +790,7 @@ export class SceneVfxManager {
           this.spawnBloom(
             pt,
             color,
-            this.speedAdjusted(0.42),
+            0.42,
             0.55,
             1.65,
             event.variant === "exile" ? 0.26 : 0.32,
@@ -813,8 +800,8 @@ export class SceneVfxManager {
           this.spawnSparks(
             pt,
             event.variant === "exile" ? 0xe8dcff : 0xff9f54,
-            this.fastMode ? 4 : 7,
-            this.speedAdjusted(0.56),
+            7,
+            0.56,
             event.variant === "exile" ? 1.15 : 1.75,
             event.variant === "exile" ? -2.2 : -1.4,
             0.16,

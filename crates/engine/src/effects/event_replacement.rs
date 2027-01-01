@@ -8701,7 +8701,7 @@ impl EffectWindow {
                             batch_limit: filter.fixed_batch_limit(),
                             exile_batch: false,
                             shared_land_type: false,
-                            forest_and_plains: false,
+                            distinct_land_types: None,
                             required,
                             entry_colors: BTreeMap::new(),
                             entry_reveals: BTreeMap::new(),

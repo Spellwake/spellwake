@@ -1,6 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { ActionButton, Dialog, toast } from "@spellwake/ui";
+import {
+  ActionButton,
+  Dialog,
+  SplitStageBackdrop,
+  toast,
+} from "@spellwake/ui";
 import { useAccount } from "../../auth/AccountProvider";
 import type { ApplicationServices } from "../../auth/services";
 import type {
@@ -225,7 +230,10 @@ function AnnouncementDialog({
   const stageRef = useRef<HTMLElement>(null);
   useEffect(() => {
     // The shared dialog stays mounted while stepping through unread items.
-    stageRef.current?.querySelector("[data-reveal-copy]")?.scrollTo(0, 0);
+    for (const pane of stageRef.current?.querySelectorAll(
+      "[data-reveal-scroll], [data-reveal-scroll] > *",
+    ) ?? [])
+      pane.scrollTo(0, 0);
     stageRef.current?.closest("[data-dialog-body]")?.scrollTo(0, 0);
   }, [item.id]);
   const illustrated =
@@ -243,44 +251,27 @@ function AnnouncementDialog({
         className={s.stage}
         data-queued={total > 1}
         data-kind={item.kind}
-        data-illustrated={illustrated}
       >
-        <div key={item.id} className={s.scene} aria-hidden="true">
-          {art && <Artwork src={art} className={s.backdrop} />}
-          <div className={s.light} />
-          <div className={s.sparks} />
-        </div>
-        <div
-          className={s.scroll}
-          data-reveal-copy=""
-          aria-live="polite"
-          aria-atomic="true"
-        >
-          <div key={item.id} className={s.content}>
-            {illustrated && (
-              <img
-                className={s.mark}
-                src={import.meta.env.BASE_URL + "logo.svg"}
-                alt=""
-              />
-            )}
-            <header>
-              <div className={s.meta}>
-                <span>{labels[item.kind]}</span>
-                <time dateTime={item.publishAt}>
-                  {date.format(new Date(item.publishAt))}
-                </time>
-              </div>
-              <h2 className={s.title}>{item.title}</h2>
-            </header>
+        <div className={s.chamber}>
+          {illustrated ? (
+            <Artwork key={item.id} src={art} className={s.art} />
+          ) : (
+            <SplitStageBackdrop artUrl={art} />
+          )}
+          <div
+            key={"subject:" + item.id}
+            className={s.subject}
+            data-reveal-scroll=""
+          >
             {vote ? (
               <SupplyPicks />
             ) : subjects.length > 0 ? (
               <div
-                key={item.id}
                 className={s.lineup}
-                data-count={Math.min(4, subjects.length)}
+                data-count={Math.min(5, subjects.length)}
                 data-sets={!!subjects[0]?.code}
+                // A sideways swipe moves along the row, not the drawer.
+                data-vaul-no-drag={subjects.length > 2 ? "" : undefined}
               >
                 {subjects.map((subject, i) => (
                   <figure
@@ -288,7 +279,7 @@ function AnnouncementDialog({
                     className={s.figure}
                     data-action={subject.action}
                     style={assignInlineVars({
-                      [s.delay]: Math.min(i, 5) * 85 + "ms",
+                      [s.delay]: Math.min(i, 5) * 70 + "ms",
                     })}
                   >
                     {subject.code ? (
@@ -300,10 +291,10 @@ function AnnouncementDialog({
                       />
                     )}
                     <figcaption className={s.caption}>
+                      <span className={s.name}>{subject.name}</span>
                       <span className={s.status}>
                         {changeLabel(subject.action, !!effective)}
                       </span>
-                      <span className={s.name}>{subject.name}</span>
                     </figcaption>
                   </figure>
                 ))}
@@ -311,31 +302,81 @@ function AnnouncementDialog({
             ) : item.reveal?.brackets ? (
               <Brackets />
             ) : feature ? (
-              <div key={item.id} className={s.feature}>
+              <div className={s.feature}>
                 <CardArt id={item.printingId} />
               </div>
             ) : null}
-            {(!item.reveal?.summaryInItems || !subjects.length) &&
-              !item.reveal?.brackets && (
-                <p className={s.summary}>{item.summary}</p>
-              )}
-            {effective && (
-              <time className={s.effective} dateTime={effective}>
-                Effective {date.format(new Date(effective))} UTC
-              </time>
-            )}
-            {vote && item.closesAt && (
-              <time className={s.effective} dateTime={item.closesAt}>
-                Voting closes {voteDeadline.format(new Date(item.closesAt))} UTC
-              </time>
-            )}
           </div>
         </div>
-        <footer className={s.footer}>
-          <div className={s.actions}>
+        <div className={s.pane}>
+          <div
+            className={s.copy}
+            data-reveal-scroll=""
+            aria-live="polite"
+            aria-atomic="true"
+          >
+            <div key={item.id} className={s.content}>
+              <header>
+                <h2 className={s.title}>{item.title}</h2>
+                <p className={s.meta}>
+                  <span className={s.kind}>{labels[item.kind]}</span>
+                  <span aria-hidden="true">·</span>
+                  <time dateTime={item.publishAt}>
+                    {date.format(new Date(item.publishAt))}
+                  </time>
+                </p>
+              </header>
+              {item.reveal?.brackets ? (
+                <p className={s.summary}>
+                  Sol Ring doesn’t count toward either limit.
+                </p>
+              ) : (
+                (!item.reveal?.summaryInItems || !subjects.length) && (
+                  <p className={s.summary}>{item.summary}</p>
+                )
+              )}
+              {effective && (
+                <time className={s.effective} dateTime={effective}>
+                  Effective {date.format(new Date(effective))} UTC
+                </time>
+              )}
+              {vote && item.closesAt && (
+                <time className={s.effective} dateTime={item.closesAt}>
+                  Voting closes {voteDeadline.format(new Date(item.closesAt))}{" "}
+                  UTC
+                </time>
+              )}
+            </div>
+          </div>
+          <footer className={s.footer}>
+            {total > 1 && (
+              <div
+                className={s.steps}
+                role="progressbar"
+                aria-label="Updates"
+                aria-valuemin={1}
+                aria-valuemax={total}
+                aria-valuenow={position}
+                aria-valuetext={`Update ${position} of ${total}`}
+              >
+                {Array.from({ length: total }, (_, i) => (
+                  <i
+                    key={i}
+                    data-step={
+                      i + 1 === position
+                        ? "current"
+                        : i < position
+                          ? "seen"
+                          : "waiting"
+                    }
+                  />
+                ))}
+              </div>
+            )}
             <ActionButton
               emphasis="primary"
               treatment="form"
+              className={s.action}
               onClick={onNext ?? onClose}
             >
               {onNext ? "Next update" : "Got it"}
@@ -343,32 +384,8 @@ function AnnouncementDialog({
                 <ChevronRight size={16} aria-hidden="true" />
               )}
             </ActionButton>
-          </div>
-          {total > 1 && (
-            <div
-              className={s.steps}
-              role="progressbar"
-              aria-label="Updates"
-              aria-valuemin={1}
-              aria-valuemax={total}
-              aria-valuenow={position}
-              aria-valuetext={`Update ${position} of ${total}`}
-            >
-              {Array.from({ length: total }, (_, i) => (
-                <i
-                  key={i}
-                  data-step={
-                    i + 1 === position
-                      ? "current"
-                      : i < position
-                        ? "seen"
-                        : "waiting"
-                  }
-                />
-              ))}
-            </div>
-          )}
-        </footer>
+          </footer>
+        </div>
       </article>
     </Dialog>
   );
@@ -391,7 +408,7 @@ function SupplyPicks() {
         <div
           key={bucket}
           className={s.pick}
-          style={assignInlineVars({ [s.delay]: i * 100 + "ms" })}
+          style={assignInlineVars({ [s.delay]: i * 70 + "ms" })}
         >
           <span className={s.quota}>{BALLOT_BUCKET_QUOTAS[bucket]}</span>
           <span className={s.name}>
@@ -501,17 +518,14 @@ function SetArt({ subject }: { subject: AnnouncementSubject }) {
 // Only the December bracket announcement uses this illustrated breakdown.
 function Brackets() {
   return (
-    <>
-      <div className={s.brackets}>
-        <section>
-          <strong>Bracket 4+</strong>One permanent fast mana Game Changer
-        </section>
-        <section>
-          <strong>Bracket 5</strong>Four of those cards or seven Game Changers
-          total
-        </section>
-      </div>
-      <p className={s.summary}>Sol Ring doesn’t count toward either limit.</p>
-    </>
+    <div className={s.brackets}>
+      <section className={s.bracketCut}>
+        <strong>Bracket 4+</strong>One permanent fast mana Game Changer
+      </section>
+      <section>
+        <strong>Bracket 5</strong>Four of those cards or seven Game Changers
+        total
+      </section>
+    </div>
   );
 }

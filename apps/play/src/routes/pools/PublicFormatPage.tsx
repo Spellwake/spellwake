@@ -7,6 +7,7 @@ import { EmblemLoader } from "../../components/shell/EmblemLoader";
 import { CopyField } from "../../components/CopyField";
 import { SetBadge } from "../../components/SetBadge";
 import { formatPageTitle } from "../page-title";
+import { syncDocumentMeta } from "../document-meta";
 import { FormatFan, SlotArt } from "./CardPools";
 import { resolveFanSlots } from "./fan-slots";
 import { FormatApiPanel } from "./FormatApiPanel";
@@ -208,7 +209,13 @@ export function PublicFormatPage() {
     document.title = format
       ? formatPageTitle(format.name)
       : fallbackTitle;
-  }, [format, fallbackTitle]);
+    syncDocumentMeta(`/formats/${encodeURIComponent(code)}`, {
+      isPublicOverride: true,
+      description: format
+        ? `${format.name} – custom Magic: The Gathering format on Spellwake with ${format.count.toLocaleString()} legal cards.`
+        : "Browse custom Magic: The Gathering formats on Spellwake.",
+    });
+  }, [format, fallbackTitle, code]);
 
   const setTab = (next: string) => {
     const updated = new URLSearchParams(params);

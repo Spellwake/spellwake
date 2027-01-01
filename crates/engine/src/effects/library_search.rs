@@ -904,11 +904,11 @@ impl EffectWindow {
                 shared_land_type: filter.is_some_and(|search| {
                     search.pair_constraint == Some(SearchPairConstraint::ShareLandType)
                 }),
-                forest_and_plains: filter.is_some_and(|search| {
-                    matches!(
-                        search.pair_constraint,
-                        Some(SearchPairConstraint::DistinctLandTypes(_, _))
-                    )
+                distinct_land_types: filter.and_then(|search| match search.pair_constraint {
+                    Some(SearchPairConstraint::DistinctLandTypes(first, second)) => {
+                        Some((first, second))
+                    }
+                    _ => None,
                 }),
                 required: filter.is_some_and(LibrarySearch::is_required) && !library.is_empty(),
                 entry_colors,

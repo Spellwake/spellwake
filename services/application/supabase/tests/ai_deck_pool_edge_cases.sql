@@ -805,6 +805,28 @@ BEGIN
     RAISE EXCEPTION 'T6d failed: expected points_total=6, got %', v_entry.points_total;
   END IF;
 
+  -- The points publication is newer than Vintage legality. Only entries on
+  -- the Vintage revision should count towards the CanLander watermark.
+  v_rec := app.ai_pool_bracket_rules();
+  IF v_rec->'canlanderPoints'->>'edge canlander power a' IS DISTINCT FROM '6'
+     OR v_rec->'manifest'->>'sourceDigest' IS DISTINCT FROM 'sha256:' || repeat('e', 64) THEN
+    RAISE EXCEPTION 'T6d failed: missing published points or bracket manifest';
+  END IF;
+  SELECT coalesce(sum((b->>'activeCount')::int), 0) INTO v_i
+  FROM jsonb_array_elements(v_rec->'poolInventory') b
+  WHERE b->>'formatKey' = 'canadian-highlander';
+  UPDATE app.ai_system_pool_entry SET legality_revision_id = v_canlander_pts_rev1
+  WHERE deck_id = v_entry.deck_id;
+  IF v_i <> 1 + (
+    SELECT coalesce(sum((b->>'activeCount')::int), 0)
+    FROM jsonb_array_elements(app.ai_pool_bracket_rules()->'poolInventory') b
+    WHERE b->>'formatKey' = 'canadian-highlander'
+  ) THEN
+    RAISE EXCEPTION 'T6d failed: inventory must exclude stale CanLander legality';
+  END IF;
+  UPDATE app.ai_system_pool_entry SET legality_revision_id = v_rev_id
+  WHERE deck_id = v_entry.deck_id;
+
   -- Now publish a newer CanLander points revision assigning 6 + 5 = 11 points to cards in that deck, and prune!
   INSERT INTO app.legality_revision(source_ref, effective_at, imported_at)
   VALUES ('test:edge:canlander-pts-2:' || gen_random_uuid()::text, clock_timestamp(), clock_timestamp())
@@ -911,6 +933,27 @@ BEGIN
   IF NOT v_entry.active OR v_entry.legality_revision_id <> v_rev_id OR v_entry.commander_bracket < 3 OR v_entry.tier <> 'competitive' OR v_entry.game_changer_count <> 1 THEN
     RAISE EXCEPTION 'T7c failed: pinned commander reconciliation mismatch: active=% rev=% B% tier=% gc=%',
       v_entry.active, v_entry.legality_revision_id, v_entry.commander_bracket, v_entry.tier, v_entry.game_changer_count;
+  END IF;
+
+  -- Cards in separate decks cannot satisfy a combo. A matching pair in
+  -- this deck must raise the floor exactly once, even with duplicate pairs.
+  INSERT INTO app.commander_bracket_manifest(source_digest, two_card_combos)
+  VALUES ('sha256:' || repeat('a', 64),
+          '[{"cardA":"Edge Stage2 Flippable","cardB":"Edge Commander Beta","earlyGame":false}]');
+  PERFORM app.reconcile_ai_system_pool_legality(v_rev_id);
+  IF (SELECT commander_bracket FROM app.ai_system_pool_entry WHERE deck_id = v_entry.deck_id) IS DISTINCT FROM 3 THEN
+    RAISE EXCEPTION 'T7c failed: combo matched across decks';
+  END IF;
+  INSERT INTO app.commander_bracket_manifest(source_digest, two_card_combos)
+  VALUES ('sha256:' || repeat('b', 64),
+          '[{"cardA":"Edge Stage2 Flippable","cardB":"EDGE COMMANDER ALPHA","earlyGame":false},
+            {"cardA":"Edge Stage2 Flippable","cardB":"Edge Commander Alpha","earlyGame":true}]');
+  PERFORM app.reconcile_ai_system_pool_legality(v_rev_id);
+  IF NOT EXISTS (
+    SELECT FROM app.ai_system_pool_entry
+    WHERE deck_id = v_entry.deck_id AND commander_bracket = 4 AND game_changer_count = 1
+  ) THEN
+    RAISE EXCEPTION 'T7c failed: same-deck combo did not raise the floor to four';
   END IF;
 
   -- Now disable stage2_playable and verify active=false AND stage2_verified=false

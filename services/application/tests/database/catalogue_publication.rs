@@ -440,7 +440,15 @@ async fn pending_catalogue_cannot_feed_assets_programs_or_qualified_pack_candida
     );
     let release = Uuid::new_v4();
     client.execute("INSERT INTO app.qualified_release(id,release_ref,kernel_ref,rules_ref,program_manifest_ref,evidence_ref) VALUES($1,$1::uuid::text,'test-only:kernel','test-only:rules','test-only:programs','test-only:source-fence')",&[&release]).await?;
-    assert!(client.execute("INSERT INTO app.release_card_program(release_id,definition_revision_id,program_ref) SELECT $1,id,'test-only:program' FROM app.card_definition_revision WHERE catalogue_receipt_id=$2",&[&release,&publication]).await.is_err());
+    let error = client.execute("INSERT INTO app.release_card_program(release_id,definition_revision_id,program_ref) SELECT $1,id,'test-only:program' FROM app.card_definition_revision WHERE catalogue_receipt_id=$2",&[&release,&publication]).await.unwrap_err();
+    assert_eq!(
+        error.code(),
+        Some(&tokio_postgres::error::SqlState::CHECK_VIOLATION)
+    );
+    assert_eq!(
+        error.as_db_error().unwrap().message(),
+        "published definition revision required"
+    );
     let product = super::pricing::product(&client, false).await?;
     client
         .execute(

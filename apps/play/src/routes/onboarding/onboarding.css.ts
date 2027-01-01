@@ -477,7 +477,7 @@ globalStyle(`${detailInner} input`, {
   textAlign: "center",
 });
 
-/* Actions: Single Brushed-Gold Pill + Quiet Text Link ---------------------- */
+/* Actions: Warm-Ivory Primary Pill + Quiet Text Link ----------------------- */
 
 export const actionColumn = style({
   display: "flex",
@@ -497,18 +497,16 @@ export const goldPill = style({
   minWidth: "216px",
   height: "58px",
   padding: "0 36px",
-  borderRadius: "999px",
-  border: "1px solid rgba(255, 243, 208, 0.55)",
-  background:
-    "linear-gradient(180deg, #f3dca4 0%, #dfb86b 54%, #c69847 100%)",
-  color: "#15120d",
+  borderRadius: t.radius.pill,
+  border: "none",
+  background: t.ink.ivory,
+  color: t.ink.inverse,
   fontFamily: t.font.face,
-  fontSize: "20.5px",
+  fontSize: t.type.md,
   fontWeight: 600,
   cursor: "pointer",
-  boxShadow:
-    "inset 0 1px 0 rgba(255, 252, 240, 0.65), 0 8px 26px rgba(215, 175, 96, 0.28)",
-  transition: `transform 160ms ${arrive}, filter 160ms ${arrive}, box-shadow 180ms ${arrive}, opacity 160ms ${arrive}`,
+  boxShadow: t.shadow.card,
+  transition: `transform 160ms ${arrive}, background-color 160ms ${arrive}, box-shadow 180ms ${arrive}, opacity 160ms ${arrive}`,
   selectors: {
     "&::before": {
       content: '""',
@@ -518,23 +516,24 @@ export const goldPill = style({
       pointerEvents: "none",
       opacity: 0,
       background:
-        "radial-gradient(130px circle at var(--spot-x, 50%) var(--spot-y, 50%), rgba(255, 253, 240, 0.52), transparent 68%)",
+        "radial-gradient(130px circle at var(--spot-x, 50%) var(--spot-y, 50%), rgba(255, 255, 255, 0.36), transparent 68%)",
       transition: `opacity 180ms ${arrive}`,
     },
     "&:enabled:hover::before": {
       opacity: 1,
     },
     "&:hover:not(:disabled)": {
-      filter: "brightness(1.04)",
-      boxShadow:
-        "inset 0 1px 0 rgba(255, 252, 240, 0.78), 0 10px 28px rgba(215, 175, 96, 0.34)",
+      background: t.ink.ivoryHover,
+      boxShadow: t.shadow.panel,
     },
     "&:active:not(:disabled)": {
       transform: "scale(0.985)",
     },
     "&:focus-visible": focus,
     "&:disabled": {
-      opacity: 0.42,
+      background: "rgba(255, 255, 255, 0.08)",
+      color: t.ink.muted,
+      opacity: 1,
       cursor: "default",
       boxShadow: "none",
     },
@@ -549,12 +548,6 @@ export const arrowNudge = style({
       transform: "translateX(4px)",
     },
   },
-});
-
-export const optionalNote = style({
-  font: `400 16.5px/1.2 ${t.font.face}`,
-  color: "rgba(214, 220, 232, 0.52)",
-  userSelect: "none",
 });
 
 export const subtleLink = style({

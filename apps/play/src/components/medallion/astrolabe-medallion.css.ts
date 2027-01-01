@@ -136,6 +136,10 @@ export const dial = style({
     "inset 0 1px 0 rgba(255, 245, 220, 0.14), inset 0 0 0 4px rgba(10, 13, 20, 0.84), inset 0 0 0 5px rgba(215, 183, 124, 0.18), 0 16px 34px rgba(0, 0, 0, 0.56)",
   color: t.color.ink,
   selectors: {
+    "&:focus-visible": {
+      outline: `2px solid ${t.color.focus}`,
+      outlineOffset: "3px",
+    },
     '&[data-tier="high"]': {
       borderWidth: "2px",
       borderColor: "rgba(236, 198, 122, 0.78)",
@@ -345,6 +349,12 @@ export const objective = style({
       lineHeight: 1.2,
       WebkitLineClamp: 5,
     },
+    '&[data-size="milestone"][data-very-dense="true"]': {
+      maxWidth: "156px",
+      fontSize: "11.5px", /* token-allow: circular astrolabe dial micro-scale for long story objectives */
+      lineHeight: 1.15,
+      WebkitLineClamp: 6,
+    },
     '&[data-state="completed"]': {
       color: "#f5ebd4",
     },
@@ -359,6 +369,12 @@ export const objective = style({
       fontSize: "12px", /* token-allow: circular astrolabe dial micro-scale */
       maxWidth: "120px",
       WebkitLineClamp: 4,
+    },
+    [`${phone}[data-size="milestone"][data-very-dense="true"]`]: {
+      fontSize: "10.5px", /* token-allow: circular astrolabe dial micro-scale for long story objectives */
+      maxWidth: "126px",
+      lineHeight: 1.15,
+      WebkitLineClamp: 5,
     },
   },
 });
@@ -459,4 +475,26 @@ globalStyle(`${swap} > svg`, {
   width: "13px",
   height: "13px",
   strokeWidth: 2,
+});
+
+export const readoutPopover = style({
+  position: "fixed",
+  transform: "translate(-50%, -100%)",
+  zIndex: 9999,
+  maxWidth: "320px",
+  padding: "10px 14px",
+  borderRadius: t.radius.md,
+  border: `1px solid ${t.color.goldEdge}`,
+  backgroundColor: t.color.menu,
+  backdropFilter: t.glass.blurControl,
+  WebkitBackdropFilter: t.glass.blurControl,
+  boxShadow: t.shadow.panel,
+  color: t.ink.primary,
+  fontFamily: t.font.face,
+  fontSize: t.type.sm,
+  fontWeight: 500,
+  lineHeight: 1.35,
+  textAlign: "center",
+  textWrap: "balance",
+  pointerEvents: "none",
 });

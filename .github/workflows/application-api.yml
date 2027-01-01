@@ -566,7 +566,7 @@ jobs:
             --app "$FLY_APP" \
             --config services/application/fly.toml \
             --image "$IMAGE_REF" \
-            --wait-timeout 300
+            --wait-timeout 480
 
       - name: Verify live Fly.io API health and auth boundary
         if: steps.gate.outputs.should_deploy == 'true'

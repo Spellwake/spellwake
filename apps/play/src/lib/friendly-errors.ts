@@ -166,7 +166,8 @@ const EXACT_OR_SUBSTRING_MAP: readonly (readonly [RegExp, string])[] = [
   ],
 
   // Packs, cubes, custom cards, quests & milestones
-  [/opening recipe not qualified/i, "This pack isn’t available right now."],
+  [/owned pack unavailable/i, "This pack is no longer available."],
+  [/recipe not qualified/i, "This pack isn’t available right now."],
   [/no unheld pack available/i, "This pack is currently reserved or unavailable."],
   [
     /container product definition unavailable|child booster recipe unavailable/i,
@@ -231,6 +232,13 @@ export function friendlyErrorMessage(
       ? trimmed.charAt(0).toUpperCase() + trimmed.slice(1)
       : trimmed;
   return /[.!?…]$/.test(capitalized) ? capitalized : `${capitalized}.`;
+}
+
+/** Only a rejected opening confirms that the player kept an owned pack. */
+export function packOpeningError(reason: string): string {
+  if (/recipe not qualified/i.test(reason))
+    return "This pack can’t be opened yet. It’s still in your collection. Try again later.";
+  return friendlyErrorMessage(reason, "Couldn’t open pack. Try again.");
 }
 
 /** Extract the first string reason from an API `fail.data` map and make it user-friendly. */

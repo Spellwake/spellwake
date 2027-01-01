@@ -18,6 +18,8 @@ import {
   type SealedProductModelKind,
 } from "@spellwake/sealed-products";
 import { useEconomyCommand } from "../data/economy-commands";
+import { RejectedIntentError } from "../data/intent-recovery";
+import { packOpeningError } from "../lib/friendly-errors";
 import type { EconomyJournal } from "../data/economy-recovery";
 import { usePackOutcome, usePackProducts } from "../data/economy-queries";
 import { useAllSets } from "../market/connected-supply";
@@ -484,14 +486,21 @@ export function useConnectedPacks(): PacksSource {
         setStage("loading");
       } else if (journal?.state === "rejected") {
         const errors = journal.errors;
-        close(
-          "account" in errors
-            ? RESTRICTED
-            : "pack" in errors || "assets" in errors || "inventory" in errors
-              ? REJECTED
-              : "Couldn’t open pack. Try again.",
-        );
+        if ("account" in errors) close(RESTRICTED);
+        else if ("pack" in errors) close(packOpeningError(errors.pack));
+        else if ("assets" in errors || "inventory" in errors) close(REJECTED);
+        else close("Couldn’t open pack. Try again.");
       } else setStage("unconfirmed");
+    },
+    [close],
+  );
+  const openingFailed = useCallback(
+    (error: Error) => {
+      if (error instanceof RejectedIntentError) {
+        close(packOpeningError(error.message));
+      } else {
+        setStage("unconfirmed");
+      }
     },
     [close],
   );
@@ -527,9 +536,9 @@ export function useConnectedPacks(): PacksSource {
           },
         },
       },
-      { onSuccess: settle, onError: () => setStage("unconfirmed") },
+      { onSuccess: settle, onError: openingFailed },
     );
-  }, [wantsSubmit, target, journal, run, settle, close]);
+  }, [wantsSubmit, target, journal, run, settle, openingFailed, close]);
 
   // The opening's committed receipt, read again up to three tries in all.
   const {
@@ -578,9 +587,9 @@ export function useConnectedPacks(): PacksSource {
     setStage("checking");
     run.mutate(
       { type: "recover", expected: journal.value },
-      { onSuccess: settle, onError: () => setStage("unconfirmed") },
+      { onSuccess: settle, onError: openingFailed },
     );
-  }, [outcomeId, journal, run, settle, close, refetchOutcome, opened]);
+  }, [outcomeId, journal, run, settle, openingFailed, close, refetchOutcome, opened]);
 
   const opening: Opening | null =
     target && stage

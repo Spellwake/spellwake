@@ -1,58 +1,31 @@
-/**
- * Unified client-wide & in-match adaptive music engine for Spellwake.
- *
- * All five tracks share one cohesive pure acoustic-orchestral palette (concert
- * harp, nylon lute, felt piano, close-mic'd cello & viola, restrained chamber
- * strings and distant French horn in D Dorian / E Dorian / D minor), leaving
- * upper-mid frequencies uncluttered so dry tabletop foley cuts cleanly through.
- *
- * Features:
- * - Lazy on-demand streaming (zero audio bytes fetched before unlock)
- * - Generation-guarded dual-deck transitions (safe under rapid navigation,
- *   clicks during load, silent routes, and volume 0)
- * - True equal-power sin/cos crossfades (2.4 s) + gapless self-loop crossfading
- * - Per-track resume positions & instant reversal on A -> B -> A
- * - Priority-preserving SFX ducking and tab-visibility pause/suspend
- */
 import type { PlayerSnapshot } from "@spellwake/application-contracts";
-import arcaneSanctumUrl from "./music/arcane-sanctum.mp3";
-import crucibleEscalationUrl from "./music/crucible-escalation.mp3";
-import obsidianLamplightUrl from "./music/obsidian-lamplight.mp3";
-import spellwakeSignatureUrl from "./music/spellwake-signature.mp3";
-import velvetTableUrl from "./music/velvet-table.mp3";
-import {
-  subscribeMusicDuck,
-  type DuckEvent,
-  type MatchMusicIntensity,
-} from "./audio-ducking";
+import { subscribeMusicDuck, type DuckEvent, type MatchMusicIntensity } from "./audio-ducking";
+import type { MatchmakingMusic } from "./matchmaking-music";
 
-export type ClientMusicTrackId =
-  | "signature"
-  | "browsing"
-  | "lobby"
-  | "match-standard"
-  | "match-escalation";
+const MUSIC_ROOT = (import.meta.env.BASE_URL ?? "/") + "music/";
+export const CLIENT_MUSIC_URLS = {
+  browsing: MUSIC_ROOT + "the-sleeping-kingdom.mp3",
+  builder: MUSIC_ROOT + "ink-and-ivory.mp3",
+  searching: MUSIC_ROOT + "searching.mp3",
+  match: MUSIC_ROOT + "a-quiet-war.mp3",
+};
+export type ClientMusicTrackId = keyof typeof CLIENT_MUSIC_URLS;
 
-export const CLIENT_MUSIC_URLS: Readonly<Record<ClientMusicTrackId, string>> = {
-  signature: spellwakeSignatureUrl,
-  browsing: obsidianLamplightUrl,
-  lobby: velvetTableUrl,
-  "match-standard": arcaneSanctumUrl,
-  "match-escalation": crucibleEscalationUrl,
+const CUE_URLS = {
+  found: MUSIC_ROOT + "soulbind.mp3",
+  ready: MUSIC_ROOT + "play-out.mp3",
 };
 
-/**
- * Perceptual music headroom relative to SFX. At default preferences
- * (`master = 80`, `music = 50`, `effects = 80`), music sits ~11 dB underneath
- * crisp tabletop foley so cards, taps, strikes, rips and burns always read first.
- */
+// Interface effects were mixed against the unattenuated menu master.
+// Give both the same gain at matching slider settings.
+export const MENU_TRIM = 0.78;
 const MUSIC_HEADROOM = 0.34;
 const CROSSFADE_SECONDS = 2.4;
-const SELF_LOOP_LEAD_SECONDS = 3.0;
 const CURVE_STEPS = 32;
 
 export type ClientMusicSelection = {
   track: ClientMusicTrackId | null;
+  cue?: keyof typeof CUE_URLS;
   /** Context trim relative to the user's Music × Master volume. */
   trim: number;
 };
@@ -62,12 +35,14 @@ export type ClientMusicRouteContext = {
   isEntering: boolean;
   isRestricted: boolean;
   matchIntensity: MatchMusicIntensity | null;
+  queue?: MatchmakingMusic | null;
+  roomId?: string | null;
 };
 
 const MATCH_ROUTE_RE =
   /^\/match(?:\/|$)|^\/spectate\/[^/]+|^\/league\/history\/[^/]+/;
-const LOBBY_ROUTE_RE =
-  /^\/(?:lobby|spectate)(?:\/|$)|^\/(?:open-play|collection)\/tables(?:\/|$)|^\/events\/[^/]+/;
+const BUILDER_ROUTE_RE =
+  /^\/(?:decks\/(?!import\/?$)[^/]+|cubes\/[^/]+|events\/[^/]+\/deckbuild|open-play\/custom-cards\/[^/]+)\/?$/;
 const SILENT_ROUTE_RE =
   /^\/(?:auth|claim|patreon|agreement|privacy|terms|policy|crucible|formats)(?:\/|$)/;
 
@@ -79,19 +54,24 @@ export function resolveClientMusicSelection(
   if (SILENT_ROUTE_RE.test(path) || context.isEntering || context.isRestricted) {
     return { track: null, trim: 0 };
   }
+  const queue = context.queue;
+  if (path === "/collection/decks" && queue) {
+    if (queue.phase === "searching") return { track: "searching", trim: 0.96 };
+    if (queue.phase === "found" || queue.phase === "loading") {
+      return { track: "searching", trim: 0.96, cue: "found" };
+    }
+  }
+  if (path === "/match" && queue && "roomId" in queue && queue.roomId === context.roomId) {
+    if (queue.phase === "failed") return { track: "browsing", trim: MENU_TRIM };
+    if (queue.phase !== "ready") return { track: "searching", trim: 0.96, cue: "found" };
+    return { track: "match", trim: 0.96, cue: "ready" };
+  }
   if (MATCH_ROUTE_RE.test(path)) {
-    if (context.matchIntensity === "escalation") {
-      return { track: "match-escalation", trim: 1.0 };
-    }
-    if (context.matchIntensity === "calm") {
-      return { track: "lobby", trim: 0.94 };
-    }
-    return { track: "match-standard", trim: 0.96 };
+    const trim = { calm: 0.94, standard: 0.96, escalation: 1 };
+    return { track: "match", trim: trim[context.matchIntensity ?? "standard"] };
   }
-  if (LOBBY_ROUTE_RE.test(path)) {
-    return { track: "lobby", trim: 0.86 };
-  }
-  return { track: "browsing", trim: 0.78 };
+  if (BUILDER_ROUTE_RE.test(path)) return { track: "builder", trim: 0.86 };
+  return { track: "browsing", trim: MENU_TRIM };
 }
 
 /**
@@ -138,7 +118,7 @@ export function deriveMatchMusicIntensity(
     return "escalation";
   }
 
-  // Multi-seat (Commander / 3-4 player) opening turns start in the spacious, zero-percussion Velvet Table bed.
+  // Ease back the same score slightly during opening multiplayer turns.
   if (seatCount >= 3 && turn <= 5 && minLife > Math.round(baseline * 0.6)) {
     return "calm";
   }
@@ -180,7 +160,6 @@ type Deck = {
   track: ClientMusicTrackId | null;
   targetGain: number;
   loading: boolean;
-  selfLoopTriggered: boolean;
   /** Ownership generation of the most recent transition/pause that claimed this deck. */
   ownerGen: number;
 };
@@ -210,6 +189,13 @@ export function createClientMusicEngine(): ClientMusicEngine {
 
   let userVolume = 0;
   let selection: ClientMusicSelection = { track: null, trim: 0 };
+  // During Play Out the requested match waits behind the fading search loop.
+  let requested = selection;
+  let bedLevel = 1;
+  let foundAt: number | null = null;
+  let cueTimer: number | null = null;
+  type Cue = { audio: HTMLAudioElement; gain: GainNode | null };
+  const cues = new Map<keyof typeof CUE_URLS, Cue>();
   let unlocked = false;
   let disposed = false;
 
@@ -233,6 +219,9 @@ export function createClientMusicEngine(): ClientMusicEngine {
   function applyDirectVolumes(): void {
     if (!decks) return;
     const base = effectiveMaster() * duckFactor;
+    for (const cue of cues.values()) {
+      if (!cue.gain) cue.audio.volume = Math.min(1, base);
+    }
     for (const deck of decks) {
       if (!deck.gain) {
         deck.audio.volume = Math.min(1, Math.max(0, base * deck.targetGain));
@@ -241,7 +230,7 @@ export function createClientMusicEngine(): ClientMusicEngine {
   }
 
   function rememberPosition(deck: Deck): void {
-    if (!deck.track) return;
+    if (!deck.track || deck.track === "searching") return;
     const t = deck.audio.currentTime;
     const dur = deck.audio.duration;
     if (Number.isFinite(t) && t > 1 && (!Number.isFinite(dur) || t < dur - 6)) {
@@ -278,7 +267,6 @@ export function createClientMusicEngine(): ClientMusicEngine {
     target: number,
     seconds: number,
     stopWhenSilent: boolean,
-    savePosition = true,
   ): void {
     if (!decks) return;
     const deck = decks[index];
@@ -302,10 +290,9 @@ export function createClientMusicEngine(): ClientMusicEngine {
       fadeTimers[index] = window.setTimeout(() => {
         fadeTimers[index] = null;
         if (deck.ownerGen === ownerAtRamp && deck.targetGain <= 0.001 && !deck.loading) {
-          if (savePosition) rememberPosition(deck);
+          rememberPosition(deck);
           deck.audio.pause();
           deck.track = null;
-          deck.selfLoopTriggered = false;
         }
       }, Math.round((seconds + 0.12) * 1000));
     }
@@ -323,7 +310,6 @@ export function createClientMusicEngine(): ClientMusicEngine {
       deck.ownerGen = gen;
       deck.loading = false;
       deck.targetGain = 0;
-      deck.selfLoopTriggered = false;
       if (ctx && deck.gain) {
         cancelGainAt(deck.gain.gain, ctx.currentTime);
         deck.gain.gain.setValueAtTime(0, ctx.currentTime);
@@ -343,35 +329,19 @@ export function createClientMusicEngine(): ClientMusicEngine {
     }
   }
 
-  function onTimeUpdate(index: 0 | 1): void {
-    if (disposed || !decks || document.hidden || userVolume <= 0) return;
-    if (index !== activeIndex || pendingIndex !== null) return;
-    const deck = decks[index];
-    if (!deck.track || deck.track !== selection.track || deck.selfLoopTriggered) return;
-    const dur = deck.audio.duration;
-    const cur = deck.audio.currentTime;
-    if (!Number.isFinite(dur) || dur <= 10) return;
-    if (dur - cur <= SELF_LOOP_LEAD_SECONDS) {
-      deck.selfLoopTriggered = true;
-      // Seamless gapless self-loop onto the standby deck from 0.0 s.
-      crossfadeToTrack(deck.track, true);
-    }
-  }
-
   function ensureGraph(): boolean {
     if (disposed) return false;
     if (decks) return true;
     try {
-      const makeAudio = (index: 0 | 1): HTMLAudioElement => {
+      const makeAudio = (): HTMLAudioElement => {
         const el = new Audio();
         el.loop = true;
         el.preload = "none";
         el.crossOrigin = "anonymous";
-        el.addEventListener("timeupdate", () => onTimeUpdate(index));
         return el;
       };
-      const a0 = makeAudio(0);
-      const a1 = makeAudio(1);
+      const a0 = makeAudio();
+      const a1 = makeAudio();
       if (typeof AudioContext !== "undefined") {
         const audioCtx = new AudioContext({ latencyHint: "playback" });
         const mGain = audioCtx.createGain();
@@ -392,16 +362,16 @@ export function createClientMusicEngine(): ClientMusicEngine {
           masterGain = mGain;
           duckGain = dGain;
           decks = [
-            { audio: a0, gain: g0, track: null, targetGain: 0, loading: false, selfLoopTriggered: false, ownerGen: 0 },
-            { audio: a1, gain: g1, track: null, targetGain: 0, loading: false, selfLoopTriggered: false, ownerGen: 0 },
+            { audio: a0, gain: g0, track: null, targetGain: 0, loading: false, ownerGen: 0 },
+            { audio: a1, gain: g1, track: null, targetGain: 0, loading: false, ownerGen: 0 },
           ];
           return true;
         }
         void audioCtx.close().catch(() => {});
       }
       decks = [
-        { audio: a0, gain: null, track: null, targetGain: 0, loading: false, selfLoopTriggered: false, ownerGen: 0 },
-        { audio: a1, gain: null, track: null, targetGain: 0, loading: false, selfLoopTriggered: false, ownerGen: 0 },
+        { audio: a0, gain: null, track: null, targetGain: 0, loading: false, ownerGen: 0 },
+        { audio: a1, gain: null, track: null, targetGain: 0, loading: false, ownerGen: 0 },
       ];
       return true;
     } catch {
@@ -409,7 +379,7 @@ export function createClientMusicEngine(): ClientMusicEngine {
     }
   }
 
-  function crossfadeToTrack(want: ClientMusicTrackId, restartFromZero: boolean): void {
+  function crossfadeToTrack(want: ClientMusicTrackId): void {
     if (!decks) return;
     const outgoingIndex = activeIndex;
     const incomingIndex: 0 | 1 = outgoingIndex === 0 ? 1 : 0;
@@ -417,14 +387,13 @@ export function createClientMusicEngine(): ClientMusicEngine {
     const incoming = decks[incomingIndex];
 
     // If a load for this exact track on the incoming deck is already in flight, let it land.
-    if (!restartFromZero && pendingIndex === incomingIndex && pendingTrack === want && incoming.loading) {
+    if (pendingIndex === incomingIndex && pendingTrack === want && incoming.loading) {
       return;
     }
 
     // Fast reversal (A -> B -> A): if `want` is still fading out on the standby deck
     // (and not currently loading a new transition), reverse the crossfade in place.
     if (
-      !restartFromZero &&
       pendingIndex !== incomingIndex &&
       incoming.track === want &&
       !incoming.loading &&
@@ -435,9 +404,8 @@ export function createClientMusicEngine(): ClientMusicEngine {
       pendingTrack = null;
       incoming.ownerGen = gen;
       incoming.audio.loop = true;
-      incoming.selfLoopTriggered = false;
       activeIndex = incomingIndex;
-      rampDeck(incomingIndex, 1, CROSSFADE_SECONDS * 0.65, false);
+      rampDeck(incomingIndex, bedLevel, CROSSFADE_SECONDS * 0.65, false);
       rampDeck(outgoingIndex, 0, CROSSFADE_SECONDS * 0.65, true);
       return;
     }
@@ -453,11 +421,10 @@ export function createClientMusicEngine(): ClientMusicEngine {
     incoming.track = want;
     incoming.loading = true;
     incoming.audio.loop = true;
-    incoming.selfLoopTriggered = false;
     if (incoming.audio.src !== absUrl) {
       incoming.audio.src = url;
     }
-    const resumeAt = restartFromZero ? 0 : (lastTimeByTrack.get(want) ?? 0);
+    const resumeAt = lastTimeByTrack.get(want) ?? 0;
     try {
       incoming.audio.currentTime = resumeAt;
     } catch {
@@ -496,18 +463,11 @@ export function createClientMusicEngine(): ClientMusicEngine {
         pendingIndex = null;
         pendingTrack = null;
         activeIndex = incomingIndex;
-        let fadeSec = outgoing.track ? CROSSFADE_SECONDS : 1.4;
-        if (restartFromZero && outgoing.track) {
-          const remaining = outgoing.audio.duration - outgoing.audio.currentTime;
-          if (Number.isFinite(remaining) && remaining > 0) {
-            fadeSec = Math.min(CROSSFADE_SECONDS, Math.max(0.6, remaining - 0.25));
-          }
-          // Prevent outgoing deck from wrapping back into its own intro while fading out.
-          outgoing.audio.loop = false;
-        }
-        rampDeck(incomingIndex, 1, fadeSec, false);
+        const fromQueue = outgoing.track === "searching" && want === "match";
+        const fadeSec = fromQueue ? 2.8 : outgoing.track ? CROSSFADE_SECONDS : 1.4;
+        rampDeck(incomingIndex, bedLevel, fadeSec, false);
         if (outgoing.track) {
-          rampDeck(outgoingIndex, 0, fadeSec, true, !restartFromZero);
+          rampDeck(outgoingIndex, 0, fromQueue ? 0.5 : fadeSec, true);
         }
       })
       .catch(() => {
@@ -519,6 +479,100 @@ export function createClientMusicEngine(): ClientMusicEngine {
           pendingTrack = null;
         }
       });
+  }
+
+  // Warm both short one-shots once a search is audible. They share the music
+  // master and effects ducking, but never inherit the search loop's fade.
+  function prepareCues(): void {
+    if (cues.size) return;
+    for (const id of ["found", "ready"] as const) {
+      const audio = new Audio();
+      audio.crossOrigin = "anonymous";
+      audio.preload = "auto";
+      audio.src = CUE_URLS[id];
+      const gain = ctx?.createGain() ?? null;
+      if (ctx && gain && duckGain) {
+        ctx.createMediaElementSource(audio).connect(gain).connect(duckGain);
+      }
+      cues.set(id, { audio, gain });
+    }
+  }
+
+  function playCue(id: keyof typeof CUE_URLS): void {
+    const cue = cues.get(id);
+    if (!cue) return;
+    if (ctx && cue.gain) {
+      cancelGainAt(cue.gain.gain, ctx.currentTime);
+      cue.gain.gain.setValueAtTime(1, ctx.currentTime);
+    } else {
+      applyDirectVolumes();
+    }
+    cue.audio.currentTime = 0;
+    void cue.audio.play().catch(() => {});
+  }
+
+  function resetSequence(): void {
+    if (cueTimer !== null) window.clearTimeout(cueTimer);
+    cueTimer = null;
+    foundAt = null;
+    for (const cue of cues.values()) cue.audio.pause();
+    selection = requested;
+    bedLevel = 1;
+  }
+
+  function fadeSearch(level: number, seconds: number): void {
+    bedLevel = level;
+    if (decks?.[activeIndex].track === "searching") {
+      rampDeck(activeIndex, level, seconds, false);
+    }
+  }
+
+  function playOut(): void {
+    playCue("ready");
+    fadeSearch(0, 3.5);
+    const found = cues.get("found");
+    if (ctx && found?.gain) {
+      const now = ctx.currentTime;
+      found.gain.gain.setValueAtTime(1, now);
+      found.gain.gain.linearRampToValueAtTime(0, now + 1.8);
+    } else {
+      found?.audio.pause();
+    }
+    cueTimer = window.setTimeout(() => {
+      cueTimer = null;
+      found?.audio.pause();
+      selection = requested;
+      bedLevel = 1;
+      syncPlayback();
+    }, 3000);
+  }
+
+  function select(next: ClientMusicSelection): void {
+    if (requested.track === next.track && requested.cue === next.cue && requested.trim === next.trim) {
+      return;
+    }
+    const previous = requested;
+    requested = next;
+    if (next.cue === "ready" && previous.cue === "found" && foundAt !== null) {
+      // Keep the attack of Soulbind audible even when the table is ready instantly.
+      // Only the score waits. Input and the deal proceed independently.
+      if (cueTimer !== null) window.clearTimeout(cueTimer);
+      cueTimer = window.setTimeout(playOut, Math.max(0, foundAt + 3400 - performance.now()));
+      return;
+    }
+    if (next.cue !== previous.cue || next.track !== previous.track) resetSequence();
+    selection = next;
+    syncMasterGain(0.25);
+    syncPlayback();
+    if (next.cue === "found" && unlocked && effectiveMaster() > 0 && decks) {
+      foundAt = performance.now();
+      playCue("found");
+      fadeSearch(0.29, 0.65);
+      cueTimer = window.setTimeout(() => {
+        cueTimer = null;
+        fadeSearch(0.42, 5.35);
+      }, 650);
+    }
   }
 
   function syncPlayback(): void {
@@ -544,6 +598,7 @@ export function createClientMusicEngine(): ClientMusicEngine {
 
     if (!unlocked || document.hidden) return;
     if (!ensureGraph() || !decks) return;
+    if (want === "searching") prepareCues();
     if (ctx && ctx.state === "suspended") {
       void ctx.resume().catch(() => {});
     }
@@ -575,19 +630,19 @@ export function createClientMusicEngine(): ClientMusicEngine {
               current.audio.pause();
               return;
             }
-            rampDeck(activeIndex, 1, 0.9, false);
+            rampDeck(activeIndex, bedLevel, 0.9, false);
           })
           .catch(() => {
             if (current.ownerGen !== gen) return;
             current.loading = false;
           });
-      } else if (current.targetGain < 0.99) {
-        rampDeck(activeIndex, 1, 1.0, false);
+      } else if (current.targetGain !== bedLevel) {
+        rampDeck(activeIndex, bedLevel, 1.0, false);
       }
       return;
     }
 
-    crossfadeToTrack(want, false);
+    crossfadeToTrack(want);
   }
 
   function scheduleDuckRelease(): void {
@@ -646,6 +701,7 @@ export function createClientMusicEngine(): ClientMusicEngine {
   const onVisibility = () => {
     if (disposed) return;
     if (document.hidden) {
+      resetSequence();
       syncMasterGain(0.03);
       pauseAllImmediate(false);
       if (ctx && ctx.state === "running") {
@@ -667,16 +723,11 @@ export function createClientMusicEngine(): ClientMusicEngine {
   return {
     setVolume(volume: number) {
       userVolume = Number.isFinite(volume) ? Math.min(1, Math.max(0, volume)) : 0;
+      if (!userVolume) resetSequence();
       syncMasterGain(0.06);
       syncPlayback();
     },
-    setSelection(next: ClientMusicSelection) {
-      const changed = next.track !== selection.track || next.trim !== selection.trim;
-      selection = next;
-      if (!changed) return;
-      syncMasterGain(0.25);
-      syncPlayback();
-    },
+    setSelection: select,
     close() {
       if (disposed) return;
       disposed = true;
@@ -684,6 +735,12 @@ export function createClientMusicEngine(): ClientMusicEngine {
       pendingIndex = null;
       pendingTrack = null;
       unsubscribeDuck();
+      resetSequence();
+      for (const { audio } of cues.values()) {
+        audio.removeAttribute("src");
+        audio.load();
+      }
+      cues.clear();
       if (duckTimer !== null) window.clearTimeout(duckTimer);
       clearFadeTimer(0);
       clearFadeTimer(1);

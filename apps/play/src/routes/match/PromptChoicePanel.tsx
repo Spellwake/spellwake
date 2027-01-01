@@ -332,7 +332,7 @@ export function PromptChoicePanel({
           <CardZone
             key={i}
             zone={String(i)}
-            title={"Pile " + (i + 1) + " · " + pile.length}
+            title={"Pile " + (i + 1)}
           >
             {pile.length
               ? pile.map((handle, cardIdx) => (

@@ -2318,6 +2318,8 @@ mod tests {
             to_event_sequence: Amount::from(1),
             continuity_mode: PlayerMovementContinuityMode::Forward,
             events: Vec::new(),
+            coin_flipped: false,
+            die_rolled: false,
             handle_continuity: Vec::new(),
         };
         assert!(
@@ -2331,6 +2333,8 @@ mod tests {
             to_event_sequence: Amount::from(1),
             continuity_mode: PlayerMovementContinuityMode::ReplaySeek,
             events: Vec::new(),
+            coin_flipped: false,
+            die_rolled: false,
             handle_continuity: Vec::new(),
         };
         assert!(
@@ -2346,6 +2350,8 @@ mod tests {
             to_event_sequence: Amount::from(2),
             continuity_mode: PlayerMovementContinuityMode::Forward,
             events: Vec::new(),
+            coin_flipped: false,
+            die_rolled: false,
             handle_continuity: Vec::new(),
         };
         assert!(

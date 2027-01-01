@@ -159,6 +159,17 @@ jobs:
           bun run play:qualify-auth
           bun run play:qualify-updates
           bun run web:qualify
+      - name: Verify 3D card continuity & zero-regression gates
+        timeout-minutes: 10
+        run: bun run play:qualify-card-continuity -- --strict --soak-cycles=10 --report-out=target/card-continuity-report.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: card-continuity-report
+          overwrite: true
+          path: target/card-continuity-report.json
+          if-no-files-found: ignore
+          retention-days: 7
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: needs.scope.outputs.full == 'true'
         with:
