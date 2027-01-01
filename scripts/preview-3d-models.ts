@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 /**
  * Local interactive 3D Studio showcasing every 3D & visual model created here:
- * - All 11 canonical 3D sealed Magic product models (covering all 22 product lines)
+ * - All 23 canonical 3D sealed Magic product models (covering all 22 product lines)
  * - Variable display box sizes (4, 12, 18, 24, 30, 36, 60 packs) and pouch profiles (slim, standard, thick, vintage)
  * - All 11 WebGL2 card foil shaders, Neon Ink colorways, Pattern Foil lattices,
  *   Serialized Double-Rainbow plaques, border colors, and square corners (CED/CEI)
@@ -10,7 +10,12 @@
  * Run: bun run scripts/preview-3d-models.ts
  */
 
+import { homedir } from "node:os";
+import { join } from "node:path";
+
 const PORT = Number(process.env.PORT || 4193);
+const runtime = process.env.SPELLWAKE_DEV_RUNTIME_ASSETS_DIR || join(homedir(), ".cache/sw-app-runtime");
+const models = process.env.SPELLWAKE_SEALED_MODELS_DIR;
 
 const buildResult = await Bun.build({
   entrypoints: ["scripts/preview-3d-models-client.ts"],
@@ -33,7 +38,7 @@ const HTML = `<!doctype html>
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Spellwake 3D Studio · 11 Sealed Product Models &amp; 11 Foil Shaders</title>
+  <title>Spellwake 3D Studio · 23 Sealed Product Models &amp; 11 Foil Shaders</title>
   <style>
     :root {
       --bg: #0a0d13;
@@ -309,7 +314,7 @@ const HTML = `<!doctype html>
     <header>
       <div>
         <div class="eyebrow">Spellwake Procedural 3D &amp; WebGL2 Shader Studio</div>
-        <h1>11 Sealed Magic Product Models, Variable Box/Pouch Forms &amp; 11 Card Foil Shaders</h1>
+        <h1>23 Sealed Magic Product Models, Variable Box/Pouch Forms &amp; 11 Card Foil Shaders</h1>
         <p class="subtitle">Click any 3D product or foil card below to inspect live in the top stage. Orbit boxes in 360°, slide Open / Reveal, test box pack counts (4 to 60), and sweep your cursor across live WebGL2 foil shaders.</p>
       </div>
     </header>
@@ -327,7 +332,7 @@ const HTML = `<!doctype html>
 
     <section>
       <div class="section-head">
-        <h3>All 11 Articulated 3D Sealed Magic Product Models (Covering All 22 Product Lines)</h3>
+        <h3>All 23 Articulated 3D Sealed Magic Product Models (Covering All 22 Product Lines)</h3>
         <div id="sealed-toolbar" class="toolbar"></div>
       </div>
       <div id="sealed-grid" class="grid"></div>
@@ -354,8 +359,18 @@ const HTML = `<!doctype html>
 const server = Bun.serve({
   hostname: "127.0.0.1",
   port: PORT,
-  fetch(req) {
+  async fetch(req) {
     const url = new URL(req.url);
+    // Preview staged GLBs without replacing the installed textures or fonts.
+    const model = /^\/models\/sealed\/([a-z0-9_-]+\.glb)$/.exec(url.pathname);
+    if (models && model) {
+      const file = Bun.file(join(models, model[1]!));
+      if (await file.exists()) return new Response(file);
+    }
+    if (/^\/(?:models\/sealed\/[a-z0-9_-]+\.(?:glb|png|json|bin)|fonts\/(?:cards\/)?[a-z0-9_-]+\.woff2)$/.test(url.pathname)) {
+      const file = Bun.file(join(runtime, url.pathname));
+      return await file.exists() ? new Response(file) : new Response(null, { status: 404 });
+    }
     if (url.pathname === "/app.js") {
       return new Response(bundleJs, {
         headers: {

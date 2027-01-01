@@ -30,6 +30,7 @@ import {
   useIsEnteringAccount,
 } from "../../routes/entry/EntryRoutes";
 import { destinationFor, formatPageTitle, pageTitleFor } from "../../routes/navigation";
+import { syncDocumentMeta } from "../../routes/document-meta";
 import { pageTitleOverrideAtom } from "../../atoms/page-title";
 import {
   AccountOverlays,
@@ -180,6 +181,7 @@ export function AppShell(): ReactElement {
       !isEntering && pageTitleOverride?.title
         ? formatPageTitle(pageTitleOverride.title)
         : pageTitleFor(location.pathname, isEntering, isUnavailable);
+    syncDocumentMeta(location.pathname);
   }, [location.pathname, isEntering, isUnavailable, pageTitleOverride]);
 
   // On phones each shelf warms its own models. Keep the sign-in flow and a

@@ -5,7 +5,12 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium, devices, expect, webkit, type Page } from "@playwright/test";
 import { preview } from "vite";
-import { DESCRIPTION, PLAY } from "./product-copy.ts";
+import {
+  DESCRIPTION,
+  PLAY,
+  PUBLIC_PLAY_ROUTES,
+  TITLE,
+} from "./product-copy.ts";
 import { verifyInstalledResume } from "./qualify-resume.ts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -53,7 +58,7 @@ async function verifyMetadata(page: Page) {
   assert.ok(
     html.includes(`name="twitter:image" content="${PLAY}og-image.png"`),
   );
-  const title = "Spellwake – An unofficial digital tabletop for MTG";
+  const title = TITLE;
   assert.ok(html.includes(`<title>${title}</title>`));
   for (const tag of ['property="og:title"', 'name="twitter:title"']) {
     assert.ok(html.includes(`${tag} content="${title}"`));
@@ -65,6 +70,15 @@ async function verifyMetadata(page: Page) {
   ]) {
     assert.ok(html.includes(`${tag} content="${DESCRIPTION}"`));
   }
+  for (const route of PUBLIC_PLAY_ROUTES) {
+    const sub = await page.request.get(`/${route.slug}/`);
+    assert.equal(sub.status(), 200);
+    const subHtml = await sub.text();
+    const expectedCanonical = `${PLAY.replace(/\/$/, "")}${route.path}`;
+    const escapedTitle = route.title.replaceAll("&", "&amp;");
+    assert.ok(subHtml.includes(`rel="canonical" href="${expectedCanonical}"`));
+    assert.ok(subHtml.includes(`<title>${escapedTitle}</title>`));
+  }
   const image = await (await page.request.get("/og-image.png")).body();
   assert.deepEqual(
     [image.readUInt32BE(16), image.readUInt32BE(20)],
@@ -72,8 +86,10 @@ async function verifyMetadata(page: Page) {
   );
   const robots = await (await page.request.get("/robots.txt")).text();
   assert.ok(robots.includes(`Sitemap: ${PLAY}sitemap.xml`));
+  assert.ok(robots.includes("Disallow: /sign-in"));
   const sitemap = await (await page.request.get("/sitemap.xml")).text();
   assert.ok(sitemap.includes(`<loc>${PLAY}</loc>`));
+  assert.ok(sitemap.includes(`<loc>${PLAY}crucible</loc>`));
   const response = await page.request.get("/site.webmanifest");
   assert.match(
     response.headers()["content-type"] ?? "",

@@ -261,7 +261,7 @@ export function inkFactory(i: number, media: Media, textures: Set<T.Texture>) {
   const { pic, alt, icon, skin, edition } = media;
   const cache = new Map<string, T.Texture>();
   const { name, kind, theme, qty, deckName, packType, sku } = media;
-  const dark = [
+  const dark = i === 21 ? "#15131b" : i === 22 ? "#11151c" : [
     "",
     "#0b1a2a",
     "#092221",
@@ -278,7 +278,7 @@ export function inkFactory(i: number, media: Media, textures: Set<T.Texture>) {
     "#29151a",
     "#12142b",
     "#0d2536",
-  ][i]!;
+  ][i] ?? "#" + skin.trimColor.toString(16).padStart(6, "0");
   const tone = [
     "",
     "#46556a",
@@ -296,9 +296,9 @@ export function inkFactory(i: number, media: Media, textures: Set<T.Texture>) {
     "#833e2e",
     "#8d3321",
     "#18374c",
-  ][i]!;
+  ][i] ?? "#" + skin.primaryColor.toString(16).padStart(6, "0");
   const metal: readonly [string, string, string, string] =
-    i === 4 || i === 1 || i === 8
+    i === 4 || i === 1 || i === 8 || i === 18 || i === 22
       ? ["#d6edff", "#87a8cc", "#f8ffff", "#aecbe6"]
       : i === 12
         ? ["#aefff2", "#58b6b1", "#f2ffe5", "#7bcfbe"]
@@ -322,6 +322,13 @@ export function inkFactory(i: number, media: Media, textures: Set<T.Texture>) {
             "tray",
             "deck",
             "label",
+            "retail",
+            "drop",
+            "rules",
+            "leaves",
+            "lairLining",
+            "inside",
+            "storage",
           ].includes(style)
         ? 1280
         : 1920;
@@ -642,7 +649,145 @@ export function inkFactory(i: number, media: Media, textures: Set<T.Texture>) {
     }
     stock();
 
-    if (style === "card") {
+    if (style === "lairCover" || style === "lairLining") {
+      const lining = style === "lairLining";
+      cover(lining ? alt : pic, 0, 0, 1, 1, 0.5, 0.46);
+      edge(0.82);
+      coat([[0, 0.22], [0.28, 0.26], [0.58, 0.77], [1, 0.97]]);
+      border(0.039, 0.061, 0.922, 0.878);
+      if (lining) {
+        crest(0.5, 0.225, 0.105);
+        caps(kind, 0.5, 0.389, 0.047, 0.76, metal[0], 0.26);
+      } else {
+        crest(0.5, 0.305, 0.159, 0.73);
+        display(name, 0.5, 0.582, 0.104, 0.79, true, 3);
+        rule(0.5, 0.786, 0.43);
+        caps(kind, 0.5, 0.849, 0.039, 0.75, metal[0], 0.22);
+      }
+    } else if (style === "lairSpine") {
+      rule(0.5, 0.084, 0.942);
+      mark(0.084, 0.469, 0.088);
+      caps(skin.setCode, 0.914, 0.469, 0.122, 0.102, metal[0]);
+      display(name, 0.5, 0.411, 0.22, 0.686, true);
+      caps(kind, 0.5, 0.68, 0.083, 0.62, metal[0], 0.24);
+    } else if (style === "drop") {
+      // Use the illustrated portion of a supplied card, preserving its aspect.
+      const face = media.faces[index];
+      rect(0, 0, 1, 1, "#f4efdf");
+      if (face) {
+        const width = face.width * 0.84;
+        const height = width * 0.52 / (aspect * 0.912);
+        g.drawImage(face, 0.08 * face.width, 0.137 * face.height, width, height,
+          0.044 * W, 0.032 * H, 0.912 * W, 0.52 * H);
+      } else {
+        cover(index % 2 ? alt : pic, 0.044, 0.032, 0.912, 0.52, 0.15 + index * 0.17);
+      }
+      border(0.027, 0.019, 0.946, 0.962);
+      const x = index < 2 ? 0.184 : index > 2 ? 0.816 : 0.5;
+      rect(x - 0.094, 0, 0.188, 0.116, dark);
+      caps(String(index + 1).padStart(2, "0"), x, 0.059, 0.043, 0.146, metal[0]);
+      mark(0.5, 0.625, 0.158, dark);
+      words(name, 0.5, 0.776, 0.055, 0.811, "Caps", dark, 0.005, false, false, 3);
+      caps(skin.setCode, 0.5, 0.921, 0.024, 0.49, dark);
+    } else if (style === "tournament") {
+      // A silver, double-struck frame around the illustration and set masthead.
+      cover(pic, 0, 0, 1, 0.854, 0.5, 0.33);
+      edge(0.49);
+      coat([[0, 0.98], [0.12, 0.2], [0.41, 0], [0.6, 0.21], [0.78, 1], [1, 1]]);
+      border(0.032, 0.027, 0.936, 0.946);
+      border(0.043, 0.034, 0.914, 0.932);
+      crest(0.5, 0.594, 0.16, 0.826);
+      display(name, 0.5, 0.717, 0.083, 0.826, true);
+      rect(0.045, 0.817, 0.91, 0.091, blend(dark, tone, dark));
+      rule(0.5, 0.817, 0.91);
+      rule(0.5, 0.908, 0.91);
+      caps(kind, 0.5, 0.863, 0.042, 0.842, paper, 0.096);
+      caps(media.count, 0.5, 0.939, 0.026, 0.65, metal[0]);
+    } else if (style === "rules") {
+      rect(0, 0, 1, 1, "#f4ecda");
+      rect(0, 0, 1, 0.162, blend(dark, tone, dark));
+      mark(0.122, 0.082, 0.155);
+      display(name, 0.587, 0.056, 0.043, 0.703);
+      caps("Rules insert", 0.587, 0.119, 0.021, 0.68, metal[0]);
+      cover(alt, 0.059, 0.204, 0.882, 0.46);
+      caps(kind, 0.5, 0.769, 0.032, 0.8, dark);
+      caps(media.count, 0.5, 0.847, 0.026, 0.65, dark);
+    } else if (style === "leaves") {
+      rect(0, 0, 1, 1, "#ede7d4");
+      for (let j = 1; j < 75; j++) {
+        const line = j % 5 ? "#c2bbac" : "#aca597";
+        if (index) rect(0, j / 75, 1, 0.0035, line);
+        else rect(j / 75, 0, 0.0035, 1, line);
+      }
+    } else if (style === "modern" || style === "enamel" || style === "retail") {
+      const inset = style === "enamel";
+      const inner = style === "retail";
+      // Shift the crop and tint for each display facing without inventing deck names.
+      cover(index % 2 ? alt : pic, 0, 0, 1, 1, inner ? 0.22 + (index % 3) * 0.28 : 0.5, 0.32);
+      edge(inset ? 0.66 : 0.41);
+      coat([[0, 0.36], [0.26, 0], [0.49, 0.02], [0.76, 0.88], [1, 1]]);
+      if (inner) {
+        const accent = ["#328998", "#8a3f32", "#65448d"][index % 3]!;
+        rect(0, 0.72, 1, 0.28, blend(dark, accent, dark));
+        rule(0.5, 0.72, 1);
+        mark(0.5, 0.17, 0.21);
+        display(edition?.sku.decks[index] ?? name, 0.5, 0.612, 0.087, 0.9, true);
+      } else {
+        const named = !inset && deckName.toLowerCase() !== name.toLowerCase() &&
+          deckName.toLowerCase() !== kind.toLowerCase();
+        crest(0.5, 0.59, 0.17, 0.81);
+        display(name, 0.5, named ? 0.715 : 0.746, 0.086, 0.875, true);
+        if (named) caps(deckName, 0.5, 0.833, 0.035, 0.85, paper, 0.075);
+        if (inset) {
+          rule(0.5, 0.852, 0.63);
+          caps(kind, 0.5, 0.9, 0.032, 0.76);
+        } else band(kind, 0.885);
+      }
+    } else if (style === "panorama" || style === "fascia") {
+      const narrow = style === "fascia";
+      cover(narrow ? alt : pic, 0, 0, 1, 1, 0.54, 0.35);
+      edge(0.44);
+      rect(0, 0, 1, 1, grad(0, 0, 1, 0, [
+        [0, dark + "eb"], [0.38, dark + "a8"], [0.76, dark + "15"], [1, dark + "55"],
+      ]));
+      if (narrow) {
+        mark(0.102, 0.5, Math.min(0.105, 0.64 / aspect));
+        display(name, 0.45, 0.5, 0.31, 0.54, true);
+        rect(0.75, 0, 0.25, 1, dark + "cc");
+        caps(kind, 0.875, 0.5, 0.137, 0.21, paper, 0.07);
+      } else {
+        mark(0.304, 0.243, 0.225 / aspect);
+        display(name, 0.304, 0.541, 0.155, 0.52, true);
+        rule(0.304, 0.759, 0.41);
+        caps(kind, 0.304, 0.841, 0.052, 0.48);
+      }
+    } else if (style === "rail") {
+      rect(0, 0, 1, 1, blend(dark, tone, dark));
+      rule(0.5, 0.075, 0.98);
+      mark(0.086, 0.5, 0.61 / aspect);
+      caps(kind, 0.5, 0.5, 0.25, 0.65);
+      caps(skin.setCode, 0.915, 0.5, 0.19, 0.105, metal[0]);
+    } else if (style === "hanger") {
+      cover(alt);
+      coat([[0, 0.85], [0.17, 0.49], [0.27, 0.72], [1, 1]]);
+      mark(0.101, 0.096, 0.097);
+      display(name, 0.5, 0.127, 0.058, 0.64, true, 1);
+      caps(skin.setCode, 0.9, 0.097, 0.031, 0.14, metal[0]);
+    } else if (style === "blister") {
+      cover(pic);
+      edge(0.77);
+      band(kind, 0.872);
+    } else if (style === "storage" || style === "inside") {
+      if (style === "inside") {
+        border(0.055, 0.047, 0.89, 0.906);
+        mark(0.5, 0.46, 0.47);
+        caps(skin.setCode, 0.5, 0.76, 0.042, 0.63, metal[0]);
+      } else {
+        // The skirt covers the upper half of the base when the lid is seated.
+        rule(0.5, 0.657, 0.9);
+        caps(skin.setCode, 0.5, 0.813, 0.092, 0.43, metal[0]);
+      }
+    } else if (style === "card") {
       const face = media.faces[index % media.faces.length];
       if (face) g.drawImage(face, 0, 0, W, H);
       else mark(0.5, 0.5, 0.38);
