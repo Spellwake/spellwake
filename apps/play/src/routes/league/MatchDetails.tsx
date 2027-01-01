@@ -20,7 +20,7 @@ function OpponentChip({
   onProfile,
 }: {
   opponent: HistoryOpponent;
-  /** The only opponent, shown large beneath the result. */
+  /** The only opponent, paired inline with "vs." beneath the result. */
   isSolo?: boolean;
   onProfile?: ((playerId: string) => void) | undefined;
 }) {
@@ -39,13 +39,10 @@ function OpponentChip({
       <Portrait
         portrait={identity.portrait}
         sealId={opponent.sealId ?? identity.sealId ?? DEFAULT_UNBADGED_SEAL_ID}
-        diameter={isSolo ? 112 : 30}
+        diameter={isSolo ? 36 : 30}
         seed={opponent.playerId}
       />
-      <span>
-        {isSolo && <span className={h.detailVersus}>vs. </span>}
-        {opponent.username}
-      </span>
+      <span>{opponent.username}</span>
     </button>
   );
 }
@@ -98,11 +95,14 @@ export function MatchDetails({
           )}
         </div>
         {soloOpponent ? (
-          <OpponentChip opponent={soloOpponent} isSolo onProfile={onProfile} />
+          <div className={h.detailSoloRow}>
+            <span className={h.detailVersus}>vs.</span>
+            <OpponentChip opponent={soloOpponent} isSolo onProfile={onProfile} />
+          </div>
         ) : (
           <div className={h.detailVersus}>
             {isMultiplayer
-              ? `${match.opponents.length} opponents`
+              ? `vs. ${match.opponents.length} opponents`
               : opponentsLine(match.opponents)}
           </div>
         )}

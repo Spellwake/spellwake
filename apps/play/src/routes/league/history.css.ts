@@ -518,6 +518,14 @@ export const detailOpponents = style({
   justifyContent: "center",
   gap: "8px",
 });
+export const detailSoloRow = style({
+  display: "inline-flex",
+  flexWrap: "wrap",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: "10px",
+  maxWidth: "100%",
+});
 export const detailVersus = style({
   color: muted,
   font: `400 ${t.type.sm}/1.35 ${t.font.face}`,
@@ -539,16 +547,10 @@ export const detailOpponentBtn = style({
   cursor: "pointer",
   transition: "border-color 140ms ease, color 140ms ease",
   selectors: {
-    // A single opponent stands beneath the result instead of in a row of chips.
     '&[data-solo="true"]': {
-      flexDirection: "column",
-      gap: "6px",
-      padding: 0,
-      border: 0,
-      borderRadius: t.radius.lg,
-      backgroundColor: "transparent",
-      font: `500 ${t.type.xl}/1.2 ${t.font.display}`,
-      letterSpacing: "-0.01em",
+      gap: "10px",
+      padding: "5px 16px 5px 5px",
+      font: `500 ${t.type.md}/1.2 ${t.font.face}`,
     },
     "&:hover:not(:disabled)": {
       borderColor: tint(champagne, 45),

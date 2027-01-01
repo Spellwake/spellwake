@@ -200,7 +200,10 @@ globalStyle(`${editName} input`, {
   textAlign: "center",
   padding: "5px 0 8px 14px",
 });
-globalStyle(`${editName} input::placeholder`, { color: t.ink.secondary });
+globalStyle(`${editName} input::placeholder`, {
+  color: t.ink.quiet,
+  opacity: 1,
+});
 export const count = style({
   marginTop: 10,
   color: t.ink.gold,

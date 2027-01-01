@@ -1031,7 +1031,7 @@ function Editor({
               <input
                 aria-label="Format name"
                 maxLength={60}
-                placeholder="Name your format"
+                placeholder="New format"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
               />
@@ -1271,11 +1271,9 @@ function Editor({
             )}
             {!preview.error &&
               !names.length &&
-              (!name.trim() || preview.data?.count === 0) && (
+              preview.data?.count === 0 && (
                 <span className={dialogs.status}>
-                  {!name.trim()
-                    ? "Enter a format name"
-                    : "No cards match these rules"}
+                  No cards match these rules
                 </span>
               )}
             <ActionButton
