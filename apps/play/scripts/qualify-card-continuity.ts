@@ -985,6 +985,27 @@ async function readDiagnostics(page: Page): Promise<CardDiagnosticsSnapshot> {
   return snap;
 }
 
+// Board hit boxes follow the 3D projection at subpixel precision. Wait for a
+// clickable center instead of requiring identical bounds on consecutive frames.
+async function clickBoardButton(page: Page, selector: string): Promise<void> {
+  const pointHandle = await page.waitForFunction(
+    (selector) => {
+      const button = document.querySelector<HTMLButtonElement>(selector);
+      if (!button || button.matches(":disabled")) return null;
+      const rect = button.getBoundingClientRect();
+      const x = rect.left + rect.width / 2;
+      const y = rect.top + rect.height / 2;
+      return button.contains(document.elementFromPoint(x, y)) ? { x, y } : null;
+    },
+    selector,
+    { timeout: 15_000 },
+  );
+  const point = await pointHandle.jsonValue();
+  assertCondition(point !== null, `Missing clickable center for ${selector}`);
+  await page.mouse.click(point.x, point.y);
+  await pointHandle.dispose();
+}
+
 async function waitForTabletopReady(page: Page): Promise<void> {
   await page
     .locator("[data-match-table][data-room-id]:not([inert])")
@@ -1857,9 +1878,6 @@ await withPlayE2eRuntime(
 
           // 3A-2: Inspect a foil battlefield permanent
           await page.mouse.move(40, 120);
-          const bfFoilLocator = page
-            .locator(`[data-anchor="card:${BF_HOVER_HANDLE}"] > button`)
-            .first();
           const beforeBfFoil = await readDiagnostics(page);
           const actorBeforeBfFoil =
             beforeBfFoil.scene!.actorsByKey[BF_HOVER_HANDLE] ?? null;
@@ -1867,7 +1885,7 @@ await withPlayE2eRuntime(
             actorBeforeBfFoil !== null,
             `Expected foil battlefield actor for ${BF_HOVER_HANDLE}`,
           );
-          await bfFoilLocator.click({ timeout: 15_000 });
+          await clickBoardButton(page, `[data-anchor="card:${BF_HOVER_HANDLE}"] > button`);
           await inspectLocator.waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
           await page.waitForFunction(
             (handle: string) => {
@@ -1938,9 +1956,6 @@ await withPlayE2eRuntime(
 
           // 3A-3: Inspect a tapped battlefield permanent
           await page.mouse.move(40, 120);
-          const tappedLocator = page
-            .locator(`[data-anchor="card:${TAPPED_BF_HANDLE}"] > button`)
-            .first();
           const beforeTapped = await readDiagnostics(page);
           const actorBeforeTapped =
             beforeTapped.scene!.actorsByKey[TAPPED_BF_HANDLE] ?? null;
@@ -1948,7 +1963,7 @@ await withPlayE2eRuntime(
             actorBeforeTapped !== null,
             `Expected tapped battlefield actor for ${TAPPED_BF_HANDLE}`,
           );
-          await tappedLocator.click({ timeout: 15_000 });
+          await clickBoardButton(page, `[data-anchor="card:${TAPPED_BF_HANDLE}"] > button`);
           await inspectLocator.waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
           // Wait until foreground inspection rotates the tapped card cleanly upright.
           await page.waitForFunction(
@@ -2239,13 +2254,9 @@ await withPlayE2eRuntime(
         })();
 
         // ── Scenario 4: Graveyard open -> inspect -> dismiss ────────────────
+        const graveyardButton = `button[data-board-card="${VIEWER_SEAT}"][data-pile="graveyard"]`;
         const graveyardBrowseInspect = await (async () => {
-          const gyButton = page
-            .locator(
-              `button[data-board-card="${BASE_SNAPSHOT.viewerSeatId}"][data-pile="graveyard"]`,
-            )
-            .first();
-          await gyButton.waitFor({ state: "visible", timeout: 15_000 });
+          await page.locator(graveyardButton).first().waitFor({ state: "visible", timeout: 15_000 });
 
           const pileDialogSelector =
             'dialog:has([role="listbox"][aria-orientation="horizontal"])';
@@ -2333,7 +2344,7 @@ await withPlayE2eRuntime(
           });
 
           const openStart = performance.now();
-          await gyButton.click({ timeout: 15_000 });
+          await clickBoardButton(page, graveyardButton);
           const pileCard = page.locator('[data-pile-index="0"]').first();
           await pileCard.waitFor({ state: "visible", timeout: 15_000 });
           const openToFanLatencyMs = Number(
@@ -2533,8 +2544,8 @@ await withPlayE2eRuntime(
 
         // ── Scenario 5: Library open & scrub ────────────────────────────────
         const libraryOpenScrub = await (async () => {
-          const libButton = page.locator("button[data-home-library]").first();
-          await libButton.waitFor({ state: "visible", timeout: 15_000 });
+          const libButton = "button[data-home-library]";
+          await page.locator(libButton).first().waitFor({ state: "visible", timeout: 15_000 });
 
           const before = await readDiagnostics(page);
           const glReadbackBefore = await page.evaluate(() => {
@@ -2556,7 +2567,7 @@ await withPlayE2eRuntime(
             };
           });
           const openStart = performance.now();
-          await libButton.click({ timeout: 15_000 });
+          await clickBoardButton(page, libButton);
 
           const pileDialogSelector =
             'dialog:has([role="listbox"][aria-orientation="horizontal"])';
@@ -4179,12 +4190,7 @@ await withPlayE2eRuntime(
           await waitTravelSettled();
 
           // Open and close graveyard once more to exercise CardActorPool reuse live on the pooled actors!
-          const gyBtn = page
-            .locator(
-              `button[data-board-card="${VIEWER_SEAT}"][data-pile="graveyard"]`,
-            )
-            .first();
-          await gyBtn.click({ timeout: 15_000 });
+          await clickBoardButton(page, graveyardButton);
           await page
             .locator('[data-pile-index="0"]')
             .first()
