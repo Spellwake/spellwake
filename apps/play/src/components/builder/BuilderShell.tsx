@@ -32,6 +32,10 @@ import { TaskHeader } from "../shell/TaskHeader";
 import { UnsavedChangesDialog } from "../UnsavedChangesDialog";
 import { useShellLayout } from "../../lib/display-scale";
 import { BuilderExportDialog } from "./BuilderExportDialog";
+import {
+  createUnsavedBlockerController,
+  type UnsavedBlockerController,
+} from "./unsaved-blocker";
 import * as s from "../../routes/builder/builder.css";
 
 export type BuilderPane = "deck" | "search" | "inspector";
@@ -159,23 +163,49 @@ export function BuilderShell({
     "export" | "delete" | "appearance" | null
   >(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [isSavingToLeave, setIsSavingToLeave] = useState(false);
+  const blockerControllerRef = useRef<UnsavedBlockerController | null>(null);
+  if (blockerControllerRef.current === null) {
+    blockerControllerRef.current = createUnsavedBlockerController();
+  }
+  const blockerController = blockerControllerRef.current;
 
   useEffect(() => {
     onModalOpenChange?.(dialog !== null);
   }, [dialog, onModalOpenChange]);
 
+  useEffect(() => {
+    blockerController.mount();
+    return () => {
+      blockerController.unmount();
+    };
+  }, [blockerController]);
+
   const blocker = useBlocker(
     ({ currentLocation, nextLocation, historyAction }) => {
-      if (!isDirty || isLeaving.current || currentLocation.pathname === nextLocation.pathname)
+      if (!isDirty || isLeaving.current || currentLocation.pathname === nextLocation.pathname) {
+        blockerController.noteUnblockedNavigation();
         return false;
-      if (nextLocation.state?.bypassUnsavedGuard === true) return false;
-      // Creating a deck replaces its draft route from inside the successful save.
-      const savedId = nextLocation.state?.savedDraftDeckId;
+      }
+      if (nextLocation.state?.bypassUnsavedGuard === true) {
+        blockerController.noteUnblockedNavigation();
+        return false;
+      }
+      // Creating a deck or cube replaces its draft route from inside the successful save.
+      const savedDeckId = nextLocation.state?.savedDraftDeckId;
       const opensSavedDeck = kind === "deck" && isNew && historyAction === "REPLACE"
-        && typeof savedId === "string" && nextLocation.pathname === `/decks/${savedId}`;
-      return !opensSavedDeck;
+        && typeof savedDeckId === "string" && nextLocation.pathname === `/decks/${savedDeckId}`;
+      const savedCubeId = nextLocation.state?.savedDraftCubeId;
+      const opensSavedCube = kind === "cube" && isNew && historyAction === "REPLACE"
+        && typeof savedCubeId === "string" && nextLocation.pathname === `/cubes/${savedCubeId}`;
+      if (opensSavedDeck || opensSavedCube) {
+        blockerController.noteUnblockedNavigation();
+        return false;
+      }
+      return true;
     },
   );
+  blockerController.sync(blocker);
 
   useEffect(() => {
     if (!isDirty) return;
@@ -384,14 +414,35 @@ export function BuilderShell({
       <UnsavedChangesDialog
         open={blocker.state === "blocked"}
         itemName={name.trim() || "Untitled"}
-        isSaving={isSaving}
-        onClose={() => blocker.reset?.()}
-        onDiscard={() => blocker.proceed?.()}
-        onSave={() =>
-          void onSave().then((isSaved) =>
-            isSaved ? blocker.proceed?.() : blocker.reset?.(),
-          )
-        }
+        isSaving={isSaving || isSavingToLeave}
+        onClose={() => {
+          blockerController.reset();
+        }}
+        onDiscard={() => {
+          blockerController.proceed();
+        }}
+        onSave={() => {
+          const startedAsNew = isNew;
+          void blockerController.saveAndProceed({
+            onSave,
+            onSavingChange: setIsSavingToLeave,
+            ...(startedAsNew
+              ? {
+                  onAlreadyUnblocked: (target) => {
+                    isLeaving.current = true;
+                    void navigate(
+                      {
+                        pathname: target.pathname,
+                        search: target.search,
+                        hash: target.hash,
+                      },
+                      { state: target.state },
+                    );
+                  },
+                }
+              : {}),
+          });
+        }}
       />
 
       <BuilderExportDialog
