@@ -119,7 +119,9 @@ export const boxStage = style({
   flex: "1 0 auto",
   width: "100%",
   minHeight: `calc(${boxSize} * .86)`,
+  cursor: "grab",
   selectors: {
+    "&:active": { cursor: "grabbing" },
     [`${split}[data-motion="true"] &`]: {
       animation: `${revealBox} ${m.duration.scene}s ${cssEase(m.ease.arrive)}`,
     },
@@ -194,6 +196,7 @@ globalStyle(`${boxStage}[data-live="true"] > ${boxStill}`, {
 // Without a still to fall back to, the live box holds the stage by itself.
 globalStyle(`${boxStill}[data-box-still="loading"] + ${boxLive}:has(canvas)`, {
   opacity: 1,
+  pointerEvents: "auto",
 });
 // These layouts scroll. A vertical swipe scrolls them and a sideways one turns the box.
 globalStyle(`${boxLive} > canvas`, {

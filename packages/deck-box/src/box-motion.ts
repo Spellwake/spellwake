@@ -24,6 +24,41 @@ export type BoxMotion = {
   reset: () => void;
   dispose: () => void;
 };
+export const SHOWCASE_MAX_YAW_RAD = 0.52;
+export const SHOWCASE_MAX_PITCH_RAD = 0.36;
+const SHOWCASE_MIN_POLAR_RAD = 0.25;
+const SHOWCASE_MAX_POLAR_RAD = Math.PI * 0.49;
+
+/**
+ * Bounded orbit limits for showcase modals (matching PortraitSeal3D's
+ * ±0.52 rad yaw and ±0.36 rad pitch envelope around the resting view).
+ */
+export function computeShowcaseOrbitBounds(view: BoxView = DEFAULT_BOX_VIEW): {
+  readonly baseAzimuth: number;
+  readonly basePolar: number;
+  readonly minAzimuthAngle: number;
+  readonly maxAzimuthAngle: number;
+  readonly minPolarAngle: number;
+  readonly maxPolarAngle: number;
+} {
+  const baseAzimuth = THREE.MathUtils.degToRad(view.azimuth);
+  const basePolar = THREE.MathUtils.degToRad(90 - view.elevation);
+  return {
+    baseAzimuth,
+    basePolar,
+    minAzimuthAngle: baseAzimuth - SHOWCASE_MAX_YAW_RAD,
+    maxAzimuthAngle: baseAzimuth + SHOWCASE_MAX_YAW_RAD,
+    minPolarAngle: Math.max(
+      SHOWCASE_MIN_POLAR_RAD,
+      basePolar - SHOWCASE_MAX_PITCH_RAD,
+    ),
+    maxPolarAngle: Math.min(
+      SHOWCASE_MAX_POLAR_RAD,
+      basePolar + SHOWCASE_MAX_PITCH_RAD,
+    ),
+  };
+}
+
 /** Subtle hover reveal using the approved continuous leather deformation. */
 export async function mountBoxMotion(
   host: HTMLElement,
@@ -32,6 +67,8 @@ export async function mountBoxMotion(
     /** Public folder holding the box's texture inputs; see `box-textures`. */
     artworkUrl: string;
     collection?: boolean;
+    /** Bounded drag-to-inspect mode (matches 3D portrait seal limits & spring-back). */
+    showcase?: boolean;
     appearance?: BoxAppearance;
     view?: BoxView | undefined;
     signal?: AbortSignal;
@@ -47,12 +84,18 @@ export async function mountBoxMotion(
     () => draw(),
     options.signal,
   );
+  const isShowcase = Boolean(options.showcase) && !options.collection;
+  const showcaseBounds = isShowcase
+    ? computeShowcaseOrbitBounds(options.view ?? DEFAULT_BOX_VIEW)
+    : null;
   const canvas = surface.canvas;
   canvas.setAttribute(
     "aria-label",
     options.collection
       ? "Animated leather deck box"
-      : "3D deck box; drag to rotate and scroll to zoom",
+      : isShowcase
+        ? "3D deck box; drag to inspect"
+        : "3D deck box; drag to rotate and scroll to zoom",
   );
   canvas.setAttribute("role", "img");
   host.append(canvas);
@@ -60,6 +103,14 @@ export async function mountBoxMotion(
   const camera = new THREE.PerspectiveCamera(30, 1, 0.01, 100);
   const controls = new OrbitControls(camera, canvas);
   controls.enabled = !options.collection;
+  if (!options.collection) {
+    if ("cursorStyle" in controls) {
+      (
+        controls as OrbitControls & { cursorStyle: "auto" | "grab" }
+      ).cursorStyle = "grab";
+    }
+    canvas.style.cursor = "grab";
+  }
   if (options.collection) {
     canvas.style.touchAction = "pan-y";
     canvas.style.position = "absolute";
@@ -67,9 +118,17 @@ export async function mountBoxMotion(
     canvas.style.margin = "auto";
   }
   controls.enablePan = false;
+  controls.enableZoom = !isShowcase;
   controls.minDistance = 2.3;
   controls.maxDistance = 9;
-  controls.maxPolarAngle = Math.PI * 0.49;
+  if (showcaseBounds) {
+    controls.minAzimuthAngle = showcaseBounds.minAzimuthAngle;
+    controls.maxAzimuthAngle = showcaseBounds.maxAzimuthAngle;
+    controls.minPolarAngle = showcaseBounds.minPolarAngle;
+    controls.maxPolarAngle = showcaseBounds.maxPolarAngle;
+  } else {
+    controls.maxPolarAngle = Math.PI * 0.49;
+  }
   scene.environmentIntensity = 0.45;
   scene.add(new THREE.HemisphereLight(0xd5e4ff, 0x3d3028, 0.7));
   const key = new THREE.DirectionalLight(0xffe1b5, 2.5);
@@ -339,7 +398,69 @@ export async function mountBoxMotion(
     controls.update();
     draw();
   };
+  let returnFrame = 0;
+  let returnLastTime = 0;
+  let isDragging = false;
+  const springOffset = new THREE.Vector3();
+  const springSpherical = new THREE.Spherical();
+  const stopShowcaseReturn = (): void => {
+    if (returnFrame) {
+      cancelAnimationFrame(returnFrame);
+      returnFrame = 0;
+    }
+  };
+  const stepShowcaseReturn = (now: number): void => {
+    returnFrame = 0;
+    if (disposed || isDragging || !showcaseBounds) return;
+    const dt = Math.min(0.05, Math.max(0.001, (now - returnLastTime) / 1000));
+    returnLastTime = now;
+    springOffset.copy(camera.position).sub(controls.target);
+    springSpherical.setFromVector3(springOffset);
+    const ease = reducedMotion.matches ? 1 : 1 - Math.exp(-dt * 6);
+    const nextTheta =
+      springSpherical.theta +
+      (showcaseBounds.baseAzimuth - springSpherical.theta) * ease;
+    const nextPhi =
+      springSpherical.phi +
+      (showcaseBounds.basePolar - springSpherical.phi) * ease;
+    const done =
+      Math.abs(showcaseBounds.baseAzimuth - nextTheta) <= 0.001 &&
+      Math.abs(showcaseBounds.basePolar - nextPhi) <= 0.001;
+    springSpherical.theta = done ? showcaseBounds.baseAzimuth : nextTheta;
+    springSpherical.phi = done ? showcaseBounds.basePolar : nextPhi;
+    springOffset.setFromSpherical(springSpherical);
+    camera.position.copy(controls.target).add(springOffset);
+    controls.update();
+    if (!done) {
+      returnFrame = requestAnimationFrame(stepShowcaseReturn);
+    }
+  };
+  const onOrbitStart = (): void => {
+    isDragging = true;
+    stopShowcaseReturn();
+    if (!options.collection) canvas.style.cursor = "grabbing";
+  };
+  const onOrbitEnd = (): void => {
+    isDragging = false;
+    if (!options.collection) canvas.style.cursor = "grab";
+    if (isShowcase && !disposed) {
+      stopShowcaseReturn();
+      returnLastTime = performance.now();
+      returnFrame = requestAnimationFrame(stepShowcaseReturn);
+    }
+  };
+  const onPointerDownCursor = (): void => {
+    if (!options.collection) canvas.style.cursor = "grabbing";
+  };
+  const onPointerUpCursor = (): void => {
+    if (!options.collection) canvas.style.cursor = "grab";
+  };
+  controls.addEventListener("start", onOrbitStart);
+  controls.addEventListener("end", onOrbitEnd);
   controls.addEventListener("change", draw);
+  canvas.addEventListener("pointerdown", onPointerDownCursor);
+  canvas.addEventListener("pointerup", onPointerUpCursor);
+  canvas.addEventListener("pointercancel", onPointerUpCursor);
   const applyHostSize = (): void => {
     const { clientWidth, clientHeight } = host;
     if (clientWidth <= 0 || clientHeight <= 0) return;
@@ -429,6 +550,12 @@ export async function mountBoxMotion(
     options.signal?.removeEventListener("abort", dispose);
     cancelAnimationFrame(frame);
     cancelAnimationFrame(animationFrame);
+    stopShowcaseReturn();
+    controls.removeEventListener("start", onOrbitStart);
+    controls.removeEventListener("end", onOrbitEnd);
+    canvas.removeEventListener("pointerdown", onPointerDownCursor);
+    canvas.removeEventListener("pointerup", onPointerUpCursor);
+    canvas.removeEventListener("pointercancel", onPointerUpCursor);
     canvas.removeEventListener("pointermove", pointerMove);
     canvas.removeEventListener("pointerleave", pointerLeave);
     document.removeEventListener("visibilitychange", visibilityChange);

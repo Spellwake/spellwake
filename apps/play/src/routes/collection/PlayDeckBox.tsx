@@ -40,6 +40,7 @@ function MountedPlayDeckBox({
     void mountBoxMotion(element, DECK_BOX_MODEL_URL, {
       artworkUrl: import.meta.env.BASE_URL,
       collection: false,
+      showcase: true,
       appearance,
       signal: request.signal,
       onDraw: () => {
