@@ -4938,6 +4938,16 @@
     }
   },
   {
+    "relation": "supervisor_lease",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [],
+      "service_role": [],
+      "supabase_auth_admin": []
+    }
+  },
+  {
     "relation": "supply_drop",
     "kind": "table",
     "reads": {

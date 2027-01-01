@@ -15,7 +15,7 @@ impl NativeHostOwner {
         }
         Ok(Self(proof))
     }
-    pub(super) fn as_str(&self) -> &str {
+    pub(crate) fn as_str(&self) -> &str {
         self.0.as_str()
     }
 }

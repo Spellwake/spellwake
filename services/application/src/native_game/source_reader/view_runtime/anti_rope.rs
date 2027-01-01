@@ -191,6 +191,13 @@ pub(super) fn account_human_action_turn_clock_best_effort(
     }
 }
 
+impl NativeGameRuntime {
+    /// Dirty sessions are process-local even when several workers share a host owner.
+    pub(crate) fn flush_before_idle_sweep(&self, backend: BackendClient) {
+        self.flush_idle_live_games(&NativeSourceRepository::new(backend), IDLE_FLUSH_THRESHOLD);
+    }
+}
+
 /// Sweep idle active games owned by this host across all active releases, applying
 /// anti-rope priority auto-passes and auto-concedes deterministically.
 pub(crate) fn sweep_anti_rope_timeouts_with_runtime(
@@ -203,7 +210,6 @@ pub(crate) fn sweep_anti_rope_timeouts_with_runtime(
         return 0;
     }
     let repository = NativeSourceRepository::new(backend);
-    runtime.flush_idle_live_games(&repository, IDLE_FLUSH_THRESHOLD);
 
     let page: IdleGamePage = match repository.native_record(
         "read_idle_active_games",

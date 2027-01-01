@@ -10,6 +10,70 @@ type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
 const APPLICATION_TABLE_COUNT: i64 = 220;
 const APPLICATION_VIEW_COUNT: i64 = 12;
 
+#[tokio::test]
+#[ignore = "requires isolated migrated Postgres"]
+async fn supervisor_lease_elects_one_of_five_and_fences_the_expired_worker() -> TestResult {
+    let admin = connection().await?;
+    let domain = format!("clocks:{}", Uuid::new_v4());
+    let claim = "SELECT app.claim_supervisor_lease($1,$2)";
+    let mut clients = Vec::new();
+    for _ in 0..5 {
+        let c = connection().await?;
+        c.batch_execute("SET ROLE service_role").await?;
+        clients.push((c, Uuid::new_v4()));
+    }
+    let results = futures::future::try_join_all(clients.iter().map(|(c, worker)| {
+        let domain = &domain;
+        async move { c.query_one(claim, &[domain, worker]).await }
+    }))
+    .await?;
+    let winners: Vec<_> = results
+        .iter()
+        .enumerate()
+        .filter(|(_, row)| row.get::<_, bool>(0))
+        .collect();
+    assert_eq!(winners.len(), 1);
+    let winner = winners[0].0;
+    let (c, worker) = &clients[winner];
+    let (_, other) = &clients[(winner + 1) % clients.len()];
+    assert!(
+        c.query_one(claim, &[&domain, worker])
+            .await?
+            .get::<_, bool>(0)
+    );
+    assert!(
+        c.query_one(claim, &[&format!("{domain}-peer"), other])
+            .await?
+            .get::<_, bool>(0)
+    );
+    admin
+        .execute(
+            "UPDATE app.supervisor_lease SET expires_at=clock_timestamp() WHERE domain=$1",
+            &[&domain],
+        )
+        .await?;
+    assert!(
+        c.query_one(claim, &[&domain, other])
+            .await?
+            .get::<_, bool>(0)
+    );
+    assert!(
+        !c.query_one(claim, &[&domain, worker])
+            .await?
+            .get::<_, bool>(0)
+    );
+    for invalid in [("unknown", *worker), ("ai", Uuid::nil())] {
+        assert_eq!(
+            c.query_one(claim, &[&invalid.0, &invalid.1])
+                .await
+                .unwrap_err()
+                .code(),
+            Some(&tokio_postgres::error::SqlState::INVALID_PARAMETER_VALUE)
+        );
+    }
+    Ok(())
+}
+
 #[path = "database/game_scope.rs"]
 mod game_scope;
 

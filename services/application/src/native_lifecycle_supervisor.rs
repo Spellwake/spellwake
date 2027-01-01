@@ -17,6 +17,7 @@ use crate::{
         sweep_anti_rope_timeouts_with_runtime, sweep_due_response_clocks_with_runtime,
     },
     rooms::configuration::MatchStructure,
+    supervisor_lease::SupervisorLease,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -281,6 +282,8 @@ impl NativeLifecycleTickSummary {
 /// Durable, idempotent background supervisor for validated room countdowns,
 /// reserved game openings, match/rank settlement handoffs, and scheduled events.
 pub struct NativeLifecycleSupervisor {
+    lifecycle: SupervisorLease,
+    clocks: Option<SupervisorLease>,
     config: NativeLifecycleSupervisorConfig,
     pairing_retries: Mutex<Retries<PairingKey>>,
     opening_retries: Mutex<Retries<Uuid>>,
@@ -290,6 +293,11 @@ impl NativeLifecycleSupervisor {
     #[must_use]
     pub fn new(config: NativeLifecycleSupervisorConfig) -> Self {
         Self {
+            lifecycle: SupervisorLease::new("lifecycle"),
+            clocks: config
+                .host_owner
+                .as_ref()
+                .map(|owner| SupervisorLease::new(format!("clocks:{}", owner.as_str()))),
             config,
             pairing_retries: Mutex::default(),
             opening_retries: Mutex::default(),
@@ -313,10 +321,20 @@ impl NativeLifecycleSupervisor {
             return summary;
         };
 
+        // Clock queries filter by native owner. Distinct owners must each run,
+        // but replicas configured with the same owner share one poller.
+        if let (Some(runtime), Some(clocks)) = (&self.config.native_views, &self.clocks) {
+            runtime.flush_before_idle_sweep(backend.clone());
+            if clocks.allows(&backend) {
+                summary.response_clocks_expired = self.sweep_due_response_clocks(&backend);
+                summary.anti_rope_timeouts_applied = self.sweep_anti_rope_timeouts(&backend);
+            }
+        }
+        if !self.lifecycle.allows(&backend) {
+            return summary;
+        }
         summary.countdowns_started = self.sweep_due_countdowns(&backend);
         summary.games_opened = self.sweep_pending_openings(&backend);
-        summary.response_clocks_expired = self.sweep_due_response_clocks(&backend);
-        summary.anti_rope_timeouts_applied = self.sweep_anti_rope_timeouts(&backend);
         summary.between_game_deadlines_swept = self.sweep_between_game_deadlines(&backend);
         summary.handoffs_delivered = self.sweep_pending_handoffs(&backend);
         // Match lifecycle RPCs report counts, not event IDs. These transitions
@@ -334,7 +352,9 @@ impl NativeLifecycleSupervisor {
             let _ = backend.rpc::<Value>("sweep_tournament_lifecycle", &json!({}));
             crate::api::EventChange::Running.publish();
         }
-        summary.tournament_matches_launched = self.sweep_tournament_matches(&backend);
+        if self.lifecycle.allows(&backend) {
+            summary.tournament_matches_launched = self.sweep_tournament_matches(&backend);
+        }
         summary
     }
 
@@ -974,8 +994,10 @@ impl NativeLifecycleSupervisor {
                     ) else {
                         return;
                     };
-                    let _ = svc.sweep_scheduled_events(&backend);
-                    let _ = svc.sweep_stale_active_matches(&backend);
+                    if svc.lifecycle.allows(&backend) {
+                        let _ = svc.sweep_scheduled_events(&backend);
+                        let _ = svc.sweep_stale_active_matches(&backend);
+                    }
                 })
                 .await;
                 tokio::select! {
@@ -1024,6 +1046,20 @@ impl NativeLifecycleSupervisor {
 mod tests {
     use super::*;
     use crate::test_http::{Mock, Step};
+
+    #[test]
+    fn follower_skips_live_and_scheduled_sweeps_across_ticks() {
+        let mock = Mock::new(vec![Step::json(
+            "/rest/v1/rpc/claim_supervisor_lease",
+            json!(false),
+        )]);
+        let (supervisor, _) = setup(&mock);
+        assert!(!supervisor.tick_once(true).has_activity());
+        assert!(!supervisor.tick_once(false).has_activity());
+        let requests = mock.finish();
+        let claim: Value = serde_json::from_slice(&requests[0].2).unwrap();
+        assert_eq!(claim["p_domain"], "lifecycle");
+    }
 
     #[test]
     fn retries_are_bounded_and_isolated_by_pairing_pod_and_round() {

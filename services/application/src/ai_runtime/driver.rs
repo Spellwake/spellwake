@@ -48,6 +48,7 @@ use crate::{
         DecisionKind, ManaColor, PlayerAction, PlayerChoice, PlayerCommand, PlayerDomain,
         PlayerPhase, PlayerSnapshot, PlayerViewRequest,
     },
+    supervisor_lease::SupervisorLease,
 };
 use std::{
     collections::{BTreeSet, HashMap, VecDeque},
@@ -152,6 +153,7 @@ pub struct AiRuntimeConfig {
 
 /// Shared AI runtime service mounted inside `application_api` or `ai_runtime_worker`.
 pub struct AiRuntimeService {
+    discovery: SupervisorLease,
     config: AiRuntimeConfig,
     runtime: Arc<NativeGameRuntime>,
     registry: Arc<AiControllerRegistry>,
@@ -195,6 +197,7 @@ impl AiRuntimeService {
             BackendClient::new(cfg, "spellwake-ai-driver", Duration::from_secs(60)).ok()
         });
         Self {
+            discovery: SupervisorLease::new("ai"),
             config,
             runtime,
             registry,
@@ -382,6 +385,9 @@ impl AiRuntimeService {
         let Some(backend) = self.lifecycle_backend.clone() else {
             return false;
         };
+        if !self.discovery.allows(&backend) {
+            return false;
+        }
         let lifecycle = AiLifecycleClient::new(backend, self.config.runner_label.clone());
         let mut had_work = false;
 
@@ -666,6 +672,9 @@ impl AiRuntimeService {
                             let Some(backend) = svc.lifecycle_backend.clone() else {
                                 return LimitedPoll::Idle;
                             };
+                            if !svc.discovery.allows(&backend) {
+                                return LimitedPoll::Idle;
+                            }
                             let lifecycle = AiLifecycleClient::new(
                                 backend,
                                 svc.config.runner_label.clone(),
