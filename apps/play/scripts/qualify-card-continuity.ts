@@ -2254,6 +2254,11 @@ await withPlayE2eRuntime(
         })();
 
         // ── Scenario 4: Graveyard open -> inspect -> dismiss ────────────────
+        // Scene physics advances at most 50 ms per frame. Software WebGL can
+        // take much longer to draw each frame, especially during pile travel.
+        // Keep the measured frame budgets independent of these wait deadlines.
+        const settleTimeout = (hardwareMs: number) =>
+          glInfo.isSoftwareRenderer ? 45_000 : hardwareMs;
         const graveyardButton = `button[data-board-card="${VIEWER_SEAT}"][data-pile="graveyard"]`;
         const graveyardBrowseInspect = await (async () => {
           await page.locator(graveyardButton).first().waitFor({ state: "visible", timeout: 15_000 });
@@ -2360,7 +2365,7 @@ await withPlayE2eRuntime(
               return Boolean(st && st.settledConsecutiveFrames >= 3);
             },
             undefined,
-            { timeout: 10_000 },
+            { timeout: settleTimeout(10_000) },
           );
           const emergeResult = await page.evaluate(() => {
             const st = (
@@ -2464,7 +2469,7 @@ await withPlayE2eRuntime(
           const inspectLocator = page
             .locator("[data-physical-inspect], [data-zoom-card]")
             .first();
-          await inspectLocator.waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
+          await inspectLocator.waitFor({ state: "visible", timeout: 15_000 });
           const fanToInspectLatencyMs = Number(
             (performance.now() - inspectStart).toFixed(2),
           );
@@ -2507,7 +2512,7 @@ await withPlayE2eRuntime(
 
           const dismissStart = performance.now();
           await page.keyboard.press("Escape");
-          await inspectLocator.waitFor({ state: "hidden", timeout: 10_000 }).catch(() => {});
+          await inspectLocator.waitFor({ state: "hidden", timeout: 10_000 });
           await pileCard.waitFor({ state: "visible", timeout: 10_000 });
           const inspectDismissToFanLatencyMs = Number(
             (performance.now() - dismissStart).toFixed(2),
@@ -2525,8 +2530,7 @@ await withPlayE2eRuntime(
           await page.keyboard.press("Escape");
           await page
             .locator(`${physicalGySelector}, ${pileDialogSelector}`)
-            .waitFor({ state: "hidden", timeout: 10_000 })
-            .catch(() => {});
+            .waitFor({ state: "hidden", timeout: 10_000 });
 
           return {
             foldedStackDialogMounted: openState.foldedStackDialogMounted,
@@ -2609,7 +2613,14 @@ await withPlayE2eRuntime(
               ? Math.round(sliderMax) + 1
               : 0;
 
-          // Wait for the library fan entrance to settle before establishing the scrub baseline.
+          // Newly mounted actors have zero velocity until the first scene tick.
+          // Let the fan start moving before testing for a settled scrub baseline.
+          await page.evaluate(
+            () =>
+              new Promise<void>((r) =>
+                requestAnimationFrame(() => requestAnimationFrame(() => r())),
+              ),
+          );
           await page.waitForFunction(
             () => {
               const diag = (
@@ -2631,13 +2642,7 @@ await withPlayE2eRuntime(
               );
             },
             undefined,
-            { timeout: 10_000 },
-          );
-          await page.evaluate(
-            () =>
-              new Promise<void>((r) =>
-                requestAnimationFrame(() => requestAnimationFrame(() => r())),
-              ),
+            { timeout: settleTimeout(10_000) },
           );
 
           // Scrub through the library with 5 confirmed keyboard increments while
@@ -2775,8 +2780,7 @@ await withPlayE2eRuntime(
           await page.keyboard.press("Escape");
           await page
             .locator(`${physicalLibSelector}, ${pileDialogSelector}`)
-            .waitFor({ state: "hidden", timeout: 10_000 })
-            .catch(() => {});
+            .waitFor({ state: "hidden", timeout: 10_000 });
 
           return {
             foldedStackDialogMounted: libDom.foldedStackDialogMounted,
@@ -2837,9 +2841,11 @@ await withPlayE2eRuntime(
             );
           }, detail);
         };
-        const waitTravelSettled = async () => {
+        // No actors are moving on the frame before an SSE update either.
+        // Require the expected movement sequence before sampling the outcome.
+        const waitTravelSettled = async (sequence: string) => {
           await page.waitForFunction(
-            () => {
+            (expectedSequence) => {
               const diag = (
                 window as unknown as {
                   __SPELLWAKE_CARD_DIAGNOSTICS__?: {
@@ -2848,12 +2854,13 @@ await withPlayE2eRuntime(
                 }
               ).__SPELLWAKE_CARD_DIAGNOSTICS__?.getSnapshot();
               return (
-                (diag?.scene?.activeTransientTravelCount ?? 0) === 0 &&
-                (diag?.scene?.leavingActorCount ?? 0) === 0
+                diag?.scene?.lastMovementSequence === expectedSequence &&
+                diag.scene.activeTransientTravelCount === 0 &&
+                diag.scene.leavingActorCount === 0
               );
             },
-            undefined,
-            { timeout: 15_000 },
+            sequence,
+            { timeout: settleTimeout(15_000) },
           );
         };
         const dragHandCard = async (handle: string) => {
@@ -3347,7 +3354,7 @@ await withPlayE2eRuntime(
               await page
                 .locator('[data-physical-stack="1"]')
                 .waitFor({ state: "visible", timeout: 15_000 });
-              await waitTravelSettled();
+              await waitTravelSettled(resolveInstSeq);
               const afterInstant = await readDiagnostics(page);
               const instantTravel =
                 [...(afterInstant.scene!.recentTravelEvents ?? [])]
@@ -3757,7 +3764,7 @@ await withPlayE2eRuntime(
             // The casting caption tracks the moving card from its release point.
             // Measure its destination while the server response is still held.
             const castHost = await castEl.elementHandle();
-            await castHost.waitForElementState("stable", { timeout: 15_000 });
+            await castHost.waitForElementState("stable", { timeout: settleTimeout(15_000) });
             const castBox = await castHost.boundingBox();
 
             // Release cast-batch -> spell commits to stack with rotated handle.
@@ -3765,7 +3772,7 @@ await withPlayE2eRuntime(
             const stackLocator = page
               .locator('[data-physical-stack="1"], [data-match-stack="1"]')
               .first();
-            await stackLocator.waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
+            await stackLocator.waitFor({ state: "visible", timeout: 15_000 });
             const stackFrontBox = await page
               .locator('[data-physical-stack="1"] [data-front]')
               .first()
@@ -3967,7 +3974,7 @@ await withPlayE2eRuntime(
             secondRotatedHandle,
             { timeout: 15_000 },
           );
-          await waitTravelSettled();
+          await waitTravelSettled(seq1);
           const afterFirst = await readDiagnostics(page);
           const firstTravel =
             [...(afterFirst.scene!.recentTravelEvents ?? [])]
@@ -4040,7 +4047,7 @@ await withPlayE2eRuntime(
                     : z,
             ),
           });
-          await waitTravelSettled();
+          await waitTravelSettled(seq2);
           const afterSecond = await readDiagnostics(page);
           const secondTravel =
             [...(afterSecond.scene!.recentTravelEvents ?? [])]
@@ -4187,7 +4194,7 @@ await withPlayE2eRuntime(
               return z;
             }),
           });
-          await waitTravelSettled();
+          await waitTravelSettled(seq);
 
           // Open and close graveyard once more to exercise CardActorPool reuse live on the pooled actors!
           await clickBoardButton(page, graveyardButton);
@@ -4198,9 +4205,8 @@ await withPlayE2eRuntime(
           await page.keyboard.press("Escape");
           await page
             .locator('[data-physical-pile="graveyard"]')
-            .waitFor({ state: "hidden", timeout: 10_000 })
-            .catch(() => {});
-          await waitTravelSettled();
+            .waitFor({ state: "hidden", timeout: 10_000 });
+          await waitTravelSettled(seq);
 
           const after = await readDiagnostics(page);
           const wipeTravels = (after.scene!.recentTravelEvents ?? []).filter(
@@ -4312,7 +4318,7 @@ await withPlayE2eRuntime(
             probeHandle,
             { timeout: 20_000 },
           );
-          await waitTravelSettled();
+          await waitTravelSettled(seq);
 
           const after = await readDiagnostics(page);
           const presentAuthoritativeHandlesCount = expectedActiveHandles.filter(
@@ -4402,7 +4408,7 @@ await withPlayE2eRuntime(
             BF_HOVER_HANDLE,
             { timeout: 15_000 },
           );
-          await waitTravelSettled();
+          await waitTravelSettled("2");
           const afterFwd1 = await readDiagnostics(page);
           const fwdReq1 =
             replayRequestsObserved.find((r) => r.atEventSequence === "2") ??
@@ -4433,7 +4439,7 @@ await withPlayE2eRuntime(
             undefined,
             { timeout: 15_000 },
           );
-          await waitTravelSettled();
+          await waitTravelSettled("3");
 
           // Seek backward 2 -> 1 (seq "3" -> "2"): MUST emit replay-seek with ZERO invented transitions!
           const beforeBackDiag = await readDiagnostics(page);
@@ -4463,7 +4469,7 @@ await withPlayE2eRuntime(
             undefined,
             { timeout: 15_000 },
           );
-          await waitTravelSettled();
+          await waitTravelSettled("2");
           const afterBackDiag = await readDiagnostics(page);
           const backReq =
             replayRequestsObserved.slice(reqCountBeforeBack).at(-1) ?? null;
