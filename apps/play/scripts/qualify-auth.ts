@@ -490,17 +490,21 @@ await withPlayE2eRuntime(
             await confirm
               .getByRole("button", { name: "Confirm delete" })
               .click();
-            await page
-              .getByRole("heading", { name: "Deletion requested" })
+            // The hold screen can mount behind the still-open confirmation pane.
+            const settings = dialog.getByRole("region", { name: "Account settings" });
+            await settings
+              .getByRole("heading", { name: "Deletion requested", exact: true })
               .waitFor();
             assertCondition(
               sent("/v1/account/deletion").length === 1,
               "Expected exactly one deletion request",
             );
 
-            await dialog.getByRole("button", { name: "Close", exact: true }).click();
+            await settings.getByRole("button", { name: "Close", exact: true }).click();
+            await dialog.waitFor({ state: "detached" });
             await page
-              .getByRole("heading", { name: "Deletion requested" })
+              .getByRole("region", { name: "Account entry" })
+              .getByRole("heading", { name: "Deletion requested", level: 1, exact: true })
               .waitFor();
             await expectEventually(() => observations.length > 0);
             assertCondition(
