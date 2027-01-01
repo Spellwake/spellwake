@@ -1,8 +1,16 @@
 export { useAllowsControlMotion } from "./useAllowsControlMotion";
 export { designPixels } from "./design-pixels";
 export { installButtonPointerLight } from "./pointer-light";
-export { ActionButton, type ActionButtonProps } from "./button/ActionButton";
-export { TextField, type TextFieldProps } from "./field/TextField";
+export {
+  ActionButton,
+  type ActionButtonProps,
+  type ButtonEmphasis,
+} from "./button/ActionButton";
+export {
+  TextField,
+  type TextFieldProps,
+  type TextFieldFormat,
+} from "./field/TextField";
 export { isLongOptionList } from "./select-menu/search-options";
 export {
   SelectMenu,

@@ -46,6 +46,7 @@ import { useToastFeedback } from "../../lib/use-toast-feedback";
 import { InspectorStage, SplitStageSkeleton } from "../../components/stage";
 import { EmblemLoader } from "../../components/shell/EmblemLoader";
 import { SetBadge } from "../../components/SetBadge";
+import { manaSymbolUrl } from "../../data/builder-catalogue";
 import { SortSelector } from "../../components/SortSelector";
 import { StageEmpty } from "../../components/StageEmpty";
 import { useScryfallSets } from "../../data/scryfall-sets";
@@ -437,6 +438,14 @@ function PredictionInspector({
     !shortOfCoins &&
     !atPredictionOrderCap &&
     activeQuote.kind === "ready";
+  const isWaitingForInitialBook =
+    bookSummary === null && activeQuote.kind === "checking";
+  const buyVisuallyDisabled =
+    source.betPending ||
+    shortOfCoins ||
+    atPredictionOrderCap ||
+    isWaitingForInitialBook ||
+    activeQuote.kind === "unavailable";
 
   const handleSubmit = () => {
     if (!canSubmit || activeQuote.kind !== "ready") return;
@@ -533,7 +542,16 @@ function PredictionInspector({
                     data-side={side}
                     aria-pressed={selectedSide === side}
                     disabled={source.betPending}
-                    onClick={() => setSelectedSide(side)}
+                    onClick={() => {
+                      setSelectedSide(side);
+                      if (canBetHere && !block) {
+                        const nextUnit = side === "yes" ? yesCost : noCost;
+                        const nextTotal = activeShares * nextUnit;
+                        if (source.balance === null || nextTotal <= source.balance) {
+                          quoteFor(id, nextTotal, nextUnit);
+                        }
+                      }
+                    }}
                   >
                     <span>{SIDE_NAME[side]}</span>
                     <span className={s.sideCost}>
@@ -556,7 +574,15 @@ function PredictionInspector({
                 max={maxAffordable}
                 showMax
                 disabled={source.betPending}
-                onChange={setShares}
+                onChange={(next) => {
+                  setShares(next);
+                  if (canBetHere && !block) {
+                    const nextTotal = next * unitCost;
+                    if (source.balance === null || nextTotal <= source.balance) {
+                      quoteFor(id, nextTotal, unitCost);
+                    }
+                  }
+                }}
               />
 
               <div className={m.splitLedger}>
@@ -581,15 +607,19 @@ function PredictionInspector({
               <button
                 type="button"
                 className={m.inspectorAction}
-                disabled={!canSubmit}
+                disabled={buyVisuallyDisabled}
+                aria-busy={
+                  !buyVisuallyDisabled && activeQuote.kind !== "ready"
+                    ? true
+                    : undefined
+                }
                 onClick={handleSubmit}
               >
                 {source.betPending ? (
                   "Submitting…"
                 ) : atPredictionOrderCap ? (
                   "5 open orders max"
-                ) : activeQuote.kind === "checking" ||
-                  activeQuote.kind === "expired" ? (
+                ) : isWaitingForInitialBook ? (
                   "Checking…"
                 ) : (
                   <>
@@ -1047,6 +1077,11 @@ export function PredictionsPage({
               <FilterChip
                 key={chip.key}
                 label={chip.label}
+                visual={
+                  chip.manaSymbol ? (
+                    <img src={manaSymbolUrl(chip.manaSymbol)} alt="" />
+                  ) : undefined
+                }
                 onRemove={chip.remove}
               />
             ))}

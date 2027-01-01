@@ -276,9 +276,8 @@ export const buttonSpotlight = style({
   },
 });
 
-export const button = style([
+export const buttonBase = style([
   base,
-  buttonSpotlight,
   {
     display: "inline-flex",
     alignItems: "center",
@@ -292,7 +291,7 @@ export const button = style([
     letterSpacing: "0.005em",
     "@media": {
       [standardMotion]: {
-        transition: `transform ${feedbackTransition}, background ${feedbackTransition}, border-color ${feedbackTransition}, box-shadow ${feedbackTransition}, opacity ${feedbackTransition}`,
+        transition: `transform ${feedbackTransition}, background-color ${feedbackTransition}, border-color ${feedbackTransition}, box-shadow ${feedbackTransition}, opacity ${feedbackTransition}`,
         selectors: {
           "&:enabled:active:not([aria-haspopup='menu'])": {
             transform: "scale(.98)",
@@ -303,13 +302,40 @@ export const button = style([
     selectors: {
       "&:enabled:hover": {
         backgroundColor: t.glass.elevated,
-        borderColor: "rgba(186, 230, 253, 0.34)",
-        boxShadow: `${topBevel}, 0 10px 24px rgba(0, 0, 0, 0.38), 0 0 18px rgba(125, 211, 252, 0.12)`,
+        borderColor: "rgba(255, 255, 255, 0.22)",
       },
       "&:enabled:active": { backgroundColor: t.glass.opaque },
       "&:focus-visible": focus,
       "&:disabled": { opacity: 0.42, cursor: "default" },
       '&:disabled[aria-busy="true"]': { opacity: 0.86, cursor: "progress" },
+    },
+  },
+]);
+
+export const button = style([
+  buttonBase,
+  buttonSpotlight,
+  {
+    selectors: {
+      "&:enabled:hover": {
+        backgroundColor: t.glass.elevated,
+        borderColor: "rgba(186, 230, 253, 0.34)",
+        boxShadow: `${topBevel}, 0 10px 24px rgba(0, 0, 0, 0.38), 0 0 18px rgba(125, 211, 252, 0.12)`,
+      },
+    },
+  },
+]);
+
+export const tertiaryButton = style([
+  buttonBase,
+  {
+    boxShadow: "none",
+    selectors: {
+      "&:enabled:hover": {
+        backgroundColor: t.glass.elevated,
+        borderColor: "rgba(255, 255, 255, 0.22)",
+        boxShadow: "none",
+      },
     },
   },
 ]);
@@ -377,7 +403,7 @@ export const toolbarFrame = style({
 });
 
 export const filtersButton = style([
-  button,
+  tertiaryButton,
   {
     height: "48px",
     minHeight: "48px",
@@ -386,11 +412,7 @@ export const filtersButton = style([
     fontSize: t.type.md,
     lineHeight: 1,
     whiteSpace: "nowrap",
-    boxShadow: "none",
     selectors: {
-      "&:enabled:hover": {
-        boxShadow: "none",
-      },
       '&[aria-expanded="true"]': {
         backgroundColor: t.glass.elevated,
         borderColor: t.chrome.selectedBorder,
@@ -417,8 +439,8 @@ export const filtersButtonCount = style({
   height: "24px",
   padding: "0 7px",
   borderRadius: t.radius.pill,
-  backgroundColor: "color-mix(in srgb, #e2c489 16%, transparent)",
-  color: t.ink.goldBright,
+  backgroundColor: "rgba(239, 233, 216, 0.14)",
+  color: t.ink.primary,
   fontSize: t.type.xs,
   fontWeight: 600,
   fontVariantNumeric: "tabular-nums",

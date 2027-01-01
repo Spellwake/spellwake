@@ -63,6 +63,7 @@ import {
   type ListingsSource,
 } from "../../market/listing-sources";
 import { SetBadge } from "../../components/SetBadge";
+import { manaSymbolUrl } from "../../data/builder-catalogue";
 import { SortSelector } from "../../components/SortSelector";
 import { StageEmpty } from "../../components/StageEmpty";
 import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
@@ -1049,6 +1050,11 @@ export function ListingsPage({
               <FilterChip
                 key={chip.key}
                 label={chip.label}
+                visual={
+                  "manaSymbol" in chip && typeof chip.manaSymbol === "string" ? (
+                    <img src={manaSymbolUrl(chip.manaSymbol)} alt="" />
+                  ) : undefined
+                }
                 onRemove={chip.remove}
               />
             ))}

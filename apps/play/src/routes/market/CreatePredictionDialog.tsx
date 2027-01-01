@@ -654,7 +654,10 @@ export function CreatePredictionDialog({
                       $
                     </span>
                   }
-                  inputMode="decimal"
+                  format="decimal"
+                  min={0}
+                  maxDigits={6}
+                  maxDecimals={2}
                   autoComplete="off"
                   placeholder={
                     price?.state === "ready" && price.currentUsd

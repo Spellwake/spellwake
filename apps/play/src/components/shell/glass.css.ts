@@ -46,7 +46,7 @@ globalStyle("html:root", {
     // Library control surfaces share the same smoked-obsidian tokens through `solid`.
     [t.color.surface]: through("#0e0f14", 74),
     [t.color.field]: through("#0e0f14", 74),
-    [t.color.emphasis]: through("#3c301c", 54),
+    [t.color.emphasis]: through("#efe9d8", 14),
     [t.color.hover]: through("#101117", 92),
     [t.color.headerFill]: through("#0e0f14", 74),
     [t.color.headerField]: through("#0e0f14", 74),

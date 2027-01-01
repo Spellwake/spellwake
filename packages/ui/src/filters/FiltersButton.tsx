@@ -1,6 +1,5 @@
 import type { ButtonHTMLAttributes, Ref } from "react";
 import { SlidersHorizontal } from "../icons";
-import { trackPointerLight } from "../pointer-light";
 import * as s from "../controls.css";
 
 export interface FiltersButtonProps
@@ -15,10 +14,9 @@ export interface FiltersButtonProps
 }
 
 /**
- * Canonical toolbar Filters trigger shared across Collection, Market, Packs,
- * Supply, Predictions, and Custom Cards. Inherits the exact obsidian-glass
- * surface, border, ink, and pointer-tracking spotlight of `@spellwake/ui`
- * toolbar buttons and selectors.
+ * Canonical tertiary toolbar Filters trigger shared across Collection, Market,
+ * Packs, Supply, Predictions, and Custom Cards. Matches the smoked-obsidian
+ * toolbar surface with quiet neutral hover (no blue spotlight).
  */
 export function FiltersButton({
   open,
@@ -26,7 +24,6 @@ export function FiltersButton({
   label = "Filters",
   type = "button",
   className,
-  onPointerMove,
   ...props
 }: FiltersButtonProps) {
   return (
@@ -37,10 +34,6 @@ export function FiltersButton({
       aria-expanded={open}
       aria-haspopup="dialog"
       className={[s.filtersButton, className].filter(Boolean).join(" ")}
-      onPointerMove={(event) => {
-        trackPointerLight(event);
-        onPointerMove?.(event);
-      }}
     >
       <SlidersHorizontal className={s.filtersButtonIcon} aria-hidden="true" />
       <span>{label}</span>

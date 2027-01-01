@@ -841,6 +841,14 @@ export function createMatchAudioEngine(): MatchAudioEngine {
 
 let sharedOneShotEngine: MatchAudioEngine | null = null;
 
+/** Prefetch raw WAV bytes for out-of-match previews (e.g. Cosmetics dice) so the first click plays without fetch latency. */
+export function preloadMatchSamples(ids: readonly MatchSampleId[]): void {
+  if (typeof window === "undefined") return;
+  for (const id of ids) {
+    void fetchSampleBytes(id);
+  }
+}
+
 /** Lightweight shared SFX trigger for out-of-match previews (Audio settings) and opening dice rolls. */
 export function playMatchOneShot(cue: MatchSoundCue, volume: number): void {
   if (typeof window === "undefined" || volume <= 0) return;

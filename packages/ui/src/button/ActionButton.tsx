@@ -1,14 +1,19 @@
-import type { ButtonHTMLAttributes, ReactNode, Ref } from "react";
+import { useContext, type ButtonHTMLAttributes, type ReactNode, type Ref } from "react";
 import { LoaderCircle } from "../icons";
 import { trackPointerLight } from "../pointer-light";
+import {
+  DefaultButtonEmphasisContext,
+  type ButtonEmphasis,
+} from "./button-emphasis-context";
 import * as s from "../controls.css";
 
 export type PendingPlacement = "start" | "end" | "center";
+export type { ButtonEmphasis };
 
 export interface ActionButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   ref?: Ref<HTMLButtonElement>;
   icon?: ReactNode;
-  emphasis?: "neutral" | "primary";
+  emphasis?: ButtonEmphasis;
   treatment?: "toolbar" | "header" | "form" | "compact-form";
   pending?: boolean;
   loading?: boolean;
@@ -20,7 +25,7 @@ export interface ActionButtonProps extends ButtonHTMLAttributes<HTMLButtonElemen
 export function ActionButton({
   children,
   icon,
-  emphasis = "neutral",
+  emphasis,
   treatment = "toolbar",
   pending = false,
   loading = false,
@@ -32,15 +37,19 @@ export function ActionButton({
   className,
   ...props
 }: ActionButtonProps) {
+  const defaultEmphasis = useContext(DefaultButtonEmphasisContext);
+  const resolvedEmphasis = emphasis ?? defaultEmphasis;
+  const isPrimary = resolvedEmphasis === "primary";
+  const isTertiary = resolvedEmphasis === "tertiary";
   const isPending = Boolean(pending || loading);
   const placement: PendingPlacement =
     loadingPlacement ?? pendingPlacement ?? "center";
   const classes = [
-    s.button,
-    emphasis === "primary" && s.emphasis,
+    isTertiary ? s.tertiaryButton : s.button,
+    isPrimary && s.emphasis,
     treatment === "header" && s.headerButton,
     (treatment === "form" || treatment === "compact-form") &&
-      (emphasis === "neutral" ? s.formButton : s.formPrimary),
+      (isPrimary ? s.formPrimary : s.formButton),
     treatment === "compact-form" && s.compactFormButton,
     className,
   ];
@@ -72,7 +81,7 @@ export function ActionButton({
       aria-busy={isPending || props["aria-busy"]}
       className={classes.filter(Boolean).join(" ")}
       onPointerMove={(event) => {
-        trackPointerLight(event);
+        if (!isTertiary) trackPointerLight(event);
         onPointerMove?.(event);
       }}
     >

@@ -947,6 +947,7 @@ export function TileGrid({
   state,
   emptyText,
   footer,
+  scrollRef,
 }: {
   kind: CosmeticKind;
   tiles: readonly Tile[];
@@ -961,12 +962,14 @@ export function TileGrid({
   emptyText: string;
   /** Optional footer rendered at the bottom of the scrollable grid. */
   footer?: ReactNode;
+  /** Ref attached to the actual scrollable grid element so tab/filter switches reset scroll to top. */
+  scrollRef?: RefObject<HTMLDivElement | null>;
 }): ReactElement {
   if (tiles.length === 0) {
     if (state === "loading")
       return (
         <LoadingState label="Loading cosmetics">
-          <div className={s.grid}>
+          <div ref={scrollRef} className={s.grid}>
             {[0, 1, 2, 3, 4, 5].map((index) => (
               <LoadingShape key={index} width="100%" height="180px" />
             ))}
@@ -981,8 +984,14 @@ export function TileGrid({
     );
   }
   const tickedId = checkedId !== undefined ? checkedId : selectedId;
+  const artBoxClass =
+    kind === "playmat" || kind === "playmat_effect"
+      ? `${s.cosmeticTileArtBox} ${s.cosmeticTileArtBoxWide}`
+      : kind === "dice" || kind === "pet"
+        ? `${s.cosmeticTileArtBox} ${s.cosmeticTileArtBoxCompact}`
+        : s.cosmeticTileArtBox;
   return (
-    <div className={s.grid}>
+    <div ref={scrollRef} className={s.grid}>
       {tiles.map(({ item, detail }, index) => {
         const itemId = item?.id ?? null;
         const isSelected = itemId === selectedId;
@@ -990,6 +999,7 @@ export function TileGrid({
         return (
           <motion.div
             key={itemId ?? "none"}
+            className={s.gridItem}
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{
@@ -1001,7 +1011,7 @@ export function TileGrid({
             <BrowseTile
               selected={isSelected}
               className={s.cosmeticTile}
-              artBoxClassName={s.cosmeticTileArtBox}
+              artBoxClassName={artBoxClass}
               tiltOptions={{ scale: 1.04 }}
               art={<ItemLook item={item} kind={kind} />}
               artOverlay={

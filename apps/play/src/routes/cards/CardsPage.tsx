@@ -55,6 +55,7 @@ import {
   type SortKey,
 } from "../../collection/card-sources";
 import { isFoilFinish } from "../../cosmetics/card-foils";
+import { manaSymbolUrl } from "../../data/builder-catalogue";
 import { useNewCollectionItems } from "../../collection/use-new-collection-items";
 import { useArrival } from "../../lib/arrival";
 import { useShellLayout } from "../../lib/display-scale";
@@ -586,6 +587,11 @@ export function CardsPage({ source }: { source: CardsSource }): ReactElement {
               <FilterChip
                 key={chip.key}
                 label={chip.label}
+                visual={
+                  chip.manaSymbol ? (
+                    <img src={manaSymbolUrl(chip.manaSymbol)} alt="" />
+                  ) : undefined
+                }
                 onRemove={chip.remove}
               />
             ))}

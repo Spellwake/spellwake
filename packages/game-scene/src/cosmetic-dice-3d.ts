@@ -4135,7 +4135,15 @@ export async function createCosmeticDiceTileSubject(
 
   const d4Pivot = new THREE.Group();
   d4Pivot.position.set(-0.42, -0.66, 0.56);
-  d4Pivot.rotation.set(0.22, 0.38, -0.12);
+  // Rest the D4 flat on a triangular base with its apex pointing cleanly up.
+  const d4BaseNormal = new THREE.Vector3(0, 1, 0).applyQuaternion(
+    dieLanding(4, 1).invert(),
+  );
+  d4Pivot.quaternion
+    .setFromUnitVectors(d4BaseNormal, new THREE.Vector3(0, -1, 0))
+    .premultiply(
+      new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), 0.38),
+    );
   if (built.d4) d4Pivot.add(built.d4);
   root.add(d4Pivot);
 

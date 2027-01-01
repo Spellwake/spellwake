@@ -1,4 +1,5 @@
 import {
+  memo,
   useCallback,
   useDeferredValue,
   useEffect,
@@ -154,7 +155,7 @@ function SoldOutSetStage({
   );
 }
 
-function Tile({
+const Tile = memo(function Tile({
   tile,
   selected,
   eager = false,
@@ -164,12 +165,16 @@ function Tile({
   tile: SupplyTile;
   selected: boolean;
   eager?: boolean;
-  onSelect: () => void;
-  onStillReady?: (() => void) | undefined;
+  onSelect: (tileId: string) => void;
+  onStillReady?: ((tileId: string) => void) | undefined;
 }): ReactElement {
   const mediaRef = useRef<HTMLSpanElement>(null);
   const availability = tileAvailability(tile);
   const isSoldOut = availability === "sold-out";
+  const handleStillReady = useMemo(
+    () => (onStillReady ? () => onStillReady(tile.id) : undefined),
+    [onStillReady, tile.id],
+  );
 
   if (tile.kind === "set") {
     return (
@@ -206,7 +211,7 @@ function Tile({
         data-sold-out={isSoldOut ? "true" : "false"}
         data-selected={selected ? "true" : undefined}
         aria-pressed={selected}
-        onClick={onSelect}
+        onClick={() => onSelect(tile.id)}
         {...unifiedTileTilt(mediaRef, { scale: 1.04 })}
       >
         <span className={s.stageBox} aria-hidden="true">
@@ -221,7 +226,7 @@ function Tile({
               packCount={tile.packEquivalentUnits ?? null}
               soldOut={isSoldOut}
               eager={eager}
-              onReady={onStillReady}
+              onReady={handleStillReady}
             />
           </span>
         </span>
@@ -248,7 +253,7 @@ function Tile({
       </button>
     </li>
   );
-}
+});
 
 /**
  * The Supply inspector, beside the gallery on desktop and in a sheet on mobile:
@@ -288,12 +293,18 @@ function SupplyInspector({
     : quote?.state === "ready" && quote.quantity === qty
       ? quote.terms
       : fallbackPoolTerms;
+  // Keep previous quote terms as a smooth visual reference while a new quantity quote resolves.
+  const referenceTerms: QuoteTerms | null =
+    terms ?? quote?.terms ?? product.quote ?? null;
 
-  const quarterRemaining = terms?.remaining ?? product.quote?.remaining ?? null;
+  const quarterRemaining =
+    referenceTerms?.remaining ?? product.quote?.remaining ?? null;
   const remaining =
-    terms?.availableNow ?? product.quote?.availableNow ?? quarterRemaining;
+    referenceTerms?.availableNow ??
+    product.quote?.availableNow ??
+    quarterRemaining;
   const totalCapacity =
-    terms?.totalCapacity ??
+    referenceTerms?.totalCapacity ??
     product.quote?.totalCapacity ??
     quarterRemaining ??
     remaining;
@@ -312,16 +323,21 @@ function SupplyInspector({
     stage?.kind === "pending" || (isUnconfirmed && stage.isChecking);
   const isFrozen = stage?.kind === "pending" || isUnconfirmed;
   const soldOut = remaining === 0;
-  const isLoading = !purchase && quote?.state === "loading";
+  const isQuoting =
+    !purchase && !soldOut && terms === null && quote?.state !== "failed";
   const failed = !purchase && quote?.state === "failed";
-  const shortOfCoins =
-    terms?.total != null &&
-    source.balance !== null &&
-    terms.total > source.balance;
   const unitPrice =
     terms?.total != null && activeQty > 0
       ? Math.round(terms.total / activeQty)
-      : (product.quote?.total ?? null);
+      : referenceTerms?.total != null && referenceTerms.quantity > 0
+        ? Math.round(referenceTerms.total / referenceTerms.quantity)
+        : (product.quote?.total ?? null);
+  const displayTotal =
+    terms?.total ?? (unitPrice !== null ? unitPrice * activeQty : null);
+  const shortOfCoins =
+    displayTotal != null &&
+    source.balance !== null &&
+    displayTotal > source.balance;
 
   const stockLabel =
     remaining === null
@@ -362,10 +378,8 @@ function SupplyInspector({
   const buyDisabled =
     !isUnconfirmed &&
     (soldOut ||
-      isLoading ||
       failed ||
-      !terms ||
-      terms.total === null ||
+      displayTotal === null ||
       shortOfCoins ||
       !source.canBuy ||
       isPending);
@@ -421,7 +435,10 @@ function SupplyInspector({
             max={ceiling}
             showMax
             disabled={isFrozen}
-            onChange={setQty}
+            onChange={(next) => {
+              setQty(next);
+              quoteFor(product.id, next);
+            }}
           />
         )}
 
@@ -429,6 +446,7 @@ function SupplyInspector({
           type="button"
           className={m.inspectorAction}
           disabled={buyDisabled}
+          aria-busy={isQuoting || undefined}
           onClick={() => {
             if (isUnconfirmed) {
               source.checkPurchase();
@@ -448,9 +466,9 @@ function SupplyInspector({
             "Check status"
           ) : soldOut ? (
             "Sold out"
-          ) : terms?.total != null ? (
+          ) : displayTotal != null ? (
             <>
-              {`Buy ${activeQty.toLocaleString()} for ${terms.total.toLocaleString()}`}
+              {`Buy ${activeQty.toLocaleString()} for ${displayTotal.toLocaleString()}`}
               <img className={m.inlineCoinBtn} src={COIN} alt="" />
             </>
           ) : (
@@ -823,6 +841,25 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
   const showSkeletonOverlay =
     !isDataLoading && firstFoldProductIds.length > 0 && !foldReady;
 
+  const purchaseRef = useRef(ready?.purchase ?? null);
+  purchaseRef.current = ready?.purchase ?? null;
+  const dismissPurchaseRef = useRef(ready?.dismissPurchase);
+  dismissPurchaseRef.current = ready?.dismissPurchase;
+  const handleSelectTile = useCallback(
+    (tileId: string) => {
+      const currentPurchase = purchaseRef.current;
+      if (
+        currentPurchase?.stage.kind === "rejected" &&
+        currentPurchase.tileId !== tileId
+      ) {
+        dismissPurchaseRef.current?.();
+      }
+      void setParams({ product: tileId }, { history: "replace" });
+      if (isCompact) setIsInspecting(true);
+    },
+    [setParams, isCompact],
+  );
+
   return (
     <section className={s.page} aria-label="Supply" role="region">
       {showBanner && liveBallot && (
@@ -1013,7 +1050,7 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
                         eager={index < 12}
                         onStillReady={
                           index < 6 && tile.kind === "product" && !foldReady
-                            ? () => markStillReady(tile.id)
+                            ? markStillReady
                             : undefined
                         }
                         selected={
@@ -1021,20 +1058,7 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
                           tile.kind === "product" &&
                           tile.id === selectedProduct?.id
                         }
-                        onSelect={() => {
-                          if (tile.kind !== "product") return;
-                          if (
-                            ready?.purchase?.stage.kind === "rejected" &&
-                            ready.purchase.tileId !== tile.id
-                          ) {
-                            ready.dismissPurchase();
-                          }
-                          void setParams(
-                            { product: tile.id },
-                            { history: "replace" },
-                          );
-                          if (isCompact) setIsInspecting(true);
-                        }}
+                        onSelect={handleSelectTile}
                       />
                     ))}
                   </ul>

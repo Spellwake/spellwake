@@ -1297,9 +1297,11 @@ export function mountCosmeticSleeve3D(
     }
     const pose = cameraPoseForPreset(preset, aspect);
     if (options.showPedestal === false) {
-      pose.pos.multiplyScalar(1.36);
-      pose.target.y -= 0.28;
-      pose.pos.y -= 0.14;
+      // Frame the sleeve cleanly inside the chamber at 100% canvas height
+      // (avoiding oversized 146% CSS overhang and extra GPU->2D blit pixels).
+      pose.pos.multiplyScalar(0.95);
+      pose.target.y -= 0.14;
+      pose.pos.y -= 0.06;
     }
     return pose;
   };
@@ -1793,6 +1795,25 @@ export function mountCosmeticSleeve3D(
   }
 
   const liveId = `sleeve-stage:${spec.id}:${Math.random().toString(36).slice(2)}`;
+  let pointerMovingUntilMs = 0;
+  const markInteracting = (cooldownMs = 320): void => {
+    if (options.tileFraming || disposed) return;
+    sharedWebGLStudio.setInteracting(liveId, true);
+    if (interactionCooldownId !== null) {
+      window.clearTimeout(interactionCooldownId);
+      interactionCooldownId = null;
+    }
+    if (!orbitDragging) {
+      interactionCooldownId = window.setTimeout(() => {
+        interactionCooldownId = null;
+        if (!orbitDragging && !disposed) {
+          sharedWebGLStudio.setInteracting(liveId, false);
+          // Render one crisp settled frame at full preview DPR once motion ends.
+          bumpActive(120);
+        }
+      }, cooldownMs);
+    }
+  };
   const onControlsStart = (): void => {
     orbitDragging = true;
     targetHoverX = 0;
@@ -1806,24 +1827,18 @@ export function mountCosmeticSleeve3D(
   };
   const onControlsEnd = (): void => {
     orbitDragging = false;
-    if (!options.tileFraming) {
-      if (interactionCooldownId !== null) {
-        window.clearTimeout(interactionCooldownId);
-      }
-      interactionCooldownId = window.setTimeout(() => {
-        interactionCooldownId = null;
-        if (!orbitDragging && !disposed) {
-          sharedWebGLStudio.setInteracting(liveId, false);
-        }
-      }, 280);
-    }
+    markInteracting(260);
     bumpActive(600);
   };
   const onControlsChange = (): void => bumpActive(450);
   controls?.addEventListener("start", onControlsStart);
   controls?.addEventListener("end", onControlsEnd);
   controls?.addEventListener("change", onControlsChange);
-  const onCanvasInteract = (): void => bumpActive(650);
+  const onCanvasInteract = (): void => {
+    pointerMovingUntilMs = performance.now() + 260;
+    markInteracting(320);
+    bumpActive(520);
+  };
   if (!options.tileFraming) {
     displayCanvas.addEventListener("pointermove", onCanvasInteract);
     displayCanvas.addEventListener("pointerdown", onCanvasInteract);
@@ -1929,11 +1944,21 @@ export function mountCosmeticSleeve3D(
         .applyMatrix3(worldToViewMat)
         .normalize();
 
-      // Keep a single stable DPR on the hero preview so pointerdown/up never
-      // reallocates the backing canvas mid-drag, and render 1x for 200x280 tiles.
+      // Render 1x while actively orbiting or hover-tilting so ANGLE/D3D11
+      // WebGL->2D blits stay buttery 60fps, then snap to full preview DPR at rest.
+      const activelyMoving =
+        orbitDragging ||
+        autoRotate ||
+        cameraGoal !== null ||
+        performance.now() < pointerMovingUntilMs ||
+        (options.hoverTilt &&
+          (Math.abs(targetHoverX - root.rotation.x) > 0.004 ||
+            Math.abs(targetHoverY - root.rotation.y) > 0.004));
       const dpr = options.tileFraming
         ? 1
-        : sharedWebGLStudio.previewDpr(true);
+        : activelyMoving
+          ? 1
+          : sharedWebGLStudio.previewDpr(false);
       const ok = sharedWebGLStudio.renderAndBlit(
         scene,
         camera,
@@ -2058,6 +2083,8 @@ export function renderCosmeticSleeveTile3D(
     const promise = new Promise<string | null>((resolve) => {
       sleeveTileQueue = sleeveTileQueue.then(
         async () => {
+          await sharedWebGLStudio.waitUntilNotInteracting();
+          await new Promise<void>((r) => window.setTimeout(r, 32));
           await sharedWebGLStudio.waitUntilNotInteracting();
           await new Promise<void>((done) => {
             if (

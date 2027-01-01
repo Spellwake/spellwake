@@ -342,7 +342,9 @@ function BidDraft({
                   label="Offer each"
                   className={s.splitPriceField}
                   leading={<img className={s.inlineCoin} src={COIN} alt="" />}
-                  inputMode="numeric"
+                  format="integer"
+                  min={1}
+                  maxDigits={9}
                   autoComplete="off"
                   placeholder="0"
                   value={unitPrice}
