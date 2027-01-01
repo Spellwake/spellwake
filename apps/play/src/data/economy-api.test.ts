@@ -4,11 +4,41 @@ import {
   type EconomyCommand,
 } from "@spellwake/application-contracts";
 import { ApplicationApi } from "./application-api";
+import { packOpeningError } from "../lib/friendly-errors";
 import { ownedPackOutcomeSchema } from "@spellwake/application-contracts";
 
 const target = "11111111-1111-4111-8111-111111111111";
 const request = "22222222-2222-4222-8222-222222222222";
 const big = "9007199254740993";
+
+test("a pack qualification conflict resolves to a rejection with the pack retained", async () => {
+  const rejection = {
+    status: "fail",
+    data: { pack: "opening recipe not qualified" },
+  } as const;
+  const api = ApplicationApi.create("https://api.example", async (url) =>
+    String(url).endsWith("/disposition")
+      ? Response.json({
+          status: "success",
+          data: { state: "rejected", response: rejection },
+        })
+      : Response.json(rejection, { status: 409 }),
+  );
+  if (!api) throw new Error("Expected client");
+  const command: EconomyCommand = {
+    kind: "pack_open",
+    command: { requestId: request, inventoryAssetId: target },
+  };
+  expect(await api.economyCommand("original", command)).toEqual(rejection);
+  const lookup = await api.economyCommandDisposition("original", command);
+  if (lookup.status !== "success" || lookup.data.state !== "rejected")
+    throw new Error("Expected a settled rejection");
+  const errors = lookup.data.response.data;
+  if (!("pack" in errors)) throw new Error("Expected a pack error");
+  expect(packOpeningError(errors.pack)).toBe(
+    "This pack can’t be opened yet. It’s still in your collection. Try again later.",
+  );
+});
 
 test("owned pack results bind receipt and owner, preserve quantities and omit private randomness", async () => {
   const valid = {
