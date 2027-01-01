@@ -21,7 +21,7 @@ export const PRODUCT_CATEGORIES: readonly ProductCategory[] = [
 export function ProductTypeSelector({
   value,
   onValueChange,
-  variant = "toolbar",
+  variant = "form",
   disabled = false,
 }: {
   value: ProductCategory;

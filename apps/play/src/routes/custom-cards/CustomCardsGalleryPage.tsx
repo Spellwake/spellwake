@@ -25,7 +25,6 @@ import {
   MoreVertical,
   Play,
   Plus,
-  SlidersHorizontal,
   Trash2,
   Upload,
 } from "@spellwake/ui/icons";
@@ -35,6 +34,7 @@ import {
   Dialog,
   EmptyState,
   FilterChip,
+  FiltersButton,
   SelectMenu,
   SplitStageBackdrop,
   TextField,
@@ -1315,23 +1315,15 @@ export function CustomCardsGalleryPage({
             value={query.search}
             onValueChange={(search) => update({ search })}
             hideLabel
-            treatment="compact-form"
+            treatment="toolbar"
           />
         </div>
-        <button
+        <FiltersButton
           ref={filtersButton}
-          type="button"
-          className={cardsCss.filtersButton}
-          aria-expanded={isFilterOpen}
-          aria-haspopup="dialog"
+          open={isFilterOpen}
+          count={filterCount}
           onClick={() => setIsFilterOpen((open) => !open)}
-        >
-          <SlidersHorizontal className={cardsCss.chevron} aria-hidden="true" />
-          <span>Filters</span>
-          {filterCount > 0 && (
-            <span className={cardsCss.filtersCount}>{filterCount}</span>
-          )}
-        </button>
+        />
         <div className={cardsCss.toolbarSpacer} />
         <div className={cardsCss.sortWrap}>
           <SortSelector

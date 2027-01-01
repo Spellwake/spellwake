@@ -34,6 +34,7 @@ import {
   Dialog,
   EmptyState,
   FilterChip,
+  FiltersButton,
   QuantityStepper,
   SelectMenu,
   SettingSwitch,
@@ -44,7 +45,6 @@ import {
   Check,
   CheckToSlot,
   LoaderCircle,
-  SlidersHorizontal,
 } from "@spellwake/ui/icons";
 import { FilterPanel } from "../cards/FilterPanel";
 import * as cardsCss from "../cards/cards.css";
@@ -913,24 +913,16 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
             value={params.q}
             onValueChange={(value) => void setParams({ q: value || null })}
             hideLabel
-            treatment="compact-form"
+            treatment="toolbar"
           />
         </div>
-        <button
+        <FiltersButton
           ref={filtersButton}
-          type="button"
-          className={m.capsule}
-          aria-expanded={isFilterOpen}
-          aria-haspopup="dialog"
+          open={isFilterOpen}
+          count={filterCount}
           disabled={!ready}
           onClick={() => setIsFilterOpen((open) => !open)}
-        >
-          <SlidersHorizontal className={m.chevronIcon} aria-hidden="true" />
-          Filters
-          {filterCount > 0 && (
-            <span className={m.capsuleCount}>{filterCount}</span>
-          )}
-        </button>
+        />
         <div className={s.filterControls}>
           <div className={s.filterSelect}>
             <SortSelector

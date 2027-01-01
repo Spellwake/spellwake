@@ -26,6 +26,10 @@ export {
 export { Checkbox, type CheckboxProps } from "./filters/Checkbox";
 export { FilterChip, type FilterChipProps } from "./filters/FilterChip";
 export {
+  FiltersButton,
+  type FiltersButtonProps,
+} from "./filters/FiltersButton";
+export {
   QuantityControl,
   type QuantityControlProps,
   type QuantityControlSize,

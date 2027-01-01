@@ -242,11 +242,11 @@ const base = style({
   fontSize: t.font.size,
   fontWeight: 500,
   lineHeight: 1.15,
-  background: t.color.surface,
-  backdropFilter: t.effect.backdrop,
-  WebkitBackdropFilter: t.effect.backdrop,
+  backgroundColor: t.glass.control,
+  backdropFilter: t.glass.blurControl,
+  WebkitBackdropFilter: t.glass.blurControl,
   color: t.color.ink,
-  border: `1px solid ${t.color.edge}`,
+  border: `1px solid ${t.glass.border}`,
   borderRadius: t.size.radius,
   boxShadow: `${topBevel}, 0 6px 18px rgba(0, 0, 0, 0.28)`,
 });
@@ -302,11 +302,11 @@ export const button = style([
     },
     selectors: {
       "&:enabled:hover": {
-        background: t.color.hover,
+        backgroundColor: t.glass.elevated,
         borderColor: "rgba(186, 230, 253, 0.34)",
-        boxShadow: `${topBevel}, 0 10px 24px rgba(0, 0, 0, 0.38), 0 0 18px rgba(125, 211, 252, 0.10)`,
+        boxShadow: `${topBevel}, 0 10px 24px rgba(0, 0, 0, 0.38), 0 0 18px rgba(125, 211, 252, 0.12)`,
       },
-      "&:enabled:active": { background: "rgba(255, 255, 255, 0.14)" },
+      "&:enabled:active": { backgroundColor: t.glass.opaque },
       "&:focus-visible": focus,
       "&:disabled": { opacity: 0.42, cursor: "default" },
       '&:disabled[aria-busy="true"]': { opacity: 0.86, cursor: "progress" },
@@ -317,12 +317,12 @@ export const button = style([
 export const emphasis = style({
   color: "#14120e",
   fontWeight: 600,
-  background: t.color.primaryFill,
+  backgroundColor: t.color.primaryFill,
   borderColor: "#efe9d8",
   boxShadow: "0 8px 22px rgba(0, 0, 0, 0.34)",
   selectors: {
     "&:enabled:hover": {
-      background: "#f7f3e8",
+      backgroundColor: "#f7f3e8",
       borderColor: "#f7f3e8",
       boxShadow: "0 10px 26px rgba(0, 0, 0, 0.40)",
     },
@@ -334,7 +334,7 @@ export const headerButton = style({
   gap: t.space.sm,
   height: t.size.compact,
   fontSize: t.font.small,
-  background: t.color.headerFill,
+  backgroundColor: t.color.headerFill,
   borderColor: t.color.edge,
   color: t.color.ink,
 });
@@ -342,14 +342,14 @@ export const headerButton = style({
 export const formButton = style({ borderColor: t.color.formEdge });
 
 export const formPrimary = style({
-  background: t.color.primaryFill,
+  backgroundColor: t.color.primaryFill,
   borderColor: "#efe9d8",
   color: "#14120e",
   fontWeight: 600,
   boxShadow: "0 8px 22px rgba(0, 0, 0, 0.34)",
   selectors: {
     "&:enabled:hover": {
-      background: "#f7f3e8",
+      backgroundColor: "#f7f3e8",
       borderColor: "#f7f3e8",
     },
   },
@@ -362,6 +362,67 @@ export const compactFormButton = style({
 });
 
 export const compactField = style({ height: t.size.compact });
+
+export const toolbarFrame = style({
+  height: "48px",
+  minHeight: "48px",
+  borderRadius: t.radius.md,
+  backgroundColor: t.glass.control,
+  backdropFilter: t.glass.blurControl,
+  WebkitBackdropFilter: t.glass.blurControl,
+  borderColor: t.glass.border,
+  fontSize: t.type.md,
+  boxShadow: "none",
+  "@media": { "(pointer: coarse)": { minHeight: "44PX" } },
+});
+
+export const filtersButton = style([
+  button,
+  {
+    height: "48px",
+    minHeight: "48px",
+    paddingInline: "16px",
+    gap: "8px",
+    fontSize: t.type.md,
+    lineHeight: 1,
+    whiteSpace: "nowrap",
+    boxShadow: "none",
+    selectors: {
+      "&:enabled:hover": {
+        boxShadow: "none",
+      },
+      '&[aria-expanded="true"]': {
+        backgroundColor: t.glass.elevated,
+        borderColor: t.chrome.selectedBorder,
+        color: t.ink.primary,
+      },
+    },
+    "@media": {
+      "(pointer: coarse)": { minHeight: "44PX" },
+    },
+  },
+]);
+
+export const filtersButtonIcon = style({
+  width: "16px",
+  height: "16px",
+  flexShrink: 0,
+});
+
+export const filtersButtonCount = style({
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  minWidth: "24px",
+  height: "24px",
+  padding: "0 7px",
+  borderRadius: t.radius.pill,
+  backgroundColor: "color-mix(in srgb, #e2c489 16%, transparent)",
+  color: t.ink.goldBright,
+  fontSize: t.type.xs,
+  fontWeight: 600,
+  fontVariantNumeric: "tabular-nums",
+});
 
 export const icon = style({
   display: "inline-flex",
@@ -449,8 +510,8 @@ export const frame = style([
     alignItems: "center",
     gap: "12px",
     paddingInline: "16px",
-    background: t.color.field,
-    borderColor: t.color.fieldEdge,
+    backgroundColor: t.glass.control,
+    borderColor: t.glass.border,
     color: t.color.muted,
     boxShadow:
       "inset 0 2px 8px rgba(0, 0, 0, 0.42), 0 1px 0 rgba(255, 248, 228, 0.18)",
@@ -472,13 +533,13 @@ export const frame = style([
 export const searchFrame = style({
   paddingInline: "16px",
   gap: "12px",
-  borderColor: t.color.fieldEdge,
+  borderColor: t.glass.border,
   "@media": { "(pointer: coarse)": { minHeight: "44PX" } },
 });
 
 export const headerFrame = style({
   height: t.size.compact,
-  background: t.color.headerField,
+  backgroundColor: t.color.headerField,
   fontSize: t.font.small,
   gap: "12px",
   color: t.color.gold,
@@ -552,39 +613,25 @@ export const trigger = style([
     userSelect: "none",
     WebkitUserSelect: "none",
     textAlign: "left",
-    borderColor: t.color.fieldEdge,
+    borderColor: t.glass.border,
+    boxShadow: "none",
     selectors: {
       "&:hover": {
-        background: t.color.hover,
+        backgroundColor: t.glass.elevated,
         borderColor: "rgba(255, 255, 255, 0.22)",
       },
       "&:focus-visible": focus,
       '&[data-state="open"]': {
         borderColor: t.color.goldEdge,
-        background: t.color.hover,
+        backgroundColor: t.glass.elevated,
       },
       '&[data-variant="toolbar"]': {
         height: "48px",
         minHeight: "48px",
         paddingBlock: 0,
-        paddingInline: "18px",
         borderRadius: t.radius.pill,
-        backgroundColor: t.glass.control,
-        backdropFilter: t.glass.blurControl,
-        WebkitBackdropFilter: t.glass.blurControl,
-        borderColor: t.glass.border,
-        fontFamily: t.font.face,
         fontSize: t.type.md,
         lineHeight: 1,
-        boxShadow: "none",
-      },
-      '&[data-variant="toolbar"]:hover': {
-        backgroundColor: t.glass.elevated,
-        borderColor: "rgba(255, 255, 255, 0.22)",
-      },
-      '&[data-variant="toolbar"][data-state="open"]': {
-        backgroundColor: t.glass.elevated,
-        borderColor: t.color.goldEdge,
       },
       '&[data-size="compact"]': {
         height: t.size.compactAction,

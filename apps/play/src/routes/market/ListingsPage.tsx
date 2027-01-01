@@ -18,7 +18,7 @@ import {
   useQueryStates,
 } from "nuqs";
 import { AnimatePresence } from "motion/react";
-import { LoaderCircle, Plus, SlidersHorizontal } from "@spellwake/ui/icons";
+import { LoaderCircle, Plus } from "@spellwake/ui/icons";
 import { EmblemLoader } from "../../components/shell/EmblemLoader";
 import {
   ActionButton,
@@ -26,6 +26,7 @@ import {
   Dialog,
   EmptyState,
   FilterChip,
+  FiltersButton,
   QuantityStepper,
   TextField,
 } from "@spellwake/ui";
@@ -996,23 +997,17 @@ export function ListingsPage({
             value={query.search}
             onValueChange={(value) => update({ search: value })}
             hideLabel
-            treatment="compact-form"
+            treatment="toolbar"
           />
         </div>
 
-        <button
+        <FiltersButton
           ref={filtersButton}
-          type="button"
-          className={s.capsule}
-          aria-expanded={isFilterOpen}
-          aria-haspopup="dialog"
+          open={isFilterOpen}
+          count={count}
           disabled={!ready}
           onClick={() => setIsFilterOpen((open) => !open)}
-        >
-          <SlidersHorizontal className={s.chevronIcon} aria-hidden="true" />
-          Filters
-          {count > 0 && <span className={s.capsuleCount}>{count}</span>}
-        </button>
+        />
 
         <div className={s.toolbarSpacer} aria-hidden="true" />
 

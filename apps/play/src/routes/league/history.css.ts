@@ -75,26 +75,6 @@ export const searchField = style({
   },
 });
 
-globalStyle(`${searchField} > div > div`, {
-  height: "48px",
-  minHeight: "48px",
-  borderRadius: t.radius.lg,
-  backgroundColor: t.glass.control,
-  backdropFilter: t.glass.blurControl,
-  WebkitBackdropFilter: t.glass.blurControl,
-  borderColor: t.glass.border,
-  boxShadow: "none",
-});
-
-globalStyle(`${searchField} input`, {
-  height: "100%",
-  border: 0,
-  backgroundColor: "transparent",
-  fontFamily: t.font.face,
-  fontSize: t.type.md,
-  boxShadow: "none",
-});
-
 export const topBarActions = style({
   marginLeft: "auto",
   display: "flex",

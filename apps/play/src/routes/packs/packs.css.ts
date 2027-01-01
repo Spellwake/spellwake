@@ -64,24 +64,6 @@ export const search = style({
     },
   },
 });
-globalStyle(`${search} > div > div`, {
-  height: "48px",
-  minHeight: "48px",
-  borderRadius: t.radius.md,
-  backgroundColor: t.glass.control,
-  backdropFilter: t.glass.blurControl,
-  WebkitBackdropFilter: t.glass.blurControl,
-  borderColor: t.glass.border,
-  boxShadow: "none",
-});
-globalStyle(`${search} input`, {
-  height: "100%",
-  border: 0,
-  backgroundColor: "transparent",
-  fontFamily: t.font.face,
-  fontSize: t.type.md,
-  boxShadow: "none",
-});
 export const filterControls = style({
   marginLeft: "auto",
   display: "flex",
@@ -177,26 +159,26 @@ export const packQtyBadge = style({
   flexShrink: 0,
   minWidth: "46px",
   padding: "5px 11px 6px",
-  borderRadius: "10px",
+  borderRadius: t.radius.md,
   border: "1px solid rgba(215, 183, 124, 0.36)",
   background: "rgba(65, 48, 29, 0.38)",
-  color: "#f0dfc0",
-  font: `21px/1 ${shellTokens.serif}`,
+  color: t.ink.goldBright,
+  font: `${t.type.lg}/1 ${shellTokens.serif}`,
   textAlign: "center",
   whiteSpace: "nowrap",
 });
 export const setName = style({
   margin: "14px 0 0",
-  font: `22px/1.2 ${shellTokens.serif}`,
+  font: `${t.type.lg}/1.2 ${shellTokens.serif}`,
   fontWeight: 500,
   color: shellTokens.ink,
-  selectors: { [phone]: { fontSize: "19px", marginTop: "12px" } },
+  selectors: { [phone]: { fontSize: t.type.md, marginTop: "12px" } },
 });
 export const inspectorTitle = style({
   position: "relative",
   zIndex: 1,
   margin: "8px 0 0",
-  font: `500 28px/1.18 ${shellTokens.serif}`,
+  font: `500 ${t.type.display}/1.18 ${shellTokens.serif}`,
   color: shellTokens.ink,
 });
 export const inspectorAction = style({
@@ -208,8 +190,8 @@ export const inspectorAction = style({
 globalStyle(`${inspectorAction} > button`, { width: "100%" });
 export const owned = style({
   margin: "6px 0 0",
-  font: `24px/1.2 ${shellTokens.serif}`,
-  color: "#e8dcc6",
+  font: `${t.type.xl}/1.2 ${shellTokens.serif}`,
+  color: t.ink.ivory,
 });
 /** A pack on the shelf: the 3D still, or the drawn wrapper until it is ready. */
 export const packArt = style({
@@ -238,7 +220,7 @@ export const wrapper = style({
   display: "block",
   width: "100%",
   aspectRatio: "238 / 420",
-  borderRadius: "6px",
+  borderRadius: t.radius.sm,
   overflow: "hidden",
   isolation: "isolate",
   containerType: "inline-size",
@@ -331,7 +313,7 @@ export const label = style({
   flexDirection: "column",
   alignItems: "center",
   gap: "10px",
-  color: "#fbf3e4",
+  color: t.ink.primary,
   textAlign: "center",
   textShadow: "0 2px 6px #000c",
 });
@@ -341,7 +323,7 @@ export const blank = style({
   display: "block",
   width: "100%",
   aspectRatio: "238 / 420",
-  borderRadius: "6px",
+  borderRadius: t.radius.sm,
   background:
     "linear-gradient(170deg,#262c33,#151a20 70%), repeating-linear-gradient(90deg,#ffffff10 0 2px,transparent 2px 5px)",
   boxShadow: "0 18px 34px #000a, inset 0 0 0 1px #ffffff14",
@@ -360,7 +342,7 @@ export const center = style({
 });
 export const quietTitle = style({
   margin: 0,
-  font: `500 26px/1.2 ${t.font.face}`,
+  font: `500 ${t.type.xl}/1.2 ${t.font.face}`,
   color: shellTokens.ink,
   textAlign: "center",
 });
@@ -382,7 +364,7 @@ export const stage = style({
     "&::backdrop": {
       background:
         "radial-gradient(80% 60% at 50% 40%, #0d1a2bcc, #04070bf2 75%)",
-      backdropFilter: "blur(10px)",
+      backdropFilter: t.glass.blurControl,
     },
   },
 });
@@ -423,7 +405,7 @@ export const stageClose = style({
   width: "54px",
   height: "54px",
   border: 0,
-  borderRadius: "12px",
+  borderRadius: t.radius.lg,
   background: "#ffffff14",
   color: shellTokens.ink,
   cursor: "pointer",
@@ -443,11 +425,11 @@ export const stageTitle = style({
   alignItems: "center",
   justifyContent: "center",
   gap: "11px",
-  font: `28px/1.18 ${shellTokens.serif}`,
+  font: `${t.type.display}/1.18 ${shellTokens.serif}`,
   fontWeight: 400,
   textAlign: "center",
   textShadow: "0 2px 10px #000",
-  selectors: { [phone]: { fontSize: "21px", gap: "8px", paddingTop: "4px" } },
+  selectors: { [phone]: { fontSize: t.type.lg, gap: "8px", paddingTop: "4px" } },
 });
 export const stageTitleSymbol = style({
   display: "inline-flex",
@@ -494,7 +476,7 @@ export const status = style({
   alignItems: "center",
   gap: "22px",
   marginTop: "34px",
-  font: `500 24px/1.2 ${t.font.face}`,
+  font: `500 ${t.type.xl}/1.2 ${t.font.face}`,
   textAlign: "center",
 });
 /** With the pack staged, it waits in this space and the status sits below it. */
@@ -510,8 +492,8 @@ export const statusStaged = style([
     flexShrink: 0,
     marginTop: "8px",
     paddingBottom: "36px",
-    font: `500 22px/1.2 ${t.font.face}`,
-    selectors: { [phone]: { fontSize: "21px", paddingBottom: "20px" } },
+    font: `500 ${t.type.lg}/1.2 ${t.font.face}`,
+    selectors: { [phone]: { fontSize: t.type.lg, paddingBottom: "20px" } },
   },
 ]);
 const spin = keyframes({ to: { transform: "rotate(360deg)" } });

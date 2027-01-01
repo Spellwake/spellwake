@@ -131,7 +131,7 @@ export function CardPrintingsList({
               )}
               {item.isUnlimitedBasic ? (
                 <span className={s.rowCopies} aria-label="Unlimited copies">
-                  ×∞
+                  ×<span className={s.infinity}>∞</span>
                 </span>
               ) : item.copies !== undefined ? (
                 <span

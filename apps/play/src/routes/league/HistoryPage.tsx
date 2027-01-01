@@ -658,7 +658,7 @@ export function HistoryPage({
                 type="search"
                 label="Search opponent or deck"
                 hideLabel
-                treatment="compact-form"
+                treatment="toolbar"
                 placeholder="Search opponent or deck…"
                 value={searchQuery}
                 onValueChange={setSearchQuery}

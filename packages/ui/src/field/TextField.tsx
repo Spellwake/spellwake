@@ -18,7 +18,7 @@ export interface TextFieldProps extends Omit<
   onValueChange: (value: string) => void;
   type?: "text" | "search" | "url" | "email" | "password" | "number";
   hideLabel?: boolean;
-  treatment?: "default" | "header" | "compact-form";
+  treatment?: "default" | "header" | "compact-form" | "toolbar";
   leading?: ReactNode;
   trailing?: ReactNode;
   hint?: string;
@@ -73,6 +73,7 @@ export function TextField({
           search && s.searchFrame,
           treatment === "header" && s.headerFrame,
           treatment === "compact-form" && s.compactField,
+          treatment === "toolbar" && s.toolbarFrame,
         ]
           .filter(Boolean)
           .join(" ")}

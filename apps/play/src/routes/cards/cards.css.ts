@@ -64,24 +64,6 @@ export const search = style({
   maxWidth: "440px",
   "@container": { [TOOLBAR_TWO_ROWS]: { flex: "1 1 100%", maxWidth: "none" } },
 });
-globalStyle(`${search} > div > div`, {
-  height: "48px",
-  minHeight: "48px",
-  borderRadius: t.radius.md,
-  backgroundColor: t.glass.control,
-  backdropFilter: t.glass.blurControl,
-  WebkitBackdropFilter: t.glass.blurControl,
-  borderColor: t.glass.border,
-  boxShadow: "none",
-});
-globalStyle(`${search} input`, {
-  height: "100%",
-  border: 0,
-  backgroundColor: "transparent",
-  fontFamily: t.font.face,
-  fontSize: t.type.md,
-  boxShadow: "none",
-});
 export const toolbarSpacer = style({
   flex: "1 1 0",
   minWidth: "4px",
@@ -109,67 +91,6 @@ export const toolbarAction = style({
   "@media": { [touch]: { minHeight: TOUCH_TARGET } },
 });
 globalStyle(`:where(${toolbar}) > *`, { minWidth: 0 });
-
-/** The Filters trigger: a quiet smoked-glass capsule. */
-export const filtersButton = style({
-  appearance: "none",
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  gap: "8px",
-  minBlockSize: "48px",
-  padding: "0 16px",
-  border: `1px solid ${t.glass.border}`,
-  borderRadius: t.radius.pill,
-  backgroundColor: t.glass.control,
-  backdropFilter: t.glass.blurControl,
-  WebkitBackdropFilter: t.glass.blurControl,
-  color: t.ink.secondary,
-  fontFamily: t.font.face,
-  fontSize: t.type.md,
-  fontWeight: 500,
-  lineHeight: 1,
-  whiteSpace: "nowrap",
-  cursor: "pointer",
-  transition: "border-color 140ms ease, background-color 140ms ease, color 140ms ease",
-  selectors: {
-    "&:hover:not(:disabled)": {
-      borderColor: tint(t.ink.ivory, 26),
-      color: t.ink.primary,
-    },
-    "&:focus-visible": focus,
-    '&[aria-expanded="true"]': {
-      borderColor: t.chrome.selectedBorder,
-      color: t.ink.primary,
-    },
-    "&:disabled": {
-      opacity: 0.45,
-      cursor: "default",
-    },
-  },
-  "@media": { [touch]: { minHeight: TOUCH_TARGET } },
-});
-export const chevron = style({ width: "16px", height: "16px", flexShrink: 0 });
-export const filtersCount = style({
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  minWidth: "24px",
-  height: "24px",
-  padding: "0 7px",
-  borderRadius: t.radius.pill,
-  backgroundColor: t.glass.recessed,
-  color: t.ink.secondary,
-  fontSize: t.type.xs,
-  fontWeight: 600,
-  fontVariantNumeric: "tabular-nums",
-  selectors: {
-    [`${filtersButton}[aria-expanded="true"] &`]: {
-      backgroundColor: t.glass.border,
-      color: t.ink.primary,
-    },
-  },
-});
 
 export const chips = style({
   flexShrink: 0,
@@ -279,6 +200,9 @@ export const count = style({
   position: "absolute",
   right: "-4px",
   bottom: "-6px",
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
   minWidth: "44px",
   padding: "6px 11px",
   borderRadius: t.radius.pill,
@@ -289,6 +213,12 @@ export const count = style({
   fontVariantNumeric: "tabular-nums",
   textAlign: "center",
   boxShadow: t.shadow.card,
+});
+export const infinity = style({
+  display: "inline-block",
+  fontSize: "1.38em",
+  lineHeight: 0.72,
+  transform: "translateY(0.03em)",
 });
 export const caption = style({
   display: "flex",
@@ -830,6 +760,9 @@ export const rowPrimary = style({
   color: t.ink.primary,
 });
 export const rowCopies = style({
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "flex-end",
   minWidth: "28px",
   color: t.ink.secondary,
   font: `600 ${t.type.sm}/1 ${t.font.face}`,

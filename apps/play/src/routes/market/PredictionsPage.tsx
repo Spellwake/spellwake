@@ -18,13 +18,14 @@ import {
   useQueryStates,
 } from "nuqs";
 import { AnimatePresence, motion } from "motion/react";
-import { Plus, SlidersHorizontal } from "@spellwake/ui/icons";
+import { Plus } from "@spellwake/ui/icons";
 import {
   ActionButton,
   CoinAmount,
   Dialog,
   EmptyState,
   FilterChip,
+  FiltersButton,
   QuantityStepper,
   SelectMenu,
   TextField,
@@ -968,24 +969,16 @@ export function PredictionsPage({
             disabled={!ready}
             onValueChange={(value) => void setParams({ q: value || null })}
             hideLabel
-            treatment="compact-form"
+            treatment="toolbar"
           />
         </div>
-        <button
+        <FiltersButton
           ref={filtersButton}
-          type="button"
-          className={m.capsule}
-          aria-expanded={isFilterOpen}
-          aria-haspopup="dialog"
+          open={isFilterOpen}
+          count={filterCount}
           disabled={!ready}
           onClick={() => setIsFilterOpen((open) => !open)}
-        >
-          <SlidersHorizontal className={m.chevronIcon} aria-hidden="true" />
-          Filters
-          {filterCount > 0 && (
-            <span className={m.capsuleCount}>{filterCount}</span>
-          )}
-        </button>
+        />
 
         <div className={m.toolbarSpacer} aria-hidden="true" />
 
