@@ -676,6 +676,36 @@ describe("card-continuity-gates", () => {
     expect(failures()).toEqual([hoverGate, scrubGate]);
   });
 
+  it("allows a two-frame SwiftShader rapid sweep tail without accepting sustained stalls", () => {
+    const report = strictPassingReport();
+    const hover = report.handHoverSweep;
+    const rapid = { samples: 12, medianMs: 1286.5, p95Ms: 2493.6, worstMs: 2556.9 };
+    hover.rapidSweepInputToRenderLatencyMs = rapid;
+    const passes = () => evaluateContinuityReport(report, {
+      mode: "strict", phases: ["3"], soakCycles: 10,
+    }).find((gate) => gate.id === "strict.phase3.hand-hover-zero-rebuilds")?.pass;
+
+    report.isSoftwareRenderer = false;
+    expect(passes()).toBe(false);
+    report.isSoftwareRenderer = true;
+    hover.frameTimesMs = { samples: 87, medianMs: 1284.4, p95Ms: 1344.8, worstMs: 2556.4 };
+    hover.inputToRenderLatencyMs = { samples: 7, medianMs: 1317.6, p95Ms: 1398, worstMs: 1459.1 };
+    expect(passes()).toBe(true);
+    rapid.p95Ms = rapid.worstMs = 3_000;
+    expect(passes()).toBe(true);
+    rapid.worstMs = 3_001;
+    expect(passes()).toBe(false);
+    rapid.worstMs = 3_000;
+    rapid.medianMs = 2_001;
+    expect(passes()).toBe(false);
+    rapid.medianMs = 1286.5;
+    hover.frameTimesMs.p95Ms = 2_001;
+    expect(passes()).toBe(false);
+    hover.frameTimesMs.p95Ms = 1344.8;
+    hover.inputToRenderLatencyMs.p95Ms = hover.inputToRenderLatencyMs.worstMs = 2_001;
+    expect(passes()).toBe(false);
+  });
+
   it("keeps the first inspection return even if the driver reads it several frames later", () => {
     const frames: (() => void)[] = [];
     const mid = {
