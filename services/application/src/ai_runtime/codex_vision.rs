@@ -11,7 +11,10 @@
 
 use super::{
     codex_app_server::HOSTED_CODEX_EXECUTABLE,
-    provider::{AiProviderError, HOSTED_AGY_EXECUTABLE, extract_agy_json_reply, prepare_agy_home},
+    provider::{
+        AGY_DEFAULT_MODEL, AiProviderError, HOSTED_AGY_EXECUTABLE, extract_agy_json_reply,
+        prepare_agy_home,
+    },
 };
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
@@ -389,8 +392,8 @@ impl CodexVisionConfig {
                     .map(PathBuf::from)
                     .unwrap_or_else(|| std::env::temp_dir().join("spellwake-antigravity-home"));
                 let codex_home = base_home.join("vision");
-                let model = nonempty_env("SPELLWAKE_VISION_MODEL")
-                    .unwrap_or_else(|| "gemini-helium".to_owned());
+                let model =
+                    agy_vision_model(nonempty_env("SPELLWAKE_VISION_MODEL").as_deref()).to_owned();
                 Ok(Some(Self {
                     backend,
                     cli_path,
@@ -481,6 +484,7 @@ enum VisionClientBackend {
         cli_path: PathBuf,
         fixed_cwd: PathBuf,
         agy_home: Option<PathBuf>,
+        selection: AgyVisionSelection,
     },
     Gemini {
         client: reqwest::blocking::Client,
@@ -527,6 +531,7 @@ impl CodexVisionClient {
                     cli_path: config.cli_path,
                     fixed_cwd,
                     agy_home,
+                    selection: AgyVisionSelection::new(&config.model, &config.effort),
                 }
             }
             VisionBackendKind::Gemini => {
@@ -614,6 +619,7 @@ impl CodexVisionClient {
                 cli_path,
                 fixed_cwd,
                 agy_home,
+                selection,
             } => {
                 let temp_image = TempImageGuard::create(fixed_cwd, ext, &bytes)?;
                 let image_name = temp_image
@@ -628,8 +634,7 @@ impl CodexVisionClient {
                     cli_path,
                     fixed_cwd,
                     agy_home.as_deref(),
-                    &self.model,
-                    &self.effort,
+                    selection,
                     None,
                     VISION_OCR_BASE_INSTRUCTIONS,
                     "Extract this Magic card image into the exact Spellwake custom card JSON schema.",
@@ -797,6 +802,7 @@ impl CodexVisionClient {
                 cli_path,
                 fixed_cwd,
                 agy_home,
+                selection,
             } => {
                 let mut conv_id: Option<String> = None;
                 run_standardize_loop_with_turn(
@@ -810,8 +816,7 @@ impl CodexVisionClient {
                             cli_path,
                             fixed_cwd,
                             agy_home.as_deref(),
-                            &self.model,
-                            &self.effort,
+                            selection,
                             conv_id.as_deref(),
                             ORACLE_STANDARDIZE_BASE_INSTRUCTIONS,
                             prompt,
@@ -950,6 +955,7 @@ impl CodexVisionClient {
                 cli_path,
                 fixed_cwd,
                 agy_home,
+                selection,
             } => {
                 let mut builder_conv: Option<String> = None;
                 run_set_plugin_synthesis_and_audit_with_turns(
@@ -964,8 +970,7 @@ impl CodexVisionClient {
                             cli_path,
                             fixed_cwd,
                             agy_home.as_deref(),
-                            &self.model,
-                            &self.effort,
+                            selection,
                             builder_conv.as_deref(),
                             SET_PLUGIN_BUILDER_INSTRUCTIONS,
                             prompt,
@@ -984,8 +989,7 @@ impl CodexVisionClient {
                             cli_path,
                             fixed_cwd,
                             agy_home.as_deref(),
-                            &self.model,
-                            &self.effort,
+                            selection,
                             None,
                             SET_PLUGIN_AUDITOR_INSTRUCTIONS,
                             audit_prompt,
@@ -1130,12 +1134,69 @@ fn build_agy_vision_prompt(
     }
 }
 
-fn agy_effort_for_vision(effort: &str) -> &'static str {
-    match effort.trim().to_ascii_lowercase().as_str() {
-        "none" | "minimal" | "low" => "low",
-        "medium" => "medium",
-        "high" => "high",
-        _ => "low",
+// The vision override survives provider changes. Never forward a Codex model to agy.
+fn agy_vision_model(raw: Option<&str>) -> &str {
+    raw.map(str::trim)
+        .filter(|model| model.starts_with("gemini-") && model.len() > "gemini-".len())
+        .unwrap_or(AGY_DEFAULT_MODEL)
+}
+
+struct AgyVisionSelection {
+    model: String,
+    effort: Option<&'static str>,
+    retry_after: Mutex<Option<Instant>>,
+}
+
+impl AgyVisionSelection {
+    fn new(model: &str, effort: &str) -> Self {
+        let model = agy_vision_model(Some(model));
+        // Only the verified model is known to accept --effort.
+        let effort = (model == AGY_DEFAULT_MODEL).then(|| {
+            match effort.trim().to_ascii_lowercase().as_str() {
+                "medium" => "medium",
+                "high" => "high",
+                _ => "low",
+            }
+        });
+        Self {
+            model: model.to_owned(),
+            effort,
+            retry_after: Mutex::new(None),
+        }
+    }
+
+    fn apply(&self, cmd: &mut Command, now: Instant) -> Result<(), VisionImportError> {
+        if self
+            .retry_after
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .is_some_and(|until| until > now)
+        {
+            return Err(VisionImportError::Unavailable(
+                "antigravity model selection rejected",
+            ));
+        }
+        cmd.arg("--model").arg(&self.model);
+        if let Some(effort) = self.effort {
+            cmd.arg("--effort").arg(effort);
+        }
+        Ok(())
+    }
+
+    fn record_failure(&self, stderr: &str, now: Instant) -> bool {
+        let lower = stderr.to_ascii_lowercase();
+        if lower.contains("invalid model selection")
+            || lower.contains("--effort is not supported")
+            || lower.contains("unknown model")
+        {
+            *self
+                .retry_after
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) =
+                Some(now + Duration::from_secs(60));
+            return true;
+        }
+        false
     }
 }
 
@@ -1144,8 +1205,7 @@ fn run_agy_vision_turn(
     cli_path: &Path,
     fixed_cwd: &Path,
     agy_home: Option<&Path>,
-    model: &str,
-    effort: &str,
+    selection: &AgyVisionSelection,
     conversation_id: Option<&str>,
     base_instructions: &str,
     prompt: &str,
@@ -1159,13 +1219,9 @@ fn run_agy_vision_turn(
     }
     let timeout_secs = remaining.as_secs().clamp(10, 90);
     let mut cmd = Command::new(cli_path);
-    cmd.current_dir(fixed_cwd)
-        .arg("--disable-slash-commands")
-        .arg("--model")
-        .arg(model)
-        .arg("--effort")
-        .arg(agy_effort_for_vision(effort))
-        .arg("--print-timeout")
+    cmd.current_dir(fixed_cwd).arg("--disable-slash-commands");
+    selection.apply(&mut cmd, Instant::now())?;
+    cmd.arg("--print-timeout")
         .arg(format!("{timeout_secs}s"))
         .arg("--output-format")
         .arg("json");
@@ -1229,6 +1285,11 @@ fn run_agy_vision_turn(
         .map_err(|e| VisionImportError::Transport(format!("agy vision wait failed: {e}")))?;
     if !output.status.success() {
         let stderr_tail = String::from_utf8_lossy(&output.stderr);
+        if selection.record_failure(&stderr_tail, Instant::now()) {
+            return Err(VisionImportError::Unavailable(
+                "antigravity model selection rejected",
+            ));
+        }
         let snippet: String = stderr_tail
             .chars()
             .rev()
@@ -3831,6 +3892,67 @@ mod tests {
         .expect("valid auditor JSON");
         assert!(audit.approved);
         assert_eq!(audit.reason, "Subtype matches printed type line.");
+    }
+
+    #[test]
+    fn agy_vision_ignores_legacy_codex_environment_override() {
+        // A child process isolates the real environment parser from parallel tests.
+        const CHILD: &str = "SPELLWAKE_TEST_AGY_MODEL_CHILD";
+        if std::env::var_os(CHILD).is_none() {
+            let status = Command::new(std::env::current_exe().unwrap())
+                .arg("agy_vision_ignores_legacy_codex_environment_override")
+                .env(CHILD, "1")
+                .env("SPELLWAKE_VISION_PROVIDER", "agy")
+                .env("SPELLWAKE_VISION_MODEL", "gpt-6.1-terra")
+                .env("SPELLWAKE_VISION_EFFORT", "low")
+                .status()
+                .unwrap();
+            assert!(status.success());
+            return;
+        }
+        let cfg = CodexVisionConfig::from_env().unwrap().unwrap();
+        assert_eq!(cfg.backend, VisionBackendKind::Antigravity);
+        assert_eq!(cfg.model, "gemini-helium");
+        let mut cmd = Command::new("agy");
+        AgyVisionSelection::new(&cfg.model, &cfg.effort)
+            .apply(&mut cmd, Instant::now())
+            .unwrap();
+        assert_eq!(
+            cmd.get_args().collect::<Vec<_>>(),
+            ["--model", "gemini-helium", "--effort", "low"]
+        );
+    }
+
+    #[test]
+    fn agy_vision_flags_and_configuration_backoff_are_specific_to_selection() {
+        assert_eq!(agy_vision_model(None), "gemini-helium");
+        let now = Instant::now();
+        let custom = AgyVisionSelection::new("gemini-other", "low");
+        let mut cmd = Command::new("agy");
+        assert!(!custom.record_failure("request timed out", now));
+        custom.apply(&mut cmd, now).unwrap();
+        assert_eq!(
+            cmd.get_args().collect::<Vec<_>>(),
+            ["--model", "gemini-other"]
+        );
+        assert!(custom.record_failure("error: invalid model selection (--model ...)", now));
+        assert!(
+            custom
+                .apply(&mut cmd, now + Duration::from_secs(59))
+                .is_err()
+        );
+        custom
+            .apply(&mut cmd, now + Duration::from_secs(60))
+            .unwrap();
+
+        let mut cmd = Command::new("agy");
+        AgyVisionSelection::new("gpt-6-luna", "medium")
+            .apply(&mut cmd, now)
+            .unwrap();
+        assert_eq!(
+            cmd.get_args().collect::<Vec<_>>(),
+            ["--model", "gemini-helium", "--effort", "medium"]
+        );
     }
 
     #[test]
