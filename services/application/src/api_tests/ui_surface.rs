@@ -471,8 +471,11 @@ async fn internal_reconcile_runs_inline_canlander_before_dispatching_ai_pool() {
     assert_eq!(second_body["p_domain"], "ai_system_pool");
 }
 
+static CRUCIBLE_OVERLAY_TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 #[tokio::test]
 async fn public_crucible_manifest_caches_and_absorbs_shared_ip_bursts() {
+    let _overlay_guard = CRUCIBLE_OVERLAY_TEST_LOCK.lock().await;
     crate::crucible_format::invalidate_published_overlays();
     let calendar = "/rest/v1/rpc/read_upcoming_crucible_events";
     // Backend is only hit ONCE despite 200+ requests from the same shared NAT IP.
@@ -603,6 +606,7 @@ async fn public_crucible_manifest_caches_and_absorbs_shared_ip_bursts() {
 
 #[tokio::test]
 async fn public_crucible_manifest_serves_stale_entry_on_backend_error() {
+    let _overlay_guard = CRUCIBLE_OVERLAY_TEST_LOCK.lock().await;
     crate::crucible_format::invalidate_published_overlays();
     let mut failing_calendar = Step::json("/rest/v1/rpc/read_upcoming_crucible_events", json!({}));
     failing_calendar.status = 500;
