@@ -36,6 +36,7 @@ import { useAccountSummary } from "../../data/account";
 import { CONNECTED_IDENTITY } from "../../account/connected-account";
 import { SetBadge } from "../../components/SetBadge";
 import { SealedPreviewStage } from "../../components/stage";
+import { useShellLayout } from "../../lib/display-scale";
 import { useToastFeedback } from "../../lib/use-toast-feedback";
 import { COIN_ICON_SRC as COIN } from "../../lib/coin-asset";
 import type { ListingItem } from "../../market/listing-sources";
@@ -47,10 +48,7 @@ import {
   type CardZoomOrigin,
 } from "../cards/CardZoomOverlay";
 import { formatDisplayTreatment, ListingArt } from "../market/ListingDialogs";
-import {
-  clearElementTilt,
-  unifiedTileTilt,
-} from "../cards/card-tilt";
+import { clearElementTilt, unifiedTileTilt } from "../cards/card-tilt";
 import * as marketCss from "../market/market.css";
 import { SealedProductStill } from "../packs/SealedProductStill";
 import {
@@ -173,7 +171,9 @@ function ReceiptArtwork({ asset }: { asset: TradeAsset }): ReactElement {
   return asset.artUrl ? (
     <img
       className={s.tileArt}
-      style={blurred ? { filter: "blur(12px)", transform: "scale(1.08)" } : undefined}
+      style={
+        blurred ? { filter: "blur(12px)", transform: "scale(1.08)" } : undefined
+      }
       src={asset.artUrl}
       alt=""
       loading="lazy"
@@ -295,8 +295,11 @@ function OfferCard({
           artBox
         )}
 
-        <span className={`${marketCss.productBody} ${s.offerBody}`}>
-          <span className={marketCss.productTitle} title={line.name}>
+        <span className={marketCss.productBody}>
+          <span
+            className={`${marketCss.productTitle} ${s.offerName}`}
+            title={line.name}
+          >
             {line.kind === "coin"
               ? `${line.quantity.toLocaleString("en-US")} Coins`
               : line.name}
@@ -319,7 +322,7 @@ function OfferCard({
                 />
                 {treatment && (
                   <span className={s.offerTreatmentText}>
-                    {` · ${treatment}`}
+                    {`· ${treatment}`}
                   </span>
                 )}
               </>
@@ -357,8 +360,7 @@ function OfferCard({
                 }
                 edit={{
                   draft: draft ?? String(line.quantity),
-                  onChange: (text) =>
-                    setDraft(text.replace(/[^0-9]/g, "")),
+                  onChange: (text) => setDraft(text.replace(/[^0-9]/g, "")),
                   onCommit: commitDraft,
                   onCancel: () => setDraft(null),
                 }}
@@ -372,9 +374,9 @@ function OfferCard({
 }
 
 /**
- * Full-screen Concept C Trade Room:
- * - Stacked You Receive (top), fixed-height Exchange & 5s Countdown Bar (middle), You Give (bottom)
- * - Right 416px Panel: Conversation (exact shared Messages components) | Add Items
+ * The full-screen trade room, as one split stage:
+ * - You Receive and You Give, parted by the fixed-height deal bar with Ready and its 5s countdown
+ * - Beside them the Conversation (the shared Messages components) or Add Items
  */
 export function TradePage({
   source,
@@ -445,6 +447,8 @@ function Room({
   const cancelButton = useRef<HTMLButtonElement>(null);
   const chatScroll = useRef<HTMLDivElement>(null);
   const inventoryListRef = useRef<HTMLDivElement>(null);
+  const sidePanelRef = useRef<HTMLElement>(null);
+  const isCompact = useShellLayout() === "compact";
 
   useEffect(() => {
     setVisibleCount(INVENTORY_PAGE_SIZE);
@@ -461,7 +465,9 @@ function Room({
     unevenTrade,
     unevenDirection,
   } = source;
-  usePageTitle(partner.name?.trim() ? `Trade with ${partner.name.trim()}` : null);
+  usePageTitle(
+    partner.name?.trim() ? `Trade with ${partner.name.trim()}` : null,
+  );
 
   const isCountingDown =
     stage.kind === "open" &&
@@ -599,11 +605,7 @@ function Room({
     }
   };
 
-  const searchTokens = search
-    .trim()
-    .toLowerCase()
-    .split(/\s+/)
-    .filter(Boolean);
+  const searchTokens = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const filteredHoldings = source.holdings.filter((h) => {
     if (h.kind !== itemFilter) return false;
     if (searchTokens.length === 0) return true;
@@ -649,11 +651,13 @@ function Room({
       "Finalizing trade…"
     )
   ) : unevenTrade ? (
-    unevenDirection === "own_short"
-      ? "Your offer is below fair value — add items or coins to balance"
-      : unevenDirection === "partner_short"
-        ? `${partner.name}’s offer is below fair value — ask them to add items or coins`
-        : "Uneven trade: adjust offers to enable Ready"
+    unevenDirection === "own_short" ? (
+      "Your offer is below fair value. Add items or coins to balance it"
+    ) : unevenDirection === "partner_short" ? (
+      `${partner.name}’s offer is below fair value. Ask for more items or coins`
+    ) : (
+      "Uneven trade: adjust offers to enable Ready"
+    )
   ) : missing.length > 0 ? (
     missing.map((m) => m.reason).join(" ")
   ) : (
@@ -684,25 +688,20 @@ function Room({
         messaging?.status === "ready" && thread
           ? thread.events
               .filter((event) => event.kind === "message")
-              .map(
-                (event): ConversationMessage => ({
-                  id: event.id,
-                  body: event.body,
-                  createdAt: event.sentAt,
-                  senderKey: event.isMine ? "mine" : "partner",
-                  isMine: event.isMine,
-                  reactions: event.reactions,
-                }),
-              )
+              .map((event): ConversationMessage => ({
+                id: event.id,
+                body: event.body,
+                createdAt: event.sentAt,
+                senderKey: event.isMine ? "mine" : "partner",
+                isMine: event.isMine,
+                reactions: event.reactions,
+              }))
           : []
       }
       beforeMessages={
         messaging?.status === "ready" && thread?.hasOlder ? (
           <p className={msgCss.quiet}>
-            <ActionButton
-              treatment="compact-form"
-              onClick={thread.loadOlder}
-            >
+            <ActionButton treatment="compact-form" onClick={thread.loadOlder}>
               Earlier messages
             </ActionButton>
           </p>
@@ -902,7 +901,7 @@ function Room({
                       variant="full"
                       size="sm"
                     />
-                    {treatment && <span>{` · ${treatment}`}</span>}
+                    {treatment && <span>{`· ${treatment}`}</span>}
                   </span>
                 </span>
                 <span className={s.rowTrailing}>
@@ -953,7 +952,16 @@ function Room({
       >
         <div className={s.coinFooterHead}>
           <span className={s.coinFooterTitle}>Coins</span>
-          <span className={s.coinBalance}>
+          <span
+            className={s.coinBalance}
+            aria-label={`${coinsHolding.toLocaleString("en-US")} coins owned`}
+          >
+            <img
+              className={s.coinFooterIcon}
+              src={COIN}
+              alt=""
+              draggable={false}
+            />
             {coinsHolding.toLocaleString("en-US")}
           </span>
         </div>
@@ -970,12 +978,6 @@ function Room({
               onChange={(e) =>
                 setCoinDraft(e.currentTarget.value.replace(/[^0-9]/g, ""))
               }
-            />
-            <img
-              className={s.coinFooterIcon}
-              src={COIN}
-              alt=""
-              draggable={false}
             />
           </div>
           <button
@@ -1075,7 +1077,11 @@ function Room({
                     line={line}
                     editable={false}
                     maxOwned={line.quantity}
-                    isLifted={isTradeSlotLifted(liftedSlotKey, "receive", line.id)}
+                    isLifted={isTradeSlotLifted(
+                      liftedSlotKey,
+                      "receive",
+                      line.id,
+                    )}
                     onInspect={(item, origin, sourceRect) => {
                       const slotKey = makeTradeOfferSlotKey("receive", line.id);
                       setLiftedSlotKey(slotKey);
@@ -1089,7 +1095,7 @@ function Room({
             )}
           </section>
 
-          {/* Middle Exchange & 5-Second Countdown Bar (Fixed 94px height) */}
+          {/* The deal, with its 5-second countdown, at a fixed height */}
           <div
             className={s.exchangeBar}
             data-counting={!isComplete && isCountingDown ? "true" : undefined}
@@ -1102,9 +1108,7 @@ function Room({
               <span className={s.exchangeIcon} aria-hidden="true">
                 {isComplete ? <Check /> : <ArrowLeftRight />}
               </span>
-              <div className={s.exchangeCopy}>
-                <p className={s.exchangeText}>{exchangeHeadline}</p>
-              </div>
+              <p className={s.exchangeText}>{exchangeHeadline}</p>
             </div>
 
             <div className={s.exchangeActions}>
@@ -1212,7 +1216,13 @@ function Room({
                     type="button"
                     className={s.addTile}
                     data-active={sideTab === "add" ? "true" : undefined}
-                    onClick={() => setSideTab("add")}
+                    onClick={() => {
+                      setSideTab("add");
+                      // Stacked, the collection sits below the fold.
+                      if (isCompact) {
+                        sidePanelRef.current?.scrollIntoView({ block: "end" });
+                      }
+                    }}
                   >
                     <Plus aria-hidden="true" />
                     Add items
@@ -1223,8 +1233,12 @@ function Room({
           </section>
         </div>
 
-        {/* Right 416px Dual-Mode Panel */}
-        <aside className={s.sidePanel} aria-label="Trade tools">
+        {/* Conversation or Add Items */}
+        <aside
+          ref={sidePanelRef}
+          className={s.sidePanel}
+          aria-label="Trade tools"
+        >
           <div className={s.sideTabHeader}>
             <TabBar
               label="Trade panel"
@@ -1315,7 +1329,10 @@ function Room({
                     setName={zoomed.item.setName}
                     title={zoomed.item.product}
                     productLine={packLine}
-                    modelKind={resolveSealedModelKind(packLine, zoomed.item.product)}
+                    modelKind={resolveSealedModelKind(
+                      packLine,
+                      zoomed.item.product,
+                    )}
                     artUrl={zoomed.item.keyArtUrl ?? null}
                     size={zoomOrigin?.width ?? 480}
                     interactive

@@ -213,7 +213,7 @@ const MemoStackCard = memo(function MemoStackCard({
           loading="lazy"
         />
       </span>
-      {(Number(entry.quantity) > 1 || !entry.hideStepper) && (
+      {Number(entry.quantity) > 1 && (
         <span className={s.stackQtyBadge} aria-hidden="true">
           ×{entry.quantity}
         </span>

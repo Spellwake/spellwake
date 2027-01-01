@@ -857,11 +857,17 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
   const shelfPath =
     deck.mode === "open" ? "/open-play/decks" : "/collection/decks";
 
+  /** The field stays marked until it is edited; the reason arrives as a toast. */
+  function rejectQuantity(reason: string): void {
+    setQuantityError(reason);
+    toast.error(reason, { id: "deck-quantity" });
+  }
+
   function commitQuantity(entry: DeckLine): void {
     if (quantityDraft === null) return;
     const text = quantityDraft.trim();
     if (!/^[0-9]{1,78}$/.test(text)) {
-      setQuantityError("Enter a whole number.");
+      rejectQuantity("Enter a whole number.");
       return;
     }
     const next = BigInt(text);
@@ -873,7 +879,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
         ? addBlock(entry.name, targetSection, delta, entry.card?.definitionId)
         : null;
     if (block) {
-      setQuantityError(block);
+      rejectQuantity(block);
       return;
     }
     const res = setLineCopiesWithSpillover({
@@ -2044,11 +2050,6 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
                   }}
                   onIncrease={() => increaseEntry(selectedEntry)}
                 />
-                {quantityError && (
-                  <p className={s.fieldError} role="alert">
-                    {quantityError}
-                  </p>
-                )}
                 <div className={s.moves}>
                   <div className={s.movePair}>
                     {BUILDER_SECTIONS.filter(

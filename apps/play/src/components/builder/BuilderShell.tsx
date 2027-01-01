@@ -30,7 +30,11 @@ import { AppearanceDialog } from "../../routes/cosmetics/CosmeticsDialog";
 import { succeeded } from "../../decks/deck-sources";
 import { TaskHeader } from "../shell/TaskHeader";
 import { UnsavedChangesDialog } from "../UnsavedChangesDialog";
-import { useShellLayout } from "../../lib/display-scale";
+import {
+  useDeviceClass,
+  useOrientation,
+  useShellLayout,
+} from "../../lib/display-scale";
 import { BuilderExportDialog } from "./BuilderExportDialog";
 import {
   createUnsavedBlockerController,
@@ -91,6 +95,7 @@ export type BuilderShellProps = {
   headerPills?: ReactNode;
   /** Domain-specific controls inside the wide-only header cluster (Format selector, Draft rules). */
   wideHeaderControls?: ReactNode;
+  /** The main domain control on compact screens, in a row under the header or inside it on a phone's side. */
   compactHeader?: ReactNode;
   /** Extra compact-only commands to mirror wideHeaderControls inside the overflow menu. */
   compactMenuCommands?: readonly BuilderMenuCommand[];
@@ -157,6 +162,11 @@ export function BuilderShell({
   const navigate = useNavigate();
   const location = useLocation();
   const isCompact = useShellLayout() === "compact";
+  // A phone on its side has room in the header and none to spare below it.
+  const isPhoneLandscape =
+    useOrientation() === "landscape" && useDeviceClass() === "phone";
+  const hasCompactRow =
+    isCompact && Boolean(compactHeader) && !isPhoneLandscape;
   const isLeaving = useRef(false);
 
   const [dialog, setDialog] = useState<
@@ -305,7 +315,8 @@ export function BuilderShell({
         title={name}
         {...(onRename ? { onRename } : {})}
       >
-        {!(isCompact && compactHeader) && headerPills}
+        {isCompact && isPhoneLandscape && compactHeader}
+        {!hasCompactRow && headerPills}
 
         <span className={s.wideOnly}>
           {wideHeaderControls}
@@ -373,7 +384,7 @@ export function BuilderShell({
           />
         )}
       </TaskHeader>
-      {isCompact && compactHeader && pane === "deck" && (
+      {hasCompactRow && pane === "deck" && (
         <div className={s.compactHeader}>
           {compactHeader}
           {headerPills}

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { QuantityControl } from "@spellwake/ui";
+import { controlTokens } from "@spellwake/ui/tokens";
 import { resolveCardDisplayName } from "../../data/card-display-name";
 import { useContentWarningBlurred } from "../../routes/cards/card-preview-policy";
 import { faceImageBlurred } from "../../routes/cards/cards.css";
@@ -41,7 +42,7 @@ export function BuilderListRowContent<T extends BuilderListItem>({
       {entry.artUrl ? (
         <img
           className={isBlurred ? `${s.thumb} ${faceImageBlurred}` : s.thumb}
-          style={isBlurred ? { clipPath: "inset(0 round 5px)" } : undefined}
+          style={isBlurred ? { clipPath: `inset(0 round ${controlTokens.radius.sm})` } : undefined}
           src={entry.artUrl}
           alt=""
           loading="lazy"

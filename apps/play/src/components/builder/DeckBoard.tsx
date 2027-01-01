@@ -24,7 +24,7 @@ import {
   SlidersHorizontal,
   X,
 } from "@spellwake/ui/icons";
-import { dividerBottom } from "@spellwake/ui/tokens";
+import { controlTokens, dividerBottom } from "@spellwake/ui/tokens";
 import { CardFace } from "../../routes/cards/CardFace";
 import { useContentWarningBlurred } from "../../routes/cards/card-preview-policy";
 import { faceImageBlurred } from "../../routes/cards/cards.css";
@@ -186,7 +186,7 @@ function BoardCompactThumb({
   return (
     <img
       className={isBlurred ? `${s.thumb} ${faceImageBlurred}` : s.thumb}
-      style={isBlurred ? { clipPath: "inset(0 round 5px)" } : undefined}
+      style={isBlurred ? { clipPath: `inset(0 round ${controlTokens.radius.sm})` } : undefined}
       src={url}
       alt=""
       loading="lazy"
@@ -325,7 +325,6 @@ export function DeckBoard<T extends BuilderListItem>({
         data-card-tile={!row ? "" : undefined}
         data-selected={selected || checked || undefined}
         data-marked={checked || undefined}
-        data-editable={!role || undefined}
         className={
           row
             ? `${fullList ? s.listRow : b.row} ${curve.curveRow}`

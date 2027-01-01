@@ -490,7 +490,7 @@ await withPlayE2eRuntime(
             await confirm
               .getByRole("button", { name: "Confirm delete" })
               .click();
-            await dialog
+            await page
               .getByRole("heading", { name: "Deletion requested" })
               .waitFor();
             assertCondition(

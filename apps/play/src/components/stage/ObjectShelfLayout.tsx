@@ -198,7 +198,7 @@ export function ShelfTile({
   issues?: readonly string[] | null;
 }): ReactElement {
   const issueList = issues && issues.length > 0 ? issues : null;
-  const issuePlainText = issueList ? issueList.map((i) => `â€¢ ${i}`).join("\n") : "";
+  const issuePlainText = issueList ? issueList.map((i) => `• ${i}`).join("\n") : "";
   return (
     <motion.article
       className={s.deck}

@@ -4,12 +4,13 @@ import {
   dividerBottom,
   dividerTokens,
   dividerTop,
+  splitStageTokens as split,
 } from "@spellwake/ui/tokens";
 import * as builder from "../builder/builder.css";
 import * as messages from "../messages/messages.css";
 import * as prizes from "./prize-breakdown.css";
 
-const { font, ink, glass, type, radius, shadow } = t;
+const { font, ink, glass, type, radius } = t;
 const phone = "(max-width: 760px)";
 const narrow = "(max-width: 1120px)";
 const short = "(max-height: 710px) and (min-width: 761px)";
@@ -27,7 +28,9 @@ const truncate = {
   textOverflow: "ellipsis",
   minWidth: 0,
 } as const;
-const glow = "0 2px 6px " + ink.inverse + ", 0 5px 20px " + glass.elevated;
+const glow = "0 2px 18px " + split.showcaseBg;
+const tint = (color: string, amount: number) =>
+  `color-mix(in srgb, ${color} ${amount}%, transparent)`;
 const number = { fontVariantNumeric: "tabular-nums" } as const;
 // The hub fills a viewport. Keep its reference type sizes across desktop
 // densities while preserving the reader's preferred font size.
@@ -52,7 +55,7 @@ export const header = style({
   minHeight: "clamp(92PX, 12.5vh, 114PX)",
   textShadow: glow,
   "@media": {
-    [narrow]: { gap: "16px", minHeight: "102px" },
+    [narrow]: { gap: "16px", minHeight: "96px" },
     [short]: { minHeight: "84px" },
     [phone]: { minHeight: "84PX", gap: "8px" },
   },
@@ -68,8 +71,8 @@ export const identity = style({ ...column, flex: 1, gap: "4px" });
 export const title = style({
   ...truncate,
   margin: 0,
-  font: "500 " + screen(type.hero) + "/1.14 " + font.display,
-  letterSpacing: "-.025em",
+  font: "500 " + screen(type.hero) + "/1.26 " + font.display,
+  letterSpacing: "-.02em",
   "@media": {
     [narrow]: { fontSize: screen(type.display) },
     [phone]: { fontSize: screen(type.lg) },
@@ -80,32 +83,86 @@ export const subtitle = style({
   color: ink.secondary,
   "@media": { [phone]: { fontSize: screen(type.xs) } },
 });
+/** One shell: your round in the dark chamber, the event in the lighter pane. */
 export const layout = style({
+  position: "relative",
+  isolation: "isolate",
+  overflow: "hidden",
+  borderRadius: split.shellRadius,
+  border: "1px solid " + split.shellBorder,
+  backgroundColor: split.shellBg,
+  boxShadow: t.shadow.panel,
   display: "grid",
   flex: 1,
   gridTemplateColumns: "minmax(0,1fr) minmax(415px,39%)",
+  gridTemplateRows: "minmax(0,1fr)",
   minHeight: "552px",
-  gap: "2.8%",
   "@media": {
     [narrow]: {
       gridTemplateColumns: "minmax(0,1fr) minmax(365px,42%)",
-      gap: "2%",
     },
     [short]: { minHeight: "440px" },
     [phone]: {
       flex: "none",
       minHeight: 0,
       gridTemplateColumns: "minmax(0,1fr)",
-      gap: "18PX",
+      gridTemplateRows: "auto",
     },
   },
 });
 export const arena = style({
   ...column,
+  position: "relative",
+  isolation: "isolate",
   alignItems: "center",
   textShadow: glow,
   justifyContent: "space-between",
-  "@media": { [phone]: { minHeight: "min(55dvh,455PX)", gap: "22PX" } },
+  padding: "28px 5% 18px",
+  overflow: "hidden",
+  background: split.showcaseFallbackBg,
+  selectors: {
+    "&::after": {
+      content: '""',
+      position: "absolute",
+      zIndex: 4,
+      top: "4px",
+      bottom: "4px",
+      right: 0,
+      width: "1px",
+      background: dividerTokens.cutY,
+      pointerEvents: "none",
+    },
+  },
+  "@media": {
+    [short]: { padding: "14px 4% 8px" },
+    [phone]: {
+      minHeight: "min(55dvh,455PX)",
+      gap: "18PX",
+      padding: "22PX 5% 14PX",
+      selectors: {
+        "&::after": {
+          top: "auto",
+          bottom: 0,
+          left: "4px",
+          right: "4px",
+          width: "auto",
+          height: "1px",
+          background: dividerTokens.cutX,
+        },
+      },
+    },
+  },
+});
+export const arenaGlow = style({
+  position: "absolute",
+  zIndex: 1,
+  inset: "0 0 16%",
+  background: `radial-gradient(ellipse 56% 50% at 50% 46%, ${tint(ink.gold, 15)}, ${tint(ink.gold, 4)} 52%, transparent)`,
+  pointerEvents: "none",
+});
+globalStyle(arena + " > :not([aria-hidden])", {
+  position: "relative",
+  zIndex: 2,
 });
 export const stage = style({
   ...column,
@@ -114,32 +171,27 @@ export const stage = style({
   flex: 1,
   width: "100%",
   textAlign: "center",
-  "@media": { [phone]: { padding: "10px 0" } },
 });
-export const round = style({
-  ...center,
-  gap: "14px",
-  font: "600 " + screen(type.xs) + "/1.4 " + font.face,
-  textTransform: "uppercase",
-  color: ink.goldBright,
-  letterSpacing: ".14em",
-  "@media": { [phone]: { fontSize: type.sm } },
-});
-globalStyle(round + "::before," + round + "::after", {
-  content: '""',
-  width: "min(10vw,78px)",
-  height: "1px",
-  background: "linear-gradient(90deg,transparent," + ink.gold + ")",
-});
-globalStyle(round + "::after", { transform: "rotate(180deg)" });
 export const headline = style({
-  font: "500 calc(" + screen(type.hero) + " * 1.58)/1.14 " + font.display,
-  margin: "0.16em 0 0.47em",
-  letterSpacing: "-.035em",
+  color: ink.primary,
+  font: "500 calc(" + screen(type.hero) + " * 1.4)/1.16 " + font.display,
+  margin: 0,
+  letterSpacing: "-.025em",
+  textWrap: "balance",
   "@media": {
     [narrow]: { fontSize: screen(type.hero) },
-    [short]: { marginBottom: "8px", fontSize: screen(type.hero) },
-    [phone]: { marginBottom: "16PX" },
+    [short]: { fontSize: screen(type.hero) },
+  },
+});
+export const round = style({
+  ...number,
+  margin: "8px 0 34px",
+  color: ink.secondary,
+  font: "400 " + screen(type.md) + "/1.4 " + font.face,
+  "@media": {
+    [narrow]: { fontSize: screen(type.sm), marginBottom: "24px" },
+    [short]: { margin: "4px 0 12px", fontSize: screen(type.sm) },
+    [phone]: { margin: "4PX 0 18PX" },
   },
 });
 export const duel = style({
@@ -185,20 +237,17 @@ export const vs = style({
   top: 0,
   width: "27.27%",
   height: "var(--hub-seal)",
-  color: ink.goldBright,
-  font: "500 " + screen(type.hero) + " " + font.display,
+  color: ink.secondary,
+  font: "500 " + screen(type.display) + " " + font.display,
   whiteSpace: "nowrap",
   "@media": { [narrow]: { fontSize: screen(type.xl) } },
 });
 export const name = style({
   ...truncate,
   maxWidth: "100%",
-  font: "500 calc(" + screen(type.display) + " * 1.1)/1.25 " + font.display,
-  letterSpacing: "-.02em",
-  "@media": {
-    [narrow]: { fontSize: screen(type.xl) },
-    [phone]: { fontSize: screen(type.lg) },
-  },
+  font: "500 " + screen(type.xl) + "/1.3 " + font.display,
+  letterSpacing: "-.01em",
+  "@media": { [narrow]: { fontSize: screen(type.lg) } },
 });
 globalStyle(pod + " " + name, { fontSize: type.lg });
 export const record = style({
@@ -222,17 +271,18 @@ export const join = style({
     "&&": { minWidth: "184PX", minHeight: "48PX", fontSize: screen(type.md) },
   },
 });
-export const tools = style({
+export const tools = style([dividerTop, {
   ...center,
+  width: "100%",
   flexWrap: "wrap",
   maxWidth: "100%",
   gap: "10px 22PX",
-  padding: "10PX 0",
+  paddingTop: "16px",
   "@media": {
-    [phone]: { gap: "6px 12px", padding: 0 },
-    [short]: { padding: 0 },
+    [phone]: { gap: "6px 12px", paddingTop: "12PX" },
+    [short]: { paddingTop: "8px" },
   },
-});
+}]);
 export const tool = style({
   ...center,
   gap: "7px",
@@ -319,11 +369,7 @@ export const view = style({
 
 export const board = style({
   ...column,
-  background: glass.panel,
-  backdropFilter: glass.blurPanel,
-  borderRadius: radius.xl,
-  border: "1px solid " + glass.border,
-  boxShadow: shadow.panel,
+  background: split.controlsBg,
   overflow: "hidden",
   "@media": { [phone]: { height: "clamp(536PX,68dvh,660PX)" } },
 });
@@ -393,17 +439,17 @@ const grid = style([
     textAlign: "right",
     selectors: {
       '&[data-ties="true"]': {
-        gridTemplateColumns: "21PX minmax(0,1fr) 58PX 48PX",
+        gridTemplateColumns: "21PX minmax(0,1fr) 58PX 56PX",
       },
     },
     "@media": {
       [narrow]: {
-        gridTemplateColumns: "14PX minmax(0,1fr) 45PX",
+        gridTemplateColumns: "14PX minmax(0,1fr) 50PX",
         padding: "5PX 4%",
-        gap: "6PX",
+        gap: "8PX",
         selectors: {
           '&[data-ties="true"]': {
-            gridTemplateColumns: "14PX minmax(0,1fr) 45PX 44PX",
+            gridTemplateColumns: "14PX minmax(0,1fr) 52PX 52PX",
           },
         },
       },
@@ -434,6 +480,8 @@ export const standing = style([
     "@media": { [narrow]: { minHeight: "47PX" } },
   },
 ]);
+// The footer draws its own line under the last row.
+globalStyle(standing + ":last-child::after", { display: "none" });
 export const person = style({
   ...row,
   gap: "11PX",
@@ -523,19 +571,42 @@ export const score = style({ fontSize: screen(type.lg), color: ink.primary });
 globalStyle(standing + '[data-self="true"],' + pairing + '[data-self="true"]', {
   background: t.chrome.selected,
   color: ink.goldBright,
-  boxShadow: "inset 2px 0 " + ink.gold,
 });
 // Show the payout list on the same frame as the native modal backdrop.
 export const prizeDialog = style({
   selectors: { '&[data-presentation="dialog"]': { transition: "none" } },
 });
-export const prizeRows = style({ ...column, gap: "8px" });
-globalStyle(prizeRows + " ." + prizes.prizeRow, {
-  minHeight: "52px",
-  padding: "10px 14px",
+/** The payout list, as one ledger. */
+export const prizeRows = style({
+  ...column,
+  padding: "2px 16px",
   borderRadius: radius.lg,
+  border: "1px solid " + split.paneDivider,
+  backgroundColor: glass.recessed,
+});
+globalStyle(prizeRows + " ." + prizes.prizeList, { gap: 0 });
+globalStyle(prizeRows + " ." + prizes.prizeRow, {
+  position: "relative",
+  minHeight: "52px",
+  padding: "9px 0",
+  border: 0,
+  borderRadius: 0,
+  backgroundColor: "transparent",
   fontSize: type.md,
 });
+globalStyle(
+  prizeRows + " ." + prizes.prizeRow + " + ." + prizes.prizeRow + "::before",
+  {
+    content: '""',
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    height: "1px",
+    background: dividerTokens.cutX,
+    pointerEvents: "none",
+  },
+);
 export const prize = style({
   minWidth: 0,
   marginLeft: "auto",

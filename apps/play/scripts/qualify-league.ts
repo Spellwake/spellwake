@@ -124,8 +124,8 @@ await withPlayE2eRuntime(
           items: [
             {
               id: SEASON_ID,
-              startAt: "2026-10-01T00:00:00Z",
-              endAt: "2026-12-31T23:59:59Z",
+              startAt: new Date(Date.now() - 30 * 86_400_000).toISOString(),
+              endAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
               state: "active",
             },
           ],

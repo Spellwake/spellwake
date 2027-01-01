@@ -36,6 +36,7 @@ import {
   EmptyState,
   FilterChip,
   SelectMenu,
+  SplitStageBackdrop,
   TextField,
   toast,
 } from "@spellwake/ui";
@@ -54,6 +55,8 @@ import { EmblemLoader } from "../../components/shell/EmblemLoader";
 import { SetBadge } from "../../components/SetBadge";
 import { SortSelector } from "../../components/SortSelector";
 import { StageEmpty } from "../../components/StageEmpty";
+import { TreatmentTagList } from "../../components/TreatmentTagList";
+import { shell } from "../../components/stage-dialog.css";
 import {
   activeFilterCount,
   CARD_COLORS,
@@ -67,7 +70,7 @@ import {
 } from "../../collection/card-sources";
 import {
   parseBorderColor,
-  visibleFinishLabel,
+  parseTreatmentTags,
 } from "../../cosmetics/card-foils";
 import { normalizeCustomSetCode } from "../../custom-cards/card-printing";
 import { embedMetadataInPng } from "../../custom-cards/codec";
@@ -238,11 +241,7 @@ const CustomGalleryTile = memo(function CustomGalleryTile({
             pending={baked.isPending}
           />
           {!card.currentRevision.stage2Playable && (
-            <span
-              className={s.tilePlayabilityTag}
-              data-state="blocked"
-              aria-hidden="true"
-            >
+            <span className={s.tilePlayabilityTag} aria-hidden="true">
               Not playable
             </span>
           )}
@@ -254,6 +253,24 @@ const CustomGalleryTile = memo(function CustomGalleryTile({
     </li>
   );
 });
+
+/** What the rules engine last said about a card, in the words every surface uses. */
+function isCardPlayable(
+  card: VaultCard,
+  report: CustomCardCompileResult | null,
+  isCompiling: boolean,
+): boolean {
+  // A report still in flight belongs to the previous card, so the saved one holds.
+  return report && !isCompiling
+    ? report.stage2Playable
+    : card.currentRevision.stage2Playable;
+}
+
+const borderTag = (borderColor: string | null | undefined): string | null => {
+  if (!borderColor || borderColor === "black") return null;
+  const label = `${borderColor.charAt(0).toUpperCase()}${borderColor.slice(1)}`;
+  return borderColor === "borderless" ? label : `${label} Border`;
+};
 
 function CustomCardInspector({
   card,
@@ -324,9 +341,7 @@ function CustomCardInspector({
     bearer,
   );
 
-  const playable = compileReport
-    ? compileReport.stage2Playable
-    : card.currentRevision.stage2Playable;
+  const playable = isCardPlayable(card, compileReport, isCompiling);
   const showPlaytest = PLAYTESTABLE_CUSTOM_CARD_LAYOUTS.has(
     card.currentRevision.layout,
   );
@@ -337,142 +352,146 @@ function CustomCardInspector({
     .join(" // ");
 
   return (
-    <div
-      className={`${stageStyles.inspectorBody} ${s.inspectorWrap}`}
-      data-in-dialog={inDialog || undefined}
-    >
-      {!isCompiling && !playable && (
-        <span className={s.inspectorCornerBadge}>Not playable</span>
-      )}
-      <InspectorArtStage>
-        <CardPreviewStage
-          url={bakedFront.url}
-          backUrl={canFlip ? bakedBack.url : null}
-          name={card.currentRevision.name}
-          backName={
-            canFlip ? (card.currentRevision.faces[1]?.name ?? null) : null
-          }
-          finish={activePrinting.finish}
-          setCode={activeSet?.code ?? null}
-          layout={card.currentRevision.layout}
-          typeLine={combinedTypeLine}
-          collectorNumber={activePrinting.collectorNumber}
-          borderColor={parseBorderColor(activePrinting.borderColor)}
-          pending={
-            activeFaceIndex === 1 ? bakedBack.isPending : bakedFront.isPending
-          }
-          flipped={canFlip && isBack}
-          onFlippedChange={
-            canFlip
-              ? (next) => setFlippedKey(next ? currentFlipKey : null)
-              : undefined
-          }
-          showControls
-          size={inDialog ? "dialog" : "default"}
-        />
-      </InspectorArtStage>
-
-      {!inDialog && (
-        <div className={cardsCss.inspectorHeader}>
-          <h2 className={stageStyles.inspectorTitle}>
-            {card.currentRevision.name}
-          </h2>
-        </div>
-      )}
-
-      <CardPrintingsList
-        headingId={`custom-printings-${card.id}`}
-        selectedId={activePrinting.id}
-        items={printings.map((p) => {
-          const pSet =
-            customSets.find((entry) => entry.id === p.setId) ?? null;
-          const setCode = pSet ? pSet.code.toUpperCase() : p.label || "CST";
-          const setIconUrl = pSet ? customSetIconDataUrl(pSet) : null;
-          const numPart = p.collectorNumber?.trim() || null;
-          return {
-            id: p.id,
-            primaryLabel: (
-              <span className={cardsCss.rowPrimary}>
-                <SetBadge
-                  setCode={setCode}
-                  setName={pSet?.name ?? setCode}
-                  iconUrl={setIconUrl}
-                  variant="icon"
-                  size="md"
-                />
-                {numPart && (
-                  <>
-                    {setCode && <span aria-hidden="true">·</span>}
-                    <span>{numPart}</span>
-                  </>
-                )}
-              </span>
-            ),
-            secondaryLabel: [
-              visibleFinishLabel(p.finish),
-              p.borderColor && p.borderColor !== "black"
-                ? `${p.borderColor.charAt(0).toUpperCase()}${p.borderColor.slice(1)} Border`
-                : null,
-            ]
-              .filter(Boolean)
-              .join(" · "),
-            thumbUrl: p.artDataUrls[0] || serverFrontArtUrl,
-          };
-        })}
-        onSelect={(id) => {
-          const found = printings.find((p) => p.id === id);
-          if (found) onChoosePrinting(found);
-        }}
+    <div className={cardsCss.split} data-in-dialog={inDialog || undefined}>
+      <SplitStageBackdrop
+        artUrl={activePrinting.artDataUrls[0] || serverFrontArtUrl}
       />
+      <span className={cardsCss.showcaseGlow} aria-hidden="true" />
+      <div className={cardsCss.showcase}>
+        <InspectorArtStage>
+          <CardPreviewStage
+            url={bakedFront.url}
+            backUrl={canFlip ? bakedBack.url : null}
+            name={card.currentRevision.name}
+            backName={
+              canFlip ? (card.currentRevision.faces[1]?.name ?? null) : null
+            }
+            finish={activePrinting.finish}
+            setCode={activeSet?.code ?? null}
+            layout={card.currentRevision.layout}
+            typeLine={combinedTypeLine}
+            collectorNumber={activePrinting.collectorNumber}
+            borderColor={parseBorderColor(activePrinting.borderColor)}
+            pending={
+              activeFaceIndex === 1 ? bakedBack.isPending : bakedFront.isPending
+            }
+            flipped={canFlip && isBack}
+            onFlippedChange={
+              canFlip
+                ? (next) => setFlippedKey(next ? currentFlipKey : null)
+                : undefined
+            }
+            showControls
+            size={inDialog ? "dialog" : "default"}
+          />
+        </InspectorArtStage>
+        {!inDialog && (
+          <div className={cardsCss.identity}>
+            <h2 className={cardsCss.title}>{card.currentRevision.name}</h2>
+            <p
+              className={`${cardsCss.identityMeta} ${s.playability}`}
+              data-state={playable ? "playable" : "blocked"}
+            >
+              <span className={s.playabilityDot} aria-hidden="true" />
+              {playable ? "Playable" : "Not playable"}
+            </p>
+          </div>
+        )}
+      </div>
+      <div className={cardsCss.details}>
+        <CardPrintingsList
+          headingId={`custom-printings-${card.id}`}
+          selectedId={activePrinting.id}
+          items={printings.map((p) => {
+            const pSet =
+              customSets.find((entry) => entry.id === p.setId) ?? null;
+            const setCode = pSet ? pSet.code.toUpperCase() : p.label || "CST";
+            const setIconUrl = pSet ? customSetIconDataUrl(pSet) : null;
+            const numPart = p.collectorNumber?.trim() || null;
+            const border = borderTag(p.borderColor);
+            const tags = [
+              ...parseTreatmentTags(p.finish),
+              ...(border ? [border] : []),
+            ];
+            return {
+              id: p.id,
+              primaryLabel: (
+                <span className={cardsCss.rowPrimary}>
+                  <SetBadge
+                    setCode={setCode}
+                    setName={pSet?.name ?? setCode}
+                    iconUrl={setIconUrl}
+                    variant="icon"
+                    size="md"
+                  />
+                  {numPart && (
+                    <>
+                      {setCode && <span aria-hidden="true">·</span>}
+                      <span>{numPart}</span>
+                    </>
+                  )}
+                </span>
+              ),
+              secondaryLabel:
+                tags.length > 0 ? <TreatmentTagList tags={tags} /> : null,
+              thumbUrl: p.artDataUrls[0] || serverFrontArtUrl,
+            };
+          })}
+          onSelect={(id) => {
+            const found = printings.find((p) => p.id === id);
+            if (found) onChoosePrinting(found);
+          }}
+        />
 
-      <div className={s.inspectorActions}>
-        <ActionButton
-          treatment="compact-form"
-          emphasis="primary"
-          className={s.primaryActionGrow}
-          onClick={onEdit}
-        >
-          Edit card
-        </ActionButton>
-        {showPlaytest && (
+        <div className={s.inspectorActions}>
           <ActionButton
             treatment="compact-form"
-            icon={<Play />}
+            emphasis="primary"
             className={s.primaryActionGrow}
-            pending={isPlaytesting}
-            pendingPlacement="center"
-            disabled={!canPlaytest || isPlaytesting}
-            onClick={onPlaytest}
+            onClick={onEdit}
           >
-            Test card
+            Edit card
           </ActionButton>
-        )}
-        <ActionMenu
-          label="Custom card actions"
-          commands={[
-            { id: "duplicate", label: "Duplicate", leading: <Copy /> },
-            { id: "export", label: "Export", leading: <Upload /> },
-            {
-              id: "delete",
-              label: "Delete",
-              leading: <Trash2 />,
-              danger: true,
-              dividerBefore: true,
-            },
-          ]}
-          onCommand={(id) => {
-            if (id === "duplicate") onDuplicate();
-            else if (id === "export") onExport();
-            else if (id === "delete") onDelete();
-          }}
-          trigger={
+          {showPlaytest && (
             <ActionButton
               treatment="compact-form"
-              aria-label="More card actions"
-              icon={<MoreVertical />}
-            />
-          }
-        />
+              icon={<Play />}
+              className={s.primaryActionGrow}
+              pending={isPlaytesting}
+              pendingPlacement="center"
+              disabled={!canPlaytest || isPlaytesting}
+              onClick={onPlaytest}
+            >
+              Test card
+            </ActionButton>
+          )}
+          <ActionMenu
+            label="Custom card actions"
+            commands={[
+              { id: "duplicate", label: "Duplicate", leading: <Copy /> },
+              { id: "export", label: "Export", leading: <Upload /> },
+              {
+                id: "delete",
+                label: "Delete",
+                leading: <Trash2 />,
+                danger: true,
+                dividerBefore: true,
+              },
+            ]}
+            onCommand={(id) => {
+              if (id === "duplicate") onDuplicate();
+              else if (id === "export") onExport();
+              else if (id === "delete") onDelete();
+            }}
+            trigger={
+              <ActionButton
+                treatment="compact-form"
+                aria-label="More card actions"
+                icon={<MoreVertical />}
+              />
+            }
+          />
+        </div>
       </div>
     </div>
   );
@@ -1426,6 +1445,7 @@ export function CustomCardsGalleryPage({
 
         {showDesktopInspector && chosen && chosenPrinting && (
           <InspectorStage
+            className={cardsCss.inspectorFrame}
             label="Custom card details"
             selectionKey={chosen.id}
             covered={isFilterOpen}
@@ -1507,7 +1527,13 @@ export function CustomCardsGalleryPage({
       {isCompact && chosen && chosenPrinting && (
         <Dialog
           open={isInspecting}
+          className={`${shell} ${cardsCss.inspectorDialog}`}
           title={chosen.currentRevision.name}
+          subtitle={
+            isCardPlayable(chosen, compileReport, isCompiling)
+              ? "Playable"
+              : "Not playable"
+          }
           onClose={() => setIsInspecting(false)}
         >
           <CustomCardInspector
@@ -1534,8 +1560,14 @@ export function CustomCardsGalleryPage({
       {isCompact && isFilterOpen && (
         <Dialog
           open={isFilterOpen}
+          className={shell}
           title="Filters"
           onClose={() => setIsFilterOpen(false)}
+          actions={
+            <ActionButton treatment="compact-form" onClick={reset}>
+              Reset filters
+            </ActionButton>
+          }
         >
           <CardFilters
             key={filterKey}

@@ -290,7 +290,7 @@ await withPlayE2eRuntime(
             await oracleBox.fill(
               "Flying, haste\nWhen Aetherblade Vanguard enters the battlefield, draw a card.",
             );
-            await page.getByRole("alert", { name: "Card rules issues" }).waitFor();
+            await page.getByRole("region", { name: "Card rules issues" }).waitFor();
             await page
               .getByRole("button", { name: "Standardize", exact: true })
               .click();

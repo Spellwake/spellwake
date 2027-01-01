@@ -76,8 +76,9 @@ import { BuyOrderDialog, type BuyOrderTarget } from "./BuyOrderDialog";
 import { CreateListingDialog } from "./CreateListingDialog";
 import {
   COIN,
-  formatDisplayTreatment,
+  ItemPrintingMeta,
   ListingArt,
+  MarketInspector,
   SellToBuyOrderDialog,
 } from "./ListingDialogs";
 import { ListingFilters } from "./ListingFilters";
@@ -129,15 +130,22 @@ function ListingGridTile({
       >
         <span className={s.productArtBox}>
           <span ref={artRef} className={s.productArtInner}>
-            <ListingArt
-              item={listing.item}
-              hideFinishTag
-              eager={index < 12}
-            />
+            <ListingArt item={listing.item} hideFinishTag eager={index < 12} />
           </span>
         </span>
 
         <span className={s.productBody}>
+          <span className={s.productTitle} title={name}>
+            {name}
+          </span>
+          <span className={s.productMeta}>
+            <SetBadge
+              setCode={listing.item.setCode}
+              setName={listing.item.setName}
+              size="sm"
+            />
+            {`· ${listing.quantity.toLocaleString()} listed${moreSuffix}`}
+          </span>
           <span className={s.productPriceRow}>
             <span className={s.productPrice}>
               <CoinAmount
@@ -148,19 +156,11 @@ function ListingGridTile({
             </span>
             {topBid && (
               <span className={s.productBidHint}>
-                {`Bid ${topBid.unitPriceCoins.toLocaleString("en-US")}`}
+                Bid
                 <img className={s.inlineCoin} src={COIN} alt="" />
+                {topBid.unitPriceCoins.toLocaleString("en-US")}
               </span>
             )}
-          </span>
-          <span className={s.productTitle}>{name}</span>
-          <span className={s.productMeta}>
-            <SetBadge
-              setCode={listing.item.setCode}
-              setName={listing.item.setName}
-              size="sm"
-            />
-            {`· ${listing.quantity.toLocaleString()} listed${moreSuffix}`}
           </span>
         </span>
       </button>
@@ -203,7 +203,7 @@ const formatQuantity = (kind: "card" | "pack", qty: number): string =>
     : `${qty.toLocaleString()} ${qty === 1 ? "copy" : "copies"}`;
 
 /**
- * Unified Market screen: clean product grid + frosted Bid/Ask inspector.
+ * Unified Market screen: product gallery beside the two-tone Bid/Ask inspector.
  * All product-type, finish, set, color, rarity, and price filters live inside
  * the Filters drawer so the toolbar stays uncluttered as MTG product types scale.
  */
@@ -321,7 +321,8 @@ export function ListingsPage({
   }, [allListings, listingAssetKey]);
   const otherCopiesOf = useCallback(
     (listing: Listing): number => {
-      const total = totalListedByAsset.get(listingAssetKey(listing)) ?? listing.quantity;
+      const total =
+        totalListedByAsset.get(listingAssetKey(listing)) ?? listing.quantity;
       return Math.max(0, total - listing.quantity);
     },
     [totalListedByAsset, listingAssetKey],
@@ -407,8 +408,7 @@ export function ListingsPage({
   const selectedIndex = selected
     ? shown.findIndex((entry) => entry.id === selected.id)
     : -1;
-  const isSelectedMounted =
-    selectedIndex >= 0 && selectedIndex < visibleLimit;
+  const isSelectedMounted = selectedIndex >= 0 && selectedIndex < visibleLimit;
   useEffect(() => {
     if (selectedIndex >= visibleLimit) {
       setVisibleLimit(Math.min(shown.length, selectedIndex + 12));
@@ -703,7 +703,9 @@ export function ListingsPage({
     : null;
 
   const activeBuyOperation =
-    selected && operation?.kind === "buy" && operation.listing.id === selected.id
+    selected &&
+    operation?.kind === "buy" &&
+    operation.listing.id === selected.id
       ? operation
       : null;
   const isBuyingSelected =
@@ -776,79 +778,65 @@ export function ListingsPage({
     : null;
 
   const inspector = selected ? (
-    <div className={s.inspectorBody}>
-      <div className={s.inspectorArtStage}>
-        <div className={s.inspectorArtFrame}>
-          {selected.item.kind === "card" ? (
-            <CardPreviewStage
-              url={selected.item.faceUrl}
-              backUrl={selected.item.backUrl ?? null}
-              name={selected.item.name}
-              finish={selected.item.finish}
-              setCode={selected.item.setCode}
-              layout={selected.item.layout}
-              typeLine={selected.item.type}
-              collectorNumber={selected.item.number}
-              promoTypes={selected.item.promoTypes ?? null}
-              borderColor={selected.item.borderColor ?? null}
-              squareCorners={selected.item.squareCorners === true}
-              serialNumber={selected.item.serialNumber ?? null}
-              neonColor={selected.item.neonColor}
-              patternKind={selected.item.patternKind}
-              showControls
-              hideFinishTag
-            />
-          ) : (
-            <ListingArt item={selected.item} interactiveFoil hideFinishTag />
-          )}
-        </div>
-      </div>
-
-      <div className={s.inspectorHeader}>
-        <h3 className={s.inspectorTitle}>
-          {displayListingName(selected.item)}
-        </h3>
-        <p className={s.inspectorEyebrow}>
-          <SetBadge
-            setCode={selected.item.setCode}
-            setName={selected.item.setName}
-            variant="full"
-            size="sm"
-          />
-          {selected.item.kind === "card" &&
-            formatDisplayTreatment(selected.item.finish) && (
-              <span style={{ whiteSpace: "nowrap" }}>
-                {`· ${formatDisplayTreatment(selected.item.finish)}`}
-              </span>
+    <MarketInspector
+      artUrl={selectedArtUrl}
+      title={displayListingName(selected.item)}
+      longTitle={displayListingName(selected.item).length > 24}
+      meta={<ItemPrintingMeta item={selected.item} />}
+      art={
+        <div className={s.inspectorArtStage}>
+          <div className={s.inspectorArtFrame}>
+            {selected.item.kind === "card" ? (
+              <CardPreviewStage
+                url={selected.item.faceUrl}
+                backUrl={selected.item.backUrl ?? null}
+                name={selected.item.name}
+                finish={selected.item.finish}
+                setCode={selected.item.setCode}
+                layout={selected.item.layout}
+                typeLine={selected.item.type}
+                collectorNumber={selected.item.number}
+                promoTypes={selected.item.promoTypes ?? null}
+                borderColor={selected.item.borderColor ?? null}
+                squareCorners={selected.item.squareCorners === true}
+                serialNumber={selected.item.serialNumber ?? null}
+                neonColor={selected.item.neonColor}
+                patternKind={selected.item.patternKind}
+                showControls
+                hideFinishTag
+              />
+            ) : (
+              <ListingArt item={selected.item} interactiveFoil hideFinishTag />
             )}
-        </p>
-      </div>
-
-      <div className={s.bidAskCard}>
-        <div className={s.bidAskHead}>
-          <span className={s.bidAskLabel}>Buy now</span>
-          <span className={s.bidAskSubStack}>
-            <span className={s.bidAskSub}>
-              {`${formatQuantity(selected.item.kind, selected.quantity)} at price`}
+          </div>
+        </div>
+      }
+    >
+      <section className={s.tradeSection} aria-label="Buy now">
+        <div className={s.tradeHead}>
+          <div className={s.tradeCopy}>
+            <span className={s.tradeLabel}>Buy now</span>
+            <span className={s.tradeSub}>
+              {`${formatQuantity(selected.item.kind, selected.quantity)} at this price`}
+              {otherCopiesOf(selected) > 0 &&
+                `, ${otherCopiesOf(selected).toLocaleString()} more listed`}
             </span>
-            {otherCopiesOf(selected) > 0 && (
-              <span className={s.bidAskMore}>
-                {`+ ${otherCopiesOf(selected).toLocaleString()} more`}
-              </span>
-            )}
+          </div>
+          <span className={s.tradePrice}>
+            <CoinAmount
+              amount={selectedUnitPrice ?? selected.total}
+              iconSrc={COIN}
+              unit={selectedUnitPrice !== null ? "/ ea" : undefined}
+            />
           </span>
-        </div>
-        <div className={s.bidAskPrice}>
-          <CoinAmount
-            amount={selectedUnitPrice ?? selected.total}
-            iconSrc={COIN}
-            unit={selectedUnitPrice !== null ? "/ ea" : undefined}
-          />
         </div>
 
         {!hasOwnListingForSelected && (
           <QuantityStepper
             label="Quantity"
+            ariaLabel="Quantity"
+            decreaseLabel="Decrease quantity"
+            increaseLabel="Increase quantity"
             value={activeListingQty}
             min={1}
             max={selectedMaxBuyQty}
@@ -862,89 +850,76 @@ export function ListingsPage({
           />
         )}
 
-        <>
-          <button
-            ref={actionButton}
-            type="button"
-            className={s.inspectorAction}
-            disabled={
-              hasOwnListingForSelected ||
-              isBuyingSelected ||
-              (!isBuyUnconfirmed &&
-                (!ready?.canTrade ||
-                  activeListingTotal === null ||
-                  shortOfCoins))
+        <button
+          ref={actionButton}
+          type="button"
+          className={s.inspectorAction}
+          disabled={
+            hasOwnListingForSelected ||
+            isBuyingSelected ||
+            (!isBuyUnconfirmed &&
+              (!ready?.canTrade || activeListingTotal === null || shortOfCoins))
+          }
+          onClick={() => {
+            if (!ready || hasOwnListingForSelected) return;
+            if (isBuyUnconfirmed) {
+              ready.checkStatus();
+              return;
             }
-              onClick={() => {
-                if (!ready || hasOwnListingForSelected) return;
-                if (isBuyUnconfirmed) {
-                  ready.checkStatus();
-                  return;
-                }
-                if (activeBuyOperation?.stage.kind === "rejected") {
-                  ready.dismissOperation();
-                }
-                if (
-                  canSelectListingQty(selected) &&
-                  ready.buyPartial &&
-                  activeListingQty < selected.quantity
-                ) {
-                  ready.buyPartial(selected.id, activeListingQty);
-                } else {
-                  ready.buy(selected.id);
-                }
-              }}
-            >
-              {hasOwnListingForSelected ? (
-                "Listed by you"
-              ) : isBuyingSelected ? (
-                <LoaderCircle
-                  className={s.buttonSpinner}
-                  aria-label="Buying"
-                />
-              ) : isBuyUnconfirmed ? (
-                "Check status"
-              ) : activeListingTotal !== null ? (
-                <>
-                  {`Buy ${activeListingQty} for ${activeListingTotal.toLocaleString("en-US")}`}
-                  <img className={s.inlineCoinBtn} src={COIN} alt="" />
-                </>
-              ) : (
-                "Buy"
-              )}
-            </button>
-          </>
-      </div>
+            if (activeBuyOperation?.stage.kind === "rejected") {
+              ready.dismissOperation();
+            }
+            if (
+              canSelectListingQty(selected) &&
+              ready.buyPartial &&
+              activeListingQty < selected.quantity
+            ) {
+              ready.buyPartial(selected.id, activeListingQty);
+            } else {
+              ready.buy(selected.id);
+            }
+          }}
+        >
+          {hasOwnListingForSelected ? (
+            "Listed by you"
+          ) : isBuyingSelected ? (
+            <LoaderCircle className={s.buttonSpinner} aria-label="Buying" />
+          ) : isBuyUnconfirmed ? (
+            "Check status"
+          ) : activeListingTotal !== null ? (
+            <>
+              {`Buy ${activeListingQty} for ${activeListingTotal.toLocaleString("en-US")}`}
+              <img className={s.inlineCoinBtn} src={COIN} alt="" />
+            </>
+          ) : (
+            "Buy"
+          )}
+        </button>
+      </section>
 
       {ready?.placeBuyOrder && (
-        <div className={s.bidAskCard}>
-          <div className={s.bidAskHead}>
-            <span className={s.bidAskLabel}>Buy orders</span>
-            <span className={s.bidAskSub}>
-              {selectedOrders.length > 0
-                ? `${totalBidQuantity} requested`
-                : "No open bids"}
-            </span>
+        <section className={s.tradeSection} aria-label="Buy orders">
+          <div className={s.tradeHead}>
+            <div className={s.tradeCopy}>
+              <span className={s.tradeLabel}>Buy orders</span>
+              <span className={s.tradeSub}>
+                {selectedOrders.length > 0
+                  ? `${totalBidQuantity.toLocaleString()} requested`
+                  : "No open bids"}
+              </span>
+            </div>
+            {highestBid && (
+              <span className={s.tradePrice}>
+                <CoinAmount
+                  amount={highestBid.unitPriceCoins}
+                  iconSrc={COIN}
+                  unit="/ ea"
+                />
+              </span>
+            )}
           </div>
 
-          {highestBid && (
-            <div className={s.bidAskPrice}>
-              <CoinAmount
-                amount={highestBid.unitPriceCoins}
-                iconSrc={COIN}
-                unit="/ ea"
-              />
-            </div>
-          )}
-
-          <div
-            className={
-              (bestFillableBid || hasOwnBuyOrderForSelected) &&
-              ready.fillBuyOrder
-                ? s.bidAskActions
-                : undefined
-            }
-          >
+          <div className={s.tradeActions}>
             {hasOwnBuyOrderForSelected && ready.fillBuyOrder ? (
               <button
                 type="button"
@@ -979,9 +954,9 @@ export function ListingsPage({
               Place bid
             </button>
           </div>
-        </div>
+        </section>
       )}
-    </div>
+    </MarketInspector>
   ) : null;
 
   const isEmptyMarket = ready !== null && marketListings.length === 0;
@@ -1002,11 +977,17 @@ export function ListingsPage({
         aria-label="Market controls"
         aria-controls="market-listings-grid"
       >
-        {ready && operation?.kind === "buy" && operation.stage.kind === "unconfirmed" && !isBuyUnconfirmed && (
-          <ActionButton onClick={ready.checkStatus} disabled={operation.stage.isChecking}>
-            Check purchase status
-          </ActionButton>
-        )}
+        {ready &&
+          operation?.kind === "buy" &&
+          operation.stage.kind === "unconfirmed" &&
+          !isBuyUnconfirmed && (
+            <ActionButton
+              onClick={ready.checkStatus}
+              disabled={operation.stage.isChecking}
+            >
+              Check purchase status
+            </ActionButton>
+          )}
         <div className={s.search}>
           <TextField
             type="search"
@@ -1094,134 +1075,134 @@ export function ListingsPage({
           gridId="market-listings-grid"
         />
       ) : (
-      <div
-        className={showDesktopInspector ? s.splitGrid : s.splitGridSolo}
-      >
-        <div
-          className={s.productScroll}
-          id="market-listings-grid"
-          ref={scrollRegion}
-        >
-          <h2 ref={listHeading} className={s.srOnly} tabIndex={-1}>
-            Listings
-          </h2>
+        <div className={showDesktopInspector ? s.splitGrid : s.splitGridSolo}>
+          <div
+            className={s.productScroll}
+            id="market-listings-grid"
+            ref={scrollRegion}
+          >
+            <h2 ref={listHeading} className={s.srOnly} tabIndex={-1}>
+              Listings
+            </h2>
 
-          {shown.length > 0 ? (
-            <>
-              <div
-                className={s.productGrid}
-                role="region"
-                aria-label="Marketplace listings"
-              >
-                {pagedShown.map((listing, index) => {
-                  const isSelected = !isCompact && listing.id === selected?.id;
-                  const unitPrice = listingUnitPrice(listing);
-                  const topBid = listing.assetId
-                    ? (buyOrdersByAsset.get(listing.assetId)?.[0] ?? null)
-                    : null;
-                  return (
-                    <ListingGridTile
-                      key={listing.id}
-                      listing={listing}
-                      index={index}
-                      isSelected={isSelected}
-                      unitPrice={unitPrice}
-                      topBid={topBid}
-                      otherCopies={otherCopiesOf(listing)}
-                      onSelect={() => {
-                        select(listing.id);
-                        if (isCompact) setIsInspecting(true);
-                      }}
-                    />
-                  );
-                })}
-              {ready?.isAppending && (
-                <EmblemLoader label="Loading more listings" size="sm" />
-              )}
-              </div>
-              {hasMoreListings && (
+            {shown.length > 0 ? (
+              <>
                 <div
-                  ref={sentinelRef}
-                  aria-hidden="true"
-                  style={{ height: 1 }}
-                />
-              )}
-            </>
-          ) : (
-            <StageEmpty>
-              {source.status === "signed-out" ||
+                  className={s.productGrid}
+                  role="region"
+                  aria-label="Marketplace listings"
+                >
+                  {pagedShown.map((listing, index) => {
+                    const isSelected =
+                      !isCompact && listing.id === selected?.id;
+                    const unitPrice = listingUnitPrice(listing);
+                    const topBid = listing.assetId
+                      ? (buyOrdersByAsset.get(listing.assetId)?.[0] ?? null)
+                      : null;
+                    return (
+                      <ListingGridTile
+                        key={listing.id}
+                        listing={listing}
+                        index={index}
+                        isSelected={isSelected}
+                        unitPrice={unitPrice}
+                        topBid={topBid}
+                        otherCopies={otherCopiesOf(listing)}
+                        onSelect={() => {
+                          select(listing.id);
+                          if (isCompact) setIsInspecting(true);
+                        }}
+                      />
+                    );
+                  })}
+                  {ready?.isAppending && (
+                    <EmblemLoader label="Loading more listings" size="sm" />
+                  )}
+                </div>
+                {hasMoreListings && (
+                  <div
+                    ref={sentinelRef}
+                    aria-hidden="true"
+                    style={{ height: 1 }}
+                  />
+                )}
+              </>
+            ) : (
+              <StageEmpty>
+                {source.status === "signed-out" ||
                 source.status === "unregistered" ? (
-                <EmptyState {...GAP_COPY[source.status]} />
-              ) : source.status === "unavailable" || ready?.isUnread ? null : isEmptyMarket ? (
-                <EmptyState
-                  illustration="market"
-                  title="No listings yet"
-                  {...(ready?.canTrade
-                    ? {
-                        action: (
-                          <ActionButton
-                            treatment="compact-form"
-                            onClick={() => setIsCreating(true)}
-                          >
-                            Create listing
-                          </ActionButton>
-                        ),
-                      }
-                    : {})}
-                />
-              ) : (
-                <EmptyState
-                  title="No matching listings"
-                  {...(count > 0 || query.search.trim().length > 0
-                    ? {
-                        action: (
-                          <ActionButton
-                            treatment="compact-form"
-                            onClick={() => {
-                              update({
-                                search: "",
-                                kind: "all",
-                                format: null,
-                                sets: [],
-                                colors: [],
-                                colorless: false,
-                                types: [],
-                                rarities: [],
-                                manaMin: null,
-                                manaMax: null,
-                                finish: "any",
-                                includeUniversesBeyond: true,
-                                priceMin: null,
-                                priceMax: null,
-                              });
-                            }}
-                          >
-                            {count > 0 && query.search.trim().length > 0
-                              ? "Clear search and filters"
-                              : count > 0
-                                ? "Clear filters"
-                                : "Clear search"}
-                          </ActionButton>
-                        ),
-                      }
-                    : {})}
-                />
-              )}
-            </StageEmpty>
+                  <EmptyState {...GAP_COPY[source.status]} />
+                ) : source.status === "unavailable" ||
+                  ready?.isUnread ? null : isEmptyMarket ? (
+                  <EmptyState
+                    illustration="market"
+                    title="No listings yet"
+                    {...(ready?.canTrade
+                      ? {
+                          action: (
+                            <ActionButton
+                              treatment="compact-form"
+                              onClick={() => setIsCreating(true)}
+                            >
+                              Create listing
+                            </ActionButton>
+                          ),
+                        }
+                      : {})}
+                  />
+                ) : (
+                  <EmptyState
+                    title="No matching listings"
+                    {...(count > 0 || query.search.trim().length > 0
+                      ? {
+                          action: (
+                            <ActionButton
+                              treatment="compact-form"
+                              onClick={() => {
+                                update({
+                                  search: "",
+                                  kind: "all",
+                                  format: null,
+                                  sets: [],
+                                  colors: [],
+                                  colorless: false,
+                                  types: [],
+                                  rarities: [],
+                                  manaMin: null,
+                                  manaMax: null,
+                                  finish: "any",
+                                  includeUniversesBeyond: true,
+                                  priceMin: null,
+                                  priceMax: null,
+                                });
+                              }}
+                            >
+                              {count > 0 && query.search.trim().length > 0
+                                ? "Clear search and filters"
+                                : count > 0
+                                  ? "Clear filters"
+                                  : "Clear search"}
+                            </ActionButton>
+                          ),
+                        }
+                      : {})}
+                  />
+                )}
+              </StageEmpty>
+            )}
+          </div>
+
+          {showDesktopInspector && (
+            <InspectorStage
+              className={s.inspectorStage}
+              label="Selected listing"
+              selectionKey={selected.id}
+              covered={isFilterOpen}
+            >
+              {inspector}
+            </InspectorStage>
           )}
         </div>
-
-        {showDesktopInspector && (
-          <InspectorStage
-            label="Selected listing"
-            backdropArtUrl={selectedArtUrl}
-            selectionKey={selected.id}
-            covered={isFilterOpen}
-          >
-            {inspector}
-          </InspectorStage>
-        )}
-      </div>
       )}
 
       {isFilterOpen && filters && !isCompact && (
@@ -1253,6 +1234,8 @@ export function ListingsPage({
         <Dialog
           open={isInspecting}
           title={listingName(selected.item)}
+          chrome="bare"
+          className={s.inspectorSheet}
           onClose={() => setIsInspecting(false)}
         >
           {inspector}

@@ -7,12 +7,13 @@ import {
   type RefObject,
 } from "react";
 import {
-  ConfirmationDialog,
+  CoinAmount,
+  Dialog,
   QuantityStepper,
   SplitStageBackdrop,
-  SplitStageDialog,
   toast,
 } from "@spellwake/ui";
+import { LoaderCircle } from "@spellwake/ui/icons";
 import { friendlyErrorMessage } from "../../lib/friendly-errors";
 import { SealedPreviewStage } from "../../components/stage";
 import {
@@ -128,7 +129,11 @@ export function ListingArt({
       loading={eager ? "eager" : "lazy"}
     />
   ) : (
-    <PackListingArt item={item} interactiveFoil={interactiveFoil} eager={eager} />
+    <PackListingArt
+      item={item}
+      interactiveFoil={interactiveFoil}
+      eager={eager}
+    />
   );
 }
 
@@ -146,14 +151,19 @@ function showcaseBackdropUrl(item: ListingItem | null): string | null {
 export function SplitShowcase({
   item,
   caption,
+  fallbackArtUrl = null,
 }: {
   item: ListingItem | null;
   caption?: string;
+  /** Set artwork for a product that carries none of its own. */
+  fallbackArtUrl?: string | null;
 }): ReactElement {
   const blurred = useContentWarningBlurred(
     item?.kind === "card" ? item.name : "",
   );
-  const backdropUrl = blurred ? null : showcaseBackdropUrl(item);
+  const backdropUrl = blurred
+    ? null
+    : (showcaseBackdropUrl(item) ?? fallbackArtUrl);
 
   return (
     <div className={s.splitShowcase}>
@@ -167,28 +177,87 @@ export function SplitShowcase({
   );
 }
 
-function ModalItemPreview({
-  item,
+/**
+ * The chosen item in every Market inspector, beside the gallery and in the
+ * sheet alike: it stands in a dark chamber over its own artwork, named at the
+ * foot, with what it costs and what can be done on the lighter pane below.
+ */
+export function MarketInspector({
+  artUrl,
+  art,
+  title,
+  longTitle = false,
   meta,
+  children,
+}: {
+  /** Artwork softly blurred behind the item, or null for the plain chamber. */
+  artUrl: string | null;
+  art: ReactNode;
+  title: string;
+  /** Sets a question or a long product name a step smaller. */
+  longTitle?: boolean;
+  meta: ReactNode;
+  children: ReactNode;
+}): ReactElement {
+  return (
+    <div className={s.inspectorBody}>
+      <SplitStageBackdrop artUrl={artUrl} />
+      <span className={s.inspectorGlow} aria-hidden="true" />
+      <div className={s.inspectorChamber}>
+        <div className={s.inspectorArt}>{art}</div>
+        <div className={s.inspectorHeader}>
+          <h3
+            className={s.inspectorTitle}
+            data-long={longTitle ? "true" : undefined}
+          >
+            {title}
+          </h3>
+          <div className={s.inspectorMeta}>{meta}</div>
+        </div>
+      </div>
+      <div className={s.inspectorControls}>{children}</div>
+    </div>
+  );
+}
+
+/** The set a printing or product belongs to, and how the printing is treated. */
+export function ItemPrintingMeta({
+  item,
 }: {
   item: ListingItem;
-  meta: ReactNode;
 }): ReactElement {
   const treatment =
     item.kind === "card" ? formatDisplayTreatment(item.finish) : null;
   return (
-    <div className={s.modalItem}>
-      <div className={s.modalThumb} aria-hidden="true">
-        <ListingArt item={item} hideFinishTag />
-      </div>
-      <div className={s.modalItemBody}>
-        <div className={s.modalItemTitleRow}>
-          <h3 className={s.modalItemName}>{displayListingName(item)}</h3>
+    <>
+      <SetBadge
+        setCode={item.setCode}
+        setName={item.setName}
+        variant="full"
+        size="sm"
+      />
+      {treatment && <span>{`· ${treatment}`}</span>}
+    </>
+  );
+}
+
+/** The left chamber of a decision about one item, named at its foot. */
+function ItemChamber({ item }: { item: ListingItem }): ReactElement {
+  const packShowcase = useSetShowcaseArt(
+    item.kind === "pack" ? (item.setCode ?? null) : null,
+    item.kind === "pack",
+  );
+  const name = displayListingName(item);
+  return (
+    <div className={s.splitPane}>
+      <SplitShowcase item={item} fallbackArtUrl={packShowcase.artUrl} />
+      <div className={s.splitIdentity}>
+        <div className={s.splitIdentityTitle} title={name}>
+          {name}
         </div>
-        <p className={s.modalItemMeta}>
-          {meta}
-          {treatment ? ` · ${treatment}` : null}
-        </p>
+        <div className={s.inspectorMeta}>
+          <ItemPrintingMeta item={item} />
+        </div>
       </div>
     </div>
   );
@@ -224,10 +293,7 @@ function StageLine({
   return null;
 }
 
-/**
- * Sell now modal: Two-Tone Split Stage confirmation with Offer / 3% fee /
- * You receive ledger, warm-ivory `Sell N for X` CTA, and quiet text Cancel.
- */
+/** Sell now: what the best open bid pays for your copies, after the fee. */
 export function SellToBuyOrderDialog({
   open,
   order,
@@ -256,42 +322,11 @@ export function SellToBuyOrderDialog({
     setPending(false);
   }, [open, shown?.id]);
 
-  const packShowcase = useSetShowcaseArt(
-    shown?.item.kind === "pack" ? (shown.item.setCode ?? null) : null,
-    Boolean(shown && shown.item.kind === "pack"),
-  );
-  const sellCardBlurred = useContentWarningBlurred(
-    shown?.item.kind === "card" ? shown.item.name : "",
-  );
-
   if (!shown) return null;
   const activeQty = Math.max(1, Math.min(shown.quantity, qty));
   const gross = activeQty * shown.unitPriceCoins;
   const fee = marketplaceFeeCoins(activeQty, gross);
   const netPayout = gross - fee;
-  const treatment =
-    shown.item.kind === "card"
-      ? formatDisplayTreatment(shown.item.finish)
-      : null;
-  const backdropUrl =
-    shown.item.kind === "card"
-      ? sellCardBlurred
-        ? null
-        : (toArtCropUrl(shown.item.faceUrl) ?? shown.item.faceUrl ?? null)
-      : (shown.item.keyArtUrl ?? packShowcase.artUrl);
-  const meta = (
-    <>
-      <SetBadge
-        setCode={shown.item.setCode}
-        setName={shown.item.setName}
-        variant="full"
-        size="sm"
-      />
-      {treatment && <span>{` · ${treatment}`}</span>}
-      <span>{` · ${shown.quantity} requested`}</span>
-    </>
-  );
-
   const submit = async () => {
     setPending(true);
     try {
@@ -299,7 +334,9 @@ export function SellToBuyOrderDialog({
       if (res.ok) {
         onClose();
       } else {
-        toast.error(friendlyErrorMessage(res.message, "Couldn’t complete sale."));
+        toast.error(
+          friendlyErrorMessage(res.message, "Couldn’t complete sale."),
+        );
       }
     } finally {
       setPending(false);
@@ -307,77 +344,82 @@ export function SellToBuyOrderDialog({
   };
 
   return (
-    <SplitStageDialog
+    <Dialog
       open={open}
       title={`Sell ${listingName(shown.item)}`}
+      chrome="bare"
+      className={s.splitDialog}
       busy={pending}
       returnFocusRef={returnFocusRef}
-      backdropArtUrl={backdropUrl}
-      showcase={
-        <div className={s.splitShowcaseArt}>
-          <ListingArt item={shown.item} interactiveFoil hideFinishTag />
-        </div>
-      }
       onClose={() => {
         if (!pending) onClose();
       }}
     >
-      <div className={s.splitHeader}>
-        <h3 className={s.splitTitle}>{displayListingName(shown.item)}</h3>
-        <p className={s.splitSubtitle}>{meta}</p>
-      </div>
-
-      {shown.quantity > 1 && (
-        <QuantityStepper
-          ariaLabel="Sell quantity"
-          decreaseLabel="Decrease sell quantity"
-          increaseLabel="Increase sell quantity"
-          size="lg"
-          value={activeQty}
-          min={1}
-          max={shown.quantity}
-          showMax
-          disabled={pending}
-          onChange={setQty}
-        />
-      )}
-
-      <div className={s.splitLedger}>
-        <div className={s.splitLedgerRow}>
-          <span>Offer</span>
-          <span className={s.splitLedgerVal}>
-            <img className={s.inlineCoin} src={COIN} alt="" />
-            {gross.toLocaleString("en-US")}
-          </span>
-        </div>
-        {fee > 0 && (
-          <div className={s.splitLedgerRow}>
-            <span>3% fee</span>
-            <span>{`-${fee.toLocaleString("en-US")}`}</span>
+      <div className={s.splitStageGrid}>
+        <ItemChamber item={shown.item} />
+        <div className={s.splitControls}>
+          <div className={s.splitHeader}>
+            <h3 className={s.splitTitle}>Sell now</h3>
+            <p className={s.splitSubtitle}>
+              {`${formatQuantity(shown.item.kind, shown.quantity)} requested`}
+            </p>
           </div>
-        )}
-        <div className={s.splitLedgerDivider} aria-hidden="true" />
-        <div className={s.splitTotalRow}>
-          <span>You receive</span>
-          <span className={s.splitTotalVal}>
-            <img className={s.inlineCoin} src={COIN} alt="" />
-            {netPayout.toLocaleString("en-US")}
-          </span>
+
+          <div className={s.splitFields}>
+            {shown.quantity > 1 && (
+              <QuantityStepper
+                ariaLabel="Sell quantity"
+                decreaseLabel="Decrease sell quantity"
+                increaseLabel="Increase sell quantity"
+                size="lg"
+                value={activeQty}
+                min={1}
+                max={shown.quantity}
+                showMax
+                disabled={pending}
+                onChange={setQty}
+              />
+            )}
+
+            <div className={s.splitLedger}>
+              <div className={s.splitLedgerRow}>
+                <span>Offer</span>
+                <span className={s.splitLedgerVal}>
+                  <img className={s.inlineCoin} src={COIN} alt="" />
+                  {gross.toLocaleString("en-US")}
+                </span>
+              </div>
+              {fee > 0 && (
+                <div className={s.splitLedgerRow}>
+                  <span>3% fee</span>
+                  <span>{`-${fee.toLocaleString("en-US")}`}</span>
+                </div>
+              )}
+              <div className={s.splitLedgerDivider} aria-hidden="true" />
+              <div className={s.splitTotalRow}>
+                <span>You receive</span>
+                <span className={s.splitTotalVal}>
+                  <img className={s.inlineCoin} src={COIN} alt="" />
+                  {netPayout.toLocaleString("en-US")}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className={s.splitFooter}>
+            <button
+              type="button"
+              className={s.splitPrimaryBtn}
+              disabled={pending}
+              onClick={() => void submit()}
+            >
+              {`Sell ${activeQty} for ${netPayout.toLocaleString("en-US")}`}
+              <img className={s.inlineCoinBtn} src={COIN} alt="" />
+            </button>
+          </div>
         </div>
       </div>
-
-      <div className={s.splitFooter}>
-        <button
-          type="button"
-          className={s.splitPrimaryBtn}
-          disabled={pending}
-          onClick={() => void submit()}
-        >
-          {`Sell ${activeQty} for ${netPayout.toLocaleString("en-US")}`}
-          <img className={s.inlineCoinBtn} src={COIN} alt="" />
-        </button>
-      </div>
-    </SplitStageDialog>
+    </Dialog>
   );
 }
 
@@ -409,45 +451,98 @@ export function CancelDialog({
   const isUnconfirmed = stage?.kind === "unconfirmed";
   const isPending =
     stage?.kind === "pending" || (isUnconfirmed && stage.isChecking);
-  const meta = (
-    <>
-      <SetBadge
-        setCode={shown.item.setCode}
-        setName={shown.item.setName}
-        variant="full"
-        size="sm"
-      />
-      <span>{` · ${formatQuantity(shown.item.kind, shown.quantity)}`}</span>
-    </>
-  );
+  const unitPrice =
+    shown.total !== null &&
+    shown.quantity > 0 &&
+    shown.total % shown.quantity === 0
+      ? shown.total / shown.quantity
+      : null;
+  const isHeld = isPending || isUnconfirmed;
 
   return (
-    <ConfirmationDialog
+    <Dialog
       open={open}
       title="Cancel listing"
-      wide
-      tone={isUnconfirmed ? "gold" : "danger"}
-      pending={isPending}
-      locked={isUnconfirmed}
-      confirmDisabled={!isUnconfirmed && stage?.kind === "rejected"}
-      cancelLabel="Keep listing"
-      confirmLabel={isUnconfirmed ? "Check status" : "Cancel listing"}
+      chrome="bare"
+      className={s.splitDialog}
+      busy={isHeld}
+      dismissOnBackdrop={false}
       returnFocusRef={returnFocusRef}
-      onCancel={onClose}
-      onConfirm={isUnconfirmed ? onCheck : onCancelListing}
+      onClose={() => {
+        if (!isHeld) onClose();
+      }}
     >
-      <div className={s.modalBody}>
-        <ModalItemPreview item={shown.item} meta={meta} />
-        <p className={s.modalHint}>
-          Your items will return to your collection and the listing will be
-          removed.
-        </p>
-        <StageLine
-          operation={operation?.kind === "cancel" ? operation : null}
-          unconfirmed="Cancellation not confirmed."
-          blocked={null}
-        />
+      <div className={s.splitStageGrid}>
+        <ItemChamber item={shown.item} />
+        <div className={s.splitControls}>
+          <div className={s.splitHeader}>
+            <h3 className={s.splitTitle}>Cancel listing</h3>
+            <p className={s.splitSubtitle}>
+              Your items return to your collection.
+            </p>
+          </div>
+
+          <div className={s.splitFields}>
+            <div className={s.splitLedger}>
+              <div className={s.splitLedgerRow}>
+                <span>Listed</span>
+                <span className={s.splitLedgerVal}>
+                  {formatQuantity(shown.item.kind, shown.quantity)}
+                </span>
+              </div>
+              {unitPrice !== null && shown.quantity > 1 && (
+                <div className={s.splitLedgerRow}>
+                  <span>Price each</span>
+                  <span className={s.splitLedgerVal}>
+                    <img className={s.inlineCoin} src={COIN} alt="" />
+                    {unitPrice.toLocaleString("en-US")}
+                  </span>
+                </div>
+              )}
+              <div className={s.splitLedgerDivider} aria-hidden="true" />
+              <div className={s.splitTotalRow}>
+                <span>Asking price</span>
+                <CoinAmount amount={shown.total} iconSrc={COIN} />
+              </div>
+            </div>
+          </div>
+
+          <div className={s.splitFooter}>
+            <button
+              type="button"
+              className={isUnconfirmed ? s.splitPrimaryBtn : s.splitDangerBtn}
+              disabled={
+                isPending || (!isUnconfirmed && stage?.kind === "rejected")
+              }
+              onClick={isUnconfirmed ? onCheck : onCancelListing}
+            >
+              {isPending ? (
+                <LoaderCircle
+                  className={s.buttonSpinner}
+                  aria-label={isUnconfirmed ? "Checking" : "Cancelling"}
+                />
+              ) : isUnconfirmed ? (
+                "Check status"
+              ) : (
+                "Cancel listing"
+              )}
+            </button>
+            <button
+              type="button"
+              className={s.splitCancelLink}
+              disabled={isHeld}
+              onClick={onClose}
+            >
+              Keep listing
+            </button>
+          </div>
+        </div>
       </div>
-    </ConfirmationDialog>
+      <StageLine
+        operation={operation?.kind === "cancel" ? operation : null}
+        unconfirmed="Cancellation not confirmed."
+        blocked={null}
+      />
+    </Dialog>
   );
 }

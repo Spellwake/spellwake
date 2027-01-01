@@ -2,12 +2,20 @@ import { globalStyle, style } from "@vanilla-extract/css";
 import {
   controlTokens as t,
   dividerBottom,
+  dividerTokens,
   dividerTop,
+  splitStageTokens as stage,
 } from "@spellwake/ui/tokens";
-import { shellTokens } from "../../components/shell/shell.css";
 
+/**
+ * The trade room is one split stage. Both offers lie in the dark chamber with
+ * the deal drawn between them, and the lighter pane beside it holds the
+ * conversation and your collection.
+ */
 const compact = ':root[data-shell="compact"] &';
 const phone = ':root[data-device="phone"] &';
+const tint = (color: string, amount: number) =>
+  `color-mix(in srgb, ${color} ${amount}%, transparent)`;
 
 const focus = {
   outline: `2px solid ${t.color.focus}`,
@@ -117,7 +125,7 @@ globalStyle(`${headerHandshake} svg`, { width: "20px", height: "20px" });
 
 export const title = style({
   margin: 0,
-  font: `500 ${t.type.display}/1.15 ${shellTokens.serif}`,
+  font: `500 ${t.type.display}/1.15 ${t.font.display}`,
   color: t.ink.primary,
   letterSpacing: "-0.01em",
   whiteSpace: "nowrap",
@@ -165,34 +173,62 @@ export const cancelButton = style({
 });
 
 /* -------------------------------------------------------------------------- */
-/* Concept C Split-Stage Grid (Left Offers + Right 416px Dual-Mode Panel)     */
+/* Split stage: both offers beside the conversation                           */
 /* -------------------------------------------------------------------------- */
 
 export const split = style({
   flex: 1,
   minHeight: 0,
   display: "grid",
-  gridTemplateColumns: "minmax(0, 1fr) 416px",
-  gap: "24px",
+  gridTemplateColumns: "minmax(0, 1fr) 424px",
   alignItems: "stretch",
+  borderRadius: stage.shellRadius,
+  border: `1px solid ${stage.shellBorder}`,
+  backgroundColor: stage.controlsBg,
+  boxShadow: t.shadow.panel,
+  overflow: "hidden",
   selectors: {
+    // Stacked, the room is as tall as what is in it and the page scrolls.
     [compact]: {
+      flex: "none",
       gridTemplateColumns: "minmax(0, 1fr)",
-      gap: "16px",
     },
   },
 });
 
 export const leftColumn = style({
+  position: "relative",
   minWidth: 0,
   minHeight: 0,
   display: "flex",
   flexDirection: "column",
-  gap: "16px",
+  backgroundColor: stage.showcaseBg,
+  selectors: {
+    "&::after": {
+      content: '""',
+      position: "absolute",
+      zIndex: 2,
+      top: "4px",
+      bottom: "4px",
+      right: 0,
+      width: "1px",
+      background: dividerTokens.cutY,
+      pointerEvents: "none",
+    },
+    [`${compact}::after`]: {
+      top: "auto",
+      bottom: 0,
+      left: "4px",
+      right: "4px",
+      width: "auto",
+      height: "1px",
+      background: dividerTokens.cutX,
+    },
+  },
 });
 
 /* -------------------------------------------------------------------------- */
-/* Offer Panels (You Receive / You Give)                                      */
+/* Offers (You Receive / You Give)                                            */
 /* -------------------------------------------------------------------------- */
 
 export const offerPanel = style({
@@ -200,27 +236,24 @@ export const offerPanel = style({
   minHeight: "200px",
   display: "flex",
   flexDirection: "column",
-  borderRadius: t.radius.xl,
-  border: `1px solid ${t.glass.border}`,
-  backgroundColor: t.glass.panel,
-  backdropFilter: t.glass.blurPanel,
-  WebkitBackdropFilter: t.glass.blurPanel,
-  boxShadow: t.shadow.panel,
   overflow: "hidden",
+  selectors: {
+    [compact]: { flex: "none" },
+  },
 });
 
-export const panelHeader = style([
-  dividerBottom,
-  {
-    height: "56px",
-    flexShrink: 0,
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: "12px",
-    padding: "0 20px",
+export const panelHeader = style({
+  height: "68px",
+  flexShrink: 0,
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: "12px",
+  padding: "8px 24px 0",
+  selectors: {
+    [phone]: { height: "60px", padding: "6px 16px 0" },
   },
-]);
+});
 
 export const panelHeaderLeft = style({
   display: "flex",
@@ -231,7 +264,8 @@ export const panelHeaderLeft = style({
 
 export const panelTitle = style({
   margin: 0,
-  font: `500 ${t.type.lg}/1.2 ${shellTokens.serif}`,
+  font: `500 ${t.type.xl}/1.2 ${t.font.display}`,
+  letterSpacing: "-0.01em",
   color: t.ink.primary,
 });
 
@@ -243,7 +277,7 @@ export const statusPill = style({
   padding: "0 12px",
   borderRadius: t.radius.pill,
   border: `1px solid ${t.glass.border}`,
-  backgroundColor: t.glass.control,
+  backgroundColor: t.color.surface,
   font: `500 ${t.type.xs}/1 ${t.font.face}`,
   color: t.ink.muted,
   whiteSpace: "nowrap",
@@ -273,7 +307,7 @@ export const stripScroll = style({
   minHeight: 0,
   overflowY: "auto",
   overscrollBehavior: "contain",
-  padding: "16px 20px",
+  padding: "12px 24px 22px",
   display: "flex",
   flexWrap: "wrap",
   alignItems: "stretch",
@@ -281,6 +315,18 @@ export const stripScroll = style({
   gap: "14px",
   scrollbarWidth: "thin",
   scrollbarColor: `${t.chrome.scrollbar} transparent`,
+  selectors: {
+    // Stacked, each offer is a strip swiped sideways, so no card is cut short.
+    [compact]: {
+      flexWrap: "nowrap",
+      overflowX: "auto",
+      overflowY: "hidden",
+      overscrollBehaviorX: "contain",
+      scrollSnapType: "x proximity",
+      scrollPaddingInline: "16px",
+    },
+    [phone]: { padding: "10px 16px 18px", gap: "12px" },
+  },
 });
 
 export const stripEmptyCenter = style({
@@ -302,13 +348,15 @@ export const stripEmptyCenter = style({
   },
 });
 
-/* Market-identical Offer Card wrapper -------------------------------------- */
+/* The same tile Market sells from, without a price ------------------------- */
 
 export const offerCardWrap = style({
   width: "212px",
   flexShrink: 0,
   display: "flex",
   flexDirection: "column",
+  scrollSnapAlign: "start",
+  selectors: { [phone]: { width: "188px" } },
 });
 
 export const offerCardSurface = style({
@@ -317,10 +365,9 @@ export const offerCardSurface = style({
   cursor: "default",
 });
 
-export const offerBody = style({
-  flex: 1,
-  display: "flex",
-  flexDirection: "column",
+/** A trade tile is narrower than a Market one, and names are all it has to say. */
+export const offerName = style({
+  selectors: { "&&": { fontSize: t.type.md } },
 });
 
 export const offerArtButton = style({
@@ -369,6 +416,9 @@ export const offerPrintingLine = style({
   whiteSpace: "nowrap",
 });
 
+// A set badge is set solid, which cuts the descenders off a name it has to clip.
+globalStyle(`${offerPrintingLine} > span`, { lineHeight: 1.35 });
+
 export const offerTreatmentText = style({
   overflow: "hidden",
   textOverflow: "ellipsis",
@@ -391,20 +441,20 @@ export const deliveryStatusBar = style([
 
 export const offerQuantityWrap = style({
   marginTop: "auto",
-  paddingTop: "8px",
+  paddingTop: "10px",
   display: "flex",
   justifyContent: "center",
 });
 
 export const offerQtyPill = style({
   position: "absolute",
-  top: "8px",
-  right: "8px",
+  top: "10px",
+  right: "10px",
   zIndex: 2,
-  padding: "2px 8px",
+  padding: "4px 10px",
   borderRadius: t.radius.pill,
   border: `1px solid ${t.glass.border}`,
-  backgroundColor: t.glass.elevated,
+  backgroundColor: stage.controlsBg,
   color: t.ink.primary,
   font: `600 ${t.type.xs}/1.2 ${t.font.face}`,
   fontVariantNumeric: "tabular-nums",
@@ -441,19 +491,20 @@ export const tileArt = style({
 export const addTile = style({
   appearance: "none",
   width: "212px",
-  minHeight: "310px",
+  minHeight: "318px",
   display: "flex",
   flexDirection: "column",
   alignItems: "center",
   justifyContent: "center",
   gap: "8px",
-  borderRadius: t.radius.xl,
-  border: `1px dashed ${t.glass.border}`,
+  borderRadius: t.radius.lg,
+  border: `1px dashed ${tint(t.ink.ivory, 22)}`,
   backgroundColor: "transparent",
   color: t.ink.muted,
   font: `500 ${t.type.sm}/1.2 ${t.font.face}`,
   cursor: "pointer",
   flexShrink: 0,
+  scrollSnapAlign: "start",
   transition:
     "border-color 160ms ease, background-color 160ms ease, color 160ms ease",
   selectors: {
@@ -464,18 +515,19 @@ export const addTile = style({
     },
     '&[data-active="true"]': {
       borderColor: t.chrome.selectedBorder,
-      backgroundColor: t.chrome.selected,
       color: t.ink.primary,
     },
-    "&:focus-visible": focus,
+    "&:focus-visible": { ...focus, outlineOffset: "-3px" },
+    [phone]: { width: "188px", minHeight: "0" },
   },
 });
 globalStyle(`${addTile} svg`, { width: "18px", height: "18px" });
 
 /* -------------------------------------------------------------------------- */
-/* Middle Exchange & 5-Second Countdown Bar (STRICT FIXED 94px HEIGHT)        */
+/* The deal: what is wanted next, and Ready. Its height never shifts.         */
 /* -------------------------------------------------------------------------- */
 
+/** The smoked band that parts the two offers, edged by tapered hairlines. */
 export const exchangeBar = style({
   position: "relative",
   overflow: "hidden",
@@ -485,91 +537,79 @@ export const exchangeBar = style({
   alignItems: "center",
   justifyContent: "space-between",
   gap: "18px",
-  padding: "0 22px",
-  borderRadius: t.radius.xl,
-  border: `1px solid ${t.glass.border}`,
-  backgroundColor: t.glass.panel,
-  backdropFilter: t.glass.blurPanel,
-  WebkitBackdropFilter: t.glass.blurPanel,
-  boxShadow: t.shadow.panel,
+  padding: "0 24px",
+  backgroundColor: stage.controlsBg,
   selectors: {
+    "&::before": {
+      content: '""',
+      position: "absolute",
+      inset: 0,
+      background: `${dividerTokens.cutX} top / 100% 1px no-repeat, ${dividerTokens.cutX} bottom / 100% 1px no-repeat`,
+      pointerEvents: "none",
+    },
     '&[data-counting="true"]': {
-      borderColor: t.status.warningBorder,
+      backgroundImage: `linear-gradient(90deg, ${tint(t.status.warningInk, 14)}, transparent 62%)`,
     },
     '&[data-uneven="true"]': {
-      borderColor: t.status.dangerBorder,
+      backgroundImage: `linear-gradient(90deg, ${tint(t.status.dangerInk, 14)}, transparent 62%)`,
     },
     '&[data-complete="true"]': {
-      borderColor: t.status.successBorder,
+      backgroundImage: `linear-gradient(90deg, ${tint(t.status.successInk, 14)}, transparent 62%)`,
     },
+    [phone]: { gap: "12px", padding: "0 16px" },
   },
 });
 
 export const exchangeLeft = style({
   display: "flex",
   alignItems: "center",
-  gap: "14px",
+  gap: "16px",
   minWidth: 0,
   flex: 1,
 });
 
 export const exchangeIcon = style({
-  width: "52px",
-  height: "52px",
+  width: "48px",
+  height: "48px",
   borderRadius: t.radius.pill,
-  border: `1px solid ${t.glass.border}`,
-  backgroundColor: t.glass.control,
+  border: `1px solid ${tint(t.ink.gold, 34)}`,
+  backgroundColor: stage.showcaseBg,
   color: t.ink.gold,
   display: "grid",
   placeItems: "center",
   flexShrink: 0,
   selectors: {
-    [`${exchangeBar}[data-counting="true"] &`]: {
-      borderColor: t.status.warningBorder,
-      backgroundColor: t.status.warningFill,
-    },
     [`${exchangeBar}[data-uneven="true"] &`]: {
       borderColor: t.status.dangerBorder,
-      backgroundColor: t.status.dangerFill,
       color: t.status.dangerInk,
     },
     [`${exchangeBar}[data-complete="true"] &`]: {
       borderColor: t.status.successBorder,
-      backgroundColor: t.status.successFill,
       color: t.status.successInk,
     },
+    [phone]: { display: "none" },
   },
 });
-globalStyle(`${exchangeIcon} svg`, { width: "24px", height: "24px" });
-
-export const exchangeCopy = style({
-  display: "flex",
-  flexDirection: "column",
-  justifyContent: "center",
-  gap: "3px",
-  minWidth: 0,
-  flex: 1,
-});
+globalStyle(`${exchangeIcon} svg`, { width: "22px", height: "22px" });
 
 export const exchangeText = style({
   margin: 0,
-  font: `500 ${t.type.xl}/1.25 ${t.font.face}`,
+  minWidth: 0,
+  font: `500 ${t.type.xl}/1.25 ${t.font.display}`,
+  letterSpacing: "-0.01em",
   color: t.ink.primary,
-  fontVariantNumeric: "tabular-nums",
-  whiteSpace: "nowrap",
+  fontVariantNumeric: "lining-nums",
+  textWrap: "balance",
+  display: "-webkit-box",
+  WebkitLineClamp: 2,
+  WebkitBoxOrient: "vertical",
   overflow: "hidden",
-  textOverflow: "ellipsis",
+  selectors: {
+    [phone]: { fontSize: t.type.md, WebkitLineClamp: 3 },
+  },
 });
 
-export const exchangeSub = style({
-  font: `400 ${t.type.sm}/1.25 ${t.font.face}`,
-  color: t.ink.muted,
-  whiteSpace: "nowrap",
-  overflow: "hidden",
-  textOverflow: "ellipsis",
-});
-
-/** Pinned flush to the bottom edge of the fixed 84px bar so height never shifts. */
+/** Pinned flush to the bottom edge of the fixed bar so its height never shifts. */
 export const countdownTrack = style({
   position: "absolute",
   left: 0,
@@ -600,14 +640,14 @@ export const readyButton = style({
   alignItems: "center",
   justifyContent: "center",
   gap: "8px",
-  height: "42px",
+  height: "46px",
   minWidth: "136px",
   padding: "0 22px",
   borderRadius: t.radius.pill,
   border: 0,
   backgroundColor: t.ink.ivory,
   color: t.ink.inverse,
-  font: `600 ${t.type.sm}/1 ${t.font.face}`,
+  font: `600 ${t.type.md}/1 ${t.font.face}`,
   cursor: "pointer",
   whiteSpace: "nowrap",
   transition: "background-color 160ms ease, opacity 160ms ease",
@@ -618,21 +658,20 @@ export const readyButton = style({
   },
 });
 
-/** Solid red pill matching the Ready button's exact shape, fill weight, and typography. */
+/** Stands where Ready does, in the same shape, while the offers are uneven. */
 export const unevenButton = style({
   appearance: "none",
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",
-  gap: "8px",
-  height: "42px",
+  height: "46px",
   minWidth: "136px",
   padding: "0 22px",
   borderRadius: t.radius.pill,
-  border: 0,
-  backgroundColor: "#c84644" /* token-allow: solid destructive primary pill matching ivory Ready CTA */,
-  color: t.ink.primary,
-  font: `600 ${t.type.sm}/1 ${t.font.face}`,
+  border: `1px solid ${t.status.dangerBorder}`,
+  backgroundColor: t.status.dangerFill,
+  color: t.status.dangerInk,
+  font: `600 ${t.type.md}/1 ${t.font.face}`,
   cursor: "default",
   whiteSpace: "nowrap",
 });
@@ -643,7 +682,7 @@ export const unreadyButton = style({
   alignItems: "center",
   justifyContent: "center",
   gap: "8px",
-  height: "42px",
+  height: "46px",
   minWidth: "136px",
   padding: "0 22px",
   borderRadius: t.radius.pill,
@@ -662,7 +701,7 @@ export const unreadyButton = style({
 });
 
 /* -------------------------------------------------------------------------- */
-/* Right 416px Dual-Mode Panel (Conversation | Add Items)                     */
+/* The pane beside the offers (Conversation | Add Items)                      */
 /* -------------------------------------------------------------------------- */
 
 export const sidePanel = style({
@@ -670,22 +709,18 @@ export const sidePanel = style({
   minHeight: 0,
   display: "flex",
   flexDirection: "column",
-  borderRadius: t.radius.xl,
-  border: `1px solid ${t.glass.border}`,
-  backgroundColor: t.glass.panel,
-  backdropFilter: t.glass.blurPanel,
-  WebkitBackdropFilter: t.glass.blurPanel,
-  boxShadow: t.shadow.panel,
+  backgroundColor: stage.controlsBg,
   overflow: "hidden",
   selectors: {
-    [compact]: { minHeight: "460px" },
+    // Long enough to read in, short enough that its own list still scrolls.
+    [compact]: { height: "min(620px, calc(100dvh - 24PX))" },
   },
 });
 
 export const sideTabHeader = style([
   dividerBottom,
   {
-    height: "56px",
+    height: "68px",
     flexShrink: 0,
     display: "flex",
     alignItems: "stretch",
@@ -698,12 +733,15 @@ globalStyle(`${sideTabHeader} [role="tablist"]`, {
 });
 globalStyle(`${sideTabHeader} [role="tab"]`, {
   height: "100%",
-  minHeight: "56px",
+  minHeight: "68px",
   padding: "0 12px",
 });
-globalStyle(`${sideTabHeader} [role="tab"][aria-selected="true"] > span:last-child`, {
-  bottom: "0px",
-});
+globalStyle(
+  `${sideTabHeader} [role="tab"][aria-selected="true"] > span:last-child`,
+  {
+    bottom: "0px",
+  },
+);
 
 export const sideTabPanel = style({
   flex: 1,
@@ -739,8 +777,8 @@ export const inventoryList = style({
   overscrollBehavior: "contain",
   display: "flex",
   flexDirection: "column",
-  gap: "5px",
-  padding: "10px 14px 14px",
+  gap: "4px",
+  padding: "10px 12px 14px",
   scrollbarWidth: "thin",
   scrollbarColor: `${t.chrome.scrollbar} transparent`,
 });
@@ -749,20 +787,16 @@ export const inventoryRow = style({
   display: "flex",
   alignItems: "center",
   gap: "11px",
-  minHeight: "62px",
-  padding: "7px 10px 7px 7px",
+  minHeight: "66px",
+  padding: "8px 10px 8px 8px",
   borderRadius: t.radius.md,
-  border: `1px solid ${t.glass.divider}`,
-  backgroundColor: t.glass.recessed,
+  border: "1px solid transparent",
   transition: "background-color 150ms ease, border-color 150ms ease",
   selectors: {
-    "&:hover": {
-      backgroundColor: t.chrome.hover,
-      borderColor: t.glass.border,
-    },
+    "&:hover": { backgroundColor: t.chrome.hover },
     '&[data-added="true"]': {
-      backgroundColor: t.chrome.selected,
-      borderColor: t.chrome.selectedBorder,
+      borderColor: tint(t.ink.goldBright, 40),
+      backgroundColor: tint(t.ink.gold, 9),
     },
   },
 });
@@ -772,8 +806,8 @@ export const rowThumb = style({
   height: "46px",
   borderRadius: t.radius.sm,
   overflow: "hidden",
-  border: `1px solid ${t.glass.border}`,
-  backgroundColor: t.glass.control,
+  border: `1px solid ${t.glass.divider}`,
+  backgroundColor: stage.showcaseBg,
   display: "grid",
   placeItems: "center",
   flexShrink: 0,
@@ -803,7 +837,7 @@ export const rowInfo = style({
 });
 
 export const rowName = style({
-  font: `500 ${t.type.md}/1.2 ${shellTokens.serif}`,
+  font: `500 ${t.type.md}/1.2 ${t.font.display}`,
   color: t.ink.primary,
   whiteSpace: "nowrap",
   overflow: "hidden",
@@ -821,6 +855,8 @@ export const rowSub = style({
   overflow: "hidden",
   textOverflow: "ellipsis",
 });
+
+globalStyle(`${rowSub} > span`, { lineHeight: 1.35 });
 
 export const rowTrailing = style({
   display: "flex",
@@ -845,7 +881,7 @@ export const rowAddBtn = style({
   padding: 0,
   borderRadius: t.radius.md,
   border: `1px solid ${t.glass.border}`,
-  backgroundColor: t.glass.control,
+  backgroundColor: t.color.surface,
   color: t.ink.secondary,
   cursor: "pointer",
   flexShrink: 0,
@@ -860,6 +896,7 @@ export const rowAddBtn = style({
     "&:focus-visible": focus,
     "&:disabled": { opacity: 0.38, cursor: "default" },
   },
+  "@media": { "(pointer: coarse)": { width: "44PX", height: "44PX" } },
 });
 globalStyle(`${rowAddBtn} svg`, { width: "18px", height: "18px" });
 
@@ -870,8 +907,7 @@ export const coinFooter = style([
     display: "flex",
     flexDirection: "column",
     gap: "8px",
-    padding: "12px 16px 14px",
-    backgroundColor: t.glass.recessed,
+    padding: "14px 20px 18px",
   },
 ]);
 
@@ -898,6 +934,9 @@ export const coinFooterIcon = style({
 });
 
 export const coinBalance = style({
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "5px",
   font: `500 ${t.type.xs}/1.2 ${t.font.face}`,
   color: t.ink.muted,
   fontVariantNumeric: "tabular-nums",
@@ -916,11 +955,11 @@ export const coinInputWrap = style({
   display: "flex",
   alignItems: "center",
   gap: "8px",
-  height: "38px",
-  padding: "0 12px",
+  height: "44px",
+  padding: "0 14px",
   borderRadius: t.radius.md,
   border: `1px solid ${t.glass.border}`,
-  backgroundColor: t.glass.control,
+  backgroundColor: t.color.field,
   transition: "border-color 150ms ease",
   selectors: {
     "&:focus-within": { borderColor: t.chrome.selectedBorder },
@@ -947,8 +986,8 @@ export const coinActionBtn = style({
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",
-  width: "92px",
-  height: "38px",
+  width: "96px",
+  height: "44px",
   padding: "0 10px",
   borderRadius: t.radius.md,
   border: `1px solid ${t.chrome.selectedBorder}`,

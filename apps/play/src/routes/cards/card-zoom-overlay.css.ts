@@ -1,5 +1,10 @@
 import { style } from "@vanilla-extract/css";
-import { controlTokens as t } from "@spellwake/ui/tokens";
+import {
+  controlTokens as t,
+  dividerTokens,
+  splitStageTokens as stage,
+} from "@spellwake/ui/tokens";
+import { TOUCH_TARGET, touch } from "../../components/shell/glass.css";
 import { cssEase, motionLanguage as m } from "../../lib/motion";
 
 const arrive = cssEase(m.ease.arrive);
@@ -70,57 +75,68 @@ export const cardFrame = style({
   },
 });
 
-/** Obsidian-glass inspection controls bar below the zoomed card (Flip / Rotate). */
+/** Flip and Rotate, joined in one obsidian capsule below the zoomed card. */
 export const controlsBar = style({
   position: "relative",
   zIndex: 2,
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",
-  gap: t.space.xs,
-  padding: "6px",
-  borderRadius: t.preference.pill,
-  border: `1px solid ${t.color.edge}`,
-  background: t.glass.elevated,
-  backdropFilter: t.glass.blurControl,
+  padding: "5px",
+  borderRadius: t.radius.pill,
+  border: `1px solid ${stage.shellBorder}`,
+  backgroundColor: stage.controlsBg,
+  boxShadow: t.shadow.card,
   flexShrink: 0,
 });
 
 export const controlButton = style({
+  position: "relative",
+  appearance: "none",
   display: "inline-flex",
   alignItems: "center",
-  gap: "7px",
-  padding: "7px 14px",
-  borderRadius: t.preference.pill,
+  justifyContent: "center",
+  gap: "8px",
+  minHeight: "40px",
+  padding: "0 16px",
+  borderRadius: t.radius.pill,
   border: "1px solid transparent",
   background: "transparent",
-  color: t.color.ink,
-  fontFamily: t.font.face,
-  fontSize: t.type.sm,
-  fontWeight: 500,
-  lineHeight: 1.2,
+  color: t.ink.secondary,
+  font: `500 ${t.type.sm}/1.2 ${t.font.face}`,
+  whiteSpace: "nowrap",
   cursor: "pointer",
   transition: `background-color ${m.duration.feedback}s ${arrive}, border-color ${m.duration.feedback}s ${arrive}, color ${m.duration.feedback}s ${arrive}`,
   selectors: {
-    "&:hover": {
-      background: t.color.hover,
-      borderColor: t.color.goldEdge,
-    },
+    "&:hover": { background: t.chrome.hover, color: t.ink.primary },
     "&:focus-visible": {
       outline: `2px solid ${t.color.focus}`,
       outlineOffset: "2px",
     },
     '&[aria-pressed="true"]': {
-      background: t.color.emphasis,
-      borderColor: t.color.goldEdge,
-      color: t.color.gold,
+      background: t.chrome.selected,
+      borderColor: t.chrome.selectedBorder,
+      color: t.ink.primary,
+    },
+    // The match reuses these buttons outside the capsule.
+    [`${controlsBar} > & + &`]: { marginLeft: "11px" },
+    [`${controlsBar} > & + &::before`]: {
+      content: '""',
+      position: "absolute",
+      top: "5px",
+      bottom: "5px",
+      left: "-7px",
+      width: "1px",
+      background: dividerTokens.cutY,
+      pointerEvents: "none",
     },
   },
+  "@media": { [touch]: { minHeight: TOUCH_TARGET } },
 });
 
 export const controlIcon = style({
-  width: "15px",
-  height: "15px",
+  width: "16px",
+  height: "16px",
   flexShrink: 0,
 });
 
@@ -128,16 +144,16 @@ export const keyHint = style({
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",
-  minWidth: "18px",
-  height: "18px",
-  padding: "0 4px",
+  minWidth: "20px",
+  height: "20px",
+  padding: "0 5px",
   borderRadius: t.radius.sm,
-  border: `1px solid ${t.color.edge}`,
-  background: t.color.surface,
-  color: t.color.muted,
-  fontFamily: t.font.mono,
-  fontSize: t.type.xs,
-  lineHeight: 1,
+  border: `1px solid ${stage.paneDivider}`,
+  background: t.glass.recessed,
+  color: t.ink.muted,
+  font: `500 ${t.type.xs}/1 ${t.font.mono}`,
+  // Fingers have no F or R key.
+  "@media": { [touch]: { display: "none" } },
 });
 
 export const sidePanel = style({ display: "contents" });

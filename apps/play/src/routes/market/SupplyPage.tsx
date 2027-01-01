@@ -69,7 +69,7 @@ import {
 import { useShellLayout } from "../../lib/display-scale";
 import { SealedProductStill } from "../packs/SealedProductStill";
 import { useSetShowcaseArt, useSetSymbol } from "../packs/pack-assets";
-import { COIN } from "./ListingDialogs";
+import { COIN, MarketInspector } from "./ListingDialogs";
 import { BannerCursorTrail } from "./BannerCursorTrail";
 import { VoteDialog } from "./VoteDialog";
 import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
@@ -176,13 +176,8 @@ function Tile({
       <li className={s.tile} data-kind="set" data-sold-out="true">
         <SoldOutSetStage setCode={tile.setCode} setName={tile.setName} />
         <div className={s.copy}>
-          <h3 className={s.name}>
-            {tile.setName}
-          </h3>
-          <div className={s.metaRow}>
-            <span className={s.product}>Archive Set</span>
-            <span className={s.remaining}>0 / 0</span>
-          </div>
+          <h3 className={s.name}>{tile.setName}</h3>
+          <span className={s.product}>Archive set</span>
           <div className={s.footerRow}>
             <span className={s.price}>—</span>
             <span className={s.remaining}>Sold out</span>
@@ -231,14 +226,11 @@ function Tile({
           </span>
         </span>
         <span className={s.copy}>
-          <span className={s.name}>
+          <span className={s.name} title={primary}>
             {primary}
           </span>
-          <span className={s.metaRow}>
-            <span className={s.product}>
-              {secondary}
-            </span>
-            <span className={s.remaining}>{countText}</span>
+          <span className={s.product} title={secondary}>
+            {secondary}
           </span>
           <span className={s.footerRow}>
             <span className={s.price}>
@@ -248,7 +240,9 @@ function Tile({
                 "—"
               )}
             </span>
-            {isSoldOut && <span className={s.remaining}>Sold out</span>}
+            <span className={s.remaining}>
+              {isSoldOut ? "Sold out" : countText}
+            </span>
           </span>
         </span>
       </button>
@@ -257,16 +251,17 @@ function Tile({
 }
 
 /**
- * Unified right-side (desktop) / Vaul drawer (mobile) Supply inspector.
- * Matches Market's inspector layout: 3D product stage over full-panel art backdrop,
- * live stock bar & percentage, inline quantity stepper (capped at 20), and direct Buy.
+ * The Supply inspector, beside the gallery on desktop and in a sheet on mobile:
+ * the 3D product in its chamber, then live stock, quantity (capped at 20) and Buy.
  */
 function SupplyInspector({
   product,
   source,
+  artUrl,
 }: {
   product: ProductTile;
   source: ReadySupply;
+  artUrl: string | null;
 }): ReactElement {
   const purchase =
     source.purchase && source.purchase.tileId === product.id
@@ -296,9 +291,7 @@ function SupplyInspector({
 
   const quarterRemaining = terms?.remaining ?? product.quote?.remaining ?? null;
   const remaining =
-    terms?.availableNow ??
-    product.quote?.availableNow ??
-    quarterRemaining;
+    terms?.availableNow ?? product.quote?.availableNow ?? quarterRemaining;
   const totalCapacity =
     terms?.totalCapacity ??
     product.quote?.totalCapacity ??
@@ -330,14 +323,13 @@ function SupplyInspector({
       ? Math.round(terms.total / activeQty)
       : (product.quote?.total ?? null);
 
-  const remainingLabel =
+  const stockLabel =
     remaining === null
       ? "Checking availability…"
-      : `${remaining.toLocaleString()} remaining`;
-  const totalLabel =
-    remaining !== null && totalCapacity !== null && totalCapacity > 0
-      ? `/ ${totalCapacity.toLocaleString()} total`
-      : null;
+      : totalCapacity !== null && totalCapacity > 0
+        ? `${remaining.toLocaleString()} of ${totalCapacity.toLocaleString()} left`
+        : `${remaining.toLocaleString()} left`;
+  const title = stripLeadingSetName(product.setName, product.fullName);
 
   const reason =
     soldOut && isWaveGated
@@ -379,51 +371,51 @@ function SupplyInspector({
       isPending);
 
   return (
-    <div className={m.inspectorBody}>
-      <SealedPreviewStage
-        setCode={product.setCode ?? "MTG"}
-        setName={product.setName}
-        title={product.fullName}
-        productLine={product.productLine ?? "play_booster"}
-        modelKind={product.physicalModelKind ?? "booster_pack"}
-        artUrl={product.keyArtUrl ?? null}
-        packCount={product.packEquivalentUnits ?? null}
-      />
-
-      <div className={m.inspectorHeader}>
-        <p className={m.inspectorEyebrow}>
-          <SetBadge
-            setCode={product.setCode}
-            setName={product.setName}
-            variant="full"
-            size="sm"
-          />
-        </p>
-        <h2 className={m.inspectorTitle}>
-          {stripLeadingSetName(product.setName, product.fullName)}
-        </h2>
-      </div>
-
-      <div className={m.bidAskCard}>
-        <div className={m.bidAskHead}>
-          <span className={m.bidAskLabel}>Buy now</span>
-          <span className={m.bidAskSubStack}>
-            <span className={m.bidAskSub}>{remainingLabel}</span>
-            {totalLabel && <span className={m.bidAskMore}>{totalLabel}</span>}
+    <MarketInspector
+      artUrl={artUrl}
+      title={title}
+      longTitle={title.length > 24}
+      meta={
+        <SetBadge
+          setCode={product.setCode}
+          setName={product.setName}
+          variant="full"
+          size="sm"
+        />
+      }
+      art={
+        <SealedPreviewStage
+          setCode={product.setCode ?? "MTG"}
+          setName={product.setName}
+          title={product.fullName}
+          productLine={product.productLine ?? "play_booster"}
+          modelKind={product.physicalModelKind ?? "booster_pack"}
+          artUrl={product.keyArtUrl ?? null}
+          packCount={product.packEquivalentUnits ?? null}
+        />
+      }
+    >
+      <section className={m.tradeSection} aria-label="Buy now">
+        <div className={m.tradeHead}>
+          <div className={m.tradeCopy}>
+            <span className={m.tradeLabel}>Buy now</span>
+            <span className={m.tradeSub}>{stockLabel}</span>
+          </div>
+          <span className={m.tradePrice}>
+            {unitPrice !== null ? (
+              <CoinAmount amount={unitPrice} iconSrc={COIN} unit="/ ea" />
+            ) : (
+              <span>—</span>
+            )}
           </span>
-        </div>
-
-        <div className={m.bidAskPrice}>
-          {unitPrice !== null ? (
-            <CoinAmount amount={unitPrice} iconSrc={COIN} unit="/ ea" />
-          ) : (
-            <span>—</span>
-          )}
         </div>
 
         {!soldOut && (
           <QuantityStepper
             label="Quantity"
+            ariaLabel="Quantity"
+            decreaseLabel="Decrease quantity"
+            increaseLabel="Increase quantity"
             value={activeQty}
             min={1}
             max={ceiling}
@@ -465,15 +457,12 @@ function SupplyInspector({
             "Buy"
           )}
         </button>
-      </div>
-    </div>
+      </section>
+    </MarketInspector>
   );
 }
 
-/**
- * Market Supply: consolidated split-pane product gallery + full-backdrop right
- * inspector (desktop) and Vaul bottom drawer (tablet/mobile), matching Market.
- */
+/** Market Supply: the vote banner and product gallery beside Market's inspector. */
 export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
   const filterId = useId();
   const [params, setParams] = useQueryStates(queryParsers);
@@ -575,7 +564,10 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
 
   const filters = ready ? (
     <>
-      <section className={cardsCss.facet} aria-labelledby={`${filterId}-category`}>
+      <section
+        className={cardsCss.facet}
+        aria-labelledby={`${filterId}-category`}
+      >
         <h3 className={cardsCss.facetLabel} id={`${filterId}-category`}>
           Product type
         </h3>
@@ -607,8 +599,7 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
             }))}
             onValueChange={(value) =>
               void setParams({
-                availability:
-                  value === "all" ? null : (value as Availability),
+                availability: value === "all" ? null : (value as Availability),
               })
             }
           />
@@ -627,9 +618,7 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
             id={`${filterId}-ub-switch`}
             label="Universes Beyond"
             checked={params.ub}
-            onCheckedChange={(ub) =>
-              void setParams({ ub: ub ? null : false })
-            }
+            onCheckedChange={(ub) => void setParams({ ub: ub ? null : false })}
           />
         </div>
       </section>
@@ -751,8 +740,10 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
     (selectedProduct !== null || hasOrphanedUnconfirmedPurchase);
   const selectedShowcase = useSetShowcaseArt(
     selectedProduct?.setCode ?? null,
-    showDesktopInspector,
+    showDesktopInspector || isInspecting,
   );
+  const selectedArtUrl =
+    selectedProduct?.keyArtUrl ?? selectedShowcase.artUrl ?? null;
   const liveBallot = ballot?.status === "ready" ? ballot : null;
   const showBanner = ready !== null && liveBallot !== null;
   const bannerArtUrl = useMemo(() => {
@@ -846,7 +837,10 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
               onLoad={() => setBannerArtLoaded(true)}
             />
           )}
-          <BannerCursorTrail hostRef={bannerRef} className={s.bannerTrailCanvas} />
+          <BannerCursorTrail
+            hostRef={bannerRef}
+            className={s.bannerTrailCanvas}
+          />
           <div className={s.bannerIconWrap} aria-hidden="true">
             <span className={s.bannerIconBadge}>
               <CheckToSlot className={s.bannerIcon} />
@@ -957,7 +951,11 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
       </div>
 
       {chips.length > 0 && (
-        <div className={cardsCss.chips} aria-label="Active filters" role="group">
+        <div
+          className={cardsCss.chips}
+          aria-label="Active filters"
+          role="group"
+        >
           <AnimatePresence initial={false}>
             {chips.map((chip) => (
               <FilterChip
@@ -980,168 +978,164 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
       {isDataLoading ? (
         <SplitStageSkeleton label="Loading supply" variant="supply" />
       ) : (
-      <div
-        style={{
-          position: "relative",
-          flex: 1,
-          minHeight: 0,
-          display: "flex",
-          flexDirection: "column",
-        }}
-      >
-      {showSkeletonOverlay && (
         <div
           style={{
-            position: "absolute",
-            inset: 0,
-            zIndex: 2,
+            position: "relative",
+            flex: 1,
+            minHeight: 0,
             display: "flex",
             flexDirection: "column",
           }}
         >
-          <SplitStageSkeleton label="Loading supply" variant="supply" />
-        </div>
-      )}
-      <div
-        className={showDesktopInspector ? m.splitGrid : m.splitGridSolo}
-        aria-hidden={showSkeletonOverlay || undefined}
-        inert={showSkeletonOverlay || undefined}
-        style={
-          showSkeletonOverlay
-            ? { opacity: 0, pointerEvents: "none" }
-            : undefined
-        }
-      >
-        <div ref={galleryScrollRef} className={s.galleryScroll}>
-          {shown.length > 0 ? (
-            <>
-              <ul
-                className={s.gallery}
-                aria-label="Supply products"
-              >
-                {pagedShown.map((tile, index) => (
-                  <Tile
-                    key={tile.id}
-                    tile={tile}
-                    eager={index < 12}
-                    onStillReady={
-                      index < 6 && tile.kind === "product" && !foldReady
-                        ? () => markStillReady(tile.id)
-                        : undefined
-                    }
-                    selected={
-                      !isCompact &&
-                      tile.kind === "product" &&
-                      tile.id === selectedProduct?.id
-                    }
-                    onSelect={() => {
-                      if (tile.kind !== "product") return;
-                      if (
-                        ready?.purchase?.stage.kind === "rejected" &&
-                        ready.purchase.tileId !== tile.id
-                      ) {
-                        ready.dismissPurchase();
-                      }
-                      void setParams(
-                        { product: tile.id },
-                        { history: "replace" },
-                      );
-                      if (isCompact) setIsInspecting(true);
-                    }}
-                  />
-                ))}
-              </ul>
-              {(hasMoreTiles || ready?.isAppending) && (
-                <div ref={sentinelRef} className={s.appending}>
-                  <EmblemLoader label="Loading more products" size="sm" />
-                </div>
-              )}
-            </>
-          ) : (
-            <StageEmpty>
-              {source.status === "signed-out" ||
-                source.status === "unregistered" ? (
-                <EmptyState {...GAP_COPY[source.status]} />
-              ) : source.status === "unavailable" ? null : ready?.isUnread ? (
-                <EmptyState
-                  title="Couldn’t load sets"
-                  action={
-                    ready.retry ? (
-                      <ActionButton
-                        treatment="compact-form"
-                        onClick={ready.retry}
-                      >
-                        Retry
-                      </ActionButton>
-                    ) : undefined
-                  }
-                />
-              ) : ready && ready.tiles.length === 0 ? (
-                <EmptyState
-                  title="No products available"
-                />
-              ) : (
-                <EmptyState
-                  title="No matching products"
-                  action={
-                    <ActionButton
-                      treatment="compact-form"
-                      onClick={clearSearchAndFilters}
-                    >
-                      {hasSearch && filterCount > 0
-                        ? "Clear search and filters"
-                        : filterCount > 0
-                          ? "Clear filters"
-                          : "Clear search"}
-                    </ActionButton>
-                  }
-                />
-              )}
-            </StageEmpty>
-          )}
-        </div>
-
-        {showDesktopInspector &&
-          ready &&
-          (selectedProduct || hasOrphanedUnconfirmedPurchase) && (
-            <InspectorStage
-              label="Selected product"
-              backdropArtUrl={
-                selectedProduct?.keyArtUrl ?? selectedShowcase.artUrl
-              }
-              selectionKey={
-                selectedProduct?.id ??
-                ready.purchase?.tileId ??
-                "pending-purchase"
-              }
-              covered={isFilterOpen}
+          {showSkeletonOverlay && (
+            <div
+              style={{
+                position: "absolute",
+                inset: 0,
+                zIndex: 2,
+                display: "flex",
+                flexDirection: "column",
+              }}
             >
-              {selectedProduct ? (
-                <SupplyInspector product={selectedProduct} source={ready} />
-              ) : (
-                <div className={m.inspectorBody}>
-                  <div className={m.inspectorHeader}>
-                    <h2 className={m.inspectorTitle}>Pending purchase</h2>
-                  </div>
-                  <div className={m.bidAskCard}>
-                    <button
-                      type="button"
-                      className={m.inspectorAction}
-                      disabled={
-                        ready.purchase?.stage.kind === "unconfirmed" &&
-                        ready.purchase.stage.isChecking
-                      }
-                      onClick={ready.checkPurchase}
-                    >
-                      Check status
-                    </button>
-                  </div>
-                </div>
-              )}
-            </InspectorStage>
+              <SplitStageSkeleton label="Loading supply" variant="supply" />
+            </div>
           )}
-      </div>
-      </div>
+          <div
+            className={showDesktopInspector ? m.splitGrid : m.splitGridSolo}
+            aria-hidden={showSkeletonOverlay || undefined}
+            inert={showSkeletonOverlay || undefined}
+            style={
+              showSkeletonOverlay
+                ? { opacity: 0, pointerEvents: "none" }
+                : undefined
+            }
+          >
+            <div ref={galleryScrollRef} className={s.galleryScroll}>
+              {shown.length > 0 ? (
+                <>
+                  <ul className={s.gallery} aria-label="Supply products">
+                    {pagedShown.map((tile, index) => (
+                      <Tile
+                        key={tile.id}
+                        tile={tile}
+                        eager={index < 12}
+                        onStillReady={
+                          index < 6 && tile.kind === "product" && !foldReady
+                            ? () => markStillReady(tile.id)
+                            : undefined
+                        }
+                        selected={
+                          !isCompact &&
+                          tile.kind === "product" &&
+                          tile.id === selectedProduct?.id
+                        }
+                        onSelect={() => {
+                          if (tile.kind !== "product") return;
+                          if (
+                            ready?.purchase?.stage.kind === "rejected" &&
+                            ready.purchase.tileId !== tile.id
+                          ) {
+                            ready.dismissPurchase();
+                          }
+                          void setParams(
+                            { product: tile.id },
+                            { history: "replace" },
+                          );
+                          if (isCompact) setIsInspecting(true);
+                        }}
+                      />
+                    ))}
+                  </ul>
+                  {(hasMoreTiles || ready?.isAppending) && (
+                    <div ref={sentinelRef} className={s.appending}>
+                      <EmblemLoader label="Loading more products" size="sm" />
+                    </div>
+                  )}
+                </>
+              ) : (
+                <StageEmpty>
+                  {source.status === "signed-out" ||
+                  source.status === "unregistered" ? (
+                    <EmptyState {...GAP_COPY[source.status]} />
+                  ) : source.status ===
+                    "unavailable" ? null : ready?.isUnread ? (
+                    <EmptyState
+                      title="Couldn’t load sets"
+                      action={
+                        ready.retry ? (
+                          <ActionButton
+                            treatment="compact-form"
+                            onClick={ready.retry}
+                          >
+                            Retry
+                          </ActionButton>
+                        ) : undefined
+                      }
+                    />
+                  ) : ready && ready.tiles.length === 0 ? (
+                    <EmptyState title="No products available" />
+                  ) : (
+                    <EmptyState
+                      title="No matching products"
+                      action={
+                        <ActionButton
+                          treatment="compact-form"
+                          onClick={clearSearchAndFilters}
+                        >
+                          {hasSearch && filterCount > 0
+                            ? "Clear search and filters"
+                            : filterCount > 0
+                              ? "Clear filters"
+                              : "Clear search"}
+                        </ActionButton>
+                      }
+                    />
+                  )}
+                </StageEmpty>
+              )}
+            </div>
+
+            {showDesktopInspector &&
+              ready &&
+              (selectedProduct || hasOrphanedUnconfirmedPurchase) && (
+                <InspectorStage
+                  className={m.inspectorStage}
+                  label="Selected product"
+                  selectionKey={
+                    selectedProduct?.id ??
+                    ready.purchase?.tileId ??
+                    "pending-purchase"
+                  }
+                  covered={isFilterOpen}
+                >
+                  {selectedProduct ? (
+                    <SupplyInspector
+                      product={selectedProduct}
+                      source={ready}
+                      artUrl={selectedArtUrl}
+                    />
+                  ) : (
+                    <div className={m.inspectorControls}>
+                      <section className={m.tradeSection}>
+                        <h2 className={m.inspectorTitle}>Pending purchase</h2>
+                        <button
+                          type="button"
+                          className={m.inspectorAction}
+                          disabled={
+                            ready.purchase?.stage.kind === "unconfirmed" &&
+                            ready.purchase.stage.isChecking
+                          }
+                          onClick={ready.checkPurchase}
+                        >
+                          Check status
+                        </button>
+                      </section>
+                    </div>
+                  )}
+                </InspectorStage>
+              )}
+          </div>
+        </div>
       )}
 
       {isFilterOpen && filters && !isCompact && (
@@ -1176,27 +1170,32 @@ export function SupplyPage({ source }: { source: SupplySource }): ReactElement {
           <Dialog
             open={isInspecting || ready.purchase !== null}
             title={selectedProduct?.fullName ?? "Pending purchase"}
+            {...(selectedProduct
+              ? { chrome: "bare" as const, className: m.inspectorSheet }
+              : {})}
             onClose={() => {
               ready.dismissPurchase();
               setIsInspecting(false);
             }}
           >
             {selectedProduct ? (
-              <SupplyInspector product={selectedProduct} source={ready} />
+              <SupplyInspector
+                product={selectedProduct}
+                source={ready}
+                artUrl={selectedArtUrl}
+              />
             ) : (
-              <div className={m.bidAskCard}>
-                <button
-                  type="button"
-                  className={m.inspectorAction}
-                  disabled={
-                    ready.purchase?.stage.kind === "unconfirmed" &&
-                    ready.purchase.stage.isChecking
-                  }
-                  onClick={ready.checkPurchase}
-                >
-                  Check status
-                </button>
-              </div>
+              <button
+                type="button"
+                className={m.inspectorAction}
+                disabled={
+                  ready.purchase?.stage.kind === "unconfirmed" &&
+                  ready.purchase.stage.isChecking
+                }
+                onClick={ready.checkPurchase}
+              >
+                Check status
+              </button>
             )}
           </Dialog>
         )}

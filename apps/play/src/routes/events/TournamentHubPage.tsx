@@ -11,6 +11,7 @@ import {
   Dialog,
   Divider,
   EmptyState,
+  SplitStageBackdrop,
   TabBar,
   Tooltip,
   toast,
@@ -648,13 +649,15 @@ export function TournamentHubPage(): ReactElement {
       </header>
       <div className={s.layout}>
         <section className={s.arena} aria-label="Current round">
+          <SplitStageBackdrop artUrl={appearance.faceArt} />
+          <span className={s.arenaGlow} aria-hidden="true" />
           <div className={s.stage}>
-            <div className={s.round}>
-              {finished ? "Event complete" : roundLabel}
-            </div>
             <h2 className={s.headline} aria-live="polite">
               {title}
             </h2>
+            <div className={s.round}>
+              {finished ? "Event complete" : roundLabel}
+            </div>
             {showSeats ? (
               <div className={isCommanderPods ? s.pod : s.duel}>
                 {table.players.map((pl, i) => (

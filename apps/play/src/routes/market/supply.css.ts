@@ -1,22 +1,25 @@
 import { globalStyle, keyframes, style } from "@vanilla-extract/css";
-import { controlTokens as t, dividerTokens } from "@spellwake/ui/tokens";
+import {
+  controlTokens as t,
+  dividerTokens,
+  splitStageTokens as stage,
+} from "@spellwake/ui/tokens";
 import { standardMotion } from "@spellwake/ui/motion";
 import { shellTokens } from "../../components/shell/shell.css";
 import { stageEmpty } from "../../components/stage-empty.css";
-import { HAIRLINE_CUT_X } from "../../components/stage/split-stage.css";
 
 /**
- * Market Supply, as approved (SP-01 to SP-10): the vote banner, search and
- * Availability, a gallery of pack-product tiles three across, and the Buy
- * packs and Supply vote dialogs. Lengths are in the approved references'
- * pixel scale. The gallery narrows to two across, then one, by its own width.
+ * Market Supply: the vote banner, search and filters, and a gallery of product
+ * tiles that narrows to two across, then one, by its own width. Tiles and the
+ * inspector follow Market's two tones: the product in a dark chamber, its
+ * stock and price on the smoked pane below.
  */
 const TWO = "supply (inline-size < 52rem)";
 const ONE = "supply (inline-size < 34rem)";
 const phone = ':root[data-device="phone"] &';
 const compact = ':root[data-shell="compact"] &';
-const champagne = "#e2c489";
-const edge = t.glass.border;
+const tint = (color: string, amount: number) =>
+  `color-mix(in srgb, ${color} ${amount}%, transparent)`;
 const focus = {
   outline: `2px solid ${t.color.focus}`,
   outlineOffset: "2px",
@@ -45,7 +48,7 @@ export const galleryScroll = style({
   overflowY: "auto",
   overscrollBehavior: "contain",
   scrollbarWidth: "thin",
-  scrollbarColor: "#71674f transparent",
+  scrollbarColor: `${t.chrome.scrollbar} transparent`,
   padding: "2px 4px 32px 2px",
   selectors: {
     [compact]: { paddingBottom: "130px" },
@@ -68,20 +71,16 @@ export const banner = style({
   gap: "12px 22px",
   minHeight: "88px",
   padding: "16px 24px",
-  border: `1px solid ${edge}`,
-  borderRadius: "16px",
-  backgroundColor: t.glass.panel,
-  backdropFilter: t.glass.blurPanel,
-  WebkitBackdropFilter: t.glass.blurPanel,
-  boxShadow:
-    "inset 0 1px 0 rgba(226, 196, 137, 0.24), 0 16px 40px rgba(0, 0, 0, 0.44)",
+  border: `1px solid ${stage.shellBorder}`,
+  borderRadius: stage.shellRadius,
+  backgroundColor: stage.showcaseBg,
+  boxShadow: t.shadow.card,
   selectors: {
     "&::before": {
       content: '""',
       position: "absolute",
       inset: 0,
-      background:
-        "radial-gradient(300px 140px at 48px 50%, rgba(226, 196, 137, 0.24) 0%, rgba(226, 196, 137, 0.08) 44%, transparent 74%)",
+      background: `radial-gradient(300px 140px at 48px 50%, ${tint(t.ink.gold, 18)} 0%, ${tint(t.ink.gold, 6)} 44%, transparent 74%)`,
       pointerEvents: "none",
       zIndex: 0,
     },
@@ -165,44 +164,18 @@ export const bannerIconWrap = style({
   },
 });
 export const bannerIconBadge = style({
-  position: "relative",
   display: "grid",
   placeItems: "center",
   width: "50px",
   height: "50px",
-  borderRadius: "999px",
-  border: "1px solid rgba(226, 196, 137, 0.34)",
-  background:
-    "radial-gradient(circle at 50% 45%, rgba(226, 196, 137, 0.16) 0%, rgba(16, 19, 27, 0.90) 72%)",
-  boxShadow:
-    "0 0 24px rgba(226, 196, 137, 0.28), inset 0 1px 0 rgba(255, 244, 218, 0.20)",
-  color: champagne,
-  transition:
-    "border-color 180ms ease, box-shadow 180ms ease, background 180ms ease",
-  "@media": {
-    "(hover: hover)": {
-      selectors: {
-        "&:hover": {
-          borderColor: "rgba(232, 192, 114, 0.82)",
-          background:
-            "radial-gradient(circle at 50% 45%, rgba(232, 192, 114, 0.30) 0%, rgba(20, 22, 30, 0.92) 74%)",
-          boxShadow: `0 0 12px 1px ${shellTokens.glow}aa, 0 0 32px rgba(232, 192, 114, 0.52), inset 0 1px 0 rgba(255, 244, 218, 0.36)`,
-        },
-      },
-    },
-  },
+  borderRadius: t.radius.pill,
+  border: `1px solid ${tint(t.ink.gold, 34)}`,
+  background: `radial-gradient(circle at 50% 45%, ${tint(t.ink.gold, 16)}, ${stage.showcaseBg} 72%)`,
 });
 export const bannerIcon = style({
   width: "24px",
   height: "24px",
-  color: champagne,
-  transition: "filter 180ms ease, color 180ms ease",
-  selectors: {
-    [`${bannerIconBadge}:hover &`]: {
-      color: "#f7e2b0",
-      filter: `drop-shadow(0 0 10px ${shellTokens.glow}dd)`,
-    },
-  },
+  color: t.ink.gold,
 });
 export const bannerCopy = style({
   position: "relative",
@@ -221,19 +194,19 @@ export const bannerTitleRow = style({
 });
 export const bannerTitle = style({
   margin: 0,
-  font: `${t.type.xl}/1.15 ${shellTokens.serif}`,
-  fontWeight: 500,
-  color: shellTokens.ink,
+  font: `500 ${t.type.xl}/1.15 ${t.font.display}`,
+  letterSpacing: "-0.01em",
+  color: t.ink.primary,
   "@container": { [ONE]: { fontSize: t.type.lg } },
 });
 export const bannerBadge = style({
   display: "inline-flex",
   alignItems: "center",
   padding: "5px 12px",
-  borderRadius: "999px",
-  border: "1px solid rgba(226, 196, 137, 0.34)",
-  backgroundColor: "rgba(226, 196, 137, 0.12)",
-  color: "#ead2a0",
+  borderRadius: t.radius.pill,
+  border: `1px solid ${tint(t.ink.gold, 34)}`,
+  backgroundColor: tint(t.ink.gold, 12),
+  color: t.ink.goldBright,
   fontFamily: t.font.face,
   fontSize: t.type.xs,
   fontWeight: 600,
@@ -246,7 +219,7 @@ export const bannerDetail = style({
   fontSize: t.type.sm,
   fontWeight: 400,
   lineHeight: 1.25,
-  color: "#b8b3a6",
+  color: t.ink.secondary,
   "@container": { [ONE]: { fontSize: t.type.xs } },
 });
 export const bannerAction = style({
@@ -268,13 +241,13 @@ export const search = style({
   minWidth: "220px",
   maxWidth: "440px",
   "@container": {
-    [ONE]: { flex: "1 1 100%", maxWidth: "none" },
+    [ONE]: { flex: "1 1 0", minWidth: "160px", maxWidth: "none" },
   },
 });
 globalStyle(`${search} > div > div`, {
   height: "48px",
   minHeight: "48px",
-  borderRadius: "12px",
+  borderRadius: t.radius.md,
   backgroundColor: t.glass.control,
   backdropFilter: t.glass.blurControl,
   WebkitBackdropFilter: t.glass.blurControl,
@@ -307,14 +280,6 @@ export const filterSelect = style({
     [ONE]: { flex: "1 1 100%", width: "auto", minWidth: 0 },
   },
 });
-export const productTypeSelect = style({
-  width: t.size.toolbarSelectMd,
-  flexShrink: 0,
-  "@container": {
-    [ONE]: { flex: "1 1 100%", width: "auto", minWidth: 0 },
-  },
-});
-
 export const gallery = style({
   listStyle: "none",
   margin: 0,
@@ -335,54 +300,67 @@ export const tile = style({
   width: "100%",
   display: "flex",
   flexDirection: "column",
-  gap: "12px",
   minWidth: 0,
-  padding: "14px",
-  borderRadius: "16px",
-  border: `1px solid ${edge}`,
-  backgroundColor: t.glass.panel,
-  backdropFilter: t.glass.blurPanel,
-  WebkitBackdropFilter: t.glass.blurPanel,
-  boxShadow: "0 16px 40px rgba(0, 0, 0, 0.40)",
+  padding: 0,
+  borderRadius: t.radius.lg,
+  border: `1px solid ${stage.shellBorder}`,
+  backgroundColor: stage.controlsBg,
+  boxShadow: t.shadow.card,
   cursor: "pointer",
   textAlign: "left",
   font: "inherit",
-  color: "inherit",
-  transition: "border-color 160ms ease, box-shadow 160ms ease",
+  color: t.ink.primary,
+  overflow: "hidden",
   selectors: {
-    "&:hover": {
-      borderColor: "rgba(226, 196, 137, 0.30)",
-      boxShadow: "0 20px 48px rgba(0, 0, 0, 0.52)",
-    },
     "&:focus-visible": focus,
     '&[data-selected="true"]': {
-      borderColor: "rgba(239, 233, 216, 0.45)",
-      backgroundColor: "rgba(24, 24, 30, 0.86)",
-      boxShadow:
-        "0 18px 42px rgba(0, 0, 0, 0.54), inset 0 0 0 1px rgba(239, 233, 216, 0.16)",
+      borderColor: tint(t.ink.ivory, 72),
+      boxShadow: `inset 0 0 0 1px ${tint(t.ink.ivory, 24)}, ${t.shadow.card}`,
     },
     '&[data-sold-out="true"]': {
-      backgroundColor: "rgba(12, 13, 18, 0.66)",
-      borderColor: t.glass.divider,
+      backgroundColor: stage.showcaseBg,
+      color: t.ink.quiet,
     },
-    '&[data-sold-out="true"]:hover': {
-      borderColor: "rgba(255, 255, 255, 0.14)",
+    '&[data-kind="set"]': { cursor: "default" },
+  },
+  "@media": {
+    "(hover: hover)": {
+      selectors: {
+        'button&:hover:not([data-selected="true"])': {
+          borderColor: tint(t.ink.ivory, 26),
+        },
+      },
+    },
+    [standardMotion]: {
+      transition: "border-color 140ms ease, box-shadow 140ms ease",
     },
   },
 });
 export const stageBox = style({
   position: "relative",
+  flexShrink: 0,
   width: "100%",
   aspectRatio: "4 / 3.05",
-  padding: "14px",
-  borderRadius: "12px",
-  backgroundColor: "rgba(7, 8, 12, 0.62)",
-  border: "1px solid rgba(255, 255, 255, 0.06)",
+  padding: "18px 16px",
+  backgroundColor: stage.showcaseBg,
+  background: stage.showcaseFallbackBg,
   display: "flex",
   alignItems: "center",
   justifyContent: "center",
   overflow: "hidden",
   perspective: "780px",
+  selectors: {
+    "&::after": {
+      content: '""',
+      position: "absolute",
+      bottom: 0,
+      left: "4px",
+      right: "4px",
+      height: "1px",
+      background: dividerTokens.cutX,
+      pointerEvents: "none",
+    },
+  },
 });
 export const stageMedia = style({
   width: "100%",
@@ -398,114 +376,67 @@ export const stageMedia = style({
 export const copy = style({
   display: "flex",
   flexDirection: "column",
-  gap: "8px",
+  gap: "5px",
   minWidth: 0,
   flex: 1,
+  padding: "14px 18px 16px",
 });
 export const name = style({
   margin: 0,
-  font: `24px/1.18 ${shellTokens.serif}`,
-  fontWeight: 500,
-  color: shellTokens.ink,
+  font: `500 ${t.type.xl}/1.2 ${t.font.display}`,
+  letterSpacing: "-0.01em",
   overflow: "hidden",
   textOverflow: "ellipsis",
   whiteSpace: "nowrap",
-  selectors: {
-    '[data-sold-out="true"] &': {
-      color: "rgba(246, 242, 232, 0.48)",
-    },
-  },
-});
-export const metaRow = style({
-  display: "flex",
-  alignItems: "baseline",
-  justifyContent: "space-between",
-  gap: "12px",
-  minWidth: 0,
 });
 export const product = style({
   fontFamily: t.font.face,
-  fontSize: "17px",
-  lineHeight: 1.25,
-  color: t.color.muted,
+  fontSize: t.type.sm,
+  lineHeight: 1.3,
+  color: t.ink.muted,
   overflow: "hidden",
   textOverflow: "ellipsis",
   whiteSpace: "nowrap",
   selectors: {
-    '[data-sold-out="true"] &': {
-      color: "rgba(172, 166, 154, 0.54)",
-    },
+    '[data-sold-out="true"] &': { color: t.ink.quiet },
   },
 });
 export const remaining = style({
   margin: 0,
   flexShrink: 0,
-  fontFamily: t.font.mono,
-  fontSize: "17px",
+  fontFamily: t.font.face,
+  fontSize: t.type.sm,
   fontWeight: 500,
   lineHeight: 1.2,
   fontVariantNumeric: "tabular-nums",
-  color: "#d4cdbe",
+  color: t.ink.secondary,
   selectors: {
-    '[data-sold-out="true"] &': {
-      color: "rgba(172, 166, 154, 0.48)",
-    },
+    '[data-sold-out="true"] &': { color: t.ink.quiet },
   },
 });
 export const footerRow = style({
-  position: "relative",
   display: "flex",
   alignItems: "center",
   justifyContent: "space-between",
   gap: "12px",
-  marginTop: "6px",
-  paddingTop: "12px",
-  selectors: {
-    "&::before": {
-      content: '""',
-      position: "absolute",
-      top: 0,
-      left: 0,
-      right: 0,
-      height: "1px",
-      background: HAIRLINE_CUT_X,
-      pointerEvents: "none",
-    },
-  },
+  marginTop: "auto",
+  paddingTop: "10px",
 });
 export const price = style({
   margin: 0,
   display: "inline-flex",
   alignItems: "center",
   fontFamily: t.font.face,
-  fontSize: "21px",
+  fontSize: t.type.lg,
   fontWeight: 600,
   lineHeight: 1,
   fontVariantNumeric: "tabular-nums",
-  color: shellTokens.ink,
-  selectors: {
-    '[data-sold-out="true"] &': {
-      color: "rgba(172, 166, 154, 0.42)",
-    },
-  },
-});
-export const tileAction = style({
-  flexShrink: 0,
-  selectors: {
-    "&&": {
-      minWidth: "118px",
-      height: t.size.compact,
-      paddingInline: "20px",
-      fontSize: t.type.md,
-      borderRadius: "999px",
-    },
-  },
 });
 export const setFallbackSymbol = style({
   width: "56px",
   height: "56px",
   display: "block",
-  backgroundColor: "rgba(246, 242, 232, 0.34)",
+  backgroundColor: t.ink.quiet,
   maskSize: "contain",
   WebkitMaskSize: "contain",
   maskRepeat: "no-repeat",
@@ -514,8 +445,8 @@ export const setFallbackSymbol = style({
   WebkitMaskPosition: "center",
 });
 export const setFallbackCode = style({
-  font: `32px/1 ${shellTokens.serif}`,
-  color: "rgba(246, 242, 232, 0.30)",
+  font: `500 ${t.type.display}/1 ${t.font.display}`,
+  color: t.ink.quiet,
   letterSpacing: "0.04em",
 });
 
@@ -526,125 +457,16 @@ export const spinner = style({
   width: "30px",
   height: "30px",
   borderRadius: "50%",
-  border: "3px solid #ffffff26",
-  borderTopColor: "#e9dcc4",
+  border: `3px solid ${t.color.formEdge}`,
+  borderTopColor: t.ink.ivory,
   "@media": { [standardMotion]: { animation: `${spin} 1s linear infinite` } },
 });
-export const smallSpinner = style([spinner, { width: "22px", height: "22px" }]);
 export const appending = style({
   display: "flex",
   alignItems: "center",
   justifyContent: "center",
   gap: "14px",
   padding: "34px 0 0",
-  font: `500 19px/1.2 ${t.font.face}`,
-  color: shellTokens.ink,
-});
-export const quiet = style({
-  display: "grid",
-  placeItems: "center",
-  minHeight: "40vh",
-  // The library's empty states size their words from here: a 28px title.
-  fontSize: t.type.xs,
-});
-export const loading = style({
-  display: "flex",
-  alignItems: "center",
-  gap: "16px",
-  font: `500 20px/1.2 ${t.font.face}`,
-  color: shellTokens.ink,
-});
-
-/** Buy packs. */
-export const buyItem = style({
-  display: "grid",
-  gridTemplateColumns: "minmax(0,150px) minmax(0,1fr)",
-  gap: "28px",
-  alignItems: "start",
-  padding: "10px 0 16px",
-  selectors: {
-    [phone]: {
-      gridTemplateColumns: "minmax(0,110px) minmax(0,1fr)",
-      gap: "18px",
-    },
-  },
-});
-export const buyArt = style({ display: "block" });
-export const buyCopy = style({
-  display: "grid",
-  gap: "8px",
-  paddingTop: "24px",
-  font: `24px/1.25 ${shellTokens.serif}`,
-  color: shellTokens.ink,
-});
-globalStyle(`${buyCopy} p`, { margin: 0 });
-export const buyName = style({ fontSize: "32px" });
-export const row = style({
-  position: "relative",
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "16px",
-  padding: "12px 4px",
-  font: `26px/1.2 ${shellTokens.serif}`,
-  color: shellTokens.ink,
-  selectors: {
-    "&::before": {
-      content: '""',
-      position: "absolute",
-      top: 0,
-      left: 0,
-      right: 0,
-      height: "1px",
-      background: HAIRLINE_CUT_X,
-      pointerEvents: "none",
-    },
-  },
-});
-export const rowLabel = style({ flex: "none" });
-export const rowControl = style({ minWidth: 0 });
-export const rowError = style({
-  margin: "0 4px 6px",
-  font: `500 18px/1.25 ${t.font.face}`,
-  color: "#ff9d7a",
-});
-export const changed = style({
-  position: "relative",
-  margin: "0 4px",
-  padding: "8px 0 0",
-  font: `400 18px/1.25 ${t.font.face}`,
-  color: champagne,
-  selectors: {
-    "&::before": {
-      content: '""',
-      position: "absolute",
-      top: 0,
-      left: 0,
-      right: 0,
-      height: "1px",
-      background: HAIRLINE_CUT_X,
-      pointerEvents: "none",
-    },
-  },
-});
-export const total = style({
-  display: "flex",
-  alignItems: "center",
-  gap: "14px",
-  fontSize: "30px",
-});
-export const totalNote = style({
-  font: `400 17px/1.25 ${t.font.face}`,
-  color: "#d8cfbd",
-});
-export const lastKnown = style({ color: "#b9b2a3" });
-export const struck = style({ color: "#b9b2a3", fontSize: "24px" });
-export const stageLine = style({
-  margin: "12px 0 0",
-  textAlign: "center",
-  font: `500 19px/1.3 ${t.font.face}`,
-  selectors: {
-    '&[data-tone="unknown"]': { color: "#e2c27f" },
-    '&[data-tone="known"]': { color: shellTokens.ink },
-  },
+  font: `500 ${t.type.md}/1.2 ${t.font.face}`,
+  color: t.ink.primary,
 });

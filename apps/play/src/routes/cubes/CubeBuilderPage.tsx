@@ -927,7 +927,10 @@ function ReadyCubeBuilder({
     if (quantityDraft === null) return;
     const text = quantityDraft.trim();
     if (!/^[0-9]{1,2}$/.test(text)) {
-      setQuantityError("Enter a whole number (0–99).");
+      // The field stays marked until it is edited; the reason arrives as a toast.
+      const reason = "Enter a whole number (0–99).";
+      setQuantityError(reason);
+      toast.error(reason, { id: "cube-quantity" });
       return;
     }
     const next = Number.parseInt(text, 10);
@@ -1326,6 +1329,19 @@ function ReadyCubeBuilder({
   return (
     <BuilderShell
       kind="cube"
+      compactHeader={
+        isCompact ? (
+          <span className={s.draftRulesBox}>
+            <ActionButton
+              treatment="compact-form"
+              icon={<SlidersHorizontal />}
+              onClick={() => setIsRulesOpen(true)}
+            >
+              Draft rules
+            </ActionButton>
+          </span>
+        ) : null
+      }
       isNew={cube.id === "new"}
       backLabel="Cubes"
       shelfPath={shelfPath}
@@ -1602,11 +1618,6 @@ function ReadyCubeBuilder({
               onDecrease={() => adjustQuantity(selectedEntry.id, -1)}
               onIncrease={() => adjustQuantity(selectedEntry.id, 1)}
             />
-            {quantityError && (
-              <p className={s.fieldError} role="alert">
-                {quantityError}
-              </p>
-            )}
             <div className={s.moves}>
               <ActionButton
                 treatment="compact-form"

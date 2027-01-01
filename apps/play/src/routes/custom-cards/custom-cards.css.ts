@@ -3,43 +3,103 @@ import {
   controlTokens as t,
   dividerBottom,
   dividerTokens,
+  dividerTop,
+  splitStageTokens as stage,
 } from "@spellwake/ui/tokens";
-import { shellTokens } from "../../components/shell/shell.css";
 
-/* Gallery Inspector Extensions (sits cleanly inside shared InspectorStage) -- */
-
-export const setSubtitle = style({
-  display: "flex",
+/**
+ * Custom Cards: the gallery borrows the Collection inspector, and the studio
+ * pairs a dark chamber holding the live card with two lighter editor panes.
+ */
+const TOUCH = "44PX";
+const touch = "(pointer: coarse)";
+const quick = "140ms ease";
+const focusRing = {
+  outline: `${t.ring.line} solid ${t.color.focus}`,
+  outlineOffset: t.ring.offset,
+} as const;
+/** The recessed field every hand-built input in the studio shares. */
+const fieldWell = {
+  borderRadius: t.size.radius,
+  border: `1px solid ${t.color.edge}`,
+  backgroundColor: t.color.field,
+  transition: `border-color ${quick}, box-shadow ${quick}`,
+} as const;
+const fieldStates = {
+  "&:hover": { borderColor: t.chrome.selectedBorder },
+  "&:focus-within": { borderColor: t.color.goldEdge, boxShadow: t.ring.glow },
+} as const;
+const quietButton = {
+  appearance: "none",
+  border: "1px solid transparent",
+  borderRadius: t.radius.sm,
+  background: "transparent",
+  color: t.ink.muted,
+  display: "inline-flex",
   alignItems: "center",
-  gap: "7px",
-  margin: "2px 0 0",
-  font: `500 ${t.font.hint}/1.3 ${t.font.face}`,
-  color: t.color.muted,
-});
-
-export const setIcon = style({
-  width: "16px",
-  height: "16px",
-  objectFit: "contain",
+  justifyContent: "center",
   flexShrink: 0,
-  opacity: 0.9,
-});
+  cursor: "pointer",
+  transition: `background-color ${quick}, color ${quick}, border-color ${quick}, opacity ${quick}`,
+} as const;
 
-export const sectionHead = style({
-  display: "flex",
+/* Gallery ------------------------------------------------------------------ */
+
+/** Whether the rules engine can play the card, in words beside a small light. */
+export const playability = style({
+  display: "inline-flex",
   alignItems: "center",
-  justifyContent: "space-between",
   gap: "8px",
-  margin: "14px 0 6px",
+  color: t.ink.secondary,
+  selectors: { '&[data-state="blocked"]': { color: t.status.dangerInk } },
+});
+export const playabilityDot = style({
+  width: "8px",
+  height: "8px",
+  flexShrink: 0,
+  borderRadius: t.radius.pill,
+  backgroundColor: t.status.successInk,
+  selectors: {
+    [`${playability}[data-state="blocked"] &`]: {
+      backgroundColor: t.status.dangerInk,
+    },
+  },
 });
 
-export const sectionLabel = style({
-  margin: 0,
+export const tilePlayabilityTag = style({
+  position: "absolute",
+  bottom: "8px",
+  left: "8px",
+  zIndex: 2,
+  padding: "5px 11px",
+  borderRadius: t.radius.pill,
+  border: `1px solid ${t.status.dangerBorder}`,
+  background: stage.showcaseBg,
+  boxShadow: t.shadow.card,
+  color: t.status.dangerInk,
   font: `600 ${t.type.xs}/1.2 ${t.font.face}`,
-  letterSpacing: "0.08em",
-  textTransform: "uppercase",
-  color: t.color.muted,
+  pointerEvents: "none",
 });
+
+/** The card's actions stay in reach while a long printings list scrolls. */
+export const inspectorActions = style([
+  dividerTop,
+  {
+    position: "sticky",
+    zIndex: 2,
+    bottom: 0,
+    display: "flex",
+    alignItems: "center",
+    gap: "8px",
+    margin: "auto -22px -24px",
+    padding: "16px 22px max(20px, env(safe-area-inset-bottom, 0px))",
+    backgroundColor: stage.controlsBg,
+  },
+]);
+
+export const primaryActionGrow = style({ flex: 1 });
+
+/* Studio ------------------------------------------------------------------- */
 
 const spin = keyframes({
   from: { transform: "rotate(0deg)" },
@@ -63,12 +123,20 @@ export const headerPlayabilityBadge = style({
   cursor: "default",
   selectors: {
     '&[data-state="blocked"]': {
-      color: "#ebb0a7",
+      color: t.status.dangerInk,
     },
   },
 });
 
 export const studioPage = style({});
+
+/**
+ * The shared workbench draws the dark chamber, the lighter panes and the slits
+ * between them. Menus and text fields share rows here, so they share one height.
+ */
+export const editorPane = style({
+  vars: { [t.size.control]: t.size.compact },
+});
 const studioHeader = `${studioPage} [data-frame="task-header"]`;
 globalStyle(studioHeader, {
   "@media": {
@@ -121,115 +189,27 @@ export const headerPlayabilitySpinner = style({
 export const headerPlayabilityDot = style({
   width: "8px",
   height: "8px",
-  borderRadius: "999px",
+  borderRadius: t.radius.pill,
   flexShrink: 0,
-  background: "rgba(255, 255, 255, 0.34)",
+  background: t.ink.quiet,
   selectors: {
     [`${headerPlayabilityBadge}[data-state="playable"] &`]: {
-      background: "#7fd39c",
+      background: t.status.successInk,
     },
     [`${headerPlayabilityBadge}[data-state="blocked"] &`]: {
-      background: "#e39a8e",
+      background: t.status.dangerInk,
     },
   },
-});
-
-export const fieldLabelRow = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "8px",
 });
 
 export const artThumb = style({
-  width: "48px",
-  height: "36px",
-  borderRadius: "6px",
+  width: "62px",
+  height: t.size.compactAction,
+  borderRadius: t.radius.sm,
   objectFit: "cover",
-  border: `1px solid ${t.color.edge}`,
-  background: "rgba(12, 16, 23, 0.72)",
+  border: `1px solid ${stage.paneDivider}`,
+  background: stage.showcaseBg,
   flexShrink: 0,
-});
-
-export const tilePlayabilityTag = style({
-  position: "absolute",
-  bottom: "8px",
-  left: "8px",
-  zIndex: 2,
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "5px",
-  padding: "4px 10px",
-  borderRadius: "999px",
-  background: "rgba(9, 13, 20, 0.8)",
-  backdropFilter: "blur(6px)",
-  WebkitBackdropFilter: "blur(6px)",
-  font: `600 ${t.type.xs}/1.2 ${t.font.face}`,
-  letterSpacing: "0.05em",
-  textTransform: "uppercase",
-  pointerEvents: "none",
-  selectors: {
-    '&[data-state="playable"]': {
-      border: "1px solid rgba(138, 215, 164, 0.42)",
-      color: "#9ce0b2",
-    },
-    '&[data-state="blocked"]': {
-      border: "1px solid rgba(227, 163, 154, 0.45)",
-      color: "#ebb0a7",
-    },
-  },
-});
-
-export const inspectorWrap = style({
-  position: "relative",
-});
-
-export const inspectorCornerBadge = style({
-  position: "absolute",
-  top: "14px",
-  right: "16px",
-  zIndex: 4,
-  display: "inline-flex",
-  alignItems: "center",
-  padding: "5px 12px",
-  borderRadius: "999px",
-  background: "rgba(9, 13, 20, 0.82)",
-  backdropFilter: "blur(6px)",
-  WebkitBackdropFilter: "blur(6px)",
-  border: "1px solid rgba(227, 163, 154, 0.42)",
-  color: "#ebb0a7",
-  font: `600 ${t.type.xs}/1.2 ${t.font.face}`,
-  letterSpacing: "0.04em",
-  whiteSpace: "nowrap",
-  pointerEvents: "none",
-});
-
-export const inspectorActions = style({
-  display: "flex",
-  alignItems: "center",
-  gap: "8px",
-  marginTop: "16px",
-});
-
-export const primaryActionGrow = style({
-  flex: 1,
-});
-
-export const galleryCardTile = style({
-  position: "relative",
-  width: "100%",
-  aspectRatio: "5 / 7",
-  borderRadius: "10px",
-  overflow: "hidden",
-  background: "rgba(12, 16, 23, 0.72)",
-  border: "1px solid rgba(255, 255, 255, 0.08)",
-});
-
-export const galleryCardImg = style({
-  width: "100%",
-  height: "100%",
-  objectFit: "cover",
-  display: "block",
 });
 
 /* Builder Pane Headers (sits inside shared builderCss.panes 3-pane layout) */
@@ -260,9 +240,9 @@ export const paneHead = style({
 
 export const paneTitle = style({
   margin: 0,
-  font: `500 ${t.type.xl}/1.2 ${shellTokens.serif}`,
-  letterSpacing: "0.005em",
-  color: shellTokens.ink,
+  font: `500 ${t.type.xl}/1.2 ${t.font.display}`,
+  letterSpacing: "-0.01em",
+  color: t.ink.primary,
 });
 
 export const editorPaneBody = style({
@@ -277,10 +257,13 @@ export const editorScroll = style({
   flex: 1,
   minHeight: 0,
   overflowY: "auto",
-  padding: "18px 20px 26px",
+  overscrollBehavior: "contain",
+  scrollbarWidth: "thin",
+  scrollbarColor: `${t.chrome.scrollbar} transparent`,
+  padding: "20px 20px 26px",
   display: "flex",
   flexDirection: "column",
-  gap: "16px",
+  gap: "18px",
 });
 
 /** Responsive centered measure for the Rules editor: dynamic horizontal gutters cap line/field width on wide panes and collapse cleanly to 20px on narrow viewports. */
@@ -294,7 +277,7 @@ export const rulesScroll = style([
 export const fieldRow2 = style({
   display: "grid",
   gridTemplateColumns: "minmax(0, 1.5fr) minmax(0, 1fr)",
-  gap: "12px",
+  gap: "18px 12px",
   "@media": {
     "(max-width: 680px)": {
       gridTemplateColumns: "minmax(0, 1fr)",
@@ -305,12 +288,7 @@ export const fieldRow2 = style({
 export const fieldRowEqual = style({
   display: "grid",
   gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-  gap: "12px",
-  "@media": {
-    "(max-width: 680px)": {
-      gridTemplateColumns: "minmax(0, 1fr)",
-    },
-  },
+  gap: "18px 12px",
 });
 
 export const releaseRow = style({
@@ -318,108 +296,58 @@ export const releaseRow = style({
   gridTemplateColumns: "minmax(0, 1fr) 108px",
   gap: "12px",
   alignItems: "end",
-  "@media": {
-    "(max-width: 680px)": {
-      gridTemplateColumns: "minmax(0, 1fr)",
-    },
-  },
 });
 
+/** Layout takes what the card's numbers and colours leave. */
 export const statRow = style({
   display: "flex",
   flexWrap: "wrap",
-  alignItems: "flex-end",
-  gap: "14px 20px",
+  alignItems: "flex-start",
+  gap: "16px 12px",
 });
+export const layoutField = style({ flex: "1 1 220px" });
 
 export const compactStatBox = style({
+  ...fieldWell,
   display: "inline-flex",
   alignItems: "center",
   width: "108px",
-  height: "44px",
+  height: t.size.compact,
   paddingInline: "6px",
-  borderRadius: t.size.radius,
-  border: `1px solid ${t.color.edge}`,
-  backgroundColor: t.color.field,
-  boxShadow: "inset 0 1px 0 rgba(255, 255, 255, 0.04)",
-  transition: "border-color 140ms ease, box-shadow 140ms ease",
-  selectors: {
-    "&:hover": {
-      borderColor: t.chrome.selectedBorder,
-    },
-    "&:focus-within": {
-      borderColor: t.color.goldEdge,
-      boxShadow: "0 0 0 2px rgba(180, 149, 95, 0.14)",
-    },
-  },
-});
-
-export const fieldRow3 = style({
-  display: "grid",
-  gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 0.8fr)",
-  gap: "12px",
-  "@media": {
-    "(max-width: 680px)": {
-      gridTemplateColumns: "minmax(0, 1fr)",
-    },
-  },
+  selectors: fieldStates,
 });
 
 export const fieldGroup = style({
   display: "flex",
   flexDirection: "column",
-  gap: "6px",
+  gap: "7px",
   minWidth: 0,
 });
 
 export const fieldLabel = style({
-  font: `500 ${t.type.xs}/1.2 ${t.font.face}`,
-  color: t.color.muted,
-});
-
-export const rulesTextarea = style({
-  width: "100%",
-  minHeight: "120px",
-  resize: "vertical",
-  padding: "12px 14px",
-  borderRadius: t.size.radius,
-  border: `1px solid ${t.color.formEdge}`,
-  background: t.color.surface,
-  color: shellTokens.ink,
-  font: `400 ${t.type.md}/1.55 ${t.font.face}`,
-  outline: "none",
-  selectors: {
-    "&:focus": {
-      borderColor: t.color.gold,
-    },
-  },
-});
-
-export const iconPickerGrid = style({
-  display: "grid",
-  gridTemplateColumns: "repeat(5, minmax(0, 1fr))",
-  gap: "8px",
+  font: `500 ${t.type.sm}/1.25 ${t.font.face}`,
+  color: t.ink.muted,
 });
 
 export const iconChoice = style({
   appearance: "none",
   height: "48px",
-  borderRadius: t.size.radius,
+  borderRadius: t.radius.md,
   border: `1px solid ${t.color.edge}`,
-  background: "rgba(18, 22, 31, 0.72)",
+  backgroundColor: t.glass.recessed,
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",
   cursor: "pointer",
-  transition: "border-color 120ms ease, background 120ms ease",
+  transition: `border-color ${quick}, background-color ${quick}`,
   selectors: {
     "&:hover": {
-      borderColor: t.color.gold,
-      background: "rgba(255, 255, 255, 0.06)",
+      borderColor: t.color.goldEdge,
+      backgroundColor: t.chrome.hover,
     },
     '&[data-selected="true"]': {
-      borderColor: t.color.gold,
-      background: "rgba(215, 183, 124, 0.16)",
+      borderColor: t.ink.gold,
+      backgroundColor: t.status.warningFill,
     },
   },
 });
@@ -478,38 +406,28 @@ export const iconUploadHoverOverlay = style({
 export const formSection = style({
   display: "flex",
   flexDirection: "column",
-  gap: "12px",
+  gap: "16px",
 });
 
 export const formSectionDivider = style({
   height: "1px",
   width: "100%",
   background: dividerTokens.cutX,
-  marginBlock: "4px",
   flexShrink: 0,
 });
 
 export const formSectionTitle = style({
   margin: 0,
-  font: `600 ${t.type.xs}/1.2 ${t.font.face}`,
-  letterSpacing: "0.08em",
-  textTransform: "uppercase",
-  color: t.color.muted,
-  opacity: 0.78,
-  whiteSpace: "nowrap",
+  font: `500 ${t.type.lg}/1.25 ${t.font.display}`,
+  letterSpacing: "-0.005em",
+  color: t.ink.primary,
 });
 
+/** A section names itself, then a slit runs out to the pane's edge. */
 export const sectionHeader = style({
   display: "flex",
   alignItems: "center",
-  gap: "10px",
-});
-
-export const sectionCutLead = style({
-  height: "1px",
-  width: "18px",
-  background: dividerTokens.cutX,
-  flexShrink: 0,
+  gap: "14px",
 });
 
 export const sectionCutTail = style({
@@ -518,25 +436,23 @@ export const sectionCutTail = style({
   background: dividerTokens.cutX,
 });
 
-export const symbolMenu = style({
-  minWidth: "204px !important",
-  width: "max-content",
-  whiteSpace: "nowrap",
-});
-
+/** What the rules engine could not read, in a well of its own under the text. */
 export const diagnosticsSection = style({
   display: "flex",
   flexDirection: "column",
   gap: "12px",
-  marginTop: "10px",
+  marginTop: "9px",
+  padding: "16px 18px 18px",
+  borderRadius: t.radius.md,
+  border: `1px solid ${t.status.dangerBorder}`,
+  backgroundColor: t.glass.recessed,
 });
 
 export const diagnosticsCount = style({
-  font: `600 ${t.type.xs}/1.2 ${t.font.face}`,
-  letterSpacing: "0.08em",
-  textTransform: "uppercase",
-  color: "#d99b91",
-  whiteSpace: "nowrap",
+  margin: 0,
+  font: `500 ${t.type.lg}/1.25 ${t.font.display}`,
+  letterSpacing: "-0.005em",
+  color: t.ink.primary,
 });
 
 export const diagnosticsList = style({
@@ -557,8 +473,8 @@ export const diagnosticItem = style({
 export const diagnosticBullet = style({
   width: "6px",
   height: "6px",
-  borderRadius: "999px",
-  background: "#e39a8e",
+  borderRadius: t.radius.pill,
+  background: t.status.dangerInk,
   marginTop: "9px",
   flexShrink: 0,
 });
@@ -573,7 +489,7 @@ export const diagnosticBody = style({
 export const diagnosticSummary = style({
   margin: 0,
   font: `400 ${t.type.sm}/1.45 ${t.font.face}`,
-  color: shellTokens.ink,
+  color: t.ink.primary,
 });
 
 export const diagnosticClause = style({
@@ -591,26 +507,14 @@ export const quietInlineRow = style({
 });
 
 export const ptRow = style({
+  ...fieldWell,
   display: "inline-grid",
   gridTemplateColumns: "minmax(0, 1fr) auto minmax(0, 1fr)",
   alignItems: "center",
   width: "152px",
-  height: "44px",
+  height: t.size.compact,
   paddingInline: "6px",
-  borderRadius: t.size.radius,
-  border: `1px solid ${t.color.edge}`,
-  backgroundColor: t.color.field,
-  boxShadow: "inset 0 1px 0 rgba(255, 255, 255, 0.04)",
-  transition: "border-color 140ms ease, box-shadow 140ms ease",
-  selectors: {
-    "&:hover": {
-      borderColor: "rgba(224, 204, 164, 0.34)",
-    },
-    "&:focus-within": {
-      borderColor: t.color.goldEdge,
-      boxShadow: "0 0 0 2px rgba(180, 149, 95, 0.14)",
-    },
-  },
+  selectors: fieldStates,
 });
 
 export const ptInput = style({
@@ -629,13 +533,13 @@ export const ptInput = style({
   outline: "none",
   selectors: {
     "&::placeholder": {
-      color: "rgba(189, 181, 167, 0.42)",
+      color: t.color.hint,
     },
   },
 });
 
 export const ptSlash = style({
-  color: "rgba(215, 183, 124, 0.52)",
+  color: t.ink.quiet,
   fontFamily: t.font.face,
   fontSize: t.type.md,
   fontWeight: 500,
@@ -648,18 +552,11 @@ export const ptSlash = style({
 /* Rich Text Editor (TipTap) for Rules Text & Flavor Text */
 
 export const richEditorShell = style({
+  ...fieldWell,
   display: "flex",
   flexDirection: "column",
-  borderRadius: t.size.radius,
-  border: `1px solid ${t.color.formEdge}`,
-  background: t.color.surface,
   overflow: "hidden",
-  transition: "border-color 140ms ease",
-  selectors: {
-    "&:focus-within": {
-      borderColor: t.color.gold,
-    },
-  },
+  selectors: fieldStates,
 });
 
 export const richEditorToolbar = style({
@@ -670,7 +567,7 @@ export const richEditorToolbar = style({
   flexWrap: "wrap",
   gap: "6px 8px",
   padding: "5px 8px",
-  background: "rgba(255, 255, 255, 0.02)",
+  background: t.chrome.hover,
   selectors: {
     "&::after": {
       content: '""',
@@ -693,35 +590,26 @@ export const richToolbarGroup = style({
 });
 
 export const richToolBtn = style({
-  appearance: "none",
-  border: "1px solid transparent",
-  background: "transparent",
-  color: t.color.muted,
+  ...quietButton,
   width: "34px",
   height: "34px",
-  borderRadius: "6px",
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
   font: `500 ${t.type.sm}/1 ${t.font.face}`,
-  cursor: "pointer",
-  transition: "background 120ms ease, color 120ms ease, border-color 120ms ease, opacity 120ms ease",
+  "@media": { [touch]: { width: TOUCH, height: TOUCH } },
   selectors: {
     "&:hover:not(:disabled)": {
-      background: "rgba(255, 255, 255, 0.06)",
-      color: shellTokens.ink,
+      background: t.color.highlight,
+      color: t.ink.primary,
     },
-    "&:disabled": {
-      opacity: 0.34,
-      cursor: "default",
-    },
+    "&:focus-visible": { ...focusRing, outlineOffset: "-2px" },
+    "&:disabled": { opacity: 0.34, cursor: "default" },
     '&[data-active="true"]': {
-      background: "rgba(215, 183, 124, 0.14)",
-      borderColor: "rgba(215, 183, 124, 0.32)",
-      color: shellTokens.ink,
+      background: t.chrome.selected,
+      borderColor: t.chrome.selectedBorder,
+      color: t.ink.goldBright,
     },
   },
 });
+export const richToolIcon = style({ width: "20px", height: "20px" });
 
 export const richToolbarSep = style({
   width: "1px",
@@ -732,31 +620,37 @@ export const richToolbarSep = style({
 });
 
 export const richSymbolTrigger = style({
-  appearance: "none",
-  border: "1px solid transparent",
-  background: "transparent",
-  color: t.color.muted,
+  ...quietButton,
   height: "34px",
   padding: "0 10px",
-  borderRadius: "6px",
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "5px",
+  gap: "6px",
   font: `500 ${t.type.sm}/1 ${t.font.face}`,
-  cursor: "pointer",
-  transition: "background 120ms ease, color 120ms ease",
+  whiteSpace: "nowrap",
+  "@media": { [touch]: { height: TOUCH } },
   selectors: {
-    "&:hover": {
-      background: "rgba(255, 255, 255, 0.06)",
-      color: shellTokens.ink,
+    '&:hover:not(:disabled), &[aria-expanded="true"]': {
+      background: t.color.highlight,
+      color: t.ink.primary,
     },
+    "&:focus-visible": { ...focusRing, outlineOffset: "-2px" },
+    "&:disabled": { opacity: 0.6, cursor: "progress" },
   },
 });
+export const smallIcon = style({
+  width: "15px",
+  height: "15px",
+  flexShrink: 0,
+  opacity: 0.8,
+});
+export const standardizeSpinner = style([
+  headerPlayabilitySpinner,
+  { width: "15px", height: "15px" },
+]);
 
 export const richEditorContent = style({
   minHeight: "126px",
   padding: "12px 14px",
-  color: shellTokens.ink,
+  color: t.ink.primary,
   font: `400 ${t.type.md}/1.55 ${t.font.face}`,
   outline: "none",
 });
@@ -764,6 +658,12 @@ export const richEditorContent = style({
 export const richEditorContentCompact = style({
   minHeight: "88px",
   fontSize: t.type.sm,
+});
+/** The card's rules are the work of this pane, so they get most of its height. */
+export const richEditorContentTall = style({
+  minHeight: "clamp(150px, 30dvh, 340px)",
+  // On a phone the issues below must not fall off the screen.
+  "@media": { "(max-width: 680px)": { minHeight: "150px" } },
 });
 
 export const richEditorItalic = style({
@@ -820,21 +720,14 @@ globalStyle(`${richEditorContent} p.is-editor-empty:first-child::before`, {
 /* Single-line TipTap Mana Cost Input with right-side + symbol picker */
 
 export const manaCostShell = style({
+  ...fieldWell,
   display: "flex",
   alignItems: "center",
   height: t.size.compact,
-  borderRadius: t.size.radius,
-  border: `1px solid ${t.color.formEdge}`,
-  background: t.color.surface,
   paddingLeft: "12px",
   paddingRight: "4px",
   gap: "4px",
-  transition: "border-color 140ms ease",
-  selectors: {
-    "&:focus-within": {
-      borderColor: t.color.gold,
-    },
-  },
+  selectors: fieldStates,
 });
 
 export const manaCostEditorWrap = style({
@@ -855,8 +748,8 @@ export const manaCostContent = style({
   width: "100%",
   minHeight: "24px",
   lineHeight: "24px",
-  color: shellTokens.ink,
-  caretColor: shellTokens.ink,
+  color: t.ink.primary,
+  caretColor: t.ink.primary,
   font: `400 ${t.type.md}/24px ${t.font.face}`,
   outline: "none",
   whiteSpace: "nowrap",
@@ -892,29 +785,17 @@ globalStyle(`${manaCostContent} p.is-editor-empty:first-child::before`, {
 });
 
 export const manaCostAddBtn = style({
-  appearance: "none",
-  border: "1px solid transparent",
-  background: "transparent",
-  color: t.color.muted,
+  ...quietButton,
   width: "34px",
   height: "34px",
   padding: 0,
-  borderRadius: "6px",
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  flexShrink: 0,
-  cursor: "pointer",
-  transition: "background 120ms ease, color 120ms ease",
+  "@media": { [touch]: { width: TOUCH, height: TOUCH } },
   selectors: {
-    "&:hover": {
-      background: "rgba(255, 255, 255, 0.07)",
-      color: shellTokens.ink,
+    '&:hover, &[aria-expanded="true"]': {
+      background: t.color.highlight,
+      color: t.ink.primary,
     },
-    "&:focus-visible": {
-      outline: `2px solid ${t.color.gold}`,
-      outlineOffset: "1px",
-    },
+    "&:focus-visible": { ...focusRing, outlineOffset: "-2px" },
   },
 });
 
@@ -952,12 +833,10 @@ export const symbolPopover = style({
   maxHeight: "340px",
   display: "flex",
   flexDirection: "column",
-  borderRadius: "10px",
-  border: "1px solid rgba(255, 255, 255, 0.12)",
-  background: "rgba(18, 22, 31, 0.98)",
-  backdropFilter: "blur(18px)",
-  WebkitBackdropFilter: "blur(18px)",
-  boxShadow: "0 18px 42px rgba(0, 0, 0, 0.52)",
+  borderRadius: t.radius.md,
+  border: `1px solid ${t.color.headerEdge}`,
+  background: t.glass.opaque,
+  boxShadow: t.shadow.modal,
   overflow: "hidden",
 });
 
@@ -978,7 +857,7 @@ export const symbolSearchInput = style({
   appearance: "none",
   border: "none",
   background: "transparent",
-  color: shellTokens.ink,
+  color: t.ink.primary,
   font: `400 ${t.type.sm}/1.25 ${t.font.face}`,
   outline: "none",
   selectors: {
@@ -995,7 +874,9 @@ export const symbolList = style({
   display: "flex",
   flexDirection: "column",
   gap: "1px",
+  overscrollBehavior: "contain",
   scrollbarWidth: "thin",
+  scrollbarColor: `${t.chrome.scrollbar} transparent`,
 });
 
 export const symbolDivider = style({
@@ -1009,11 +890,12 @@ export const symbolOption = style({
   appearance: "none",
   border: "none",
   background: "transparent",
-  color: shellTokens.ink,
+  color: t.ink.primary,
   width: "100%",
   minHeight: "36px",
   padding: "7px 10px",
-  borderRadius: "6px",
+  borderRadius: t.radius.sm,
+  "@media": { [touch]: { minHeight: TOUCH } },
   display: "flex",
   alignItems: "center",
   gap: "9px",
@@ -1022,8 +904,18 @@ export const symbolOption = style({
   cursor: "pointer",
   selectors: {
     '&:hover, &[data-highlighted="true"]': {
-      background: "rgba(255, 255, 255, 0.08)",
+      background: t.color.highlight,
     },
+  },
+});
+
+export const symbolOptionIcon = style({
+  display: "block",
+  width: "22px",
+  height: "22px",
+  flexShrink: 0,
+  selectors: {
+    '&[data-invert-dark="true"]': { filter: "brightness(0) invert(0.9)" },
   },
 });
 
@@ -1038,37 +930,31 @@ export const colorIndicatorRow = style({
   display: "inline-flex",
   alignItems: "center",
   gap: "6px",
-  height: "44px",
+  minHeight: t.size.compact,
 });
 
 export const colorIndicatorBtn = style({
   appearance: "none",
-  width: "34px",
-  height: "34px",
-  borderRadius: "999px",
-  border: `1px solid ${t.color.edge}`,
-  background: "rgba(18, 22, 31, 0.72)",
-  color: t.color.muted,
-  font: `600 ${t.type.xs}/1 ${t.font.face}`,
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
+  display: "grid",
+  placeItems: "center",
+  width: "36px",
+  height: "36px",
+  padding: "3px",
+  border: "2px solid transparent",
+  borderRadius: t.radius.pill,
+  background: "none",
   cursor: "pointer",
-  transition: "border-color 120ms ease, background 120ms ease, transform 120ms ease, color 120ms ease",
+  opacity: 0.6,
+  transition: `border-color ${quick}, opacity ${quick}`,
+  "@media": { [touch]: { width: TOUCH, height: TOUCH } },
   selectors: {
-    "&:hover": {
-      borderColor: "rgba(224, 204, 164, 0.45)",
-      color: shellTokens.ink,
-    },
-    '&[data-active="true"]': {
-      borderColor: t.color.gold,
-      color: "#15120e",
-      boxShadow: "0 0 0 2px rgba(215, 183, 124, 0.22)",
-    },
-    '&[data-color="W"][data-active="true"]': { background: "#efe6cc" },
-    '&[data-color="U"][data-active="true"]': { background: "#5ba6de" },
-    '&[data-color="B"][data-active="true"]': { background: "#9b8eaa" },
-    '&[data-color="R"][data-active="true"]': { background: "#e27152" },
-    '&[data-color="G"][data-active="true"]': { background: "#5cb27a" },
+    "&:hover": { opacity: 0.85 },
+    "&:focus-visible": focusRing,
+    '&[data-active="true"]': { opacity: 1, borderColor: t.ink.ivory },
   },
+});
+globalStyle(`${colorIndicatorBtn} img`, {
+  display: "block",
+  width: "100%",
+  height: "100%",
 });
