@@ -588,8 +588,9 @@ export const input = style({
 export const clear = style({
   display: "grid",
   placeItems: "center",
-  width: 32,
-  height: 32,
+  height: "calc(100% - 12px)",
+  width: "auto",
+  aspectRatio: "1",
   flexShrink: 0,
   padding: 0,
   background: "transparent",
@@ -598,6 +599,9 @@ export const clear = style({
   borderRadius: "7px",
   cursor: "pointer",
   selectors: {
+    "&:last-child": {
+      marginInlineEnd: "-10px",
+    },
     "&:focus-visible": focus,
     "&:hover": {
       color: t.color.ink,
@@ -608,10 +612,15 @@ export const clear = style({
     "(pointer: coarse)": {
       width: "44PX",
       height: "44PX",
+      aspectRatio: "auto",
       marginBlock: "-8PX",
       marginInline: "-6PX",
     },
   },
+});
+
+globalStyle(`${clear} svg`, {
+  display: "block",
 });
 
 export const hint = style({

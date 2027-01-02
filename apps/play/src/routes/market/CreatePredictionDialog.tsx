@@ -27,8 +27,11 @@ import { SetBadge } from "../../components/SetBadge";
 import { useToastFeedback } from "../../lib/use-toast-feedback";
 import { resolveCardDisplayName } from "../../data/card-display-name";
 import { useScryfallSets } from "../../data/scryfall-sets";
-import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
 import type { ListingItem } from "../../market/listing-sources";
+import {
+  VirtualPickerList,
+  type VirtualPickerEntry,
+} from "./VirtualPickerList";
 import {
   addDays,
   canonicalTarget,
@@ -347,9 +350,6 @@ export function CreatePredictionDialog({
   const [isCalendarOpen, setIsCalendarOpen] = useState(false);
   const [openedAt, setOpenedAt] = useState(() => new Date());
   const dateButton = useRef<HTMLButtonElement>(null);
-  const pickerListRef = useRef<HTMLDivElement>(null);
-
-  useScrollTopOnChange(pickerListRef, query);
   useContentWarningRevision();
 
   // Each opening starts a fresh draft.
@@ -509,33 +509,30 @@ export function CreatePredictionDialog({
               />
             </div>
 
-            <div
-              ref={pickerListRef}
-              className={m.splitPickerList}
-              role="listbox"
-              aria-label="Cards"
-              onScroll={(event) => {
-                const node = event.currentTarget;
-                if (
-                  node.scrollHeight - node.scrollTop - node.clientHeight <
-                  120
-                ) {
-                  cards.loadMore();
-                }
-              }}
-            >
-              {cards.state === "loading" ? (
+            {cards.state === "loading" ? (
+              <div
+                className={m.splitPickerList}
+                role="listbox"
+                aria-label="Cards"
+              >
                 <div className={m.myMarketEmpty}>
                   <EmptyState title="Searching cards…" />
                 </div>
-              ) : cards.items.length > 0 ? (
-                <>
-                  {cards.items.map((item) => {
-                    const selected = activePick?.printingId === item.printingId;
-                    const treatment = formatDisplayTreatment(item.finish);
-                    return (
+              </div>
+            ) : (
+              <VirtualPickerList
+                resetKey={query}
+                ariaLabel="Cards"
+                loadMore={cards.loadMore}
+                isLoadingMore={cards.isAppending}
+                entries={cards.items.map<VirtualPickerEntry>((item) => {
+                  const selected = activePick?.printingId === item.printingId;
+                  const treatment = formatDisplayTreatment(item.finish);
+                  return {
+                    kind: "item",
+                    key: item.printingId,
+                    render: () => (
                       <button
-                        key={item.printingId}
                         type="button"
                         role="option"
                         aria-selected={selected}
@@ -579,31 +576,29 @@ export function CreatePredictionDialog({
                           </span>
                         </span>
                       </button>
-                    );
-                  })}
-                  {cards.isAppending && (
-                    <div className={s.appending}>
-                      <span className={s.spinner} aria-hidden="true" />
+                    ),
+                  };
+                })}
+                empty={
+                  cards.state === "failed" ? (
+                    <div className={m.myMarketEmpty}>
+                      <EmptyState title="Couldn’t load cards." />
                     </div>
-                  )}
-                </>
-              ) : cards.state === "failed" ? (
-                <div className={m.myMarketEmpty}>
-                  <EmptyState title="Couldn’t load cards." />
-                </div>
-              ) : query.trim().length > 0 && cards.state === "ready" ? (
-                <div className={m.myMarketEmpty}>
-                  <EmptyState title="No matching cards." />
-                </div>
-              ) : (
-                <div className={m.myMarketEmpty}>
-                  <EmptyState
-                    illustration="search"
-                    title="Search for a card printing."
-                  />
-                </div>
-              )}
-            </div>
+                  ) : query.trim().length > 0 && cards.state === "ready" ? (
+                    <div className={m.myMarketEmpty}>
+                      <EmptyState title="No matching cards." />
+                    </div>
+                  ) : (
+                    <div className={m.myMarketEmpty}>
+                      <EmptyState
+                        illustration="search"
+                        title="Search for a card printing."
+                      />
+                    </div>
+                  )
+                }
+              />
+            )}
 
             <div className={m.splitFooter}>
               <ActionButton

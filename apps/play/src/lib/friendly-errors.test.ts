@@ -26,7 +26,21 @@ describe("friendlyErrorMessage", () => {
         "price is outside the fair-market band for new accounts",
         "Couldn’t list.",
       ),
-    ).toBe("Price must be within 60%–140% of fair value for new accounts.");
+    ).toBe("Price is outside the allowed range (trade-restricted new account).");
+    expect(
+      friendlyErrorMessage(
+        "price must be between 68 and 160 coins (60%-140% of fair value for new accounts)",
+        "Couldn’t place bid.",
+      ),
+    ).toBe(
+      "Price must be between 68 ¤ and 160 ¤ (trade-restricted new account).",
+    );
+    expect(
+      friendlyErrorMessage(
+        "contract bid must be between 1 and 99 whole coins",
+        "Couldn’t place bet.",
+      ),
+    ).toBe("Contract bid must be between 1 ¤ and 99 ¤.");
   });
 
   test("falls back on unrecognized raw snake_case or token codes", () => {
