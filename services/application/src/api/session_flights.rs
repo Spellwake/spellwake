@@ -90,7 +90,12 @@ impl Flight {
         {
             batch.remove(index);
             finish(&batch[..index]);
-            if invalidate || batch.is_empty() {
+            // A verdict fences only earlier snapshots. Later checks crossed
+            // their own dispatch fence and must deliver their own verdict.
+            if invalidate {
+                batch.drain(..index);
+            }
+            if batch.is_empty() {
                 checks.remove(&self.key);
             }
         }

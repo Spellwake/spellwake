@@ -107,7 +107,10 @@ pub(super) async fn card_metadata(State(state): State<ApiState>, request: Reques
             Ok(actor) => actor,
             Err(e) => return actor_error(e),
         };
-        if actor.state() == ActorState::Active && actor.account().is_some() {
+        if actor.state() == ActorState::Active
+            && actor.account().is_some()
+            && let Some(formats) = actor.public_formats.clone()
+        {
             for ids in [&mut input.printing_ids, &mut input.definition_ids] {
                 ids.sort_unstable();
                 ids.dedup();
@@ -119,7 +122,17 @@ pub(super) async fn card_metadata(State(state): State<ApiState>, request: Reques
             if let Err(e) = actor.ensure_unexpired() {
                 return actor_error(e);
             }
-            fill = Some(guard);
+            let printings = read_cache.get_metadata_printings(&input.printing_ids, &formats);
+            let definitions = read_cache.get_metadata_definitions(&input.definition_ids, &formats);
+            if printings.1.is_empty() && definitions.1.is_empty() {
+                // A full hit does not queue behind unrelated database reads.
+                let response = metadata_response(printings.0, definitions.0);
+                return match actor.ensure_unexpired() {
+                    Ok(()) => response,
+                    Err(error) => actor_error(error),
+                };
+            }
+            fill = Some((guard, actor, formats, printings, definitions));
         }
     }
     let Ok(permit) = read_cache.acquire_lobby_read_permit().await else {
@@ -127,19 +140,16 @@ pub(super) async fn card_metadata(State(state): State<ApiState>, request: Reques
     };
     state
         .blocking_lobby(permit, move |config| {
-            if let Some(_fill) = fill {
-                let (mut printing_hits, missing_printings) =
-                    read_cache.get_metadata_printings(&input.printing_ids);
-                let (mut definition_hits, missing_definitions) =
-                    read_cache.get_metadata_definitions(&input.definition_ids);
-                if missing_printings.is_empty() && missing_definitions.is_empty() {
-                    printing_hits.sort_by_key(|(id, _)| *id);
-                    definition_hits.sort_by_key(|(id, _)| *id);
-                    let data = json!({
-                        "printings": printing_hits.into_iter().map(|(_, v)| v).collect::<Vec<_>>(),
-                        "definitions": definition_hits.into_iter().map(|(_, v)| v).collect::<Vec<_>>(),
-                    });
-                    return (StatusCode::OK, Json(ApiResponse::Success { data })).into_response();
+            if let Some((
+                _fill,
+                actor,
+                formats,
+                (mut printing_hits, missing_printings),
+                (mut definition_hits, missing_definitions),
+            )) = fill
+            {
+                if let Err(error) = actor.ensure_unexpired() {
+                    return actor_error(error);
                 }
                 let result = config.actor().and_then(|c| {
                     c.authenticated_rpc(
@@ -181,21 +191,15 @@ pub(super) async fn card_metadata(State(state): State<ApiState>, request: Reques
                 }
                 // A custom or unreviewed item must neither enter the cache nor
                 // disable caching for the rest of a mixed deck.
-                read_cache.put_metadata_printings(&public_metadata(&new_printings));
-                read_cache.put_metadata_definitions(&public_metadata(&new_definitions));
-                if printing_hits.is_empty() && definition_hits.is_empty() {
-                    return (StatusCode::OK, Json(ApiResponse::Success { data })).into_response();
-                }
+                read_cache.put_metadata_printings(&public_metadata(&new_printings, &formats));
+                read_cache.put_metadata_definitions(&public_metadata(&new_definitions, &formats));
                 printing_hits.extend(new_printings);
-                printing_hits.sort_by_key(|(id, _)| *id);
                 definition_hits.extend(new_definitions);
-                definition_hits.sort_by_key(|(id, _)| *id);
-                let merged = json!({
-                    "printings": printing_hits.into_iter().map(|(_, v)| v).collect::<Vec<_>>(),
-                    "definitions": definition_hits.into_iter().map(|(_, v)| v).collect::<Vec<_>>(),
-                });
-                return (StatusCode::OK, Json(ApiResponse::Success { data: merged }))
-                    .into_response();
+                let response = metadata_response(printing_hits, definition_hits);
+                return match actor.ensure_unexpired() {
+                    Ok(()) => response,
+                    Err(error) => actor_error(error),
+                };
             }
             relay_rpc(
                 config.actor().and_then(|c| {
@@ -215,10 +219,27 @@ pub(super) async fn card_metadata(State(state): State<ApiState>, request: Reques
         .await
 }
 
-fn public_metadata(rows: &[(Uuid, Value)]) -> Vec<(Uuid, Value)> {
+fn metadata_response(
+    mut printings: Vec<(Uuid, Value)>,
+    mut definitions: Vec<(Uuid, Value)>,
+) -> Response {
+    printings.sort_by_key(|(id, _)| *id);
+    definitions.sort_by_key(|(id, _)| *id);
+    success(json!({
+        "printings": printings.into_iter().map(|(_, row)| row).collect::<Vec<_>>(),
+        "definitions": definitions.into_iter().map(|(_, row)| row).collect::<Vec<_>>(),
+    }))
+}
+
+// Check every key again at fill time. A grant could have changed between
+// the live session snapshot and the caller-scoped metadata query.
+fn public_metadata(
+    rows: &[(Uuid, Value)],
+    formats: &Arc<[String]>,
+) -> Vec<(Uuid, shared_read_cache::MetadataEntry)> {
     rows.iter()
-        .filter(|(_, row)| public_rich_card(row))
-        .cloned()
+        .filter(|(_, row)| public_rich_card(row, formats))
+        .map(|(id, row)| (*id, (formats.clone(), row.clone())))
         .collect()
 }
 
@@ -304,7 +325,7 @@ pub(super) async fn search_cards_rich(State(state): State<ApiState>, request: Re
             key,
             shared_read_cache::CATALOGUE_TTL,
             move |client, token| client.authenticated_rpc(token, "search_cards_rich", &args),
-            public_rich_page,
+            shared_read_cache::CataloguePolicy::ByFormat(public_rich_page),
             |result| relay_rpc(result, &[], StatusCode::OK),
         )
         .await
@@ -313,7 +334,7 @@ pub(super) async fn search_cards_rich(State(state): State<ApiState>, request: Re
 // Unlike the typed catalogue pages, this RPC returns arbitrary JSON. Only
 // share reviewed public fields from card_printing_rich_json. Unknown fields
 // still reach the original caller, but never enter the shared cache.
-fn public_rich_page(page: &Value) -> bool {
+fn public_rich_page(page: &Value, formats: &[String]) -> bool {
     let Some(fields) = page.as_object() else {
         return false;
     };
@@ -323,10 +344,10 @@ fn public_rich_page(page: &Value) -> bool {
             .is_some_and(|cursor| cursor.is_null() || cursor.is_string())
         && page["items"]
             .as_array()
-            .is_some_and(|items| items.iter().all(public_rich_card))
+            .is_some_and(|items| items.iter().all(|card| public_rich_card(card, formats)))
 }
 
-fn public_rich_card(item: &Value) -> bool {
+fn public_rich_card(item: &Value, formats: &[String]) -> bool {
     let Some(fields) = item.as_object() else {
         return false;
     };
@@ -345,9 +366,10 @@ fn public_rich_card(item: &Value) -> bool {
         "faces" => value
             .as_array()
             .is_some_and(|faces| faces.iter().all(public_face)),
-        "legalities" => value
-            .as_object()
-            .is_some_and(|map| map.values().all(Value::is_string)),
+        "legalities" => value.as_object().is_some_and(|map| {
+            map.iter()
+                .all(|(key, status)| formats.contains(key) && status.is_string())
+        }),
         _ => false,
     })
 }

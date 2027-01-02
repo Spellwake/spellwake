@@ -636,3 +636,98 @@ async fn rich_pages_keep_ties_order_and_refill_sparse_searches() -> TestResult {
     assert_eq!(rows[0]["printingId"], json!(ids[0].min(ids[2])));
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires isolated migrated Postgres"]
+async fn rich_legalities_follow_remote_format_hiding_and_pilot_grants() -> TestResult {
+    let admin = connection().await?;
+    let f = super::admission_integrity::fixture(&admin, "collection", true, 0).await?;
+    let set: Uuid = admin
+        .query_one(
+            "SELECT set_id FROM app.printing WHERE id=$1",
+            &[&f.printing],
+        )
+        .await?
+        .get(0);
+    let row = admin.query_one("INSERT INTO app.private_pilot_profile(profile_id,format_id,release_id,hide_format,commander)
+        SELECT $1,format_id,$2,false,true FROM app.match WHERE id=$3 RETURNING format_id", &[&f.profile,&f.release,&f.match_id]).await?;
+    let format: Uuid = row.get(0);
+    let key = format.to_string();
+    let subject = admin
+        .query_one(
+            "SELECT auth_subject FROM app.account WHERE id=$1",
+            &[&f.actor],
+        )
+        .await?
+        .get(0);
+    let reader = connection().await?;
+    set_auth_claims(&reader, subject).await?;
+    reader
+        .batch_execute(r#"SET request.headers='{"x-catalogue-visibility":"1"}'"#)
+        .await?;
+    let read = "SELECT app.read_current_session()->'data'->'publicFormats',
+        app.read_card_metadata(ARRAY[$1::uuid],ARRAY[$2::uuid])->'data',
+        app.search_cards_rich(NULL,NULL,NULL,$3,NULL,10,false)->'data'->'items',
+        app.search_cards_rich(NULL,$4,NULL,$3,NULL,10,false)->'data'->'items'";
+    for (stage, visible) in [
+        ("public", true),
+        ("hidden", false),
+        ("pilot", true),
+        ("revoked", false),
+    ] {
+        match stage {
+            "hidden" => {
+                admin
+                    .execute(
+                        "UPDATE app.private_pilot_profile SET hide_format=true WHERE profile_id=$1",
+                        &[&f.profile],
+                    )
+                    .await?;
+            }
+            "pilot" => {
+                admin.execute("INSERT INTO app.commander_pilot_member(release_id,account_id) VALUES($1,$2)", &[&f.release,&f.actor]).await?;
+            }
+            "revoked" => {
+                admin.execute("DELETE FROM app.commander_pilot_member WHERE release_id=$1 AND account_id=$2", &[&f.release,&f.actor]).await?;
+            }
+            _ => {}
+        }
+        let row = reader
+            .query_one(read, &[&f.printing, &f.definition, &set, &format])
+            .await?;
+        let scope: Value = row.get(0);
+        if stage == "pilot" {
+            assert!(scope.is_null());
+        } else {
+            assert_eq!(
+                scope.as_array().unwrap().contains(&json!(key)),
+                visible,
+                "{stage}"
+            );
+        }
+        let metadata: Value = row.get(1);
+        let items: Value = row.get(2);
+        let filtered: Value = row.get(3);
+        for card in [
+            &metadata["printings"][0],
+            &metadata["definitions"][0],
+            &items[0],
+        ] {
+            assert_eq!(card["definitionId"], json!(f.definition), "{stage}");
+            assert_eq!(
+                card["legalities"].get(&key),
+                visible.then_some(&json!("legal")),
+                "{stage}"
+            );
+        }
+        assert_eq!(
+            filtered.as_array().unwrap().len(),
+            usize::from(visible),
+            "{stage}"
+        );
+        if visible {
+            assert_eq!(filtered[0]["legalities"][&key], "legal");
+        }
+    }
+    Ok(())
+}

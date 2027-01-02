@@ -27,7 +27,13 @@ const LOBBY_READ_ACQUIRE_TIMEOUT: Duration = Duration::from_secs(12);
 const PRESENTATION_CACHE_CAPACITY: usize = 2_048;
 const PRESENTATION_CACHE_TTL: Duration = Duration::from_secs(120);
 
-type JsonItemCache = Arc<Mutex<lru::LruCache<Uuid, (Instant, Value)>>>;
+pub(super) type MetadataEntry = (Arc<[String]>, Value);
+type JsonItemCache = Arc<Mutex<lru::LruCache<Uuid, (Instant, MetadataEntry)>>>;
+
+pub(super) enum CataloguePolicy<T> {
+    Public(fn(&T) -> bool),
+    ByFormat(fn(&T, &[String]) -> bool),
+}
 type SharedJsonCache = Arc<Mutex<lru::LruCache<String, (Instant, Value)>>>;
 type AccountJsonCache = Arc<Mutex<lru::LruCache<(Uuid, String), AccountEntry>>>;
 type FillLocks = HashMap<(Uuid, String), std::sync::Weak<tokio::sync::Mutex<()>>>;
@@ -472,10 +478,10 @@ impl ApiState {
     pub(super) async fn catalogue_read<T, F>(
         &self,
         token: String,
-        key: String,
+        mut key: String,
         ttl: Duration,
         fetch: F,
-        public: fn(&T) -> bool,
+        policy: CataloguePolicy<T>,
         render: fn(Result<ApiResponse<T>, ActorError>) -> Response,
     ) -> Response
     where
@@ -484,13 +490,22 @@ impl ApiState {
     {
         let cache = self.read_cache.clone();
         let mut guard = None;
+        let mut formats = None;
         if cache.is_enabled() {
             let actor = match self.live_caller(&token).await {
                 Ok(actor) => actor,
                 Err(e) => return actor_error(e),
             };
             match actor.state() {
+                // A pilot grant or an older database has no public scope.
+                ActorState::Active
+                    if matches!(policy, CataloguePolicy::ByFormat(_))
+                        && actor.public_formats.is_none() => {}
                 ActorState::Active if actor.account().is_some() => {
+                    if let CataloguePolicy::ByFormat(_) = policy {
+                        formats = actor.public_formats.clone();
+                        key = json!([key, formats.as_deref()]).to_string();
+                    }
                     let lookup = || cache.catalogue_pages.lock().ok()?.get(&key);
                     let mut hit = lookup();
                     if hit.is_none() {
@@ -520,7 +535,12 @@ impl ApiState {
             let result = config.actor().and_then(|client| fetch(client, &token));
             if guard.is_some()
                 && let Ok(ApiResponse::Success { data }) = &result
-                && public(data)
+                && match policy {
+                    CataloguePolicy::Public(public) => public(data),
+                    CataloguePolicy::ByFormat(public) => {
+                        formats.as_deref().is_some_and(|keys| public(data, keys))
+                    }
+                }
                 && let Ok(encoded) = serde_json::to_vec(&ApiResponse::Success { data })
             {
                 let page = Bytes::from(encoded);
@@ -1175,19 +1195,27 @@ impl SharedReadCache {
         Arc::clone(&self.crucible_manifest_fill)
     }
 
-    pub(super) fn get_metadata_printings(&self, ids: &[Uuid]) -> (Vec<(Uuid, Value)>, Vec<Uuid>) {
-        get_many(&self.metadata_printings, self.enabled, ids)
+    pub(super) fn get_metadata_printings(
+        &self,
+        ids: &[Uuid],
+        formats: &[String],
+    ) -> (Vec<(Uuid, Value)>, Vec<Uuid>) {
+        get_metadata(&self.metadata_printings, self.enabled, ids, formats)
     }
 
-    pub(super) fn get_metadata_definitions(&self, ids: &[Uuid]) -> (Vec<(Uuid, Value)>, Vec<Uuid>) {
-        get_many(&self.metadata_definitions, self.enabled, ids)
+    pub(super) fn get_metadata_definitions(
+        &self,
+        ids: &[Uuid],
+        formats: &[String],
+    ) -> (Vec<(Uuid, Value)>, Vec<Uuid>) {
+        get_metadata(&self.metadata_definitions, self.enabled, ids, formats)
     }
 
-    pub(super) fn put_metadata_printings(&self, items: &[(Uuid, Value)]) {
+    pub(super) fn put_metadata_printings(&self, items: &[(Uuid, MetadataEntry)]) {
         put_many(&self.metadata_printings, self.enabled, items);
     }
 
-    pub(super) fn put_metadata_definitions(&self, items: &[(Uuid, Value)]) {
+    pub(super) fn put_metadata_definitions(&self, items: &[(Uuid, MetadataEntry)]) {
         put_many(&self.metadata_definitions, self.enabled, items);
     }
 
@@ -1611,6 +1639,26 @@ fn purge_expired_map<K, V>(
     for key in expired {
         guard.pop(&key);
     }
+}
+
+// A format may become public or private without a catalogue reload. Keep
+// at most one version per ID and treat any other public key set as a miss.
+fn get_metadata(
+    cache: &JsonItemCache,
+    enabled: bool,
+    ids: &[Uuid],
+    formats: &[String],
+) -> (Vec<(Uuid, Value)>, Vec<Uuid>) {
+    let (entries, mut misses) = get_many(cache, enabled, ids);
+    let mut hits = Vec::new();
+    for (id, (keys, value)) in entries {
+        if &*keys == formats {
+            hits.push((id, value));
+        } else {
+            misses.push(id);
+        }
+    }
+    (hits, misses)
 }
 
 fn get_many<V: Clone>(

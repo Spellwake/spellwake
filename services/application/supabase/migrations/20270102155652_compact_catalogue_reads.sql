@@ -2,11 +2,61 @@ BEGIN;
 SET LOCAL lock_timeout = '2s';
 SET LOCAL statement_timeout = '10s';
 
+-- Match the format catalogue policy. Only the two existing authenticated
+-- entrypoints and session validation need the distinction between public
+-- formats and descriptors visible through a live pilot grant.
+CREATE FUNCTION app.catalogue_visible_formats() RETURNS TABLE(id uuid, key text, restricted boolean)
+LANGUAGE sql STABLE SET search_path = '' AS $function$
+  SELECT f.id, f.key, f.key = 'cube' OR EXISTS (
+    SELECT FROM app.private_pilot_profile pf WHERE pf.format_id=f.id AND pf.hide_format
+  )
+  FROM app.format f
+  WHERE app.private_pilot_format_visible(f.id)
+    AND (f.key <> 'cube' OR app.private_limited_format_visible(f.id))
+$function$;
+REVOKE ALL ON FUNCTION app.catalogue_visible_formats()
+  FROM PUBLIC, anon, authenticated, service_role, supabase_auth_admin;
+
+CREATE OR REPLACE FUNCTION app.read_current_session() RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $$
+DECLARE context jsonb; player app.account; state text;
+BEGIN
+ context:=app.read_current_auth_context();
+ IF context IS NULL THEN
+  RETURN jsonb_build_object('status','fail','data',jsonb_build_object('session','unauthorized'));
+ END IF;
+ -- Inspect existence before filtering: an incompatible account is not new setup.
+ SELECT * INTO player FROM app.account WHERE auth_subject=(context->>'subjectId')::uuid;
+ IF FOUND THEN
+  IF player.state NOT IN ('active','deletion_pending') OR player.sign_in_method IS DISTINCT FROM context->>'method' THEN
+   RETURN jsonb_build_object('status','fail','data',jsonb_build_object('session','unauthorized'));
+  END IF;
+  state:=player.state;
+ ELSE
+  state:='needs_registration';
+ END IF;
+ -- Only upgraded live checks opt in. A missing scope (including an older
+ -- database) always means a caller-only read. Never expose a hidden key.
+ IF state = 'active' AND nullif(current_setting('request.headers',true),'')::jsonb
+      ->>'x-catalogue-visibility' = '1' THEN
+   context := context || jsonb_build_object('publicFormats', (
+     SELECT CASE WHEN bool_or(v.restricted) THEN NULL ELSE
+       coalesce(jsonb_agg(v.key ORDER BY v.key), '[]'::jsonb) END
+     FROM app.catalogue_visible_formats() v
+   ));
+ END IF;
+ RETURN jsonb_build_object('status','success','data',context||jsonb_build_object('state',state,'accountId',player.id));
+END $$;
 -- Enrich only the selected page, in one plan, keeping the caller's order.
 -- This internal helper runs under the existing RPCs' authority.
 CREATE FUNCTION app.rich_printing_page(p_ids uuid[]) RETURNS jsonb
 LANGUAGE sql STABLE SET search_path = '' AS $function$
-  WITH latest_legality AS (
+  WITH visible_formats AS MATERIALIZED (
+    SELECT v.id, v.key FROM app.catalogue_visible_formats() v
+    -- Legacy HTTP routers cannot distinguish pilot fills from public fills.
+    WHERE NOT v.restricted OR nullif(current_setting('request.headers',true),'') IS NULL
+      OR nullif(current_setting('request.headers',true),'')::jsonb->>'x-catalogue-visibility' = '1'
+  ), latest_legality AS (
     SELECT id FROM app.legality_revision ORDER BY effective_at DESC, imported_at DESC LIMIT 1
   )
   SELECT coalesce(jsonb_agg(jsonb_build_object(
@@ -60,11 +110,9 @@ LANGUAGE sql STABLE SET search_path = '' AS $function$
     'legalities', COALESCE((
       SELECT jsonb_object_agg(fmt.key, cl.status)
       FROM app.card_legality cl
-      JOIN app.format fmt ON fmt.id = cl.format_id
+      JOIN visible_formats fmt ON fmt.id = cl.format_id
       JOIN latest_legality ll ON ll.id = cl.legality_revision_id
-      WHERE cl.definition_id = d.id AND fmt.key <> 'cube'
-        AND NOT EXISTS (SELECT FROM app.private_pilot_profile pf
-                        WHERE pf.format_id=fmt.id AND pf.hide_format)
+      WHERE cl.definition_id = d.id
     ), '{}'::jsonb)
   ) ORDER BY ids.position), '[]'::jsonb)
   FROM unnest(p_ids) WITH ORDINALITY ids(id,position)
