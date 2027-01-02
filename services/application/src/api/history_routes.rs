@@ -67,34 +67,29 @@ async fn own(state: ApiState, request: Request, kind: OwnKind) -> Response {
         OwnKind::DailyWins => format!("daily_wins:{after:?}:{limit}"),
     };
     let cache = state.read_cache.clone();
+    // A cached identity can locate a candidate, but cannot authorize it.
+    // Even on overload, never return history without fresh session authority.
     if let Some(account_id) = cache.cached_account_id(&token)
         && let Some(cached) = cache.get_account_json(account_id, &cache_key)
     {
-        return (StatusCode::OK, Json(ApiResponse::Success { data: cached })).into_response();
-    }
-    let lobby_permit = match cache.acquire_lobby_read_permit().await {
-        Ok(permit) => permit,
-        Err(()) => {
-            if let Some(account_id) = cache.cached_account_id(&token)
-                && let Some(cached) = cache.get_account_json_any(account_id, &cache_key)
+        return match state.resolve_session(token).await {
+            Ok(actor)
+                if actor.state() == ActorState::Active && actor.account() == Some(account_id) =>
             {
-                return (StatusCode::OK, Json(ApiResponse::Success { data: cached }))
-                    .into_response();
+                (StatusCode::OK, Json(ApiResponse::Success { data: cached })).into_response()
             }
-            return unavailable();
-        }
+            Ok(_) => fail(StatusCode::CONFLICT, "account", "unavailable"),
+            Err(e) => actor_error(e),
+        };
+    }
+    let Ok(lobby_permit) = cache.acquire_lobby_read_permit().await else {
+        return unavailable();
     };
     state
         .blocking_lobby(lobby_permit, move |config| {
             let cached_account = if cache.is_enabled() {
                 match cache.verify_active_caller_account(config, &token) {
-                    Ok(account_id) => {
-                        if let Some(cached) = cache.get_account_json(account_id, &cache_key) {
-                            return (StatusCode::OK, Json(ApiResponse::Success { data: cached }))
-                                .into_response();
-                        }
-                        Some(account_id)
-                    }
+                    Ok(account_id) => Some(account_id),
                     Err(resp) => return resp,
                 }
             } else {

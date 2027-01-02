@@ -342,10 +342,29 @@ impl ActorConfig {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum OwnerRead {
     Account,
-    Decks { after: Option<Uuid>, limit: usize },
+    Decks {
+        after: Option<Uuid>,
+        limit: usize,
+    },
+    Page {
+        kind: OwnerPage,
+        after: Option<Uuid>,
+        limit: usize,
+    },
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum OwnerPage {
+    Inventory,
+    Cosmetics,
+    Quests,
+    Ranks {
+        format: Option<Uuid>,
+        season: Option<Uuid>,
+    },
 }
 
 #[derive(Deserialize)]
@@ -370,12 +389,44 @@ struct VersionedProjection<T> {
 }
 
 impl OwnerRead {
-    fn library(self) -> bool {
-        matches!(self, Self::Decks { .. })
+    fn request(self, fill: bool) -> (&'static str, Value) {
+        if let Self::Page { kind, after, limit } = self {
+            let (page, format, season) = match kind {
+                OwnerPage::Inventory => ("inventory", None, None),
+                OwnerPage::Cosmetics => ("cosmetics", None, None),
+                OwnerPage::Quests => ("quests", None, None),
+                OwnerPage::Ranks { format, season } => ("ranks", format, season),
+            };
+            return (
+                "read_my_page_projection",
+                json!({"p_page":page, "p_after":after, "p_limit":limit, "p_format":format, "p_season":season, "p_fill":fill}),
+            );
+        }
+        let library = matches!(self, Self::Decks { .. });
+        if !fill {
+            return ("read_my_projection_version", json!({"p_library":library}));
+        }
+        let (after, limit) = if let Self::Decks { after, limit } = self {
+            (after, limit)
+        } else {
+            (None, 1)
+        };
+        (
+            "read_my_versioned_projection",
+            json!({"p_library":library,"p_after":after,"p_limit":limit}),
+        )
     }
 
     pub(crate) fn key(self, version: &str) -> String {
         match self {
+            Self::Page { kind, after, limit } => match kind {
+                OwnerPage::Inventory => format!("inventory:{after:?}:{limit}:{version}"),
+                OwnerPage::Cosmetics => format!("cosmetics:{after:?}:{limit}:{version}"),
+                OwnerPage::Quests => format!("quests:{after:?}:{limit}:{version}"),
+                OwnerPage::Ranks { format, season } => {
+                    format!("ranks:{after:?}:{limit}:{format:?}:{season:?}:{version}")
+                }
+            },
             Self::Account => format!("account:{version}"),
             Self::Decks { after, limit } => format!("decks:{after:?}:{limit}:{version}"),
         }
@@ -387,6 +438,7 @@ impl OwnerRead {
 pub struct ActorClient {
     http: HttpTransport,
     issuer: String,
+    deadline: Option<tokio::time::Instant>,
     commander_pins: Option<(Uuid, Uuid)>,
     constructed_pins: Option<(Uuid, Uuid)>,
     verified_cache: Option<VerifiedActorCache>,
@@ -402,6 +454,7 @@ impl ActorClient {
             )
             .map_err(|_| ActorError::Configuration)?,
             issuer: config.issuer,
+            deadline: None,
             commander_pins: None,
             constructed_pins: None,
             verified_cache: None,
@@ -410,6 +463,16 @@ impl ActorClient {
     pub(crate) fn with_verified_cache(mut self, cache: VerifiedActorCache) -> Self {
         self.verified_cache = Some(cache);
         self
+    }
+    // Use the shared HTTP pool. A separate client per remaining duration
+    // would create an unbounded number of pools during a reconnect wave.
+    pub(crate) fn resolve_until(
+        mut self,
+        bearer: &str,
+        deadline: tokio::time::Instant,
+    ) -> Result<RequestActor, ActorError> {
+        self.deadline = Some(deadline);
+        self.resolve(bearer)
     }
     pub fn resolve(&self, original_bearer: &str) -> Result<RequestActor, ActorError> {
         if let Some(cache) = &self.verified_cache
@@ -499,11 +562,8 @@ impl ActorClient {
         read: OwnerRead,
     ) -> Result<Option<(RequestActor, String)>, ActorError> {
         let claims = parse_claims(bearer, &self.issuer)?;
-        let response = self.caller_rpc(
-            bearer,
-            "read_my_projection_version",
-            &json!({"p_library":read.library()}),
-        )?;
+        let (rpc, args) = read.request(false);
+        let response = self.caller_rpc(bearer, rpc, &args)?;
         match read_object_response::<ProjectionVersion>(response)? {
             ApiResponse::Success { data } => {
                 let actor = data.session.into_actor(claims)?;
@@ -538,17 +598,8 @@ impl ActorClient {
     ) -> Result<(String, Value), ActorError> {
         use crate::account::{AccountSummary, DeckLibraryPage};
         let claims = parse_claims(bearer, &self.issuer)?;
-        let (after, limit) = match read {
-            OwnerRead::Account => (None, 1),
-            OwnerRead::Decks { after, limit } => (after, limit),
-        };
-        let response = self.caller_rpc(
-            bearer,
-            "read_my_versioned_projection",
-            &json!({
-                "p_library": read.library(), "p_after": after, "p_limit": limit
-            }),
-        )?;
+        let (rpc, args) = read.request(true);
+        let response = self.caller_rpc(bearer, rpc, &args)?;
         fn decode<T: serde::de::DeserializeOwned>(
             response: reqwest::blocking::Response,
         ) -> Result<VersionedProjection<T>, ActorError> {
@@ -580,7 +631,44 @@ impl ActorClient {
                     serde_json::to_value(wire.projection),
                 )
             }
-            OwnerRead::Decks { .. } => {
+            OwnerRead::Page { kind, after, limit } => {
+                let owner = expected.account().ok_or(ActorError::Unavailable)?;
+                fn validated<T: serde::de::DeserializeOwned + Serialize>(
+                    response: reqwest::blocking::Response,
+                    validate: impl FnOnce(&T) -> Result<(), &'static str>,
+                ) -> Result<(SessionWire, String, serde_json::Result<Value>), ActorError>
+                {
+                    let wire = decode::<T>(response)?;
+                    validate(&wire.projection).map_err(|_| ActorError::Unavailable)?;
+                    Ok((
+                        wire.session,
+                        wire.version,
+                        serde_json::to_value(wire.projection),
+                    ))
+                }
+                match kind {
+                    OwnerPage::Inventory => {
+                        validated(response, |p: &InventoryPage| p.validate_after(limit, after))
+                    }
+                    OwnerPage::Cosmetics => validated(
+                        response,
+                        |p: &crate::store::StorePage<crate::store::CosmeticSummary>| {
+                            p.validate_after(after, limit)
+                        },
+                    ),
+                    OwnerPage::Quests => {
+                        validated(response, |p: &crate::progression::QuestPage| {
+                            p.validate(owner, after, limit)
+                        })
+                    }
+                    OwnerPage::Ranks { format, season } => {
+                        validated(response, |p: &crate::progression::RankPage| {
+                            p.validate(owner, after, limit, format, season)
+                        })
+                    }
+                }?
+            }
+            OwnerRead::Decks { after, limit } => {
                 let wire = decode::<DeckLibraryPage>(response)?;
                 wire.projection
                     .validate_after(limit, after)
@@ -596,6 +684,7 @@ impl ActorClient {
         if actor.state() != ActorState::Active || !actor.same_identity(expected) {
             return Err(ActorError::Unauthorized);
         }
+        actor.ensure_unexpired()?;
         Ok((version, data.map_err(|_| ActorError::Unavailable)?))
     }
 
@@ -1064,6 +1153,37 @@ impl ActorClient {
             &json!({"p_peer": person}),
             |status: &crate::social::SocialStatus| status.validate(person),
         )
+    }
+    /// The database assigns observation times, so clock skew between API
+    /// machines cannot move a delayed heartbeat past an offline transition.
+    pub(crate) fn check_presence(
+        &self,
+        bearer: &str,
+        offline: bool,
+    ) -> Result<(RequestActor, chrono::DateTime<chrono::Utc>), ActorError> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Observation {
+            #[serde(deserialize_with = "crate::provider_json::object")]
+            session: SessionWire,
+            observed_at: chrono::DateTime<chrono::Utc>,
+        }
+        let claims = parse_claims(bearer, &self.issuer)?;
+        let response =
+            self.caller_rpc(bearer, "check_my_presence", &json!({"p_offline":offline}))?;
+        match read_object_response::<Observation>(response)? {
+            ApiResponse::Success { data } => {
+                let actor = data.session.into_actor(claims)?;
+                actor.ensure_unexpired()?;
+                Ok((actor, data.observed_at))
+            }
+            ApiResponse::Fail { data }
+                if data.get("session").is_some_and(|v| v == "unauthorized") =>
+            {
+                Err(ActorError::Unauthorized)
+            }
+            _ => Err(ActorError::Unavailable),
+        }
     }
     pub(crate) fn report_presence(
         &self,
@@ -1725,6 +1845,13 @@ impl ActorClient {
             .rpc(name)
             .map_err(ActorError::caused)?
             .header("Authorization", header);
+        if let Some(deadline) = self.deadline {
+            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+            if remaining.is_zero() {
+                return Err(ActorError::Unavailable);
+            }
+            request = request.timeout(remaining);
+        }
         if let Some((release, legality)) = self.commander_pins {
             request = request
                 .header("x-commander-release", release.to_string())
