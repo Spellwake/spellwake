@@ -44,6 +44,13 @@ impl SupervisorLease {
         })
     }
 
+    /// Observe a grant without extending it on behalf of another polling loop.
+    pub(crate) fn held(&self) -> bool {
+        self.decision
+            .lock()
+            .is_ok_and(|cached| matches!(*cached, Some((until, true)) if Instant::now() < until))
+    }
+
     fn check(&self, now: impl Fn() -> Instant, claim: impl FnOnce() -> Result<bool, ()>) -> bool {
         let Ok(mut cached) = self.decision.lock() else {
             return false;

@@ -138,7 +138,7 @@ pub struct AiBindingWorkItem {
 impl AiBindingWorkItem {
     pub(super) fn can_provision(&self, provider: &dyn AiDecisionProvider) -> bool {
         // Continuing matches still need grant delivery, including after a rebind.
-        self.match_seat_id.is_some() || !provider.quota_exhausted(self.ai_tier, None)
+        self.match_seat_id.is_some() || provider.ready_for_tier(self.ai_tier)
     }
 }
 
