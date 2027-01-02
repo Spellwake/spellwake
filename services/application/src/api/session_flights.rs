@@ -9,7 +9,9 @@ use tokio::{
 
 type Verdict = Result<RequestActor, ActorError>;
 type Subscription = (watch::Receiver<Option<Verdict>>, Option<Flight>);
-const AUTH_WORKERS: usize = 8;
+// Share half of the lobby budget across canonical session and catalogue checks.
+// A burst of distinct bearers must still leave room for the reads it unlocks.
+pub(super) const AUTH_WORKERS: usize = 12;
 
 struct Check {
     result: watch::Sender<Option<Verdict>>,
@@ -79,7 +81,7 @@ impl SessionFlights {
 impl Flight {
     // Serialize delivery with mutation/401 invalidation. A displaced worker
     // cannot finish a newer check.
-    fn remove(&self, invalidate: bool, finish: impl FnOnce()) {
+    fn remove(&self, invalidate: bool, finish: impl FnOnce(&[Check])) {
         let mut checks = self.checks.checks.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(batch) = checks.get_mut(&self.key)
             && let Some(index) = batch
@@ -87,16 +89,18 @@ impl Flight {
                 .position(|c| c.result.same_channel(&self.result))
         {
             batch.remove(index);
+            finish(&batch[..index]);
             if invalidate || batch.is_empty() {
                 checks.remove(&self.key);
             }
-            finish();
         }
     }
 
     async fn dispatch(self, state: ApiState, token: String, deadline: Deadline) {
-        // Reserve at least sixteen lobby workers for other traffic. The
+        // Leave at least half the lobby budget for other traffic. The
         // synchronous worker owns both permits even after HTTP cancellation.
+        // Collect siblings from the same render before the dispatch fence.
+        tokio::task::yield_now().await;
         let cache = state.read_cache.clone();
         let admission = cache.sessions.workers.clone().acquire_owned();
         let Ok(worker) = admission.await else {
@@ -139,9 +143,15 @@ impl Flight {
             .and_then(|client| client.resolve_until(token, deadline));
         let revoked = matches!(&verdict, Err(ActorError::Unauthorized))
             || matches!(&verdict, Ok(actor) if actor.state() != ActorState::Active);
-        self.remove(revoked, || {
-            // A delayed success may predate revocation on another machine.
-            // It belongs solely to callers present before dispatch.
+        self.remove(revoked, |earlier| {
+            // A confirmed revocation supersedes older snapshots. Signal it
+            // explicitly so displaced readers do not retry a 503. Never copy
+            // success or pending-deletion data across the dispatch fence.
+            if matches!(&verdict, Err(ActorError::Unauthorized)) {
+                for other in earlier {
+                    let _ = other.result.send(Some(Err(ActorError::Unauthorized)));
+                }
+            }
             if revoked {
                 cache.forget_actor(token);
             }
@@ -153,7 +163,7 @@ impl Flight {
 impl Drop for Flight {
     fn drop(&mut self) {
         // Permit timeout, queued cancellation or panic: close all waiters.
-        self.remove(false, || {});
+        self.remove(false, |_| {});
     }
 }
 
@@ -246,7 +256,7 @@ mod tests {
             .sessions
             .workers
             .clone()
-            .acquire_many_owned(8)
+            .acquire_many_owned(AUTH_WORKERS as u32)
             .await
             .unwrap();
         let deadline = Deadline::now() + Duration::from_millis(100);

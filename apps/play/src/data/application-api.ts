@@ -1,3 +1,4 @@
+import { BootReads, waitForStart } from "./boot-reads";
 /** Original-bearer application transport. Neither worker keys nor vendor bodies belong here. */
 import { z } from "zod";
 import { publicOrigin } from "../lib/public-config";
@@ -286,6 +287,8 @@ async function boundedJson(response: Response, limit = 1024 * 1024): Promise<unk
 export type RoomControl = "ready";
 
 export class ApplicationApi {
+  private readonly bootReads = new BootReads();
+
   private constructor(
     readonly origin: string,
     private readonly transport: (
@@ -358,7 +361,13 @@ export class ApplicationApi {
       isReadOnlyCardPoolPost
         ? null
         : trackWrite();
+    const delay = method === "GET" ? this.bootReads.reserve(path) : null;
+    let releaseRead: (() => void) | undefined;
     try {
+      const deadline = AbortSignal.timeout(timeoutMs);
+      const requestSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
+      if (delay) await waitForStart(delay, requestSignal);
+      if (delay !== null) releaseRead = await this.bootReads.acquire(requestSignal);
       const response = await this.transport(this.origin + path, {
         method,
         headers: {
@@ -370,14 +379,14 @@ export class ApplicationApi {
           ...(admission ? { "X-Spellwake-Version": playVersion } : {}),
         },
         ...(input === undefined ? {} : { body: JSON.stringify(input) }),
-        signal: signal
-          ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
-          : AbortSignal.timeout(timeoutMs),
+        signal: requestSignal,
         credentials: "omit",
         redirect: "error",
         cache: "no-store",
         referrerPolicy: "no-referrer",
       });
+      if (delay !== null)
+        this.bootReads.complete(response.status < 500 && response.status !== 429 && response.status !== 408);
       // A missing table is definitive even if the 404 has no JSON envelope.
       // Do not replay a join as an ambiguous transport failure.
       if (response.status === 404 && (
@@ -396,11 +405,13 @@ export class ApplicationApi {
         explainUpdate();
       return result.data;
     } catch {
+      if (delay !== null && !signal?.aborted) this.bootReads.complete(false);
       // Do not log a fetch/parse exception: it may contain the bearer or body.
       if (!signal?.aborted)
         console.warn("application_api code=request_unavailable");
       return unavailable;
     } finally {
+      releaseRead?.();
       finishWrite?.();
     }
   }

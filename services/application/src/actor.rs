@@ -598,7 +598,11 @@ impl ActorClient {
             data: LobbyProjection {
                 actor,
                 version,
-                shared,
+                shared: if rpc == "read_my_event_projection" {
+                    !shared && fields.get("publicLobby") == Some(&Value::Bool(true))
+                } else {
+                    shared
+                },
                 projection: fields.remove("projection").ok_or(ActorError::Unavailable)?,
             },
         })

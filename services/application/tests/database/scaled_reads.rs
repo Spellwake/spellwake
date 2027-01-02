@@ -390,6 +390,10 @@ async fn lobby_projections_follow_visibility_seats_handles_and_lending() -> Test
     // The viewer remains a nonfriend and the event row itself is untouched.
     let check =
         "SELECT app.read_my_directory_projection('open','lobby',100,false)->'data'->>'version'";
+    assert_eq!(public_detail["data"]["publicLobby"], true);
+    assert_eq!(dropped["data"]["publicLobby"], false);
+    let check_version: String = reader.query_one(check, &[]).await?.get(0);
+    assert_eq!(public["data"]["version"], check_version);
     let (newcomer, _) = account(&c).await?;
     c.execute(
         "INSERT INTO app.event_participant(event_id,account_id,controller_kind,seat_index)
@@ -569,5 +573,66 @@ async fn online_read_ddl_releases_each_table_before_waiting_on_writers() -> Test
         })
         .await??;
     }
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires isolated migrated Postgres"]
+async fn rich_pages_keep_ties_order_and_refill_sparse_searches() -> TestResult {
+    let c = connection().await?;
+    let (_, subject) = account(&c).await?;
+    let prefix = Uuid::new_v4().simple().to_string();
+    let set = Uuid::new_v4();
+    c.execute(
+        "INSERT INTO app.card_set(id,external_set_ref,name) VALUES($1,$2,$2)",
+        &[&set, &prefix],
+    )
+    .await?;
+    let mut ids = Vec::new();
+    for rank in 1..=5_i32 {
+        let def = Uuid::new_v4();
+        let name = format!("{prefix} {rank}");
+        c.execute(
+            "INSERT INTO app.card_definition(id,oracle_ref,name,edhrec_rank) VALUES($1,$2,$2,$3)",
+            &[&def, &name, &rank],
+        )
+        .await?;
+        // The highest-ranked definition has no printing. The first page
+        // must fall through to later candidates before calculating its cursor.
+        if rank > 1 {
+            let id = Uuid::new_v4();
+            c.execute("INSERT INTO app.printing(id,definition_id,set_id,external_printing_ref,rarity,finish)
+                VALUES($1,$2,$3,$4,'common','nonfoil')", &[&id,&def,&set,&name]).await?;
+            ids.push(id);
+        }
+    }
+    set_auth_claims(&c, subject).await?;
+    for unique in [false, true] {
+        let mut after: Option<Uuid> = None;
+        for page in ids.chunks(2) {
+            let response: Value = c
+                .query_one(
+                    "SELECT app.search_cards_rich($1,NULL,NULL,NULL,$2,2,$3)",
+                    &[&prefix, &after, &unique],
+                )
+                .await?
+                .get(0);
+            let data = &response["data"];
+            assert_eq!(data["items"][0]["printingId"], json!(page[0]));
+            assert_eq!(data["items"][1]["printingId"], json!(page[1]));
+            assert_eq!(data["nextCursor"], json!(page[1]));
+            after = Some(page[1]);
+        }
+    }
+    let metadata: Value = c
+        .query_one(
+            "SELECT app.read_card_metadata($1,'{}')",
+            &[&vec![ids[2], ids[0], ids[2]]],
+        )
+        .await?
+        .get(0);
+    let rows = metadata["data"]["printings"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0]["printingId"], json!(ids[0].min(ids[2])));
     Ok(())
 }

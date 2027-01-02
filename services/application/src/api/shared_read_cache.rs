@@ -14,7 +14,9 @@ const SUPPLY_SHOP_STALE_TTL: Duration = Duration::from_secs(600);
 const CRUCIBLE_MANIFEST_FRESH_TTL: Duration = Duration::from_secs(60);
 const CRUCIBLE_MANIFEST_STALE_TTL: Duration = Duration::from_secs(600);
 const CARD_ITEM_CAPACITY: usize = 8_192;
-const CARD_ITEM_TTL: Duration = Duration::from_secs(600);
+// RouterResources::state creates fresh stores on each catalogue generation.
+// Keep a finite bound for independent legality or printing corrections.
+pub(super) const CARD_ITEM_TTL: Duration = Duration::from_secs(3_600);
 const SHARED_JSON_CAPACITY: usize = 2_048;
 const PLAYER_SUMMARY_CAPACITY: usize = 4_096;
 const ACCOUNT_JSON_CAPACITY: usize = 8_192;
@@ -38,7 +40,7 @@ type EventChanges = tokio::sync::broadcast::Receiver<EventChange>;
 
 const PLAYER_SUMMARY_TTL: Duration = Duration::from_secs(20);
 const OWNER_TTL: Duration = Duration::from_secs(15);
-const CATALOGUE_TTL: Duration = Duration::from_secs(120);
+pub(super) const CATALOGUE_TTL: Duration = Duration::from_secs(120);
 const DIRECTORY_TTL: Duration = Duration::from_secs(3);
 
 // Rich pages can be hundreds of KiB. Store the wire bytes once, so hits
@@ -51,12 +53,9 @@ struct CataloguePages {
 impl CataloguePages {
     const MAX_BYTES: usize = 128 * 1024 * 1024;
 
-    fn insert(&mut self, key: String, page: Bytes) {
+    fn insert(&mut self, key: String, page: Bytes, ttl: Duration) {
         self.bytes += page.len();
-        if let Some((_, (_, old))) = self
-            .entries
-            .push(key, (Instant::now() + CATALOGUE_TTL, page))
-        {
+        if let Some((_, (_, old))) = self.entries.push(key, (Instant::now() + ttl, page)) {
             self.bytes -= old.len();
         }
         while self.bytes > Self::MAX_BYTES {
@@ -353,17 +352,7 @@ impl ApiState {
     }
 
     pub(super) async fn live_caller(&self, token: &str) -> Result<RequestActor, ActorError> {
-        self.batched_check(
-            self.read_cache.catalogue_checks.clone(),
-            Sha256::digest(token.as_bytes()).into(),
-            token,
-            |config, bearer| {
-                config
-                    .actor_with_timeout(INTERACTIVE_TIMEOUT)?
-                    .resolve(bearer)
-            },
-        )
-        .await
+        self.resolve_session(token.to_owned()).await
     }
 
     pub(super) async fn format_page(
@@ -484,6 +473,7 @@ impl ApiState {
         &self,
         token: String,
         key: String,
+        ttl: Duration,
         fetch: F,
         public: fn(&T) -> bool,
         render: fn(Result<ApiResponse<T>, ActorError>) -> Response,
@@ -535,7 +525,7 @@ impl ApiState {
             {
                 let page = Bytes::from(encoded);
                 if let Ok(mut pages) = cache.catalogue_pages.lock() {
-                    pages.insert(key, page.clone());
+                    pages.insert(key, page.clone(), ttl);
                 }
                 return catalogue_response(page);
             }
@@ -939,7 +929,6 @@ pub(super) struct SharedReadCache {
     pending_proofs: OwnerChecks,
     lobby_checks: LobbyChecks,
     format_checks: FormatChecks,
-    catalogue_checks: PendingChecks<[u8; 32], RequestActor>,
     event_changes: tokio::sync::broadcast::Sender<EventChange>,
     pub(super) lobby_read_permits: Arc<tokio::sync::Semaphore>,
     match_presentations: PresentationCache,
@@ -999,7 +988,6 @@ impl SharedReadCache {
             pending_proofs: Default::default(),
             lobby_checks: Default::default(),
             format_checks: Default::default(),
-            catalogue_checks: Default::default(),
             lobby_read_permits,
             match_presentations: Arc::new(Mutex::new(lru::LruCache::new(presentation_cap))),
         }
@@ -1412,7 +1400,7 @@ impl SharedReadCache {
 
     /// Only the leader reserves database slots. Dropping a failed or canceled
     /// leader releases its waiter, including when blocking work outlives HTTP.
-    async fn acquire_fill(
+    pub(super) async fn acquire_fill(
         &self,
         account: Uuid,
         key: &str,
@@ -1683,11 +1671,11 @@ mod tests {
             let mut pages = cache.catalogue_pages.lock().unwrap();
             let page = Bytes::from(vec![0; 1024 * 1024]);
             for i in 0..129 {
-                pages.insert(i.to_string(), page.clone());
+                pages.insert(i.to_string(), page.clone(), CATALOGUE_TTL);
             }
             assert!(pages.get("0").is_none());
             assert_eq!(pages.bytes, CataloguePages::MAX_BYTES);
-            pages.insert("1".into(), Bytes::from_static(b"short"));
+            pages.insert("1".into(), Bytes::from_static(b"short"), CATALOGUE_TTL);
             assert_eq!(pages.bytes, 127 * 1024 * 1024 + 5);
             pages.entries.get_mut("1").unwrap().0 = Instant::now();
             assert!(pages.get("1").is_none());

@@ -88,7 +88,7 @@ struct CardMetadataRequest {
 }
 
 pub(super) async fn card_metadata(State(state): State<ApiState>, request: Request) -> Response {
-    let (token, input) = match parse_json_body::<CardMetadataRequest>(request, 16384).await {
+    let (token, mut input) = match parse_json_body::<CardMetadataRequest>(request, 16384).await {
         Ok(v) => v,
         Err(resp) => return resp,
     };
@@ -101,17 +101,38 @@ pub(super) async fn card_metadata(State(state): State<ApiState>, request: Reques
         return fail(StatusCode::BAD_REQUEST, "query", "invalid");
     }
     let read_cache = state.read_cache.clone();
+    let mut fill = None;
+    if read_cache.is_enabled() {
+        let actor = match state.live_caller(&token).await {
+            Ok(actor) => actor,
+            Err(e) => return actor_error(e),
+        };
+        if actor.state() == ActorState::Active && actor.account().is_some() {
+            for ids in [&mut input.printing_ids, &mut input.definition_ids] {
+                ids.sort_unstable();
+                ids.dedup();
+            }
+            let key = json!(["metadata", input.printing_ids, input.definition_ids]).to_string();
+            let Ok(guard) = read_cache.acquire_fill(Uuid::nil(), &key).await else {
+                return unavailable();
+            };
+            if let Err(e) = actor.ensure_unexpired() {
+                return actor_error(e);
+            }
+            fill = Some(guard);
+        }
+    }
+    let Ok(permit) = read_cache.acquire_lobby_read_permit().await else {
+        return unavailable();
+    };
     state
-        .blocking(move |config| {
-            if read_cache.is_enabled() {
+        .blocking_lobby(permit, move |config| {
+            if let Some(_fill) = fill {
                 let (mut printing_hits, missing_printings) =
                     read_cache.get_metadata_printings(&input.printing_ids);
                 let (mut definition_hits, missing_definitions) =
                     read_cache.get_metadata_definitions(&input.definition_ids);
                 if missing_printings.is_empty() && missing_definitions.is_empty() {
-                    if let Err(resp) = read_cache.verify_active_caller(config, &token) {
-                        return resp;
-                    }
                     printing_hits.sort_by_key(|(id, _)| *id);
                     definition_hits.sort_by_key(|(id, _)| *id);
                     let data = json!({
@@ -158,12 +179,10 @@ pub(super) async fn card_metadata(State(state): State<ApiState>, request: Reques
                         }
                     }
                 }
-                if new_printings.iter().all(|(_, card)| public_rich_card(card)) {
-                    read_cache.put_metadata_printings(&new_printings);
-                }
-                if new_definitions.iter().all(|(_, card)| public_rich_card(card)) {
-                    read_cache.put_metadata_definitions(&new_definitions);
-                }
+                // A custom or unreviewed item must neither enter the cache nor
+                // disable caching for the rest of a mixed deck.
+                read_cache.put_metadata_printings(&public_metadata(&new_printings));
+                read_cache.put_metadata_definitions(&public_metadata(&new_definitions));
                 if printing_hits.is_empty() && definition_hits.is_empty() {
                     return (StatusCode::OK, Json(ApiResponse::Success { data })).into_response();
                 }
@@ -196,6 +215,13 @@ pub(super) async fn card_metadata(State(state): State<ApiState>, request: Reques
         .await
 }
 
+fn public_metadata(rows: &[(Uuid, Value)]) -> Vec<(Uuid, Value)> {
+    rows.iter()
+        .filter(|(_, row)| public_rich_card(row))
+        .cloned()
+        .collect()
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct RichCardSearchQuery {
@@ -224,6 +250,10 @@ pub(super) async fn search_cards_rich(State(state): State<ApiState>, request: Re
     };
     let limit = query.limit.unwrap_or(50);
     if query.query.chars().count() > 256
+        || query
+            .rarity
+            .as_ref()
+            .is_some_and(|r| r.len() > 64 || r.contains('\0'))
         || query.query.contains('\0')
         || !(1..=100).contains(&limit)
         || [query.format_id, query.set_id, query.after]
@@ -245,21 +275,35 @@ pub(super) async fn search_cards_rich(State(state): State<ApiState>, request: Re
         query.unique_cards
     ])
     .to_string();
+    let args = json!({
+        "p_query": query.query, "p_format": query.format_id, "p_rarity": query.rarity,
+        "p_set_id": query.set_id, "p_after": query.after, "p_limit": limit,
+        "p_unique_cards": query.unique_cards,
+    });
+    // Format grants may be revoked independently of a catalogue release.
+    // Run one caller-scoped query, without waiting on a public fill lock.
+    if query.format_id.is_some() {
+        let Ok(permit) = state.read_cache.acquire_lobby_read_permit().await else {
+            return unavailable();
+        };
+        return state
+            .blocking_lobby(permit, move |config| {
+                relay_rpc(
+                    config.actor().and_then(|client| {
+                        client.authenticated_rpc(&token, "search_cards_rich", &args)
+                    }),
+                    &[],
+                    StatusCode::OK,
+                )
+            })
+            .await;
+    }
     state
         .catalogue_read(
             token,
             key,
-            move |client, token| {
-                client.authenticated_rpc(
-                    token,
-                    "search_cards_rich",
-                    &json!({
-                        "p_query": query.query, "p_format": query.format_id, "p_rarity": query.rarity,
-                        "p_set_id": query.set_id, "p_after": query.after, "p_limit": limit,
-                        "p_unique_cards": query.unique_cards,
-                    }),
-                )
-            },
+            shared_read_cache::CATALOGUE_TTL,
+            move |client, token| client.authenticated_rpc(token, "search_cards_rich", &args),
             public_rich_page,
             |result| relay_rpc(result, &[], StatusCode::OK),
         )

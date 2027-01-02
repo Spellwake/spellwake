@@ -417,16 +417,19 @@ async fn per_card_metadata_and_catalogue_cache_reuses_overlapping_batches_and_sk
 
     let backend = Mock::new(vec![
         // 1. card_metadata miss for [id2, id1]
+        caller_step("/rest/v1/rpc/read_current_session", &token, session.clone()),
         caller_step("/rest/v1/rpc/read_card_metadata", &token, meta_12),
         // 2. card_metadata overlapping [id3, id1] -> ONLY fetches missing [id3]!
+        caller_step("/rest/v1/rpc/read_current_session", &token, session.clone()),
         caller_step("/rest/v1/rpc/read_card_metadata", &token, meta_3),
-        // 3. card_metadata full hit for [id1, id2, id3] -> verifies session once (then cached 10s)
-        caller_step("/rest/v1/rpc/read_current_session", &token, session),
+        // 3. card_metadata full hit for [id1, id2, id3] -> checks live authority
+        caller_step("/rest/v1/rpc/read_current_session", &token, session.clone()),
         // 4. catalogue/resolve miss for [id2, id1]
         caller_step("/rest/v1/rpc/read_my_catalogue", &token, cat_12),
         // 5. catalogue/resolve overlapping [id3, id1] -> ONLY fetches missing [id3]!
         caller_step("/rest/v1/rpc/read_my_catalogue", &token, cat_3),
-        // 6. catalogue/resolve full hit for [id1, id2, id3] -> 0 DB calls (token already verified!)
+        // Catalogue resolution has its own caller verification.
+        caller_step("/rest/v1/rpc/read_current_session", &token, session.clone()),
         // 7. catalogue/resolve custom card -> NOT cached, hits DB twice
         caller_step(
             "/rest/v1/rpc/read_my_catalogue",
@@ -557,10 +560,10 @@ async fn per_card_metadata_and_catalogue_cache_reuses_overlapping_batches_and_sk
     }
 
     let calls = backend.finish();
-    assert_eq!(calls.len(), 7);
-    let meta_partial_req: Value = serde_json::from_slice(&calls[1].2).unwrap();
+    assert_eq!(calls.len(), 10);
+    let meta_partial_req: Value = serde_json::from_slice(&calls[3].2).unwrap();
     assert_eq!(meta_partial_req["p_definition_ids"], json!([id3]));
-    let cat_partial_req: Value = serde_json::from_slice(&calls[4].2).unwrap();
+    let cat_partial_req: Value = serde_json::from_slice(&calls[6].2).unwrap();
     assert_eq!(cat_partial_req["p_definitions"], json!([id3]));
 }
 
@@ -1545,8 +1548,10 @@ async fn catalogue_hit_after_remote_revocation_cannot_join_a_dispatched_check() 
     })
     .await
     .unwrap();
+    // The newer denial must displace the earlier positive snapshot even
+    // before that worker returns. It must not become a retryable outage.
+    assert_eq!(earlier.await.status(), StatusCode::UNAUTHORIZED);
     release.notify_one();
-    assert_eq!(earlier.await.status(), StatusCode::OK);
     assert_eq!(checks.load(SeqCst), 3);
     server.abort();
 }
@@ -1608,7 +1613,7 @@ async fn warm_catalogue_and_session_bursts_respect_remaining_lobby_and_auth_budg
     }
     assert!(peak.load(SeqCst) <= 2);
     assert_eq!(reads.load(SeqCst), 1);
-    for bound in [2, 8] {
+    for bound in [2, session_flights::AUTH_WORKERS] {
         peak.store(0, SeqCst);
         let requests = callers
             .iter()
@@ -2458,7 +2463,7 @@ async fn session_and_owner_pages_do_not_join_a_pre_revocation_snapshot() {
         assert_eq!(
             earlier.await.status(),
             if page == 0 {
-                StatusCode::SERVICE_UNAVAILABLE
+                StatusCode::UNAUTHORIZED
             } else {
                 StatusCode::OK
             }
@@ -2520,4 +2525,113 @@ async fn later_lobby_callers_never_join_dispatched_authority() {
         assert_eq!(checks.load(SeqCst), 2);
         server.abort();
     }
+}
+
+#[tokio::test]
+async fn outsider_lobby_burst_shares_one_fill_and_checks_each_bearer() {
+    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+    let event = Uuid::new_v4();
+    let callers: Vec<_> = (0..16).map(|_| active_identity()).collect();
+    let sessions = Arc::new(callers.iter().cloned().collect::<HashMap<_, _>>());
+    let checks = Arc::new(AtomicUsize::new(0));
+    let fills = Arc::new(AtomicUsize::new(0));
+    let projection = {
+        let checks = checks.clone();
+        let fills = fills.clone();
+        move |headers: HeaderMap, Json(args): Json<Value>| {
+            let token = bearer(&headers).unwrap();
+            let Some(session) = sessions.get(&token) else {
+                return std::future::ready(Json(
+                    json!({"status":"fail","data":{"session":"unauthorized"}}),
+                ));
+            };
+            let data = if args["p_fill"] == true {
+                fills.fetch_add(1, SeqCst);
+                json!({"handles":{"participants":{}},"lent":[]})
+            } else {
+                checks.fetch_add(1, SeqCst);
+                Value::Null
+            };
+            let mut reply = lobby_reply(session, false, data);
+            reply["data"]["publicLobby"] = json!(true);
+            std::future::ready(Json(reply))
+        }
+    };
+    let backend = Router::new()
+        .route("/rest/v1/rpc/read_my_event_projection", post(projection))
+        .route("/rest/v1/event", get(move || async move {
+            Json(json!([{"id":event,"visibility":"open","state":"lobby","card_source":"constructed",
+                "allow_custom_cards":false,"prizes":[],"messages":[]}]))
+        }))
+        .route("/rest/v1/event_participant", get(|| async { Json(json!([])) }));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move { axum::serve(listener, backend).await.unwrap() });
+    let mut state = ApiState::new(config(&format!("http://{addr}")).with_read_cache(true));
+    state.read_cache.isolate_event_changes();
+    let app = router_with_state(state);
+    let uri = format!("/v1/events/{event}");
+    for response in
+        futures::future::join_all(callers.iter().map(|(token, _)| poll(&app, token, &uri))).await
+    {
+        assert_eq!(body(response).await["data"]["event"]["id"], json!(event));
+    }
+    assert_eq!(checks.load(SeqCst), callers.len());
+    assert_eq!(fills.load(SeqCst), 1);
+    assert_eq!(
+        poll(&app, &identity().0, &uri).await.status(),
+        StatusCode::UNAUTHORIZED
+    );
+    server.abort();
+}
+
+#[tokio::test]
+async fn metadata_burst_shares_one_fill_then_bypasses_it_for_pending_and_revoked_callers() {
+    let (token, active) = active_identity();
+    let mut pending = active.clone();
+    pending["data"]["state"] = json!("deletion_pending");
+    let id = Uuid::new_v4();
+    let check = "/rest/v1/rpc/read_current_session";
+    let read = "/rest/v1/rpc/read_card_metadata";
+    let page = json!({"status":"success","data":{"printings":[],"definitions":[{
+        "definitionId":id,"oracleRef":"official","externalPrintingRef":"printing"
+    }]}});
+    let backend = Mock::new(vec![
+        caller_step(check, &token, active),
+        caller_step(read, &token, page.clone()),
+        caller_step(check, &token, pending),
+        caller_step(
+            read,
+            &token,
+            json!({"status":"success","data":{"printings":[],"definitions":[]}}),
+        ),
+        caller_step(
+            check,
+            &token,
+            json!({"status":"fail","data":{"session":"unauthorized"}}),
+        ),
+    ]);
+    let app = router(config(&backend.base).with_read_cache(true));
+    let request = || {
+        app.clone().oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/catalogue/metadata")
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"printingIds":[],"definitionIds":[id]}).to_string(),
+                ))
+                .unwrap(),
+        )
+    };
+    for response in futures::future::join_all((0..16).map(|_| request())).await {
+        assert_eq!(body(response.unwrap()).await, page);
+    }
+    assert_eq!(
+        body(request().await.unwrap()).await["data"]["definitions"],
+        json!([])
+    );
+    assert_eq!(request().await.unwrap().status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(backend.finish().len(), 5);
 }

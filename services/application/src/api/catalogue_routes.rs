@@ -58,6 +58,7 @@ pub(super) async fn cards(State(state): State<ApiState>, request: Request) -> Re
         .catalogue_read(
             token,
             key,
+            shared_read_cache::CATALOGUE_TTL,
             move |client, token| client.cards(token, &query.query, query.exact, query.after, limit),
             |page| {
                 page.items
@@ -127,6 +128,7 @@ pub(super) async fn printings(
         .catalogue_read(
             token,
             key,
+            shared_read_cache::CARD_ITEM_TTL,
             move |client, token| {
                 client.printings(
                     token,
@@ -147,9 +149,11 @@ pub(super) async fn printings(
 }
 
 fn public_printings(page: &crate::catalogue::PrintingPage) -> bool {
-    page.items
-        .iter()
-        .all(|p| !p.external_printing_ref.starts_with("custom:"))
+    page.items.iter().all(|p| {
+        !p.external_printing_ref
+            .to_ascii_lowercase()
+            .starts_with("custom:")
+    })
 }
 
 pub(super) async fn named_printings(State(state): State<ApiState>, request: Request) -> Response {
@@ -187,6 +191,7 @@ pub(super) async fn named_printings(State(state): State<ApiState>, request: Requ
         .catalogue_read(
             token,
             key,
+            shared_read_cache::CARD_ITEM_TTL,
             move |client, token| {
                 client.printings(
                     token,
@@ -335,6 +340,7 @@ pub(super) async fn sets(State(state): State<ApiState>, request: Request) -> Res
             .catalogue_read(
                 token,
                 key,
+                shared_read_cache::CATALOGUE_TTL,
                 move |client, token| client.sets(token, &query.query, query.after, limit),
                 |_| true,
                 projection,

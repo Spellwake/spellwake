@@ -30,6 +30,29 @@ fn event_detail_ttl(payload: &Value) -> Duration {
     }
 }
 
+// The event and participant embeds use separate caller-scoped snapshots.
+// Never publish a personal response if membership changes during the fill.
+fn public_lobby_payload(payload: &Value, id: Uuid) -> bool {
+    let event = &payload["event"];
+    event["id"] == json!(id)
+        && event["visibility"] == "open"
+        && event["state"] == "lobby"
+        && event["card_source"] == "constructed"
+        && event["allow_custom_cards"] == false
+        && event["cube_revision_id"].is_null()
+        && event["card_pool_revision_id"].is_null()
+        && ["limitedDeck", "phantom", "ownPodSeats", "allReady"]
+            .iter()
+            .all(|k| event[k].is_null())
+        && ["messages", "myDeck", "lentDecks", "pairings", "podSeats"]
+            .iter()
+            .all(|k| payload[k].as_array().is_some_and(Vec::is_empty))
+        && payload["participants"].as_array().is_some_and(|rows| {
+            rows.iter()
+                .all(|row| row["is_self"] != true && row["deck_revision_id"].is_null())
+        })
+}
+
 fn event_detail_cache_key(event_id: Uuid) -> String {
     format!("event:{event_id}")
 }
@@ -463,7 +486,7 @@ pub(super) async fn detail(
             .lobby_check(&token, RPC, json!({"p_event_id":event_id,"p_fill":false}))
             .await
         {
-            Ok(ApiResponse::Success { data }) if !data.shared => data,
+            Ok(ApiResponse::Success { data }) => data,
             Ok(ApiResponse::Fail { data }) => {
                 return relay_event_rpc(Ok(ApiResponse::Fail { data }), &["event"], StatusCode::OK);
             }
@@ -473,6 +496,8 @@ pub(super) async fn detail(
         if checked.actor.state() == ActorState::Active
             && let Some(account) = checked.actor.account()
         {
+            let viewer = account;
+            let account = if checked.shared { Uuid::nil() } else { viewer };
             let key = format!("{}:{}", event_detail_cache_key(event_id), checked.version);
             let mut hit = cache.get_account_json(account, &key);
             if hit.is_none() {
@@ -480,7 +505,7 @@ pub(super) async fn detail(
                     return unavailable();
                 };
                 hit = cache.get_account_json(account, &key);
-                fill = Some((guard, account, checked.version));
+                fill = Some((guard, account, viewer, checked.version, checked.shared));
             }
             if let Err(e) = checked.actor.ensure_unexpired() {
                 return actor_error(e);
@@ -527,7 +552,7 @@ pub(super) async fn detail(
                 )
             });
             let observed = match handle_res {
-                Ok(ApiResponse::Success { data }) if !data.shared => data,
+                Ok(ApiResponse::Success { data }) => data,
                 Ok(ApiResponse::Fail { data }) => {
                     return relay_event_rpc(Ok(ApiResponse::Fail { data }), &["event"], StatusCode::OK);
                 }
@@ -851,8 +876,10 @@ pub(super) async fn detail(
             if let Err(e) = actor.ensure_unexpired() {
                 return actor_error(e);
             }
-            if let Some((fill, account_id, version)) = fill
-                && actor.account() == Some(account_id)
+            if let Some((fill, account_id, viewer, version, shared)) = fill
+                && actor.account() == Some(viewer)
+                && observed.shared == shared
+                && (!shared || public_lobby_payload(&payload, event_id))
                 && actor.state() == ActorState::Active
                 && observed.version == version
             {
@@ -876,6 +903,29 @@ fn take_event_collections(event: &mut Value) -> Option<(Value, Value)> {
 #[cfg(test)]
 mod event_collections_tests {
     use super::*;
+
+    #[test]
+    fn public_fill_rejects_personal_embeds_and_lobby_transitions() {
+        let id = Uuid::new_v4();
+        let view = json!({"event":{"id":id,"state":"lobby","visibility":"open","card_source":"constructed","allow_custom_cards":false},
+            "participants":[{"is_self":false,"deck_revision_id":null}],
+            "messages":[],"myDeck":[],"lentDecks":[],"pairings":[],"podSeats":[]});
+        assert!(public_lobby_payload(&view, id));
+        for (path, value) in [
+            ("/event/visibility", json!("invite_only")),
+            ("/event/state", json!("running")),
+            ("/event/allow_custom_cards", json!(true)),
+            ("/participants/0/is_self", json!(true)),
+            ("/participants/0/deck_revision_id", json!(Uuid::new_v4())),
+            ("/messages", json!([{"body":"members only"}])),
+            ("/myDeck", json!([{}])),
+            ("/lentDecks", json!([{}])),
+        ] {
+            let mut raced = view.clone();
+            *raced.pointer_mut(path).unwrap() = value;
+            assert!(!public_lobby_payload(&raced, id), "{path}");
+        }
+    }
 
     #[test]
     fn event_ttl_only_extends_idle_player_lobbies() {
