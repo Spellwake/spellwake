@@ -1,8 +1,9 @@
 import * as T from "three";
 import type { Model3DSubject } from "@spellwake/stage-3d";
+import { bump, petActions } from "./pet-motion";
 
 export const WICK_ID = "e0000007-0001-4000-8000-000000000001";
-const FLARE_SECONDS = 2.5;
+const { duration: FLARE_SECONDS, beats } = petActions.wick;
 const smooth = (a: number, b: number, x: number) =>
   T.MathUtils.smoothstep(x, a, b);
 const bell = (x: number) => Math.exp(-x * x);
@@ -45,6 +46,8 @@ export function createWick(volume: T.Data3DTexture, tabletop: boolean) {
   };
   const root = new T.Group();
   root.name = "Wick";
+  // The store pose hangs the brass socket below zero. Stand it on the mat.
+  const stand = tabletop ? 0.38 : 0;
   // Keep hit testing tied to the flame, independent of the march bounds.
   const pick = new T.Mesh(
     new T.SphereGeometry(1, 24, 20),
@@ -195,7 +198,7 @@ export function createWick(volume: T.Data3DTexture, tabletop: boolean) {
     }`,
   });
   const fire = new T.Mesh(new T.BoxGeometry(3.2, 5.06, 2.66), mat);
-  fire.position.y = 2.598;
+  fire.position.y = 2.598 + stand;
   fire.renderOrder = 2;
   fire.raycast = () => {};
   root.add(fire);
@@ -210,11 +213,18 @@ export function createWick(volume: T.Data3DTexture, tabletop: boolean) {
     const q = (t * Math.PI) / 4;
     const rush =
       smooth(0, 0.129, a) * (1 - smooth(0.86, 2.48, a)) * (reduced ? 0.065 : 1);
+    // Duck into the bowl, catch, overshoot, then gutter twice on the way home.
+    const duck = bump(a, 0, beats.duck, beats.catch);
     const burn =
-      smooth(0.035, 0.279, a) *
-      (1 - smooth(1.06, 2.5, a)) *
+      (smooth(beats.duck, 0.31, a) * (1 - smooth(beats.fade, 2.3, a)) +
+        0.16 * bump(a, 0.2, beats.crest, 0.66) +
+        0.07 * Math.sin(a * 17) * bump(a, 0.4, 0.8, 1.7) -
+        0.34 * duck -
+        0.13 * bump(a, 1.84, beats.gutter, 2.46)) *
       (reduced ? 0.065 : 1);
-    const flash = bell((a - 0.157) / 0.102) * (reduced ? 0 : 1);
+    const flash = bump(a, beats.duck, beats.catch, 0.46) * (reduced ? 0 : 1);
+    const awake =
+      smooth(0, 0.1, a) * (1 - smooth(1.5, 2.4, a)) * (reduced ? 0 : 1);
     const beat =
       0.041 * Math.sin(q * 5) +
       0.032 * Math.sin(q * 11) +
@@ -226,27 +236,37 @@ export function createWick(volume: T.Data3DTexture, tabletop: boolean) {
       0.73 * (smooth(5.23, 5.43, sec) - smooth(6.33, 6.71, sec));
     u.phase.value = sec / 8;
     u.power.value = burn;
-    u.rush.value = reduced ? 0 : smooth(0.0, 2.49, a);
+    // One whole turn of the tiling field, quickest as the flame catches.
+    const spent = T.MathUtils.clamp(a / FLARE_SECONDS, 0, 1);
+    u.rush.value = reduced ? 0 : 1 - (1 - spent) ** 4 * (1 + 4 * spent);
     u.spark.value = flash;
-    u.crest.value = 1 + beat - 0.056 * burn;
+    u.crest.value = 1 + beat - 0.056 * burn - 0.11 * duck * (reduced ? 0 : 1);
     u.gaze.value.set(
       0.134 * glance + 0.048 * Math.sin(2 * q) + 0.074 * lx,
       0.023 * Math.cos(q * 3) +
         0.023 * glance -
         0.022 * ly +
         0.13 * lift +
-        0.044 * burn,
+        0.044 * burn -
+        0.05 * duck,
+      // Eyes squeeze on the duck and go wide as the fire jumps.
       1 -
         0.94 *
-          Math.max(bell((sec - 3.013) / 0.079), bell((sec - 6.336) / 0.098)),
+          Math.max(bell((sec - 3.013) / 0.079), bell((sec - 6.336) / 0.098)) *
+          (1 - awake) -
+        0.72 * duck +
+        0.5 * bump(a, 0.17, 0.3, 1.2),
     );
-    pick.scale.set(1.01, 1.54 + 0.61 * burn, 0.834);
-    pick.position.y = 1.57 + 0.59 * burn;
+    const reach = Math.max(0, burn);
+    pick.scale.set(1.01, 1.54 + 0.61 * reach, 0.834);
+    pick.position.y = 1.57 + 0.59 * reach + stand;
     return { heat: 0.918 + beat * 1.68 + 0.543 * rush + 0.36 * flash, burn };
   }
   const foot = buildHearth();
+  foot.position.y = stand;
   root.add(foot);
   const sparks = sparkCloud(tabletop);
+  sparks.position.y = stand;
   root.add(sparks);
   let flashed = -10;
   function flare(now: number) {

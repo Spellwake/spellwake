@@ -1,6 +1,8 @@
 import * as T from "three";
-import { companion } from "./companion";
+import { companion, gate, shadow, smooth } from "./companion";
 import { readPetPart } from "./pet-bakes";
+import { bump, petActions } from "./pet-motion";
+const { duration, beats } = petActions.hollow;
 /** Lensed accretion disk using the Blackwell ray lookup and a seamless turbulence atlas. */
 export const hollow = companion({
   name: "Hollow",
@@ -50,7 +52,11 @@ export const hollow = companion({
           flow: { value: flow },
           offset: { value: 0 },
           tm: { value: 0 },
-          age: { value: 0 },
+          pull: { value: 0 },
+          swirl: { value: 0 },
+          flash: { value: 0 },
+          size: { value: 1 },
+          wave: { value: 0 },
         };
         const field = new T.Mesh(
           new T.PlaneGeometry(3.7, 3.7),
@@ -72,7 +78,7 @@ export const hollow = companion({
  }`,
             fragmentShader: `
  uniform sampler2D paths,flow;
- uniform float offset,tm,age; varying float yaw,el; varying vec2 screen;
+ uniform float offset,tm,pull,swirl,flash,size,wave; varying float yaw,el; varying vec2 screen;
  const float pi=3.14159265;
  float peak(float t,float w){return exp(-t*t/(w*w));}
  float hash(vec3 p){p=fract(p*.1031);p+=dot(p,p.zyx+31.32);return fract((p.x+p.y)*p.z);}
@@ -108,7 +114,7 @@ export const hollow = companion({
  f+=.43*w*pow(n3.g,3.)*(1.-smoothstep(.15,.72,d));
  f+=.62*peak(y-.073,.047)+.54*peak(y-.037,.014);
  f+=.54*peak(y-.76,.011)*n3.b+.51*peak(y-.882,.008)*n.r;
- f*=.605+power*.49;
+ f*=.605+max(0.,power)*.49;
  vec3 emission=heat(f)*mix(vec3(1.),vec3(.36,.74,3.13),smoothstep(.38,.986,d));
  emission+=vec3(.124,.073,.51)*max(0.,w)*smoothstep(.46,.98,d);
  emission+=vec3(.5,.31,.16)*smoothstep(.77,1.,n3.a)*rim;
@@ -116,11 +122,11 @@ export const hollow = companion({
  }
  void main(){
  vec2 p=screen*21.2;
- float pull=smoothstep(0.,1.24,age)-smoothstep(1.46,3.31,age);
- float flash=peak(age-1.32,.173);
- float clock=tm*.153+offset+1.08*smoothstep(.06,1.83,age);
+ float frame=1.-smoothstep(9.,10.45,length(p));
+ p/=size;
+ float clock=tm*.153+offset+swirl;
  float spin=-.241+.052*sin(.53*tm)+.123*pull;
- p.y-=.08*sin(1.58*tm);
+ p.y-=.3*sin(1.58*tm)-.3*pull;
  vec2 q=mat2(cos(spin),-sin(spin),sin(spin),cos(spin))*p;
  float b=length(q);
  float incl=max(.07,abs(el))+.037*sin(tm*.73)+.038*pull;
@@ -160,7 +166,10 @@ export const hollow = companion({
  color+=vec3(.19,.082,.35)*peak(b-4.,2.91)*(.15+.55*pull)*smoothstep(-.34,.48,loc);
  color+=vec3(2.1,.91,.36)*flash*peak(q.y,.061)*exp(-abs(q.x)*.17)*(1.-smoothstep(5.3,9.2,abs(q.x)))*smoothstep(-.05,.1,loc);
  color+=vec3(1.1,.57,.16)*flash*peak(loc-.14,.47);
- gl_FragColor=vec4(color,1.-smoothstep(6.4,10.49,b));
+ // What fell in is answered by one ring of light, running out through the haze.
+ float front=3.+7.2*wave;
+ color+=vec3(.74,.5,1.5)*(peak(b-front,.19)+.3*peak(b-front+.5,.7))*smoothstep(0.,.07,wave)*pow(1.-wave,1.4)*smoothstep(-.05,.1,loc);
+ gl_FragColor=vec4(color,frame*(1.-smoothstep(6.4,10.49,b)));
  #include <tonemapping_fragment>
  #include <colorspace_fragment>
  }`,
@@ -169,6 +178,8 @@ export const hollow = companion({
         field.frustumCulled = false;
         field.position.y = 1.21;
         scene.add(field);
+        // A violet pool on the mat ties the floating disk to the table.
+        const pool = shadow(scene, 0x24103d);
         let first = true;
         return {
           scene,
@@ -176,11 +187,22 @@ export const hollow = companion({
             if (!first) uniforms.offset.value += 1.08;
             first = false;
           },
-          duration: 3.65,
+          duration,
           framing: () => [3.7, 1.21],
           draw(time, age) {
+            const u = Math.min(1, Math.max(0, (age - beats.fall) / (beats.gulp - beats.fall)));
+            const swell = bump(age, 0, beats.swell, 0.62);
+            // Billow out, fall faster and faster, swallow, then slowly breathe back.
+            const pull = u ** 2.1 * (1 - smooth(1.5, beats.calm, age)) - 0.3 * swell;
+            const gulp = gate(age, beats.gulp - 0.05, beats.gulp + 0.05, 1.4, 1.95);
             uniforms.tm.value = time;
-            uniforms.age.value = age;
+            uniforms.pull.value = pull;
+            uniforms.swirl.value = 1.08 * (0.6 * u ** 2.4 + 0.4 * smooth(beats.gulp - 0.2, 2.5, age));
+            uniforms.flash.value = gate(age, 1.16, beats.gulp, beats.gulp, 1.62);
+            uniforms.size.value = 1 + 0.05 * swell - 0.13 * Math.max(0, pull) + 0.19 * gulp;
+            uniforms.wave.value = Math.min(1, Math.max(0, (age - beats.wave) / 0.78)) % 1;
+            const spread = 1.5 + 0.22 * swell - 0.34 * Math.max(0, pull) + 0.2 * gulp;
+            pool(0, 0.1, spread, spread * 0.8, 0.6 + 0.2 * Math.max(0, pull));
           },
         };
       },

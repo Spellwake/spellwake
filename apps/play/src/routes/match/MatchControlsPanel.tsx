@@ -40,12 +40,16 @@ import * as s from "./match.css";
 
 type ControlInputDevice = "keyboard" | "controller";
 
-const CAMERA_DEFINITIONS = MATCH_CONTROL_DEFINITIONS.filter(
-  (def) => def.group === "camera",
-);
-const GAMEPLAY_DEFINITIONS = MATCH_CONTROL_DEFINITIONS.filter(
-  (def) => def.group === "gameplay",
-);
+const SECTIONS: readonly {
+  group: MatchControlDefinition["group"];
+  title: string;
+  hint?: string;
+}[] = [
+  { group: "gameplay", title: "Priority" },
+  { group: "table", title: "Table" },
+  { group: "camera", title: "Camera", hint: "Tap to switch seats or hold to peek." },
+  { group: "navigation", title: "Menus and builders" },
+];
 
 /** Shared keyboard and controller settings for the account and in-match dialogs. */
 export function MatchControlsPanel({
@@ -211,7 +215,7 @@ export function MatchControlsPanel({
     ? controllers.length > 1
       ? `${primaryController.displayName} (+${controllers.length - 1})`
       : primaryController.displayName
-    : "None connected";
+    : "Press any button to connect";
 
   const renderRow = (def: MatchControlDefinition): ReactElement => {
     const entry = controls.bindings[def.id];
@@ -238,7 +242,6 @@ export function MatchControlsPanel({
               type="button"
               className={s.keybindReset}
               aria-label={`Clear ${def.label} binding`}
-              title="Clear binding"
               onClick={() => {
                 setListeningAction(null);
                 store(isKeyboard
@@ -254,7 +257,6 @@ export function MatchControlsPanel({
               type="button"
               className={s.keybindReset}
               aria-label={`Reset ${def.label} to default`}
-              title="Reset to default"
               onClick={() => {
                 setListeningAction(null);
                 store(
@@ -291,120 +293,117 @@ export function MatchControlsPanel({
 
   return (
     <div className={s.settingGroup} role={standalone ? "group" : "tabpanel"} aria-label="Controls">
-      <div className={s.controlsDeviceBar}>
-        <RadioGroup
-          treatment="segmented"
-          label="Input device"
-          value={device}
-          onValueChange={(next) => {
-            setListeningAction(null);
-            setAdvanced(false);
-            setDevice(next);
-          }}
-          options={[
-            { value: "keyboard", label: "Keyboard" },
-            { value: "controller", label: "Controller" },
-          ]}
-        />
-      </div>
+      <RadioGroup
+        treatment="segmented"
+        label="Input device"
+        value={device}
+        onValueChange={(next) => {
+          setListeningAction(null);
+          setAdvanced(false);
+          setDevice(next);
+        }}
+        options={[
+          { value: "keyboard", label: "Keyboard" },
+          { value: "controller", label: "Controller" },
+        ]}
+      />
 
       {device === "controller" && (
-        <>
-          <h3 className={s.controlsSectionHeading}>Device</h3>
-          <div className={account.staticRow}>
-            <span className={account.rowTitle}>
-              {primaryController
-                ? formatControllerFamilyLabel(primaryController.family)
-                : "Controller"}
-            </span>
-            <span
-              className={s.controllerStatusValue}
-              data-connected={primaryController ? "true" : "false"}
-              title={primaryController?.id ?? "Press any button to connect"}
-            >
-              {controllerSummary}
-            </span>
-          </div>
-          <div className={account.staticRow}>
-            <span className={account.rowTitle}>Vibration</span>
-            <SettingSwitch
-              label="Controller vibration"
-              checked={controls.gamepadVibration}
-              onCheckedChange={(gamepadVibration) => {
-                setListeningAction(null);
-                store({ ...controls, gamepadVibration });
-              }}
-            />
-          </div>
-          <button
-            type="button"
-            className={account.interactiveRow}
-            aria-expanded={advanced}
-            onClick={() => {
-              setListeningAction(null);
-              setAdvanced((open) => !open);
-            }}
-          >
-            <span className={account.rowTitle}>Advanced</span>
-            <ChevronDown
-              className={account.chevronIcon}
-              aria-hidden="true"
-              size={18}
-              strokeWidth={1.8}
-              style={{
-                transform: advanced ? "rotate(0deg)" : "rotate(-90deg)",
-                transition: "transform 200ms cubic-bezier(0.22, 1, 0.36, 1)",
-              }}
-            />
-          </button>
-          <AnimatePresence initial={false}>
-            {advanced && (
-              <motion.div
-                key="controller-advanced-body"
-                initial={{ height: 0, opacity: 0, overflow: "hidden" }}
-                animate={{
-                  height: "auto",
-                  opacity: 1,
-                  transitionEnd: { overflow: "visible" },
-                }}
-                exit={{ height: 0, opacity: 0, overflow: "hidden" }}
-                transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+        <section className={s.settingSection} aria-label="Device">
+          <h3 className={s.settingHeading}>Device</h3>
+          <div className={account.rowList}>
+            <div className={account.staticRow}>
+              <span className={account.rowTitle}>
+                {primaryController
+                  ? formatControllerFamilyLabel(primaryController.family)
+                  : "Controller"}
+              </span>
+              <span
+                className={s.controllerStatusValue}
+                data-connected={primaryController ? "true" : "false"}
               >
-                <div className={account.staticRow}>
-                  <span className={account.rowTitle}>Button prompts</span>
-                  <span className={s.settingControl}>
-                    <SelectMenu
-                      label="Controller button prompts"
-                      value={controls.gamepadGlyphOverride}
-                      options={GAMEPAD_GLYPH_OPTIONS}
-                      onValueChange={(value) => {
-                        setListeningAction(null);
-                        store({
-                          ...controls,
-                          gamepadGlyphOverride: parseGamepadGlyphOverride(value),
-                        });
-                      }}
-                    />
-                  </span>
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </>
+                {controllerSummary}
+              </span>
+            </div>
+            <div className={account.staticRow}>
+              <span className={account.rowTitle}>Vibration</span>
+              <SettingSwitch
+                label="Controller vibration"
+                checked={controls.gamepadVibration}
+                onCheckedChange={(gamepadVibration) => {
+                  setListeningAction(null);
+                  store({ ...controls, gamepadVibration });
+                }}
+              />
+            </div>
+            <button
+              type="button"
+              className={account.interactiveRow}
+              aria-expanded={advanced}
+              onClick={() => {
+                setListeningAction(null);
+                setAdvanced((open) => !open);
+              }}
+            >
+              <span className={account.rowTitle}>Advanced</span>
+              <ChevronDown
+                className={account.chevronIcon}
+                aria-hidden="true"
+                size={18}
+                strokeWidth={1.8}
+                style={{
+                  transform: advanced ? "rotate(0deg)" : "rotate(-90deg)",
+                  transition: "transform 200ms cubic-bezier(0.22, 1, 0.36, 1)",
+                }}
+              />
+            </button>
+            <AnimatePresence initial={false}>
+              {advanced && (
+                <motion.div
+                  key="controller-advanced-body"
+                  className={s.advancedBody}
+                  initial={{ height: 0, opacity: 0, overflow: "hidden" }}
+                  animate={{
+                    height: "auto",
+                    opacity: 1,
+                    transitionEnd: { overflow: "visible" },
+                  }}
+                  exit={{ height: 0, opacity: 0, overflow: "hidden" }}
+                  transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                >
+                  <div className={account.staticRow}>
+                    <span className={account.rowTitle}>Button prompts</span>
+                    <span className={s.settingControl}>
+                      <SelectMenu
+                        label="Controller button prompts"
+                        value={controls.gamepadGlyphOverride}
+                        options={GAMEPAD_GLYPH_OPTIONS}
+                        onValueChange={(value) => {
+                          setListeningAction(null);
+                          store({
+                            ...controls,
+                            gamepadGlyphOverride: parseGamepadGlyphOverride(value),
+                          });
+                        }}
+                      />
+                    </span>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+        </section>
       )}
 
-      <h3 className={s.controlsSectionHeading}>Priority</h3>
-      {GAMEPLAY_DEFINITIONS.map(renderRow)}
-
-      <h3 className={s.controlsSectionHeading}>Table</h3>
-      {MATCH_CONTROL_DEFINITIONS.filter(def => def.group === "table").map(renderRow)}
-
-      <h3 className={s.controlsSectionHeading}>Camera</h3>
-      <p className={s.cameraHint}>Tap to switch seats or hold to peek.</p>
-      {CAMERA_DEFINITIONS.map(renderRow)}
-
-      <h3 className={s.controlsSectionHeading}>Menus and builders</h3>
-      {MATCH_CONTROL_DEFINITIONS.filter(def => def.group === "navigation").map(renderRow)}
+      {SECTIONS.map(({ group, title, hint }) => (
+        <section key={group} className={s.settingSection} aria-label={title}>
+          <h3 className={s.settingHeading}>{title}</h3>
+          {hint && <p className={s.cameraHint}>{hint}</p>}
+          <div className={account.rowList}>
+            {MATCH_CONTROL_DEFINITIONS.filter((def) => def.group === group).map(renderRow)}
+          </div>
+        </section>
+      ))}
 
       <div className={s.controlsFooter}>
         <button

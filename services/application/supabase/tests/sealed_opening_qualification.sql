@@ -54,6 +54,15 @@ BEGIN
     RAISE EXCEPTION 'complete native pack and parent require no legacy booster recipe';
   END IF;
 
+  -- JSONB equality ignores numeric scale, but opening casts the text to integer.
+  pack.booster_config_json := '{"variants":[
+    {"slots":[{"sheetKey":"common","count":1}]},
+    {"slots":[{"sheetKey":"common","count":1.0}]}
+  ]}';
+  IF app.sealed_opening_kind(pack) IS NOT NULL THEN
+    RAISE EXCEPTION 'integer variant masked a fractional count in another variant';
+  END IF;
+
   UPDATE app.sealed_product SET authored_contents_json = jsonb_build_object(
     'sealedGrants',jsonb_build_array(jsonb_build_object('skuKey',box.sku_key,'quantity',1))
   ) WHERE id = pack.id RETURNING * INTO pack;

@@ -149,6 +149,53 @@ describe("reversible staged land-tap UX (zero client mana-rule math, zero 32-tap
     complex.abilities[0]!.input!.selectedCost = true;
     expect(stageableManaTap(complex, "tap:altar")).toBeNull();
 
+    // Multi-mana producers (Basalt Monolith, Sol Ring) and side-effect mana
+    // abilities (Ancient Tomb) must never be staged as +1 reversible taps.
+    const basalt = makeBasicLand("basalt-monolith", "green");
+    basalt.abilities[0]!.manaColor = "colourless";
+    basalt.abilities[0]!.oracleText = "{T}: Add {C}{C}{C}.";
+    expect(stageableManaTap(basalt, "tap:basalt-monolith")).toBeNull();
+
+    const solRing = makeBasicLand("sol-ring", "green");
+    solRing.abilities[0]!.manaColor = "colourless";
+    solRing.abilities[0]!.oracleText = "{T}: Add {C}{C}.";
+    expect(stageableManaTap(solRing, "tap:sol-ring")).toBeNull();
+
+    const ancientTomb = makeBasicLand("ancient-tomb", "green");
+    ancientTomb.abilities[0]!.manaColor = "colourless";
+    ancientTomb.abilities[0]!.oracleText =
+      "{T}: Add {C}{C}. Ancient Tomb deals 2 damage to you.";
+    expect(stageableManaTap(ancientTomb, "tap:ancient-tomb")).toBeNull();
+
+    const painMana = makeBasicLand("pain-land", "green");
+    painMana.abilities[0]!.oracleText =
+      "{T}: Add {G}. This land deals 1 damage to you.";
+    expect(stageableManaTap(painMana, "tap:pain-land")).toBeNull();
+
+    const lifeCostMana = makeBasicLand("horizon-land", "green");
+    lifeCostMana.abilities[0]!.oracleText = "{T}, Pay 1 life: Add {G}.";
+    expect(stageableManaTap(lifeCostMana, "tap:horizon-land")).toBeNull();
+
+    const millCostMana = makeBasicLand("millikin", "green");
+    millCostMana.abilities[0]!.manaColor = "colourless";
+    millCostMana.abilities[0]!.oracleText = "{T}, Mill a card: Add {C}.";
+    expect(stageableManaTap(millCostMana, "tap:millikin")).toBeNull();
+
+    const dynamicMana = makeBasicLand("priest-of-titania", "green");
+    dynamicMana.abilities[0]!.oracleText =
+      "{T}: Add {G} for each Elf on the battlefield.";
+    expect(stageableManaTap(dynamicMana, "tap:priest-of-titania")).toBeNull();
+
+    const wastes = makeBasicLand("wastes", "green");
+    wastes.abilities[0]!.manaColor = "colourless";
+    wastes.abilities[0]!.oracleText = "{T}: Add {C}.";
+    expect(stageableManaTap(wastes, "tap:wastes")).toEqual({
+      kind: "activate-mana",
+      source: "wastes",
+      ability: "tap:wastes",
+      color: "colourless",
+    });
+
     expect(
       requiresCommittedManaBeforeDraft({
         kind: "activate-mana-with-payment",

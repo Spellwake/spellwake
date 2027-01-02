@@ -1,16 +1,17 @@
-import { globalStyle, style } from "@vanilla-extract/css";
+import { globalStyle, keyframes, style } from "@vanilla-extract/css";
 import { CARD_CURSOR_SELECTORS } from "../cards/card-cursor-selectors";
 import { controlTokens as t } from "@spellwake/ui/tokens";
 import { dividerTokens } from "@spellwake/ui/dividers";
-import { standardMotion, feedbackTransition } from "@spellwake/ui/motion";
+import { controlMotion, standardMotion, feedbackTransition } from "@spellwake/ui/motion";
 import {
+  frost,
   glassEdge,
   navigationGlass,
+  solid,
   touch,
   TOUCH_TARGET,
 } from "../../components/shell/glass.css";
-import * as choice from "./decision-stage.css";
-import { hitLayer, lines, sourceLayer } from "./match-table.css";
+import { hitLayer, lines, pillLayer, sourceLayer, targetArrows } from "./match-table.css";
 
 /* Physical tabletop 3D foreground inspection & piles ------------------- */
 
@@ -109,7 +110,7 @@ export const physicalLibraryScrubFill = style({
   top: 0,
   bottom: 0,
   borderRadius: "999PX",
-  background: `linear-gradient(90deg, color-mix(in srgb, ${t.ink.gold} 42%, transparent), color-mix(in srgb, ${t.ink.goldBright} 78%, transparent))`,
+  background: `linear-gradient(90deg, color-mix(in srgb, ${t.ink.ivory} 34%, transparent), color-mix(in srgb, ${t.ink.ivory} 82%, transparent))`,
   pointerEvents: "none",
 });
 
@@ -120,8 +121,8 @@ export const physicalLibraryScrubThumb = style({
   height: "16PX",
   borderRadius: "999PX",
   transform: "translate(-50%, -50%)",
-  background: `linear-gradient(180deg, ${t.ink.goldBright} 0%, ${t.ink.gold} 62%, color-mix(in srgb, ${t.ink.gold} 68%, #000) 100%)`,
-  border: `1px solid color-mix(in srgb, ${t.ink.ivory} 72%, transparent)`,
+  background: `linear-gradient(180deg, ${t.ink.primary}, ${t.ink.ivory} 58%, ${t.ink.secondary})`,
+  border: `1px solid ${t.preference.thumbEdge}`,
   boxShadow:
     "0 3px 10px rgba(0, 0, 0, 0.58), inset 0 1px 0 color-mix(in srgb, #fff 60%, transparent)",
   pointerEvents: "none",
@@ -133,7 +134,7 @@ export const physicalLibraryScrubThumb = style({
   selectors: {
     [`${physicalLibraryScrubHit}:hover &`]: {
       transform: "translate(-50%, -50%) scale(1.09)",
-      boxShadow: `0 4px 14px rgba(0, 0, 0, 0.65), 0 0 12px color-mix(in srgb, ${t.ink.goldBright} 38%, transparent), inset 0 1px 0 color-mix(in srgb, #fff 78%, transparent)`,
+      boxShadow: `0 4px 14px rgba(0, 0, 0, 0.65), ${t.preference.thumbHalo}, inset 0 1px 0 color-mix(in srgb, #fff 78%, transparent)`,
     },
     [`${physicalLibraryScrubHit}:active &`]: {
       transform: "translate(-50%, -50%) scale(1.04)",
@@ -176,25 +177,25 @@ export const physicalInspectSrSummary = style({
   whiteSpace: "nowrap",
 });
 
-export const physicalInspectStackedDetails = style({
+// The card flies in on a spring. Its notes and actions wait for most of that
+// travel, then settle beside it. Individual translate keeps the centering
+// transforms. Without motion the card snaps into place, and so do these.
+const settleBeside = keyframes({ from: { opacity: 0, translate: "-10PX 0" } });
+const settleBelow = keyframes({ from: { opacity: 0, translate: "0 8PX" } });
+const settle = (frames: string) => ({
+  [standardMotion]: {
+    animation: `${frames} 280ms cubic-bezier(${controlMotion.ease.join(",")}) 200ms backwards`,
+  },
+});
+
+export const inspectBelow = style({
   position: "absolute",
   left: "50%",
   bottom: "max(12PX, env(safe-area-inset-bottom))",
   transform: "translateX(-50%)",
   width: "min(92vw, 420PX)",
-  maxHeight: "40dvh",
-  overflowY: "auto",
-  overscrollBehavior: "contain",
   zIndex: 1201,
-});
-
-// Keep the face centered even when its controls share the scroll surface.
-export const inspectBelow = style({
-  display: "grid",
-  gap: t.space.sm,
-  width: "100%",
-  paddingBottom: "max(12PX, env(safe-area-inset-bottom))",
-  "@media": { "(max-height: 520px)": { gap: t.space.xs } },
+  "@media": settle(settleBelow),
 });
 export const inspectDetails = style({
   position: "absolute",
@@ -203,11 +204,8 @@ export const inspectDetails = style({
   right: "12PX",
   top: "50%",
   transform: "translateY(-50%)",
-  maxWidth: "360PX",
-  maxHeight: "88dvh",
-  overflowY: "auto",
-  overscrollBehavior: "contain",
-  scrollbarWidth: "thin",
+  maxWidth: "328PX",
+  "@media": settle(settleBeside),
 });
 export const inspectActionRow = style({
   position: "absolute",
@@ -221,28 +219,49 @@ export const inspectActionRow = style({
   maxWidth: "min(92vw, 480PX)",
   boxSizing: "border-box",
   "@media": {
+    ...settle(settleBelow),
     "(max-width: 759px)": {
       left: "50%",
       transform: "translateX(-50%)",
     },
   },
 });
-// Dim each top-level background DOM layer ONCE (never compounding nested
-// child opacities) behind WebGL's foreground scrim during 3D inspect & trays.
+// Table captions are DOM above the canvas, so a faded one would still print
+// across the card held in front of it. Hide them until the card goes back, and
+// for as long as a pile is fanned out. The casting rail stands clear and only dims.
 const foregroundOverlayOpen =
-  `body:is(:has(${physicalInspectLayer}), :has(dialog[data-decision-stage="true"][data-physical-cards="true"][data-peeking="false"]))`;
-globalStyle(`${foregroundOverlayOpen} :is(${hitLayer}, ${sourceLayer}, ${lines})`, {
-  opacity: 0.2,
+  `body:is(:has(:is(${physicalInspectLayer}, ${physicalPileLayer})), :has(dialog[data-decision-stage="true"][data-physical-cards="true"][data-peeking="false"]))`;
+globalStyle(`${foregroundOverlayOpen} :is(${hitLayer}, ${sourceLayer}, ${lines}, ${pillLayer})`, {
+  opacity: 0,
   pointerEvents: "none",
   transition: "opacity 160ms ease",
 });
-globalStyle(
-  `${foregroundOverlayOpen} :is([data-frame="hud-leading"], [data-frame="hud-players"], [data-frame="hud-trailing"], [data-frame="hud-side"])`,
-  {
-    opacity: 0.28,
-    transition: "opacity 160ms ease",
-  },
-);
+globalStyle(`${foregroundOverlayOpen} ${sourceLayer}`, { opacity: 0.2 });
+// Arrows and payment trails leave that rail and cross the whole table, so even
+// dimmed they would draw over the card being read.
+globalStyle(`:is(${targetArrows}, ${sourceLayer} > svg)`, {
+  "@media": { [standardMotion]: { transition: "opacity 160ms ease" } },
+});
+globalStyle(`${foregroundOverlayOpen} :is(${targetArrows}, ${sourceLayer} > svg)`, { opacity: 0 });
+// The HUD sits above the canvas, so the WebGL scrim cannot reach it. Darken its
+// own pixels by the same amount rather than fading it: transparency would let
+// the table show through the buttons. Smoked glass turns solid for the same
+// reason. Filters contain fixed descendants, so the turn panel's fixed status
+// is dimmed on its own, and a HUD slot hosting the open dialog is left alone.
+const hudSurfaces = [
+  '[data-frame="hud-leading"]',
+  '[data-frame="hud-players"]',
+  '[data-frame="hud-trailing"]',
+  '[data-frame="hud-side"] > section > *',
+  '[data-frame="hud-side"] > :not(section, :has(dialog))',
+];
+globalStyle(hudSurfaces.join(", "), {
+  "@media": { [standardMotion]: { transition: "filter 180ms ease" } },
+});
+globalStyle(hudSurfaces.map((surface) => `${foregroundOverlayOpen} ${surface}`).join(", "), {
+  vars: { [solid]: "1", [frost]: "none" },
+  filter: "brightness(0.36) saturate(0.85)",
+});
 
 export const inspectFlipBtn = style({
   ...navigationGlass,
@@ -265,9 +284,9 @@ export const inspectFlipBtn = style({
   },
   selectors: {
     "&:hover": {
-      borderColor: t.ink.gold,
-      color: t.ink.goldBright,
-      backgroundImage: `linear-gradient(${t.chrome.hover}, ${t.chrome.hover})`,
+      borderColor: t.chrome.selectedBorder,
+      color: t.ink.ivoryHover,
+      backgroundImage: `linear-gradient(${t.chrome.selected}, ${t.chrome.selected})`,
     },
     "&:focus-visible": {
       outline: `2PX solid ${t.color.focus}`,
@@ -308,163 +327,250 @@ export const inspectPrimaryBtn = style({
     },
   },
 });
-export const inspectAbilities = style({
+const shortLandscape = "(max-height: 520px) and (orientation: landscape)";
+
+/** One surface for everything beside the card: live values, notes, counters and actions. */
+export const inspectPanel = style({
+  ...navigationGlass,
+  position: "relative",
   display: "flex",
   flexDirection: "column",
-  maxHeight: "min(76dvh, calc(var(--card-width) * 1.395))",
-  gap: t.space.xs,
+  boxSizing: "border-box",
+  width: "fit-content",
+  minWidth: "236PX",
+  maxWidth: "100%",
+  maxHeight: "min(76dvh, 620PX)",
+  overflow: "hidden",
+  borderRadius: t.radius.lg,
+  border: `1PX solid ${glassEdge}`,
+  boxShadow: `inset 0 1PX 0 rgba(255, 244, 214, 0.07), ${t.shadow.panel}`,
+  color: t.ink.ivory,
+  textAlign: "left",
+  "::before": {
+    content: '""',
+    position: "absolute",
+    zIndex: 1,
+    top: 0,
+    left: "14%",
+    right: "14%",
+    height: "1PX",
+    background: dividerTokens.cutAccentX,
+    pointerEvents: "none",
+  },
   selectors: {
-    [`${inspectBelow} &`]: {
-      maxHeight: "min(44dvh, 360PX)",
-      "@media": { "(max-height: 520px)": { maxHeight: "55dvh" } },
-    },
+    [`${inspectBelow} &`]: { width: "100%", maxHeight: "40dvh" },
   },
 });
-export const inspectOptions = style({
+export const inspectScroll = style({
   display: "flex",
   flexDirection: "column",
+  minHeight: 0,
   overflowY: "auto",
   overscrollBehavior: "contain",
   scrollbarWidth: "thin",
-  padding: "4PX",
-  gap: "8PX",
 });
-globalStyle(`${inspectOptions} > *`, { flexShrink: 0 });
-export const inspectFacts = style({
-  color: t.ink.ivory,
-  font: `500 max(14PX, ${t.type.md})/1.4 ${t.font.face}`,
-  overflowWrap: "anywhere",
-  textAlign: "left",
-  selectors: { [`${inspectOptions} &`]: { paddingInline: t.space.sm } },
-});
-globalStyle(`${inspectAbilities} ${choice.effect}`, {
-  font: `500 max(15PX, ${t.type.md})/1.4 ${t.font.face}`,
-  padding: `${t.space.sm} ${t.space.md}`,
-  minHeight: TOUCH_TARGET,
-});
+globalStyle(`${inspectScroll} > *`, { flexShrink: 0 });
+
+const hairline = {
+  content: '""',
+  position: "absolute",
+  top: 0,
+  left: 0,
+  right: 0,
+  height: "1PX",
+  background: dividerTokens.cutX,
+  pointerEvents: "none",
+} as const;
+
 export const cardDetails = style({
-  ...navigationGlass,
-  containerType: "inline-size",
-  padding: t.space.md,
-  border: `1px solid ${glassEdge}`,
-  borderRadius: t.radius.lg,
-  boxShadow: t.shadow.card,
-  color: t.ink.ivory,
-  font: `500 max(15PX, ${t.type.md})/1.25 ${t.font.face}`,
+  display: "flex",
+  flexDirection: "column",
+  gap: "14PX",
+  padding: "16PX 18PX",
+  font: `500 max(14PX, ${t.type.sm})/1.4 ${t.font.face}`,
   fontVariantNumeric: "tabular-nums",
-  textAlign: "left",
   "@media": {
-    "(max-width: 800px), (max-height: 520px)": { padding: t.space.sm },
-    "(max-height: 520px) and (orientation: landscape)": {
-      selectors: {
-        [`${inspectBelow} &`]: { display: "flex", alignItems: "center", gap: t.space.sm },
-      },
-    },
+    "(max-height: 520px)": { padding: "10PX 14PX", gap: "8PX" },
   },
 });
+export const inspectFacts = style({
+  color: t.ink.ivory,
+  overflowWrap: "anywhere",
+});
+
+
 export const reading = style({
   display: "flex",
   justifyContent: "space-between",
   alignItems: "center",
-  gap: t.space.sm,
-  fontSize: `max(13PX, ${t.type.sm})`,
-  "@media": {
-    "(max-height: 520px) and (orientation: landscape)": {
-      selectors: { [`${inspectBelow} &`]: { flexDirection: "column", gap: t.space.xs, flexShrink: 0 } },
-    },
-  },
-  color: t.ink.secondary,
+  gap: "16PX",
+  minHeight: "40PX",
 });
-globalStyle(`${cardDetails} > ${inspectFacts} + div`, { marginTop: t.space.sm });
-globalStyle(`${reading} strong`, {
-  fontSize: t.type.xl,
+export const readingLabel = style({
+  minWidth: 0,
   color: t.ink.ivory,
+  font: `600 max(15PX, ${t.type.md})/1.25 ${t.font.display}`,
 });
+export const readingNote = style({
+  display: "block",
+  marginTop: "3PX",
+  color: t.ink.muted,
+  font: `500 max(13PX, ${t.type.xs})/1.35 ${t.font.face}`,
+  overflowWrap: "anywhere",
+});
+export const readingValue = style({
+  flexShrink: 0,
+  margin: 0,
+  color: t.ink.primary,
+  font: `700 22PX/1 ${t.font.face}`,
+});
+globalStyle(`${readingValue} [data-card-icon]`, { display: "block", fontSize: "22PX" });
+
+/** Pinned under the scrolling text, at the foot of the panel as on the card. */
+export const statReading = style({
+  position: "relative",
+  flexShrink: 0,
+  margin: 0,
+  padding: "10PX 18PX",
+  selectors: { "&:not(:first-child)::before": hairline },
+  "@media": {
+    [shortLandscape]: { padding: "4PX 14PX" },
+  },
+});
+
+export const noteList = style({
+  listStyle: "none",
+  display: "flex",
+  flexDirection: "column",
+  gap: "6PX",
+  margin: 0,
+  padding: 0,
+});
+export const note = style({
+  position: "relative",
+  paddingLeft: "16PX",
+  color: t.ink.secondary,
+  overflowWrap: "anywhere",
+  "::before": {
+    content: '""',
+    position: "absolute",
+    left: "2PX",
+    top: "calc(0.7em - 2.5PX)",
+    width: "5PX",
+    height: "5PX",
+    transform: "rotate(45deg)",
+    background: t.ink.gold,
+  },
+});
+
 export const legend = style({
   position: "relative",
-  flex: 1,
-  minWidth: 0,
-  "@media": {
-    "(max-height: 520px) and (orientation: landscape)": {
-      selectors: {
-        [`${inspectBelow} ${reading} + &`]: {
-          marginTop: 0,
-          paddingTop: 0,
-          paddingLeft: t.space.sm,
-        },
-        [`${inspectBelow} ${reading} + &::before`]: {
-          top: "2px",
-          bottom: "2px",
-          left: 0,
-          right: "auto",
-          width: "1px",
-          height: "auto",
-          background: dividerTokens.cutY,
-        },
-      },
-    },
-  },
   selectors: {
-    [`${reading} + &`]: {
-      marginTop: t.space.sm,
-      paddingTop: t.space.sm,
-    },
-    [`${reading} + &::before`]: {
-      content: '""',
-      position: "absolute",
-      top: 0,
-      left: 0,
-      right: 0,
-      height: "1px",
-      background: dividerTokens.cutX,
-      pointerEvents: "none",
-    },
+    "&:not(:first-child)": { paddingTop: "14PX" },
+    "&:not(:first-child)::before": hairline,
   },
 });
 export const legendTitle = style({
   margin: 0,
-  color: t.ink.secondary,
-  font: `500 max(13PX, ${t.type.sm})/1.25 ${t.font.face}`,
+  color: t.ink.muted,
+  font: `600 max(13PX, ${t.type.xs})/1.25 ${t.font.face}`,
 });
 export const legendList = style({
   listStyle: "none",
   display: "grid",
-  gridTemplateColumns: "repeat(auto-fit, minmax(min(138PX, 100%), 1fr))",
-  selectors: {
-    [`${inspectBelow} &`]: {
-      gridTemplateColumns: "repeat(auto-fit, minmax(min(126PX, 100%), 1fr))",
-      gap: t.space.xs,
-    },
-  },
+  gap: "8PX",
   margin: 0,
-  marginTop: t.space.sm,
+  marginTop: "10PX",
   padding: 0,
-  gap: t.space.sm,
   "@media": {
-    "(max-height: 520px) and (orientation: landscape)": {
-      selectors: { [`${inspectBelow} &`]: {
-        gridTemplateColumns: "repeat(auto-fit, minmax(min(96PX, 100%), 1fr))",
-      } },
-    },
+    [shortLandscape]: { gridTemplateColumns: "1fr 1fr", columnGap: "18PX" },
   },
 });
 export const legendItem = style({
-  selectors: { [`${inspectBelow} &`]: { gap: t.space.xs } },
   display: "flex",
   alignItems: "center",
+  justifyContent: "space-between",
   minWidth: 0,
-  gap: t.space.sm,
+  gap: "12PX",
 });
-globalStyle(`${legendItem} > [aria-hidden]`, {
+export const legendMark = style({
   display: "flex",
-  justifyContent: "center",
-  minWidth: "2.25em",
+  justifyContent: "flex-end",
   flexShrink: 0,
+  fontSize: "16PX",
 });
 export const legendName = style({
+  minWidth: 0,
   overflowWrap: "anywhere",
   selectors: { "&::first-letter": { textTransform: "uppercase" } },
 });
+
+/**
+ * Abilities are pressed into the panel, edge to edge, rather than boxed inside
+ * it: one sunken bed, with a groove between each pair.
+ */
+export const inspectActions = style({
+  position: "relative",
+  display: "flex",
+  flexDirection: "column",
+  background: "rgba(0, 0, 0, 0.3)" /* token-allow: sunken bed under the glass */,
+  /* token-allow: shaded upper wall and lit lower lip of the recess */
+  boxShadow: "inset 0 3PX 8PX -2PX rgba(0, 0, 0, 0.72), inset 0 -1PX 0 rgba(255, 244, 214, 0.09)",
+});
+export const inspectAction = style({
+  appearance: "none",
+  display: "block",
+  width: "100%",
+  boxSizing: "border-box",
+  position: "relative",
+  minHeight: "50PX",
+  padding: "13PX 18PX",
+  border: 0,
+  borderRadius: 0,
+  background: "transparent",
+  color: t.ink.secondary,
+  /* token-allow: letterpress edge under inked text */
+  textShadow: "0 1PX 0 rgba(0, 0, 0, 0.7)",
+  font: `500 max(15PX, ${t.type.sm})/1.45 ${t.font.face}`,
+  textAlign: "left",
+  overflowWrap: "anywhere",
+  cursor: "pointer",
+  "@media": {
+    [standardMotion]: {
+      transition: `color ${feedbackTransition}, background-color ${feedbackTransition}`,
+    },
+  },
+  selectors: {
+    // A cut groove: its shaded side, then the lit one.
+    "& + &::before": {
+      content: '""',
+      position: "absolute",
+      top: "-1PX",
+      left: 0,
+      right: 0,
+      height: "2PX",
+      /* token-allow: engraved groove */
+      background: "linear-gradient(rgba(0, 0, 0, 0.62) 50%, rgba(255, 244, 214, 0.08) 50%)",
+      pointerEvents: "none",
+    },
+    "&:hover:not(:disabled)": {
+      color: t.ink.primary,
+      backgroundColor: t.color.emphasis,
+    },
+    "&:active:not(:disabled)": { backgroundColor: t.chrome.hover },
+    "&:disabled": { color: t.ink.muted, cursor: "default" },
+    // The bed clips anything outside it, so the ring sits inside the row.
+    "&:focus-visible": {
+      outline: `2PX solid ${t.color.focus}`,
+      outlineOffset: "-4PX",
+      borderRadius: t.radius.md,
+    },
+  },
+});
+
+globalStyle(`${inspectAction} strong`, { color: t.ink.ivory });
+// A loyalty cost is taller than its line. Let it overhang instead of parting the lines.
+globalStyle(`${inspectAction} [data-card-icon]`, { marginBlock: "-0.25em" });
 
 /** Anchor below the tallest resource strip, even as it grows or disappears. */
 export const returnSeatWrap = style({
@@ -508,7 +614,7 @@ export const returnSeatButton = style({
   selectors: {
     "&:hover": {
       borderColor: t.chrome.selectedBorder,
-      color: t.ink.goldBright,
+      color: t.ink.ivoryHover,
       backgroundImage: `linear-gradient(${t.chrome.hover}, ${t.chrome.hover})`,
     },
     "&:active": { transform: "scale(0.98)" },

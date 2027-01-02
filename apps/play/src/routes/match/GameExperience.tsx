@@ -85,8 +85,8 @@ import {
   PhysicalDecisionProvider,
   usePhysicalDecisionTrayHost,
 } from "./PhysicalDecisionHost";
-import { cardDetails } from "./CardCounters";
-import { inspectionFacts } from "../../match/battlefield-stats";
+import { cardDetails, inspectedValue } from "./CardCounters";
+import { battlefieldStats, inspectionFacts } from "../../match/battlefield-stats";
 import { objectColorHex, permanentImpactTier } from "../../match/match-events";
 import { resolveDeckSleeve, resolveSleeve3DSpec } from "../../cosmetics/sleeve-catalog";
 import { resolveSleeveFinish } from "../../cosmetics/card-backs";
@@ -1225,10 +1225,17 @@ export function GameExperience({
             Boolean(physicalInspectObject.faceDown)))) ||
         Boolean(inspectedHistoryPrint?.backUrl)),
   );
+  const inspectedBattleFront = Boolean(
+    !inspectFlipped &&
+      (physicalInspectObject?.publicProperties?.cardTypes?.includes("battle") ||
+        /\bbattle\b/i.test(physicalPrint?.typeLine ?? "") ||
+        /\bbattle\b/i.test(inspectedHistoryPrint?.typeLine ?? "")),
+  );
   const physicalLandscape = Boolean(
     isPhysicalTabletopInspect &&
       !isPhysicalStackInspect &&
       (physicalPrint?.layout === "planar" ||
+        inspectedBattleFront ||
         Boolean(
           inspectedHistoryCard &&
             pileView?.cards.find((c) => c.id === inspectedHistoryCard.id)?.planarName,
@@ -1262,18 +1269,17 @@ export function GameExperience({
     play?.table.activatableEmblemIndices,
     play?.table.onActivateEmblem,
   ]);
-  const physicalSideActionCount =
+  // Casting and playing stay under the card. Only its abilities need the side panel.
+  const physicalHasActions = Boolean(
     isPhysicalTabletopInspect &&
     !isPhysicalStackInspect &&
     !isPhysicalOpeningInspect &&
     !inspectedHistoryCard &&
     inspected &&
-    play?.inspect.hasPriority
-      ? (play.inspect.abilities?.length ?? 0) +
-        Number(Boolean(play.inspect.canCastOrPlay && play.inspect.onCastOrPlay)) +
-        (play.inspect.onSpecialAction ? (play.inspect.specialActions?.length ?? 0) : 0)
-      : 0;
-  const physicalHasActions = physicalSideActionCount >= 2;
+    play?.inspect.hasPriority &&
+    (play.inspect.abilities?.length ||
+      (play.inspect.onSpecialAction && play.inspect.specialActions?.length)),
+  );
   const physicalHasDetails = useMemo(() => {
     if (!isPhysicalTabletopInspect) return false;
     if (inspectedHelper) return Boolean(physicalHasActions);
@@ -1291,12 +1297,10 @@ export function GameExperience({
     if (!inspected) return false;
     const facts = inspectionFacts(inspected, inspectedOnBattlefield, seatNames);
     return Boolean(
-      cardDetails(
-        inspected,
-        inspectedOnBattlefield,
-        reconstructed.activeDescriptors.get(inspected.handle),
-        facts,
-      ),
+      cardDetails(inspected, facts) ||
+        inspectedValue(inspected, inspectedOnBattlefield, facts, inspectFlipped) ||
+        (inspectedOnBattlefield &&
+          battlefieldStats(inspected, reconstructed.activeDescriptors.get(inspected.handle))),
     );
   }, [
     isPhysicalTabletopInspect,
@@ -1307,6 +1311,7 @@ export function GameExperience({
     physicalHasActions,
     inspected,
     inspectedOnBattlefield,
+    inspectFlipped,
     seatNames,
     reconstructed.activeDescriptors,
   ]);
@@ -1365,7 +1370,6 @@ export function GameExperience({
         <MatchLoadingScreen
           ready={ready}
           onLeave={onLeave}
-          leaveLabel="Leave table"
           viewerProgress={ready ? 100 : Math.floor(progress * 100)}
           snapshot={hidePlayers ? undefined : snapshot}
           seatNames={seatNames}

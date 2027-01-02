@@ -4,6 +4,11 @@ import {
   type SleeveFilm,
   type SleeveFilmKind,
 } from "spellwake-renderer-benchmark/sleeve-film";
+import {
+  createSleeveWearProfile,
+  type SleeveWearProfile,
+  type SleeveWearTierSpec,
+} from "spellwake-renderer-benchmark/wear-effects";
 import { isCardBackPrint, printPaths, type CardBackPrint } from "./card-back-prints";
 import {
   holderMaterial,
@@ -630,6 +635,52 @@ type DynamicFoilUniforms = {
 };
 
 /**
+ * The inside of a worn sleeve's opaque back panel, as seen around the card from
+ * the front. The printed back hides while a card lies face up, and without this
+ * the border would show bare table instead of sleeve.
+ */
+export function createWornSleeveLining(back: THREE.BufferGeometry): THREE.BufferGeometry {
+  const lining = back.clone();
+  const index = Array.from(back.getIndex()!.array);
+  for (let i = 0; i < index.length; i += 3) {
+    [index[i + 1], index[i + 2]] = [index[i + 2]!, index[i + 1]!];
+  }
+  lining.setIndex(index);
+  lining.computeVertexNormals();
+  return lining;
+}
+
+/** Outline of a worn sleeve, stretched slightly past a fresh one. */
+export const WORN_SLEEVE_WIDTH = SLEEVE_WIDTH + 0.06;
+export const WORN_SLEEVE_HEIGHT = SLEEVE_HEIGHT + 0.09;
+
+/** The strongest bend that neither peels the side seam nor tears a corner off. */
+const TABLE_SLEEVE_BEND = 0.78;
+
+/**
+ * Worn sleeves keep their whole outline on the table. A torn or folded corner
+ * reads as a clipped card at hand size, so wear shows in the film's creases,
+ * scratches and grime, with only a slight curl at each tip.
+ */
+export function tableSleeveWear(
+  tier: SleeveWearTierSpec,
+  seed: number,
+): { spec: SleeveWearTierSpec; profile: SleeveWearProfile } {
+  const profile = createSleeveWearProfile(seed);
+  return {
+    spec: { ...tier, cornerBend: Math.min(tier.cornerBend, TABLE_SLEEVE_BEND) },
+    profile: {
+      ...profile,
+      corners: profile.corners.map((corner) => ({ ...corner, maxFoldRad: corner.maxFoldRad * 0.25 })),
+    },
+  };
+}
+
+/** Outer dimensions of the rigid holder before table scaling. */
+export const TOPLOADER_WIDTH = 2.82;
+export const TOPLOADER_HEIGHT = 3.84;
+
+/**
  * Seamless cohesive rigid polycarbonate Toploader 3D shell:
  * - ALL FOUR outer corners are smoothly radiused (subtle rounded top corners too, not sharp 90°!)
  * - Continuous single-piece extruded U-channel casing curving around bottom & top shoulders
@@ -640,8 +691,8 @@ export function createSeamlessRigidToploaderGroup(
   trackMat: <T extends THREE.Material>(m: T) => T,
 ): THREE.Group {
   const group = new THREE.Group();
-  const outerW = 2.82;
-  const outerH = 3.84;
+  const outerW = TOPLOADER_WIDTH;
+  const outerH = TOPLOADER_HEIGHT;
   const bottomOuterR = 0.13;
   const topOuterR = 0.085;
   const wallThick = 0.125;

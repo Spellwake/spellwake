@@ -2,7 +2,9 @@ import * as T from "three";
 import type { Model3DSubject } from "@spellwake/stage-3d";
 
 import { contactTexture, petGeometry, readPetPart } from "./pet-bakes";
+import { bump, petActions } from "./pet-motion";
 
+const { duration, beats } = petActions.cinder;
 const sizes = {
   model: 6738068,
   shadow: 147456,
@@ -324,6 +326,7 @@ mix(mix(hash3(i+vec3(0,0,1)),hash3(i+vec3(1,0,1)),f.x),mix(hash3(i+vec3(0,1,1)),
       mouth: T.Vector3,
       aim: T.Vector3,
       rise: number,
+      snort: number,
     ) => {
       for (let i = 0; i < 96; i++) {
         const sign = i < 48 ? 1 : -1;
@@ -344,8 +347,7 @@ mix(mix(hash3(i+vec3(0,0,1)),hash3(i+vec3(1,0,1)),f.x),mix(hash3(i+vec3(0,1,1)),
           i,
           0.042 + 0.263 * a,
           0.046 *
-            breath *
-            (1 - rise) *
+            (breath * (1 - rise) + 1.9 * snort) *
             Math.sin(Math.PI * a) ** 0.74 *
             (1 - 0.76 * a),
           0,
@@ -479,15 +481,20 @@ mix(mix(hash3(i+vec3(0,0,1)),hash3(i+vec3(1,0,1)),f.x),mix(hash3(i+vec3(0,1,1)),
       inhale = (1 - Math.cos(time * 3.12)) * 0.5;
     const rise = smooth(0.06, 0.6, t) - smooth(2.06, 2.95, t);
     const stretch = smooth(0.24, 0.8, t) - smooth(1.87, 2.81, t);
-    const puff = smooth(0.754, 0.95, t) - smooth(1.64, 2, t);
-    const open = smooth(0.64, 0.92, t) - smooth(1.71, 2.14, t);
+    const puff = smooth(beats.fire, 0.95, t) - smooth(1.64, 2, t);
+    // Sink on the haunches, rear back, then the blast shoves the head away.
+    const crouch = bump(t, 0, beats.crouch, 0.38);
+    const kick = bump(t, beats.fire, 0.845, 1.14);
+    const hiccup = bump(t, 2.22, beats.hiccup, 2.5);
+    const open =
+      smooth(0.64, 0.86, t) - smooth(beats.cutoff, 2.1, t) + 0.42 * hiccup;
     const breath =
       0.048 * inhale +
       0.083 * rise -
       0.086 * puff -
-      0.069 * bell(t, 0.154, 0.109) +
-      0.048 * bell(t, 2.313, 0.115) -
-      0.033 * bell(t, 2.531, 0.134);
+      0.082 * crouch +
+      0.055 * hiccup -
+      0.033 * bump(t, 2.38, 2.55, 2.84);
     const phase = time % 7.32;
     const glance = smooth(0.32, 0.77, phase) - smooth(1.64, 2.15, phase);
     const look = smooth(3.19, 3.63, phase) - smooth(4.7, 5.26, phase);
@@ -503,7 +510,7 @@ mix(mix(hash3(i+vec3(0,0,1)),hash3(i+vec3(1,0,1)),f.x),mix(hash3(i+vec3(0,1,1)),
       (0.368 * glance - 0.314 * look + 0.052 * Math.sin(3.16 * time)) *
         (1 - rise) -
       0.398 * rise +
-      0.037 * puff * Math.sin(7 * t);
+      puff * (0.037 * Math.sin(7 * t) + 0.011 * Math.sin(33 * t));
     const roll =
       (0.172 * glance - 0.213 * look + 0.027 * Math.sin(time * 3.12 + 0.73)) *
       (1 - rise);
@@ -515,7 +522,9 @@ mix(mix(hash3(i+vec3(0,0,1)),hash3(i+vec3(1,0,1)),f.x),mix(hash3(i+vec3(0,1,1)),
         (1 - rise) +
       0.123 * puff -
       0.328 * rise +
-      0.18 * bell(t, 0.165, 0.126);
+      0.21 * crouch -
+      0.12 * kick -
+      0.1 * hiccup;
     now.value = time;
     heat.value = 0.84 + 0.37 * inhale + 1.27 * puff;
     flare.value = puff;
@@ -537,7 +546,7 @@ mix(mix(hash3(i+vec3(0,0,1)),hash3(i+vec3(1,0,1)),f.x),mix(hash3(i+vec3(0,1,1)),
       breath * 1.76 +
         0.078 * rise -
         0.174 * bell(phase, 4.3, 0.31) * (1 - rise),
-      0.075 * inhale - 0.164 * rise + 0.317 * puff,
+      0.075 * inhale - 0.164 * rise + 0.317 * puff - 0.13 * kick,
     );
     B[3]!.makeTranslation(...shift.toArray()).multiply(chin);
     B[2]!.copy(B[3]!);
@@ -552,10 +561,13 @@ mix(mix(hash3(i+vec3(0,0,1)),hash3(i+vec3(1,0,1)),f.x),mix(hash3(i+vec3(0,1,1)),
       const flap =
         (-0.265 + 0.069 * Math.sin(time * 3.12 - 0.7) + 0.25 * twitch) *
           (1 - rise) +
-        0.645 * stretch +
-        0.137 * bell(t, 0.79, 0.152) -
-        0.081 * bell(t, 1.18, 0.156) -
-        0.11 * bell(t, 2.45, 0.18);
+        // Wings tuck on the crouch, pump once on the blast, and shrug at the hiccup.
+        0.645 * stretch -
+        0.1 * crouch -
+        0.13 * bump(t, 0.5, 0.66, 0.79) +
+        0.24 * bump(t, 0.72, 0.85, 1.12) -
+        0.1 * bump(t, 0.98, 1.2, 1.5) -
+        0.12 * bump(t, 2.24, 2.42, 2.8);
       B[sign > 0 ? 7 : 8]!.makeTranslation(0, breath * 1.18, 0).multiply(
         pivot(
           root,
@@ -586,7 +598,7 @@ mix(mix(hash3(i+vec3(0,0,1)),hash3(i+vec3(1,0,1)),f.x),mix(hash3(i+vec3(0,1,1)),
       .clone()
       .applyAxisAngle(axis, 0.176 * open)
       .transformDirection(B[3]!);
-    motes(time, t, B[3]!, mouth, aim, rise);
+    motes(time, t, B[3]!, mouth, aim, rise, bump(t, 2.26, 2.44, 2.98));
     const p = (act - 0.74) * 40;
     fire.visible = shared.gas.length > 0 && p >= 0 && p < 63;
     if (fire.visible) {
@@ -621,7 +633,6 @@ mix(mix(hash3(i+vec3(0,0,1)),hash3(i+vec3(1,0,1)),f.x),mix(hash3(i+vec3(0,1,1)),
     },
   };
 }
-const duration = 3.09;
 
 /** Preview uses the same orbit pivot as the other cosmetics. Pull back as the wings open. */
 export async function cinderSubject(

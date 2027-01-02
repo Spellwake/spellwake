@@ -306,26 +306,32 @@ export const card = style({
     [short]: { width: "min(100%,44dvh)" },
   },
 });
+// Symbols are printed barely taller than the capitals beside them. This size and
+// drop center them on the cap height, so they sit in the line of text.
 export const mana = style({
   display: "inline-block",
-  width: "1.14em",
-  height: "1.14em",
-  verticalAlign: "-0.15em",
+  width: "1.05em",
+  height: "1.05em",
+  marginInline: "0.04em",
+  verticalAlign: "-0.17em",
 });
 export const numericMana = style({
   display: "inline-grid",
   placeItems: "center",
-  minWidth: "1.55em",
-  height: "1.55em",
-  paddingInline: "0.2em",
+  // 1.05em of the surrounding text, like the drawn symbols.
+  minWidth: "1.46em",
+  height: "1.46em",
+  marginInline: "0.055em",
+  padding: "0 0.2em 0.1em",
   boxSizing: "border-box",
   borderRadius: t.radius.pill,
   color: t.ink.inverse,
   background: t.ink.ivory,
-  fontSize: "0.8em",
+  fontSize: "0.72em",
   fontWeight: 700,
   lineHeight: 1,
-  verticalAlign: "middle",
+  // An inline grid aligns by its numeral. Lift it to share the symbols' center.
+  verticalAlign: "0.13em",
   fontVariantNumeric: "tabular-nums",
   whiteSpace: "nowrap",
 });
@@ -351,7 +357,7 @@ export const option = style({
     },
     '&:not([data-picked="true"]):has(button:enabled:hover)': {
       background: t.chrome.hover,
-      borderColor: `color-mix(in srgb, ${gold} 62%, transparent)`,
+      borderColor: t.chrome.selectedBorder,
     },
     "&:has(:focus-visible)": {
       outline: `2PX solid ${t.color.focus}`,
@@ -408,6 +414,18 @@ globalStyle(`${effect} > svg`, { flexShrink: 0, width: "1em", color: goldBright 
 globalStyle(`${option}[data-picked="false"] ${effect} > svg`, {
   visibility: "hidden",
 });
+/** Keeps the dialog's height while typing narrows a long list. */
+export const filteredChoices = style({
+  display: "flex",
+  flexDirection: "column",
+  gap: "6PX",
+  minHeight: "min(44dvh, 350PX)",
+});
+globalStyle(`${filteredChoices} ${effect}`, {
+  minHeight: "44PX",
+  padding: "9PX 14PX",
+});
+export const filterField = style({ width: "100%" });
 export const reason = style({
   display: "block",
   fontSize: "0.82em",
@@ -476,7 +494,7 @@ export const cancel = style({
     },
     "&&:enabled:hover": {
       background: t.chrome.hover,
-      borderColor: t.ink.gold,
+      borderColor: t.chrome.selectedBorder,
     },
   },
 });

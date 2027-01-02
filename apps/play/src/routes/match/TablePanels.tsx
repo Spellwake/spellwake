@@ -6,6 +6,7 @@ import {
   useState,
   type Dispatch,
   type ReactElement,
+  type ReactNode,
   type SetStateAction,
 } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
@@ -23,6 +24,7 @@ import {
   Music,
   Volume2,
   X,
+  type IconComponent,
 } from "@spellwake/ui/icons";
 import {
   CAMERA_ANGLE_OPTIONS,
@@ -366,10 +368,42 @@ export function TableChat({
 }
 
 const CHANNELS = [
-  { key: "master", name: "Master volume", Icon: Volume2 },
+  { key: "master", name: "Master", Icon: Volume2 },
   { key: "music", name: "Music", Icon: Music },
-  { key: "effects", name: "Sound effects", Icon: AudioLines },
+  { key: "effects", name: "Effects", Icon: AudioLines },
 ] as const;
+
+/** One titled well of related rows, as in Account. */
+function SettingWell({ title, children }: { title?: string; children: ReactNode }): ReactElement {
+  return (
+    <section className={s.settingSection} aria-label={title}>
+      {title && <h3 className={s.settingHeading}>{title}</h3>}
+      <div className={account.rowList}>{children}</div>
+    </section>
+  );
+}
+
+function SettingRow({ Icon, name, hint, children }: {
+  Icon: IconComponent;
+  name: string;
+  hint?: string | undefined;
+  children: ReactNode;
+}): ReactElement {
+  return (
+    <div className={account.staticRow}>
+      <span className={account.rowLeft}>
+        <span className={account.rowIcon} aria-hidden="true">
+          <Icon size={20} strokeWidth={1.7} />
+        </span>
+        <span className={account.rowCopy}>
+          <span className={account.rowTitle}>{name}</span>
+          {hint && <span className={account.rowStatus}>{hint}</span>}
+        </span>
+      </span>
+      {children}
+    </div>
+  );
+}
 
 const DeveloperGameTools = import.meta.env.DEV
   ? lazy(() => import("./DeveloperGameTools"))
@@ -441,6 +475,7 @@ export function MatchSettings({
           <h2 className={account.viewTitle}>Settings</h2>
         </header>
         <TabBar
+          className={s.settingsTabs}
           label="Settings"
           tabs={tabs}
           value={section}
@@ -449,62 +484,69 @@ export function MatchSettings({
         />
         {section === "game" && (
           <div className={s.settingGroup} role="tabpanel" aria-label="Game">
-            {CHANNELS.map(({ key, name, Icon }) => (
-              <div key={key} className={account.staticRow}>
-                <span className={account.rowLeft}>
-                  <span className={account.rowIcon}>
-                    <Icon aria-hidden="true" size={20} strokeWidth={1.7} />
+            <SettingWell title="Sound">
+              {CHANNELS.map(({ key, name, Icon }) => (
+                <SettingRow key={key} Icon={Icon} name={name}>
+                  <span className={s.volumeControl}>
+                    <RangeSlider
+                      label={`${name} volume`}
+                      value={preferences[key]}
+                      min={0}
+                      max={100}
+                      step={1}
+                      valueText={`${preferences[key]}%`}
+                      onValueChange={(value) => change({ [key]: value })}
+                    />
+                    <span className={s.volumeValue} aria-hidden="true">{preferences[key]}</span>
                   </span>
-                  <span className={account.rowTitle}>{name}</span>
-                </span>
-                <span className={s.settingControl}>
-                  <RangeSlider
-                    label={name}
-                    value={preferences[key]}
-                    min={0}
-                    max={100}
-                    step={1}
-                    valueText={`${preferences[key]}%`}
-                    onValueChange={(value) => change({ [key]: value })}
-                  />
-                </span>
-              </div>
-            ))}
-            <div className={account.staticRow}>
-              <span className={account.rowLeft}>
-                <span className={account.rowIcon}>
-                  <Droplet aria-hidden="true" size={20} strokeWidth={1.7} />
-                </span>
-                <span className={account.rowTitle}>Auto-tap mana</span>
-              </span>
-              <SettingSwitch
-                label="Auto-tap mana"
-                checked={preferences.autoTap}
-                onCheckedChange={(autoTap) => change({ autoTap })}
-              />
-            </div>
-            {fullControl && (
-              <div className={account.staticRow}>
-                <span className={account.rowLeft}>
-                  <span className={account.rowIcon}>
-                    <Pause aria-hidden="true" size={20} strokeWidth={1.7} />
-                  </span>
-                  <span className={account.rowCopy}>
-                    <span className={account.rowTitle}>Full control</span>
-                    {fullControl.shortcut && (
-                      <span className={account.rowStatus}>
-                        {fullControl.shortcut}
-                      </span>
-                    )}
-                  </span>
-                </span>
+                </SettingRow>
+              ))}
+            </SettingWell>
+            <SettingWell title="Play">
+              <SettingRow Icon={Droplet} name="Auto-tap mana">
                 <SettingSwitch
-                  label="Full control"
-                  checked={fullControl.enabled}
-                  onCheckedChange={fullControl.toggle}
+                  label="Auto-tap mana"
+                  checked={preferences.autoTap}
+                  onCheckedChange={(autoTap) => change({ autoTap })}
                 />
-              </div>
-            )}
+              </SettingRow>
+              {fullControl && (
+                <SettingRow Icon={Pause} name="Full control" hint={fullControl.shortcut || undefined}>
+                  <SettingSwitch
+                    label="Full control"
+                    checked={fullControl.enabled}
+                    onCheckedChange={fullControl.toggle}
+                  />
+                </SettingRow>
+              )}
+            </SettingWell>
+            {onConcede ? (
+              <SettingWell>
+                <button
+                  type="button"
+                  className={`${account.interactiveRow} ${account.dangerRow}`}
+                  onClick={onConcede}
+                >
+                  <span className={account.rowLeft}>
+                    <span className={`${account.rowIcon} ${account.dangerIcon}`} aria-hidden="true">
+                      <LogOut size={20} strokeWidth={1.7} />
+                    </span>
+                    <span className={`${account.rowTitle} ${account.dangerRowTitle}`}>Concede</span>
+                  </span>
+                </button>
+              </SettingWell>
+            ) : onLeave ? (
+              <SettingWell>
+                <button type="button" className={account.interactiveRow} onClick={onLeave}>
+                  <span className={account.rowLeft}>
+                    <span className={account.rowIcon} aria-hidden="true">
+                      <LogOut size={20} strokeWidth={1.7} />
+                    </span>
+                    <span className={account.rowTitle}>Leave match</span>
+                  </span>
+                </button>
+              </SettingWell>
+            ) : null}
           </div>
         )}
         {section === "controls" && (
@@ -516,91 +558,63 @@ export function MatchSettings({
             role="tabpanel"
             aria-label="Developer"
           >
-            <div className={account.staticRow}>
-              <span className={account.rowLeft}>
-                <span className={account.rowIcon}>
-                  <Monitor aria-hidden="true" size={20} strokeWidth={1.7} />
-                </span>
-                <span className={account.rowTitle}>Quality</span>
-              </span>
-              <span className={s.settingControl}>
-                <SelectMenu
-                  label="Graphics quality"
-                  value={devOptions.graphicsQuality}
-                  options={GRAPHICS_QUALITY_OPTIONS.map((option) =>
-                    option.value === "potato"
-                      ? { ...option, label: "Low power" }
-                      : option,
-                  )}
-                  onValueChange={(value) =>
-                    changeDev({ graphicsQuality: parseGraphicsQuality(value) })
-                  }
-                />
-              </span>
-            </div>
-            <div className={account.staticRow}>
-              <span className={account.rowLeft}>
-                <span className={account.rowIcon}>
-                  <Camera aria-hidden="true" size={20} strokeWidth={1.7} />
-                </span>
-                <span className={account.rowTitle}>Camera angle</span>
-              </span>
-              <span className={s.settingControl}>
-                <SelectMenu
-                  label="Camera angle"
-                  value={devOptions.cameraAngle}
-                  options={CAMERA_ANGLE_OPTIONS}
-                  onValueChange={(value) =>
-                    changeDev({ cameraAngle: parseCameraAngleMode(value) })
-                  }
-                />
-              </span>
-            </div>
-            {onRoomChange && roomChoice && rooms.length > 1 && (
-              <div className={account.staticRow}>
-                <span className={account.rowLeft}>
-                  <span className={account.rowIcon}>
-                    <Globe aria-hidden="true" size={20} strokeWidth={1.7} />
-                  </span>
-                  <span className={account.rowTitle}>Match room</span>
-                </span>
+            <SettingWell title="Scene">
+              <SettingRow Icon={Monitor} name="Quality">
                 <span className={s.settingControl}>
                   <SelectMenu
-                    label="Match room"
-                    searchable={isLongOptionList(rooms.length)}
-                    value={roomChoice}
-                    options={roomSelectOptions}
-                    onValueChange={onRoomChange}
+                    label="Graphics quality"
+                    value={devOptions.graphicsQuality}
+                    options={GRAPHICS_QUALITY_OPTIONS.map((option) =>
+                      option.value === "potato"
+                        ? { ...option, label: "Low power" }
+                        : option,
+                    )}
+                    onValueChange={(value) =>
+                      changeDev({ graphicsQuality: parseGraphicsQuality(value) })
+                    }
                   />
                 </span>
-              </div>
-            )}
-            <div className={account.staticRow}>
-              <span className={account.rowLeft}>
-                <span className={account.rowIcon}>
-                  <Eye aria-hidden="true" size={20} strokeWidth={1.7} />
+              </SettingRow>
+              <SettingRow Icon={Camera} name="Camera angle">
+                <span className={s.settingControl}>
+                  <SelectMenu
+                    label="Camera angle"
+                    value={devOptions.cameraAngle}
+                    options={CAMERA_ANGLE_OPTIONS}
+                    onValueChange={(value) =>
+                      changeDev({ cameraAngle: parseCameraAngleMode(value) })
+                    }
+                  />
                 </span>
-                <span className={account.rowTitle}>Free-Look camera</span>
-              </span>
-              <SettingSwitch
-                label="Free-Look camera"
-                checked={devOptions.freeLook}
-                onCheckedChange={(freeLook) => changeDev({ freeLook })}
-              />
-            </div>
-            <div className={account.staticRow}>
-              <span className={account.rowLeft}>
-                <span className={account.rowIcon}>
-                  <Activity aria-hidden="true" size={20} strokeWidth={1.7} />
-                </span>
-                <span className={account.rowTitle}>Performance HUD</span>
-              </span>
-              <SettingSwitch
-                label="Performance HUD"
-                checked={devOptions.showPerfHud}
-                onCheckedChange={(showPerfHud) => changeDev({ showPerfHud })}
-              />
-            </div>
+              </SettingRow>
+              {onRoomChange && roomChoice && rooms.length > 1 && (
+                <SettingRow Icon={Globe} name="Match room">
+                  <span className={s.settingControl}>
+                    <SelectMenu
+                      label="Match room"
+                      searchable={isLongOptionList(rooms.length)}
+                      value={roomChoice}
+                      options={roomSelectOptions}
+                      onValueChange={onRoomChange}
+                    />
+                  </span>
+                </SettingRow>
+              )}
+              <SettingRow Icon={Eye} name="Free-Look camera">
+                <SettingSwitch
+                  label="Free-Look camera"
+                  checked={devOptions.freeLook}
+                  onCheckedChange={(freeLook) => changeDev({ freeLook })}
+                />
+              </SettingRow>
+              <SettingRow Icon={Activity} name="Performance HUD">
+                <SettingSwitch
+                  label="Performance HUD"
+                  checked={devOptions.showPerfHud}
+                  onCheckedChange={(showPerfHud) => changeDev({ showPerfHud })}
+                />
+              </SettingRow>
+            </SettingWell>
             {open && DeveloperGameTools && developerSource?.developerCards && (
               <Suspense fallback={null}>
                 <DeveloperGameTools
@@ -611,39 +625,6 @@ export function MatchSettings({
             )}
           </div>
         )}
-
-        {onConcede ? (
-          <button
-            type="button"
-            className={`${account.interactiveRow} ${account.dangerRow}`}
-            onClick={onConcede}
-          >
-            <span className={account.rowLeft}>
-              <span
-                className={`${account.rowIcon} ${account.dangerIcon}`}
-                aria-hidden="true"
-              >
-                <LogOut size={20} strokeWidth={1.7} />
-              </span>
-              <span className={`${account.rowTitle} ${account.dangerRowTitle}`}>
-                Concede
-              </span>
-            </span>
-          </button>
-        ) : onLeave ? (
-          <button
-            type="button"
-            className={account.interactiveRow}
-            onClick={onLeave}
-          >
-            <span className={account.rowLeft}>
-              <span className={account.rowIcon} aria-hidden="true">
-                <LogOut size={20} strokeWidth={1.7} />
-              </span>
-              <span className={account.rowTitle}>Leave match</span>
-            </span>
-          </button>
-        ) : null}
       </div>
     </Dialog>
   );

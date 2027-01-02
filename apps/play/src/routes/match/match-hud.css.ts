@@ -19,6 +19,12 @@ const seatMinWidth = "226px";
 const narrowSeat = "(max-width: 15.5rem)";
 const compact = ':root[data-shell="compact"] &';
 
+// A machined control: lit along its top edge, shaded along its bottom one.
+const brassEdge = `color-mix(in srgb, ${t.ink.gold} 38%, transparent)`;
+const bevel = "inset 0 1PX 0 rgba(255, 244, 214, 0.16), inset 0 -1PX 0 rgba(0, 0, 0, 0.42)";
+const sheen = "linear-gradient(rgba(255, 244, 214, 0.085), rgba(255, 244, 214, 0) 52%)";
+const pressed = "inset 0 2PX 5PX rgba(0, 0, 0, 0.5)";
+
 /** Give the hanging strips real height so horizontal scrolling never cuts them off. */
 export const seatBarAnchor = style({
   position: "relative",
@@ -532,7 +538,6 @@ export const tableStatus = style([bottomHudStatus, {
   selectors: {
     [compactPortrait]: {
       top: "calc(env(safe-area-inset-top) + 144PX)",
-      width: "max-content",
     },
   },
   fontSize: t.type.md,
@@ -542,6 +547,8 @@ export const tableStatus = style([bottomHudStatus, {
   maxWidth: "min(80vw, 480px)",
   textAlign: "center",
   pointerEvents: "none",
+  // Centered from the middle of the screen, it would otherwise wrap at half width.
+  width: "max-content",
 }]);
 
 export const bottomHudDock = style({
@@ -574,8 +581,9 @@ const turnControlRow = style({
   flexShrink: 0,
   boxSizing: "border-box",
   borderRadius: t.radius.pill,
-  border: `1px solid ${glassEdge}`,
-  boxShadow: t.shadow.card,
+  border: `1PX solid ${brassEdge}`,
+  backgroundImage: sheen,
+  boxShadow: `${bevel}, ${t.shadow.card}`,
 });
 
 export const castControl = style([turnControlRow, {
@@ -592,7 +600,7 @@ export const castControl = style([turnControlRow, {
       justifyContent: "center",
     },
     "button&:enabled:hover": {
-      borderColor: t.ink.gold,
+      borderColor: t.chrome.selectedBorder,
       backgroundImage: `linear-gradient(${t.chrome.hover}, ${t.chrome.hover})`,
     },
     "button&:disabled": {
@@ -605,7 +613,7 @@ export const castControl = style([turnControlRow, {
       outlineOffset: "2PX",
     },
     "&[aria-pressed]": { cursor: "pointer" },
-    "&[aria-pressed]:hover": { borderColor: t.ink.gold },
+    "&[aria-pressed]:hover": { borderColor: t.chrome.selectedBorder },
     "&[aria-pressed=true]": { borderColor: t.ink.gold, color: t.ink.goldBright },
   },
 }]);
@@ -664,30 +672,31 @@ export const phaseTrack = style([turnControlRow, {
   position: "relative",
   listStyle: "none",
   margin: 0,
-  padding: "0 12px",
-  selectors: {
-    "&::before": {
-      content: '""',
-      position: "absolute",
-      left: "24px",
-      right: "24px",
-      top: "50%",
-      height: "1.5px",
-      transform: "translateY(-50%)",
-      background: t.glass.border,
-      pointerEvents: "none",
-      zIndex: 0,
-    },
-  },
+  padding: "0 6PX",
 }]);
 
 export const phaseStepItem = style({
   minWidth: 0,
-  flex: "0 1 44PX",
+  flex: "1 1 0",
   position: "relative",
-  zIndex: 1,
   display: "grid",
+  // Shrink with the dock instead of pushing the icons off their centers.
+  gridTemplateColumns: "minmax(0, 1fr)",
   placeItems: "center",
+  selectors: {
+    // Link each pair of phases without running the line through their icons.
+    "& + &::before": {
+      content: '""',
+      position: "absolute",
+      top: "50%",
+      left: "calc(-50% + 18PX)",
+      width: "calc(100% - 36PX)",
+      height: "1PX",
+      transform: "translateY(-50%)",
+      background: brassEdge,
+      pointerEvents: "none",
+    },
+  },
 });
 
 export const phaseStepBtn = style({
@@ -722,20 +731,37 @@ export const phaseStepBtn = style({
     '&[data-stop="true"]': {
       color: t.ink.ivory,
     },
+    // The same diamond that marks a selection elsewhere.
     '&[data-stop="true"]::after': {
       content: '""',
       position: "absolute",
-      bottom: "-3px",
+      bottom: "0",
       left: "50%",
-      width: "10px",
-      height: "2px",
-      transform: "translateX(-50%)",
-      borderRadius: t.radius.pill,
+      width: "6PX",
+      height: "6PX",
+      transform: "translateX(-50%) rotate(45deg)",
       background: t.ink.ivory,
+      boxShadow: "0 0 0 1.5PX #0c0d12" /* token-allow: keyline over the active ring */,
       pointerEvents: "none",
     },
     '&[data-active="true"]': {
       color: t.ink.goldBright,
+    },
+    // The current phase sits in a brass-rimmed well.
+    '&[data-active="true"]::before': {
+      content: '""',
+      position: "absolute",
+      left: "50%",
+      top: "50%",
+      width: "min(36PX, 100%)",
+      aspectRatio: "1",
+      boxSizing: "border-box",
+      transform: "translate(-50%, -50%)",
+      borderRadius: "50%",
+      border: `1PX solid ${t.ink.gold}`,
+      background: `radial-gradient(circle at 50% 30%, color-mix(in srgb, ${t.ink.gold} 30%, transparent), color-mix(in srgb, ${t.ink.gold} 9%, transparent) 72%)`,
+      boxShadow: "inset 0 1PX 3PX rgba(0, 0, 0, 0.55)" /* token-allow: recessed well */,
+      pointerEvents: "none",
     },
     '&[data-active="true"][data-stop="true"]::after': {
       background: t.ink.goldBright,
@@ -743,13 +769,9 @@ export const phaseStepBtn = style({
   },
 });
 
-// Keep the tooltip and stop marker independent of the lit icon.
-globalStyle(`${phaseStepBtn}[data-active="true"] > svg`, {
-  transform: "scale(1.18)",
-  filter: `drop-shadow(0 0 8PX ${t.ink.gold})`,
-});
+globalStyle(`${phaseStepBtn} > svg`, { position: "relative" });
 
-export const phaseStepTooltip = style({
+const hudTooltip = style({
   position: "absolute",
   bottom: "calc(100% + 10px)",
   left: "50%",
@@ -771,6 +793,9 @@ export const phaseStepTooltip = style({
       transition: "opacity 120ms ease, transform 120ms ease",
     },
   },
+});
+
+export const phaseStepTooltip = style([hudTooltip, {
   selectors: {
     [`${phaseStepItem}:first-child &`]: {
       left: 0,
@@ -786,7 +811,7 @@ export const phaseStepTooltip = style({
       transform: "translateY(0)",
     },
   },
-});
+}]);
 
 export const actionRow = style({
   display: "grid",
@@ -797,52 +822,67 @@ export const actionRow = style({
   gap: "8PX",
 });
 
+// Smoked glass with a lit ivory plate over it. Between an action and a notice
+// only the plate fades, so the control changes in place instead of snapping.
 export const primaryActionBtn = style({
+  ...navigationGlass,
+  backgroundImage: sheen,
+  // Paint above the shadow of the glass track over it.
+  position: "relative",
+  isolation: "isolate",
+  display: "grid",
+  gridTemplateColumns: "minmax(0, 1fr)",
+  alignItems: "center",
   flex: 1,
   minWidth: 0,
   height: "54PX",
-  padding: "0 18PX",
+  padding: "0 12PX",
   borderRadius: t.radius.pill,
-  border: `1px solid ${t.chrome.selectedBorder}`,
-  background: t.color.primaryFill,
+  border: `1PX solid ${t.ink.gold}`,
   color: t.ink.inverse,
   font: `600 ${t.type.lg}/1 ${t.font.face}`,
   letterSpacing: "0.01em",
-  whiteSpace: "nowrap",
   overflow: "hidden",
-  textOverflow: "ellipsis",
   cursor: "pointer",
-  boxShadow: t.shadow.panel,
+  boxShadow: `${bevel}, ${t.shadow.card}`,
   "@media": {
     [standardMotion]: {
       transition:
-        "background 140ms ease, transform 120ms ease, opacity 140ms ease",
+        "filter 140ms ease, transform 120ms ease, color 180ms ease, border-color 180ms ease",
+      selectors: {
+        "&::before": { transition: "opacity 180ms ease, box-shadow 120ms ease" },
+      },
     },
   },
   selectors: {
+    "&::before": {
+      content: '""',
+      position: "absolute",
+      inset: 0,
+      zIndex: -1,
+      borderRadius: "inherit",
+      background: `linear-gradient(${t.ink.ivoryHover}, ${t.color.primaryFill} 46%, color-mix(in srgb, ${t.color.primaryFill} 74%, ${t.ink.gold}))`,
+      /* token-allow: bevel of the lit primary control */
+      boxShadow: "inset 0 1PX 0 rgba(255, 255, 255, 0.85), inset 0 -2PX 0 rgba(122, 92, 48, 0.3)",
+      pointerEvents: "none",
+    },
+    "&:disabled::before": { opacity: 0 },
     "&:hover:not(:disabled)": {
-      background: t.ink.ivoryHover,
+      filter: "brightness(1.05)",
     },
     "&:active:not(:disabled)": {
-      transform: "scale(0.98)",
+      transform: "translateY(1PX)",
+      filter: "brightness(0.95)",
+    },
+    "&:active:not(:disabled)::before": {
+      boxShadow: "inset 0 2PX 5PX rgba(74, 52, 22, 0.42)" /* token-allow: pressed bevel */,
     },
     "&:disabled": {
-      ...navigationGlass,
       borderColor: glassEdge,
       color: t.ink.muted,
-      boxShadow: t.shadow.card,
       cursor: "default",
     },
-    '&[data-waiting="true"]': {
-      padding: "0 12PX",
-      color: t.ink.secondary,
-      fontSize: t.type.sm,
-      fontWeight: 500,
-      lineHeight: 1.15,
-      whiteSpace: "normal",
-      textWrap: "balance",
-      overflowWrap: "anywhere",
-    },
+    '&[data-waiting="true"]': { color: t.ink.secondary },
     "&:focus-visible": {
       outline: `2px solid ${t.color.focus}`,
       outlineOffset: "2px",
@@ -853,32 +893,67 @@ export const primaryActionBtn = style({
   },
 });
 
+/** Old and new labels share one cell while they cross. */
+export const actionLabel = style({
+  gridArea: "1 / 1",
+  minWidth: 0,
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap",
+  textAlign: "center",
+  // Room for descenders inside the clipped line.
+  lineHeight: 1.3,
+  selectors: {
+    // A notice has to be read in full, so it wraps instead of truncating. The
+    // dock follows the display scale and can be narrower than 220 pixels.
+    '&[data-waiting="true"]': {
+      fontSize: t.type.sm,
+      fontWeight: 500,
+      lineHeight: 1.2,
+      letterSpacing: 0,
+      whiteSpace: "normal",
+      textWrap: "balance",
+      overflowWrap: "anywhere",
+    },
+  },
+});
+
+export const sideIcon = style({
+  gridArea: "1 / 1",
+  display: "grid",
+  placeItems: "center",
+});
+
 export const skipBtn = style({
+  position: "relative",
   gridColumn: 2,
   width: "54PX",
   height: "54PX",
   flexShrink: 0,
+  padding: 0,
   borderRadius: "50%",
   appearance: "none",
-  border: `1px solid ${glassEdge}`,
+  border: `1PX solid ${brassEdge}`,
   ...navigationGlass,
+  backgroundImage: sheen,
   color: t.ink.ivory,
   display: "grid",
   placeItems: "center",
   cursor: "pointer",
-  boxShadow: t.shadow.panel,
+  boxShadow: `${bevel}, ${t.shadow.card}`,
   "@media": {
     [standardMotion]: {
       transition:
-        "background 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease",
+        "background 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 120ms ease, transform 120ms ease",
     },
   },
   selectors: {
     "&:hover:not(:disabled)": {
-      backgroundImage: `linear-gradient(${t.chrome.hover}, ${t.chrome.hover})`,
+      backgroundImage: `${sheen}, linear-gradient(${t.chrome.selected}, ${t.chrome.selected})`,
       borderColor: t.chrome.selectedBorder,
       color: t.ink.ivoryHover,
     },
+    "&:active:not(:disabled)": { transform: "translateY(1PX)", boxShadow: pressed },
     '&[aria-pressed="true"], &[aria-pressed="true"]:hover:not(:disabled)': {
       borderColor: t.ink.goldBright,
       background: t.ink.gold,
@@ -897,6 +972,19 @@ export const skipBtn = style({
     },
   },
 });
+
+// The button sits at the right edge, so its label grows to the left.
+export const skipTooltip = style([hudTooltip, {
+  left: "auto",
+  right: 0,
+  translate: "none",
+  selectors: {
+    [`${skipBtn}:enabled:hover &, ${skipBtn}:focus-visible &`]: {
+      opacity: 1,
+      transform: "translateY(0)",
+    },
+  },
+}]);
 
 /* ==========================================================================
    RIGHT-EDGE PHYSICAL 3D STACK & CASTING CHROME (ZERO CARD FACES)

@@ -101,6 +101,30 @@ impl NativeScope<'_> {
             .map(|(handle, _)| handle.clone())
     }
 
+    /// Return the already-issued opaque handle for a granted activated ability on `source`
+    /// produced by `effect`, if any.
+    pub(super) fn handle_of_granted_ability(
+        &self,
+        source: ObjectId,
+        effect: spellwake_engine::characteristics::EffectInstanceKey,
+    ) -> Option<PlayerHandle> {
+        self.references
+            .iter()
+            .find(|(_, value)| {
+                matches!(
+                    value,
+                    NativeReference::ActivatedAbility {
+                        source: s,
+                        ability: spellwake_engine::characteristics::ActivatedAbilityKey::Granted {
+                            effect: e,
+                            ..
+                        },
+                    } if *s == source && *e == effect
+                )
+            })
+            .map(|(handle, _)| handle.clone())
+    }
+
     /// Map a native `SeatId` back to its application seat UUID within this scope's roster.
     pub(crate) fn app_seat(&self, seat: SeatId) -> Option<Uuid> {
         self.binding

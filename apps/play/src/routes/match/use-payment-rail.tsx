@@ -179,7 +179,7 @@ export function usePaymentRail(
       : cancel && domain.allowDecline ? { label: "Cancel cast", disabled: busy, onActivate: decline } : null,
     skip: !undo && !cancel && domain.allowDecline
       ? { label: "Skip payment", disabled: busy, onActivate: decline } : null,
-    status: cancel ? decision.subjectLabel ?? null : null,
+    status: decision.subjectLabel ?? (sum < required ? "Tap mana sources to pay" : null),
     undo,
   };
 }

@@ -133,6 +133,10 @@ impl BackendClient {
         self.rpc_bounded_diagnostic(name, payload, MAX_JSON)
     }
 
+    pub(crate) fn rpc_timeout(&self, requested: Duration) -> Duration {
+        self.timeout.min(requested)
+    }
+
     /// Cap this call without changing the timeout of the shared transport or later RPCs.
     pub(crate) fn rpc_diagnostic_with_timeout<T: DeserializeOwned>(
         &self,
@@ -141,7 +145,7 @@ impl BackendClient {
         timeout: Duration,
     ) -> Result<T, RpcDiagnosticError> {
         let mut client = self.clone();
-        client.timeout = self.timeout.min(timeout);
+        client.timeout = self.rpc_timeout(timeout);
         client.rpc_diagnostic(name, payload)
     }
 

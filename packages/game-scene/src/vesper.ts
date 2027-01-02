@@ -12,12 +12,14 @@ import {
   companion,
   loadParts,
 } from "./companion";
+import { bump, petActions } from "./pet-motion";
+const { duration, beats } = petActions.vesper;
 const timing = `
  uniform float time,age;
  float hash(vec3 p){p=fract(p*vec3(.1031,.103,.0973));p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);}
  float diss(vec3 p){
   float wave=clamp(.62*length(p.xy)+.055*sin(17.*p.x+5.*p.y)+.042*cos(24.*p.y),0.,1.);
-  return smoothstep(.12,.711,age-(1.-wave)*.609)*(1.-smoothstep(1.87,2.55,age-wave*.734));
+  return smoothstep(.34,.82,age-(1.-wave)*.5)*(1.-smoothstep(1.84,2.38,age-wave*.68));
  }
  vec3 bow(vec3 p,float id){
   if(id>1.5&&id<5.5){
@@ -172,25 +174,40 @@ export const vesper = companion({
         const viewport = new T.Vector4();
         return {
           scene,
-          duration: 3.92,
-          framing: (a) => [4.03 + 0.596 * gate(a, 0, 0.704, 2.56, 3.71), 1.539],
+          duration,
+          framing: (a) => [4.03 + 0.596 * gate(a, 0, 0.704, 2.4, 3.5), 1.539],
           draw(t, a) {
             uniforms.time.value = t;
             uniforms.age.value = a;
             const veil = gate(a, 0.19, 1.37, 1.94, 3.52);
             const breathe =
               0.72 * Math.cos(t * 1.519) + 0.28 * Math.cos(t * 3.04 + 0.037);
+            // Clap the wings twice, ride up on each stroke, and come apart at the
+            // top. Once whole, three quick beats shake the last dust loose.
+            const clap =
+              0.62 * bump(a, 0, beats.beat, 0.25) +
+              0.74 * bump(a, 0.25, beats.beatAgain, 0.5) +
+              0.52 * bump(a, 2.95, beats.shake, 3.15) +
+              0.32 * bump(a, 3.15, 3.22, 3.29) +
+              0.18 * bump(a, 3.29, 3.36, 3.44);
+            const rise =
+              -0.05 * bump(a, 0, 0.09, 0.2) +
+              0.09 * bump(a, 0.12, 0.27, 0.45) +
+              0.16 * bump(a, 0.36, 0.62, 1.5) +
+              0.06 * bump(a, 3, 3.2, duration);
+            const still = 1 - gate(a, 0, 0.12, 3.1, duration);
             const flutter =
               0.211 *
               Math.sin(12 * t) *
-              Math.exp(-((((t % 8) - 4.8) / 0.636) ** 2));
+              Math.exp(-((((t % 8) - 4.8) / 0.636) ** 2)) *
+              still;
             group.position.set(
               0.129 * Math.sin(t * 0.87),
-              1.701 + 0.097 * Math.sin(t * 2.09),
+              1.701 + 0.097 * Math.sin(t * 2.09) + rise,
               0.081 * Math.cos(t * 1.25),
             );
             group.rotation.set(
-              -0.23 + 0.08 * Math.sin(t * 1.3),
+              -0.23 + 0.08 * Math.sin(t * 1.3) - 0.5 * rise,
               0.197 * Math.sin(t * 1.28) + 0.143 * veil,
               0.083 * Math.sin(t * 2.06),
             );
@@ -201,9 +218,10 @@ export const vesper = companion({
               const side = s === 1;
               const angle =
                 0.456 -
-                0.415 * breathe +
-                flutter -
-                0.235 * gate(a, 0.03, 0.328, 2.93, 3.44);
+                0.415 * breathe * (0.35 + 0.65 * still) +
+                flutter +
+                clap -
+                0.235 * gate(a, 0.03, 0.328, 2.75, 3.3);
               set(
                 side ? 2 : 3,
                 pivot(
@@ -219,7 +237,7 @@ export const vesper = companion({
                   V(s * 0.081, 0.017, 0),
                   rot(
                     Y,
-                    s * (angle * 0.83 + 0.069 * Math.sin(t * 2.973)),
+                    s * (angle * 0.83 - 0.14 * clap + 0.069 * Math.sin(t * 2.973)),
                   ).multiply(rot(Z, s * 0.066 * Math.sin(t * 1.89))),
                 ),
               );
@@ -227,7 +245,7 @@ export const vesper = companion({
                 side ? 6 : 7,
                 pivot(
                   V(s * 0.058, 0.345, 0.147),
-                  rot(Z, s * (0.084 * Math.sin(2.37 * t + s) + flutter * 0.42)),
+                  rot(Z, s * (0.084 * Math.sin(2.37 * t + s) + flutter * 0.42 - 0.12 * clap)),
                 ),
               );
             }
