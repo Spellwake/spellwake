@@ -58,10 +58,42 @@ async fn presence_batches_preserve_newer_heartbeats_and_sign_out() -> TestResult
     let friend: Value = reader.query_one(visible, &[&peer]).await?.get(0);
     assert_eq!(friend["presence"], "online");
     assert!(friend.get("presenceAt").is_none());
+    // The original page still says "friend". A newer observation must be
+    // rechecked against the viewer's relationship at overlay time.
+    let live = "SELECT count(*) FROM app.live_presence_updates($1,$2)";
+    let mut recent = json!([updates[1]]);
+    recent[0]["status"] = json!("away");
+    recent[0]["observed_at"] = observer
+        .query_one("SELECT to_jsonb(statement_timestamp())", &[])
+        .await?
+        .get(0);
+    assert_eq!(
+        writer
+            .query_one(live, &[&actor, &recent])
+            .await?
+            .get::<_, i64>(0),
+        1
+    );
     observer.execute(
         "INSERT INTO app.block(blocker_id,blocked_id,created_at) VALUES($1,$2,clock_timestamp())",
         &[&peer,&actor],
     ).await?;
+    let peer_session = connection().await?;
+    set_auth_claims(&peer_session, peer_subject).await?;
+    let newer: Value = peer_session
+        .query_one("SELECT app.check_my_presence(false)", &[])
+        .await?
+        .get(0);
+    assert_eq!(newer["data"]["session"]["accountId"], json!(peer));
+    recent[0]["observed_at"] = newer["data"]["observed_at"].clone();
+    assert_eq!(
+        writer
+            .query_one(live, &[&actor, &recent])
+            .await?
+            .get::<_, i64>(0),
+        0
+    );
+    assert_eq!(writer.query_one(sql, &[&recent]).await?.get::<_, i32>(0), 1);
     let blocked: Option<Value> = reader.query_one(visible, &[&peer]).await?.get(0);
     if let Some(person) = blocked {
         assert!(person["presence"].is_null());
@@ -118,17 +150,32 @@ async fn presence_batches_preserve_newer_heartbeats_and_sign_out() -> TestResult
         .await?
         .get(0);
     pending[0]["observed_at"] = queued["data"]["observed_at"].clone();
-    let live = "SELECT count(*) FROM app.live_presence_updates($1)";
+    let (viewer, _) = account(&observer).await?;
+    assert_eq!(
+        writer
+            .query_one(live, &[&viewer, &pending])
+            .await?
+            .get::<_, i64>(0),
+        0
+    );
+    observer.execute(
+        "INSERT INTO app.friendship(account_low_id,account_high_id,requested_by_id,state,accepted_at)
+         VALUES(least($1::uuid,$2::uuid),greatest($1,$2),$1,'accepted',clock_timestamp())",
+        &[&actor,&viewer],
+    ).await?;
     assert_eq!(
         reader
-            .query_one(live, &[&pending])
+            .query_one(live, &[&viewer, &pending])
             .await
             .unwrap_err()
             .code(),
         Some(&SqlState::INSUFFICIENT_PRIVILEGE)
     );
     assert_eq!(
-        writer.query_one(live, &[&pending]).await?.get::<_, i64>(0),
+        writer
+            .query_one(live, &[&viewer, &pending])
+            .await?
+            .get::<_, i64>(0),
         1
     );
     let mut expired = pending.clone();
@@ -144,7 +191,10 @@ async fn presence_batches_preserve_newer_heartbeats_and_sign_out() -> TestResult
         .execute("DELETE FROM auth.sessions WHERE user_id=$1", &[&subject])
         .await?;
     assert_eq!(
-        writer.query_one(live, &[&pending]).await?.get::<_, i64>(0),
+        writer
+            .query_one(live, &[&viewer, &pending])
+            .await?
+            .get::<_, i64>(0),
         0
     );
     assert_eq!(

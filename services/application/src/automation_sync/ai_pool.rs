@@ -1428,7 +1428,7 @@ fn crucible_curated_seed_feed(out: &mut Vec<Value>) {
     }
 }
 
-/// Postgres checkpoints pages privately and publishes only once all are ready.
+/// Postgres publishes and checkpoints each bounded page in one transaction.
 /// A fresh invocation resumes the current generation from its durable cursor.
 pub(super) fn reconcile(
     backend: &BackendClient,

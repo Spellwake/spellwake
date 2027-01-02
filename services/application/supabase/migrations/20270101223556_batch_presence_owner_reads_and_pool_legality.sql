@@ -55,7 +55,7 @@ END $$;
 -- Only the backend can test a local candidate against the private watermark.
 -- Validate the original session again, including retirement, grant, refresh
 -- revocation and JWT expiry. A replacement session cannot revive an old one.
-CREATE FUNCTION app.live_presence_updates(p_updates jsonb)
+CREATE FUNCTION app.valid_presence_updates(p_updates jsonb)
 RETURNS TABLE(account_id uuid,status text,observed_at timestamptz)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
 BEGIN
@@ -76,12 +76,33 @@ BEGIN
   ORDER BY u.account_id,u.observed_at DESC;
 END $$;
 
+REVOKE ALL ON FUNCTION app.valid_presence_updates(jsonb)
+  FROM PUBLIC,anon,authenticated,service_role,supabase_auth_admin;
+
+-- Only the caller's authenticated social projection supplies the viewer ID.
+-- Recheck its relationship in the same snapshot as the candidate watermark.
+CREATE FUNCTION app.live_presence_updates(p_viewer_account_id uuid,p_updates jsonb)
+RETURNS TABLE(account_id uuid,status text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT u.account_id,u.status
+  FROM app.valid_presence_updates(p_updates) u
+  JOIN app.account viewer ON viewer.id=p_viewer_account_id AND viewer.state='active'
+  JOIN app.friendship f ON f.account_low_id=least(viewer.id,u.account_id)
+                       AND f.account_high_id=greatest(viewer.id,u.account_id)
+                       AND f.state='accepted'
+  WHERE viewer.id<>u.account_id AND NOT EXISTS (
+    SELECT FROM app.block b
+    WHERE (b.blocker_id=viewer.id AND b.blocked_id=u.account_id)
+       OR (b.blocker_id=u.account_id AND b.blocked_id=viewer.id)
+  )
+$$;
+
 CREATE FUNCTION app.flush_account_presence(p_updates jsonb)
 RETURNS integer LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' SET lock_timeout = '1s' AS $$
 DECLARE written integer;
 BEGIN
   INSERT INTO app.account_presence AS old (account_id,status,updated_at)
-  SELECT account_id,status,observed_at FROM app.live_presence_updates(p_updates) ORDER BY account_id
+  SELECT account_id,status,observed_at FROM app.valid_presence_updates(p_updates) ORDER BY account_id
   ON CONFLICT (account_id) DO UPDATE
     SET status=excluded.status, updated_at=excluded.updated_at
     WHERE old.updated_at < excluded.updated_at;
@@ -89,10 +110,10 @@ BEGIN
   RETURN written;
 END $$;
 
-REVOKE ALL ON FUNCTION app.check_my_presence(boolean),app.flush_account_presence(jsonb),app.live_presence_updates(jsonb)
+REVOKE ALL ON FUNCTION app.check_my_presence(boolean),app.flush_account_presence(jsonb),app.live_presence_updates(uuid,jsonb)
   FROM PUBLIC, anon, authenticated, service_role, supabase_auth_admin;
 GRANT EXECUTE ON FUNCTION app.check_my_presence(boolean) TO authenticated;
-GRANT EXECUTE ON FUNCTION app.flush_account_presence(jsonb),app.live_presence_updates(jsonb) TO service_role;
+GRANT EXECUTE ON FUNCTION app.flush_account_presence(jsonb),app.live_presence_updates(uuid,jsonb) TO service_role;
 
 -- Hash only rows on the requested page, with exactly the caller's RLS and
 -- filters. xmin is an equality marker for a short-lived entry, never an
@@ -178,32 +199,44 @@ REVOKE ALL ON FUNCTION app.read_my_page_projection(text,uuid,integer,uuid,uuid,b
   FROM PUBLIC,anon,authenticated,service_role,supabase_auth_admin;
 GRANT EXECUTE ON FUNCTION app.read_my_page_projection(text,uuid,integer,uuid,uuid,boolean) TO authenticated;
 
--- A private checkpoint doubles as a shadow pool. Only the final statement
--- publishes changes. Cancellation, timeout and lost HTTP replies can never
--- expose an incomplete page or require the client to remember a cursor.
+-- The shadow rows live only inside one page transaction. A single durable
+-- cursor survives response loss even if that page deactivated every entry.
 CREATE TABLE app.ai_pool_reconcile_stage (
   LIKE app.ai_system_pool_entry,
-  PRIMARY KEY (deck_id),
-  source_version text NOT NULL,
-  deck_version text NOT NULL,
+  PRIMARY KEY (deck_id)
+);
+CREATE TABLE app.ai_pool_reconcile_checkpoint (
+  singleton boolean PRIMARY KEY CHECK(singleton),
+  last_deck uuid NOT NULL,
   rule_version jsonb NOT NULL
 );
 CREATE TABLE app.ai_pool_rule_generation (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   generation bigint NOT NULL
 );
+ALTER TABLE app.ai_pool_reconcile_checkpoint ENABLE ROW LEVEL SECURITY;
+ALTER TABLE app.ai_pool_reconcile_checkpoint FORCE ROW LEVEL SECURITY;
 ALTER TABLE app.ai_pool_reconcile_stage ENABLE ROW LEVEL SECURITY;
 ALTER TABLE app.ai_pool_reconcile_stage FORCE ROW LEVEL SECURITY;
 ALTER TABLE app.ai_pool_rule_generation ENABLE ROW LEVEL SECURITY;
 ALTER TABLE app.ai_pool_rule_generation FORCE ROW LEVEL SECURITY;
-REVOKE ALL ON app.ai_pool_reconcile_stage,app.ai_pool_rule_generation
+REVOKE ALL ON app.ai_pool_reconcile_checkpoint,app.ai_pool_reconcile_stage,app.ai_pool_rule_generation
   FROM PUBLIC,anon,authenticated,service_role,supabase_auth_admin;
 
 -- Never wait on another publisher's generation row while holding card locks.
 -- A transaction that cannot reuse a counter contributes a new summand.
 CREATE FUNCTION app.advance_ai_pool_rule_generation()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE populated boolean;
 BEGIN
+  -- Transition tables keep bulk loads at one increment per statement and
+  -- exclude empty inserts/deletes (including ON CONFLICT DO NOTHING).
+  IF TG_OP IN ('INSERT','DELETE') THEN
+    IF NOT EXISTS (SELECT FROM changed_rows) THEN RETURN NULL; END IF;
+  ELSIF TG_OP='TRUNCATE' THEN
+    EXECUTE format('SELECT EXISTS (SELECT FROM %s)',TG_RELID::regclass) INTO populated;
+    IF NOT populated THEN RETURN NULL; END IF;
+  END IF;
   UPDATE app.ai_pool_rule_generation SET generation=generation+1
   WHERE id=(SELECT id FROM app.ai_pool_rule_generation LIMIT 1 FOR UPDATE SKIP LOCKED);
   IF NOT FOUND THEN
@@ -213,25 +246,55 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION app.advance_ai_pool_rule_generation()
   FROM PUBLIC,anon,authenticated,service_role,supabase_auth_admin;
-CREATE TRIGGER ai_pool_card_generation
-  AFTER INSERT OR DELETE OR TRUNCATE OR UPDATE OF stage2_playable,name,is_game_changer ON app.card_definition
-  FOR EACH STATEMENT EXECUTE FUNCTION app.advance_ai_pool_rule_generation();
 DO $triggers$
 DECLARE source text;
 BEGIN
-  FOREACH source IN ARRAY ARRAY['card_legality','legality_revision','format_card_points',
-      'canlander_points_sync_run','commander_bracket_manifest','format']
+  FOREACH source IN ARRAY ARRAY['card_definition','card_legality','legality_revision','format_card_points','format']
   LOOP
-    EXECUTE format('CREATE TRIGGER ai_pool_rule_generation AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE
-      ON app.%I FOR EACH STATEMENT EXECUTE FUNCTION app.advance_ai_pool_rule_generation()',source);
+    EXECUTE format('CREATE TRIGGER ai_pool_insert AFTER INSERT ON app.%I
+      REFERENCING NEW TABLE AS changed_rows
+      FOR EACH STATEMENT EXECUTE FUNCTION app.advance_ai_pool_rule_generation()',source);
+    EXECUTE format('CREATE TRIGGER ai_pool_delete AFTER DELETE ON app.%I
+      REFERENCING OLD TABLE AS changed_rows
+      FOR EACH STATEMENT EXECUTE FUNCTION app.advance_ai_pool_rule_generation()',source);
+    EXECUTE format('CREATE TRIGGER ai_pool_truncate BEFORE TRUNCATE ON app.%I
+      FOR EACH STATEMENT EXECUTE FUNCTION app.advance_ai_pool_rule_generation()',source);
   END LOOP;
 END $triggers$;
+-- Unrelated changes (especially competitive sequence increments) must not
+-- invalidate a long-running job. Compare only the inputs consumed below.
+CREATE TRIGGER ai_pool_update AFTER UPDATE ON app.card_definition FOR EACH ROW
+  WHEN ((OLD.id,OLD.stage2_playable,OLD.name,OLD.is_game_changer) IS DISTINCT FROM
+        (NEW.id,NEW.stage2_playable,NEW.name,NEW.is_game_changer))
+  EXECUTE FUNCTION app.advance_ai_pool_rule_generation();
+CREATE TRIGGER ai_pool_update AFTER UPDATE ON app.card_legality FOR EACH ROW
+  WHEN ((OLD.definition_id,OLD.format_id,OLD.legality_revision_id,OLD.status) IS DISTINCT FROM
+        (NEW.definition_id,NEW.format_id,NEW.legality_revision_id,NEW.status))
+  EXECUTE FUNCTION app.advance_ai_pool_rule_generation();
+CREATE TRIGGER ai_pool_update AFTER UPDATE ON app.format_card_points FOR EACH ROW
+  WHEN ((OLD.definition_id,OLD.format_id,OLD.legality_revision_id,OLD.points) IS DISTINCT FROM
+        (NEW.definition_id,NEW.format_id,NEW.legality_revision_id,NEW.points))
+  EXECUTE FUNCTION app.advance_ai_pool_rule_generation();
+CREATE TRIGGER ai_pool_update AFTER UPDATE ON app.legality_revision FOR EACH ROW
+  WHEN ((OLD.id,OLD.effective_at) IS DISTINCT FROM (NEW.id,NEW.effective_at))
+  EXECUTE FUNCTION app.advance_ai_pool_rule_generation();
+CREATE TRIGGER ai_pool_update AFTER UPDATE ON app.format FOR EACH ROW
+  WHEN ((OLD.id,OLD.key) IS DISTINCT FROM (NEW.id,NEW.key))
+  EXECUTE FUNCTION app.advance_ai_pool_rule_generation();
 
 -- Also fence a scheduled revision becoming effective without a write.
 CREATE FUNCTION app.ai_pool_rule_version(p_commander_legality uuid)
 RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path = '' AS $$
   SELECT jsonb_build_array(p_commander_legality,
     (SELECT coalesce(sum(generation),0) FROM app.ai_pool_rule_generation),
+    -- Pin effective publications directly. An unchanged audit receipt or
+    -- duplicate manifest does not alter the selected rules.
+    (SELECT legality_revision_id FROM app.canlander_points_sync_run
+     WHERE status='published' AND legality_revision_id IS NOT NULL
+     ORDER BY checked_at DESC,id DESC LIMIT 1),
+    (SELECT encode(sha256(convert_to(jsonb_build_array(mld_card_names,extra_turn_card_names,
+        permanent_fast_mana_card_names,two_card_combos)::text,'UTF8')),'hex')
+     FROM app.commander_bracket_manifest ORDER BY published_at DESC,id DESC LIMIT 1),
     (SELECT extract(epoch FROM max(effective_at)) FROM app.legality_revision
      WHERE effective_at<=statement_timestamp()))
 $$;
@@ -282,65 +345,47 @@ BEGIN
     RAISE EXCEPTION 'pool reconciliation busy' USING ERRCODE = '55P03';
   END IF;
   current_rules := app.ai_pool_rule_version(p_commander_legality);
-  SELECT deck_id,rule_version INTO checkpoint,pinned
-    FROM app.ai_pool_reconcile_stage ORDER BY deck_id DESC LIMIT 1;
+  SELECT last_deck,rule_version INTO checkpoint,pinned FROM app.ai_pool_reconcile_checkpoint WHERE singleton;
   IF p_after IS NOT NULL AND (checkpoint IS DISTINCT FROM p_after OR pinned IS DISTINCT FROM current_rules) THEN
     RAISE EXCEPTION 'pool checkpoint changed' USING ERRCODE = '40001';
   END IF;
-  IF p_after IS NULL AND checkpoint IS NOT NULL AND (pinned IS DISTINCT FROM current_rules OR EXISTS (
-    SELECT FROM app.ai_pool_reconcile_stage s
-    FULL JOIN (SELECT e.deck_id,e.xmin::text AS source_version,d.xmin::text AS deck_version
-               FROM app.ai_system_pool_entry e JOIN app.deck d ON d.id=e.deck_id
-               WHERE e.active AND e.deck_id<=checkpoint) live USING(deck_id)
-    WHERE s.source_version IS DISTINCT FROM live.source_version OR s.deck_version IS DISTINCT FROM live.deck_version
-  )) THEN
-    DELETE FROM app.ai_pool_reconcile_stage;
-    checkpoint := NULL;
-  END IF;
+  IF pinned IS DISTINCT FROM current_rules THEN checkpoint := NULL; END IF;
 
-  WITH staged AS (
-    INSERT INTO app.ai_pool_reconcile_stage
-    SELECT e.*,e.xmin::text,d.xmin::text,current_rules
-    FROM app.ai_system_pool_entry e JOIN app.deck d ON d.id=e.deck_id
+  -- Bound every phase, including publishing, locking and cleanup, to the
+  -- requested page. Fail on contention instead of waiting with other locks.
+  SELECT array_agg(page.deck_id ORDER BY page.deck_id) INTO decks FROM (
+    SELECT e.deck_id FROM app.ai_system_pool_entry e JOIN app.deck d ON d.id=e.deck_id
     WHERE e.active AND (checkpoint IS NULL OR e.deck_id>checkpoint)
-    ORDER BY e.deck_id LIMIT p_limit
-    RETURNING deck_id
-  ) SELECT array_agg(deck_id ORDER BY deck_id) INTO decks FROM staged;
+    ORDER BY e.deck_id LIMIT p_limit FOR UPDATE OF e NOWAIT FOR SHARE OF d NOWAIT
+  ) page;
   IF decks IS NOT NULL THEN
+    INSERT INTO app.ai_pool_reconcile_stage
+      SELECT e.* FROM app.ai_system_pool_entry e WHERE e.deck_id=ANY(decks);
     PERFORM app.reconcile_ai_pool_page(p_commander_legality,decks);
+    UPDATE app.ai_system_pool_entry e
+      SET active=s.active,stage2_verified=s.stage2_verified,deactivation_reason=s.deactivation_reason,
+          legality_revision_id=s.legality_revision_id,points_total=s.points_total,
+          game_changer_count=s.game_changer_count,commander_bracket=s.commander_bracket,
+          tier=s.tier,updated_at=s.updated_at
+      FROM app.ai_pool_reconcile_stage s
+      WHERE e.deck_id=s.deck_id AND s.deck_id=ANY(decks) AND
+        (e.active,e.stage2_verified,e.deactivation_reason,e.legality_revision_id,e.points_total,
+         e.game_changer_count,e.commander_bracket,e.tier) IS DISTINCT FROM
+        (s.active,s.stage2_verified,s.deactivation_reason,s.legality_revision_id,s.points_total,
+         s.game_changer_count,s.commander_bracket,s.tier);
+    DELETE FROM app.ai_pool_reconcile_stage WHERE deck_id=ANY(decks);
     checkpoint := decks[cardinality(decks)];
   END IF;
-  IF cardinality(decks)=p_limit THEN
-    RETURN jsonb_build_object('nextCursor',checkpoint);
-  END IF;
-
-  -- Sealed deck entries are immutable. Fence changes of the selected deck
-  -- revision and every live pool row before the single atomic publication.
-  PERFORM e.deck_id FROM app.ai_system_pool_entry e JOIN app.deck d ON d.id=e.deck_id
-    WHERE e.active ORDER BY e.deck_id FOR UPDATE OF e NOWAIT FOR SHARE OF d NOWAIT;
-  IF EXISTS (
-    SELECT FROM app.ai_pool_reconcile_stage s
-    FULL JOIN (SELECT e.deck_id,e.xmin::text AS source_version,d.xmin::text AS deck_version
-               FROM app.ai_system_pool_entry e JOIN app.deck d ON d.id=e.deck_id WHERE e.active) live USING(deck_id)
-    WHERE s.source_version IS DISTINCT FROM live.source_version OR s.deck_version IS DISTINCT FROM live.deck_version
-  ) THEN
-    RAISE EXCEPTION 'pool changed during reconciliation' USING ERRCODE = '40001';
-  END IF;
-  UPDATE app.ai_system_pool_entry e
-    SET active=s.active,stage2_verified=s.stage2_verified,deactivation_reason=s.deactivation_reason,
-        legality_revision_id=s.legality_revision_id,points_total=s.points_total,
-        game_changer_count=s.game_changer_count,commander_bracket=s.commander_bracket,
-        tier=s.tier,updated_at=s.updated_at
-    FROM app.ai_pool_reconcile_stage s
-    WHERE e.deck_id=s.deck_id AND
-      (e.active,e.stage2_verified,e.deactivation_reason,e.legality_revision_id,e.points_total,
-       e.game_changer_count,e.commander_bracket,e.tier) IS DISTINCT FROM
-      (s.active,s.stage2_verified,s.deactivation_reason,s.legality_revision_id,s.points_total,
-       s.game_changer_count,s.commander_bracket,s.tier);
   IF app.ai_pool_rule_version(p_commander_legality) IS DISTINCT FROM current_rules THEN
     RAISE EXCEPTION 'pool rules changed during reconciliation' USING ERRCODE = '40001';
   END IF;
-  DELETE FROM app.ai_pool_reconcile_stage;
+  IF cardinality(decks)=p_limit THEN
+    INSERT INTO app.ai_pool_reconcile_checkpoint(singleton,last_deck,rule_version)
+      VALUES(true,checkpoint,current_rules)
+      ON CONFLICT(singleton) DO UPDATE SET last_deck=excluded.last_deck,rule_version=excluded.rule_version;
+    RETURN jsonb_build_object('nextCursor',checkpoint);
+  END IF;
+  DELETE FROM app.ai_pool_reconcile_checkpoint WHERE singleton;
   RETURN jsonb_build_object('nextCursor',NULL);
 END $$;
 REVOKE ALL ON FUNCTION app.reconcile_ai_system_pool_legality_page(uuid,uuid,integer)

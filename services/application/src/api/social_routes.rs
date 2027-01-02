@@ -65,7 +65,7 @@ pub(super) async fn status(State(state): State<ApiState>, input: Request) -> Res
                 && let Ok(ApiResponse::Success { data }) = &mut result
                 && let Some(person) = &mut data.person
             {
-                batch.overlay(std::slice::from_mut(person));
+                batch.overlay(data.account_id, std::slice::from_mut(person));
             }
             projection(result)
         })
@@ -155,7 +155,7 @@ async fn read_people(state: ApiState, input: Request, threads: bool) -> Response
             if let Some(batch) = &config.presence
                 && let Ok(ApiResponse::Success { data }) = &mut result
             {
-                batch.overlay(&mut data.items);
+                batch.overlay(data.account_id, &mut data.items);
             }
             projection(result)
         })
@@ -198,7 +198,7 @@ pub(super) async fn messages(
             if let Some(batch) = &config.presence
                 && let Ok(ApiResponse::Success { data }) = &mut result
             {
-                batch.overlay(std::slice::from_mut(&mut data.person));
+                batch.overlay(data.account_id, std::slice::from_mut(&mut data.person));
             }
             projection(result)
         })

@@ -1190,7 +1190,7 @@
   },
   {
     "name": "live_presence_updates",
-    "arguments": "p_updates jsonb",
+    "arguments": "p_viewer_account_id uuid, p_updates jsonb",
     "roles": [
       "service_role"
     ]

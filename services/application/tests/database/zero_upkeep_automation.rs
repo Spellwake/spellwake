@@ -691,72 +691,7 @@ async fn ai_system_pool_enforces_hidden_rls_and_prunes_illegal_and_overpointed_d
         entry_ids.push((*name, deck_id));
     }
 
-    // Stage one committed page, then fail a continuation. Readers on a
-    // different connection must see the original pool until the final page.
-    let peer = connection().await?;
-    let snapshot = "SELECT jsonb_agg(to_jsonb(e) ORDER BY deck_id) FROM app.ai_system_pool_entry e";
-    let before: Value = peer.query_one(snapshot, &[]).await?.get(0);
-    let page = "SELECT app.reconcile_ai_system_pool_legality_page(NULL,$1,$2)";
-    let ids: Vec<Uuid> = c
-        .query_one(
-            "SELECT array_agg(deck_id ORDER BY deck_id) FROM app.ai_system_pool_entry WHERE active",
-            &[],
-        )
-        .await?
-        .get(0);
-    c.batch_execute("SET statement_timeout='2s'; SET ROLE service_role")
-        .await?;
-    let first: Value = c.query_one(page, &[&None::<Uuid>, &1_i32]).await?.get(0);
-    assert_eq!(first["nextCursor"], json!(ids[0]));
-    assert_eq!(
-        c.query_one(page, &[&ids[0], &0_i32])
-            .await
-            .unwrap_err()
-            .code(),
-        Some(&SqlState::INVALID_PARAMETER_VALUE)
-    );
-    assert_eq!(
-        peer.query_one(snapshot, &[]).await?.get::<_, Value>(0),
-        before
-    );
-    let resumed: Value = c.query_one(page, &[&None::<Uuid>, &1_i32]).await?.get(0);
-    assert_eq!(resumed["nextCursor"], json!(ids[1]));
-    assert_eq!(
-        peer.query_one(snapshot, &[]).await?.get::<_, Value>(0),
-        before
-    );
-
-    // Another publisher changes rules between pages. Never combine two rule
-    // generations, including when a client has lost its local cursor.
-    peer.execute(
-        "UPDATE app.card_definition SET stage2_playable=true WHERE id=ANY($1)",
-        &[&defs],
-    )
-    .await?;
-    assert_eq!(
-        c.query_one(page, &[&ids[1], &1_i32])
-            .await
-            .unwrap_err()
-            .code(),
-        Some(&SqlState::T_R_SERIALIZATION_FAILURE)
-    );
-    c.batch_execute("BEGIN").await?;
-    let restarted: Value = c.query_one(page, &[&None::<Uuid>, &1_i32]).await?.get(0);
-    assert_eq!(restarted["nextCursor"], json!(ids[0]));
-    let mut cursor = Some(ids[0]);
-    while cursor.is_some() {
-        let part: Value = c.query_one(page, &[&cursor, &32_i32]).await?.get(0);
-        cursor = serde_json::from_value(part["nextCursor"].clone())?;
-    }
-    c.batch_execute("RESET ROLE").await?;
-    assert_ne!(c.query_one(snapshot, &[]).await?.get::<_, Value>(0), before);
-    assert_eq!(
-        c.query_one("SELECT count(*) FROM app.ai_pool_reconcile_stage", &[])
-            .await?
-            .get::<_, i64>(0),
-        0
-    );
-    c.batch_execute("ROLLBACK; RESET ROLE; RESET statement_timeout; DELETE FROM app.ai_pool_reconcile_stage; SET ROLE service_role").await?;
+    c.batch_execute("SET ROLE service_role").await?;
     // Empty legality revision must refuse to prune and return 0 without deactivating legal decks.
     let pruned_empty: i32 = c
         .query_one(
@@ -806,6 +741,145 @@ async fn ai_system_pool_enforces_hidden_rls_and_prunes_illegal_and_overpointed_d
             .get(0);
         assert_eq!(actual, *want_active, "unexpected active state for {name}");
     }
+    let mut ids: Vec<_> = entry_ids.iter().map(|(_, id)| *id).collect();
+    ids.sort_unstable();
+    c.execute("UPDATE app.ai_system_pool_entry SET active=true,deactivation_reason=NULL WHERE deck_id=ANY($1)",&[&ids]).await?;
+    bounded_pool_publication(&c, &ids, &defs, rev_cl).await
+}
+
+async fn bounded_pool_publication(
+    c: &tokio_postgres::Client,
+    ids: &[Uuid],
+    defs: &[Uuid],
+    rev_cl: Uuid,
+) -> TestResult {
+    let peer = connection().await?;
+    let digest = format!(
+        "sha256:{}{}",
+        Uuid::new_v4().simple(),
+        Uuid::new_v4().simple()
+    );
+    let commander = "SELECT app.publish_commander_bracket_manifest($1,'{}','{}','{}','[]',0,clock_timestamp(),clock_timestamp())";
+    c.query_one(commander, &[&digest]).await?;
+    c.execute("INSERT INTO app.canlander_points_sync_run(source_url,content_digest,entry_count,status,legality_revision_id)
+        VALUES('fixture:bounded',$1,20,'published',$2)",&[&digest,&rev_cl]).await?;
+    c.execute(
+        "UPDATE app.card_definition SET stage2_playable=false WHERE id=ANY($1)",
+        &[&defs],
+    )
+    .await?;
+    let page = "SELECT app.reconcile_ai_system_pool_legality_page(NULL,$1,$2)";
+    let active = "SELECT array_agg(deck_id ORDER BY deck_id) FROM app.ai_system_pool_entry WHERE active AND deck_id=ANY($1)";
+    let checkpoint = "SELECT last_deck FROM app.ai_pool_reconcile_checkpoint";
+    c.batch_execute("SET statement_timeout='2s'; SET ROLE service_role")
+        .await?;
+
+    // A lock outside the first page cannot prevent that page publishing.
+    peer.batch_execute("BEGIN").await?;
+    peer.query_one(
+        "SELECT deck_id FROM app.ai_system_pool_entry WHERE deck_id=$1 FOR UPDATE",
+        &[&ids[1]],
+    )
+    .await?;
+    let first: Value = c.query_one(page, &[&None::<Uuid>, &1_i32]).await?.get(0);
+    assert_eq!(first["nextCursor"], json!(ids[0]));
+    assert_eq!(
+        peer.query_one(active, &[&ids])
+            .await?
+            .get::<_, Vec<Uuid>>(0),
+        ids[1..]
+    );
+    assert_eq!(
+        c.query_one(page, &[&ids[0], &1_i32])
+            .await
+            .unwrap_err()
+            .code(),
+        Some(&SqlState::LOCK_NOT_AVAILABLE)
+    );
+    peer.batch_execute("ROLLBACK").await?;
+    assert_eq!(
+        peer.query_one(checkpoint, &[]).await?.get::<_, Uuid>(0),
+        ids[0]
+    );
+    assert_eq!(
+        peer.query_one("SELECT count(*) FROM app.ai_pool_reconcile_stage", &[])
+            .await?
+            .get::<_, i64>(0),
+        0
+    );
+
+    // An unchanged audit row, ON CONFLICT DO NOTHING, an empty write and a
+    // no-op update must all preserve the committed rule generation.
+    let pinned = "SELECT app.ai_pool_rule_version(NULL)";
+    let version: Value = peer.query_one(pinned, &[]).await?.get(0);
+    let audit: Value = c
+        .query_one(
+            "SELECT app.publish_canlander_points_manifest('fixture:bounded',$1,$2)",
+            &[
+                &digest,
+                &json!(vec![json!({"cardName":"PointedLotus","points":6}); 20]),
+            ],
+        )
+        .await?
+        .get(0);
+    assert_eq!(audit["status"], "unchanged");
+    c.query_one(commander, &[&digest]).await?;
+    peer.execute(
+        "UPDATE app.card_definition SET stage2_playable=stage2_playable WHERE id=ANY($1)",
+        &[&defs],
+    )
+    .await?;
+    peer.batch_execute("DELETE FROM app.card_legality WHERE false")
+        .await?;
+    assert_eq!(
+        peer.query_one(pinned, &[]).await?.get::<_, Value>(0),
+        version
+    );
+    // Lose the client cursor. The server resumes after the committed page.
+    let resumed: Value = c.query_one(page, &[&None::<Uuid>, &1_i32]).await?.get(0);
+    assert_eq!(resumed["nextCursor"], json!(ids[1]));
+    assert_eq!(
+        peer.query_one(active, &[&ids])
+            .await?
+            .get::<_, Vec<Uuid>>(0),
+        ids[2..]
+    );
+
+    // An actual rule change rejects continuation and a fresh call starts
+    // again at the first active deck, even if it precedes the old cursor.
+    peer.execute(
+        "UPDATE app.card_definition SET stage2_playable=true WHERE id=ANY($1)",
+        &[&defs],
+    )
+    .await?;
+    assert_eq!(
+        c.query_one(page, &[&ids[1], &1_i32])
+            .await
+            .unwrap_err()
+            .code(),
+        Some(&SqlState::T_R_SERIALIZATION_FAILURE)
+    );
+    peer.execute("UPDATE app.ai_system_pool_entry SET active=true,stage2_verified=true,deactivation_reason=NULL WHERE deck_id=ANY($1)",&[&ids]).await?;
+    let restarted: Value = c.query_one(page, &[&None::<Uuid>, &1_i32]).await?.get(0);
+    assert_eq!(restarted["nextCursor"], json!(ids[0]));
+    let mut cursor = Some(ids[0]);
+    for _ in 0..ids.len() {
+        let part: Value = c.query_one(page, &[&cursor, &1_i32]).await?.get(0);
+        cursor = serde_json::from_value(part["nextCursor"].clone())?;
+        if cursor.is_none() {
+            break;
+        }
+    }
+    assert!(cursor.is_none());
+    assert!(peer.query_opt(checkpoint, &[]).await?.is_none());
+    assert_eq!(
+        peer.query_one("SELECT count(*) FROM app.ai_pool_reconcile_stage", &[])
+            .await?
+            .get::<_, i64>(0),
+        0
+    );
+    c.batch_execute("RESET ROLE; RESET statement_timeout")
+        .await?;
     Ok(())
 }
 

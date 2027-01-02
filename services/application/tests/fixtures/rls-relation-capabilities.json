@@ -283,6 +283,16 @@
     }
   },
   {
+    "relation": "ai_pool_reconcile_checkpoint",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [],
+      "service_role": [],
+      "supabase_auth_admin": []
+    }
+  },
+  {
     "relation": "ai_pool_reconcile_stage",
     "kind": "table",
     "reads": {

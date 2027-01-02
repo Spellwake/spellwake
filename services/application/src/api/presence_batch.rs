@@ -91,9 +91,9 @@ impl PresenceBatch {
         true
     }
 
-    pub(super) fn overlay(&self, people: &mut [SocialPerson]) {
-        // The caller projection decides visibility. Validate the captured RAM
-        // candidates in one service-only read, keeping timestamps private.
+    pub(super) fn overlay(&self, viewer_account_id: Uuid, people: &mut [SocialPerson]) {
+        // The projection is a prefilter. A block or friendship change can
+        // commit before a newer heartbeat, so recheck the viewer in the RPC.
         let updates = {
             let Ok(dirty) = self.dirty.lock() else {
                 return;
@@ -114,9 +114,10 @@ impl PresenceBatch {
         ) else {
             return;
         };
-        let Ok(live) = client
-            .rpc_diagnostic::<Vec<Live>>("live_presence_updates", &json!({"p_updates": updates}))
-        else {
+        let Ok(live) = client.rpc_diagnostic::<Vec<Live>>(
+            "live_presence_updates",
+            &json!({"p_viewer_account_id":viewer_account_id,"p_updates": updates}),
+        ) else {
             return;
         };
         for person in people {
@@ -259,6 +260,7 @@ mod tests {
         failure.status = 500;
         let id = Uuid::new_v4();
         let actor = RequestActor::for_test(Some(id), u64::MAX);
+        let viewer = Uuid::new_v4();
         let live = "/rest/v1/rpc/live_presence_updates";
         let backend = Mock::new(vec![
             failure,
@@ -276,15 +278,21 @@ mod tests {
             "conversationId":null,"unreadMessages":"0","supporter":false,"presence":null
         }))
         .unwrap();
-        batch.overlay(std::slice::from_mut(&mut peer));
+        batch.overlay(viewer, std::slice::from_mut(&mut peer));
         assert_eq!(peer.presence, None);
         peer.presence = Some(PresenceStatus::Offline);
-        batch.overlay(std::slice::from_mut(&mut peer));
+        batch.overlay(viewer, std::slice::from_mut(&mut peer));
         assert_eq!(peer.presence, Some(PresenceStatus::Offline));
-        batch.overlay(std::slice::from_mut(&mut peer));
+        batch.overlay(viewer, std::slice::from_mut(&mut peer));
         assert_eq!(peer.presence, Some(PresenceStatus::Online));
         batch.flush();
         assert!(batch.dirty.lock().unwrap().is_empty());
-        assert_eq!(backend.finish().len(), 4);
+        let calls = backend.finish();
+        assert_eq!(calls.len(), 4);
+        for call in &calls[1..3] {
+            let payload: Value = serde_json::from_slice(&call.2).unwrap();
+            assert_eq!(payload["p_viewer_account_id"], json!(viewer));
+            assert_eq!(payload["p_updates"][0]["account_id"], json!(id));
+        }
     }
 }
