@@ -291,42 +291,12 @@ pub(super) async fn formats(State(state): State<ApiState>, request: Request) -> 
     if !(1..=100).contains(&limit) || query.after.is_some_and(|id| id.is_nil()) {
         return fail(StatusCode::BAD_REQUEST, "query", "invalid");
     }
-    let cache_key = format!("formats:{:?}:{limit}", query.after);
-    let cache = state.read_cache.clone();
-    if cache.cached_account_id(&token).is_some()
-        && let Some(cached) = cache.get_shared_json(&cache_key)
-    {
-        return (StatusCode::OK, Json(ApiResponse::Success { data: cached })).into_response();
+    // The format page itself is a caller-scoped RLS projection. Only requests
+    // queued before the same bearer and page are dispatched can share a read.
+    match state.format_page(&token, query.after, limit).await {
+        Ok(ApiResponse::Success { data }) => success(data),
+        Ok(ApiResponse::Fail { .. }) => fail(StatusCode::CONFLICT, "account", "unavailable"),
+        Ok(ApiResponse::Error { .. }) => unavailable(),
+        Err(error) => actor_error(error),
     }
-    let lobby_permit = match cache.acquire_lobby_read_permit().await {
-        Ok(permit) => permit,
-        Err(()) => return unavailable(),
-    };
-    state
-        .blocking_lobby(lobby_permit, move |config| {
-            if let Some(cached) = cache.get_shared_json(&cache_key) {
-                if let Err(resp) = cache.verify_active_caller(config, &token) {
-                    return resp;
-                }
-                return (StatusCode::OK, Json(ApiResponse::Success { data: cached }))
-                    .into_response();
-            }
-            match config
-                .actor()
-                .and_then(|client| client.formats(&token, query.after, limit))
-            {
-                Ok(ApiResponse::Success { data }) => {
-                    if let Ok(value) = serde_json::to_value(&data) {
-                        cache.put_shared_json(cache_key, value, Duration::from_secs(300));
-                    }
-                    success(data)
-                }
-                Ok(ApiResponse::Fail { .. }) => {
-                    fail(StatusCode::CONFLICT, "account", "unavailable")
-                }
-                Ok(ApiResponse::Error { .. }) => unavailable(),
-                Err(error) => actor_error(error),
-            }
-        })
-        .await
 }

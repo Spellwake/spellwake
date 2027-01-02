@@ -2887,6 +2887,13 @@
     ]
   },
   {
+    "name": "read_player_summary_access",
+    "arguments": "p_player uuid",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
     "name": "read_prediction_command",
     "arguments": "p_subject uuid, p_session uuid, p_input jsonb",
     "roles": [

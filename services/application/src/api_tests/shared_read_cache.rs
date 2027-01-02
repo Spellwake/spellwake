@@ -2129,6 +2129,43 @@ async fn mutate(app: &Router, token: &str, uri: &str, data: Value) {
 }
 
 #[tokio::test]
+async fn formats_batch_only_before_dispatch_and_never_reuse_grants_or_session_authority() {
+    let (a, session_a) = active_identity();
+    let (b, session_b) = active_identity();
+    let rpc = "/rest/v1/rpc/read_my_formats";
+    let private = json!({"status":"success","data":{"items":[
+        {"id":Uuid::new_v4(),"key":"pilot","name":"Pilot"}
+    ],"nextCursor":null}});
+    let empty = json!({"status":"success","data":{"items":[],"nextCursor":null}});
+    let backend = Mock::new(vec![
+        caller_step(rpc, &a, private.clone()),
+        caller_step(rpc, &b, empty.clone()),
+        caller_step(rpc, &a, empty.clone()),
+        caller_step(
+            rpc,
+            &a,
+            json!({"status":"fail","data":{"session":"unauthorized"}}),
+        ),
+    ]);
+    let state = ApiState::new(config(&backend.base).with_read_cache(true));
+    for (token, session) in [(&a, session_a), (&b, session_b)] {
+        let account = serde_json::from_value(session["data"]["accountId"].clone()).unwrap();
+        state
+            .read_cache
+            .record_actor(token, &RequestActor::for_test(Some(account), u64::MAX));
+    }
+    let app = router_with_state(state);
+    let uri = "/v1/formats";
+    for response in futures::future::join_all((0..12).map(|_| poll(&app, &a, uri))).await {
+        assert_eq!(body(response).await, private);
+    }
+    assert_eq!(body(poll(&app, &b, uri).await).await, empty);
+    assert_eq!(body(poll(&app, &a, uri).await).await, empty);
+    assert_eq!(poll(&app, &a, uri).await.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(backend.finish().len(), 4);
+}
+
+#[tokio::test]
 async fn summary_coalesces_public_reads_rebinds_viewer_and_invalidates_on_badge_change() {
     let (a, session_a) = active_identity();
     let (b, session_b) = active_identity();
@@ -2146,30 +2183,39 @@ async fn summary_coalesces_public_reads_rebinds_viewer_and_invalidates_on_badge_
         }})
     };
     let rpc = "/rest/v1/rpc/read_player_public_summary";
-    let session = "/rest/v1/rpc/read_current_session";
+    let session = "/rest/v1/rpc/read_player_summary_access";
+    let access = |token: &str, viewer: &Value| {
+        caller_step(session, token, lobby_reply(viewer, true, Value::Null))
+    };
     let backend = Mock::new(vec![
-        caller_step(session, &a, session_a.clone()),
+        access(&a, &session_a),
         caller_step(rpc, &a, summary(&session_a, "old")),
-        caller_step(session, &b, session_b.clone()),
+        access(&b, &session_b),
         caller_step(
             session,
             &invalid,
             json!({"status":"fail","data":{"session":"unauthorized"}}),
         ),
-        caller_step(session, &owner, session_owner.clone()),
+        access(&owner, &session_owner),
         caller_step(rpc, &owner, summary(&session_owner, "self")),
         caller_step(
             "/rest/v1/rpc/set_my_profile_badge",
             &owner,
             json!({"status":"success","data":{"accountId":player,"selectedBadge":"rank"}}),
         ),
-        caller_step(session, &b, session_b.clone()),
+        access(&b, &session_b),
         caller_step(rpc, &b, summary(&session_b, "rank")),
-        caller_step(session, &owner, session_owner.clone()),
+        access(&owner, &session_owner),
         caller_step(rpc, &owner, summary(&session_owner, "rank")),
-        caller_step(session, &a, session_a.clone()),
+        // A remote deletion sends no local invalidation. Both a warm hit
+        // and a never-seen target must stop at the live access check.
         caller_step(
-            rpc,
+            session,
+            &a,
+            json!({"status":"fail","data":{"player":"unavailable"}}),
+        ),
+        caller_step(
+            session,
             &a,
             json!({"status":"fail","data":{"player":"unavailable"}}),
         ),
@@ -2211,6 +2257,7 @@ async fn summary_coalesces_public_reads_rebinds_viewer_and_invalidates_on_badge_
         body(poll(&app, &owner, &uri).await).await,
         summary(&session_owner, "rank")
     );
+    assert_eq!(poll(&app, &a, &uri).await.status(), StatusCode::NOT_FOUND);
     let missing = format!("/v1/players/{}/summary", Uuid::new_v4());
     assert_eq!(
         poll(&app, &a, &missing).await.status(),
