@@ -232,7 +232,7 @@ impl NativeGameRuntime {
         &self,
         manifest: &crate::native_game::CommanderRelease,
         observation: &crate::native_game::preparation_source::NativeRoomSource,
-    ) -> Option<(String, serde_json::Value)> {
+    ) -> Result<(String, serde_json::Value), crate::native_game::EventStartError> {
         manifest.prepare_event_start(&self.programs, observation)
     }
 

@@ -140,21 +140,35 @@ impl NativeProgramSource {
                 t.room.allow_custom_cards && t.room.mode == PlayMode::Open && !t.room.competitive;
             self.verify_constructed_release_content(&t.release, entries)
                 .map_err(|error| ("release_content_mismatch", error))?;
-            self.inspect_selected_match_deck_with_custom_plugin(
+            // Keep failures to load the bound source distinct from player deck rules.
+            use super::release_candidate::DeckFailure;
+            self.selected_match_deck_counts_with_custom_plugin(
                 key,
                 entries,
                 custom_entries,
                 allow_custom,
                 set_plugin,
             )
-            .map_err(|error| {
-                (
-                    match slot.controller_kind {
-                        ControllerKind::Ai => "ai_deck_rejected",
-                        ControllerKind::Human => "human_deck_rejected",
-                    },
-                    error,
-                )
+            .map_err(|error| ("deck_source_mismatch", error))?
+            .map_err(|rule| {
+                let reason = match (slot.controller_kind, rule) {
+                    (ControllerKind::Ai, _) => "ai_deck_rejected",
+                    (_, DeckFailure::UnsupportedFormat | DeckFailure::PreparationCapacity) => {
+                        "deck_policy_unavailable"
+                    }
+                    (_, DeckFailure::UnsupportedCard | DeckFailure::IllegalCard) => {
+                        "human_cards_rejected"
+                    }
+                    (
+                        _,
+                        DeckFailure::InvalidQuantity
+                        | DeckFailure::UnsupportedSection
+                        | DeckFailure::CopyLimit
+                        | DeckFailure::MainTooSmall
+                        | DeckFailure::SideboardTooLarge,
+                    ) => "human_deck_rejected",
+                };
+                (reason, NativeInitialError::ForeignSource)
             })?;
             seats.push(Seat {
                 index: &slot.seat_index,

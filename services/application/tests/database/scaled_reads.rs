@@ -368,12 +368,50 @@ async fn lobby_projections_follow_visibility_seats_handles_and_lending() -> Test
     assert!(contains(&public));
     assert_eq!(public["data"]["shared"], true);
     let public_detail: Value = reader.query_one(detail, &[&event]).await?.get(0);
+    // The viewer remains a nonfriend and the event row itself is untouched.
+    let check =
+        "SELECT app.read_my_directory_projection('open','lobby',100,false)->'data'->>'version'";
+    let (newcomer, _) = account(&c).await?;
+    c.execute(
+        "INSERT INTO app.event_participant(event_id,account_id,controller_kind,seat_index)
+        VALUES($1,$2,'human',1)",
+        &[&event, &newcomer],
+    )
+    .await?;
+    let joined: String = reader.query_one(check, &[]).await?.get(0);
+    assert_ne!(public["data"]["version"], joined);
+    let new_handle = format!("seat_{}", &Uuid::new_v4().simple().to_string()[..16]);
+    c.execute(
+        "UPDATE app.account SET username=$2 WHERE id=$1",
+        &[&newcomer, &new_handle],
+    )
+    .await?;
+    let edited: String = reader.query_one(check, &[]).await?.get(0);
+    assert_ne!(edited, joined);
+    c.execute(
+        "INSERT INTO app.event_prize_slot(event_id,target_rank,source_kind,quantity)
+               VALUES($1,1,'system_coin_pool',1)",
+        &[&event],
+    )
+    .await?;
+    let prize: String = reader.query_one(check, &[]).await?.get(0);
+    assert_ne!(prize, edited);
+    c.execute(
+        "UPDATE app.event_participant SET dropped=true,active_commitment=false
+               WHERE event_id=$1 AND account_id=$2",
+        &[&event, &newcomer],
+    )
+    .await?;
+    let left: String = reader.query_one(check, &[]).await?.get(0);
+    assert_ne!(left, prize);
     let handle = format!("test_{}", &Uuid::new_v4().simple().to_string()[..16]);
     c.execute(
         "UPDATE app.account SET username=$2 WHERE id=$1",
         &[&f.actor, &handle],
     )
     .await?;
+    let host_changed: String = reader.query_one(check, &[]).await?.get(0);
+    assert_ne!(host_changed, left);
     let updated: Value = reader.query_one(detail, &[&event]).await?.get(0);
     assert_ne!(updated["data"]["version"], public_detail["data"]["version"]);
     assert_eq!(
@@ -438,6 +476,72 @@ async fn projection_writers_skip_busy_shards_in_opposite_owner_order() -> TestRe
             .await?
             .get(0);
         assert_eq!(sum, 3);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires isolated migrated Postgres"]
+async fn online_read_ddl_releases_each_table_before_waiting_on_writers() -> TestResult {
+    let writer = connection().await?;
+    let deploy = connection().await?;
+    let pid: i32 = deploy
+        .query_one("SELECT pg_backend_pid()", &[])
+        .await?
+        .get(0);
+    // Reapply the actual migrations in a private database. Force the dangerous
+    // order even if a deploy happens to visit the tables in writer order.
+    for (reset, first, second, free_step, blocked_step) in [
+        (
+            "DROP TRIGGER shop_generation ON app.sealed_product_sheet;
+             DROP TRIGGER shop_generation ON app.sealed_product",
+            "sealed_product_sheet",
+            "sealed_product",
+            include_str!(
+                "../../supabase/migrations/20270102044501_sealed_product_shop_generation.sql"
+            ),
+            include_str!(
+                "../../supabase/migrations/20270102044500_sealed_product_sheet_shop_generation.sql"
+            ),
+        ),
+        (
+            "DROP INDEX app.event_host_directory, app.event_public_directory, app.event_participant_viewer",
+            "event",
+            "event_participant",
+            include_str!(
+                "../../supabase/migrations/20270102045942_directory_participant_index.sql"
+            ),
+            include_str!("../../supabase/migrations/20270102045944_event_directory_indexes.sql"),
+        ),
+    ] {
+        deploy.batch_execute(reset).await?;
+        writer
+            .batch_execute(&format!(
+                "BEGIN; LOCK TABLE app.{first} IN ROW EXCLUSIVE MODE"
+            ))
+            .await?;
+        deploy.batch_execute(free_step).await?;
+        let finish_writer = async {
+            loop {
+                let waiting: bool = writer
+                    .query_one("SELECT pg_backend_pid()=ANY(pg_blocking_pids($1))", &[&pid])
+                    .await?
+                    .get(0);
+                if waiting {
+                    break;
+                }
+                tokio::task::yield_now().await;
+            }
+            writer
+                .batch_execute(&format!(
+                    "LOCK TABLE app.{second} IN ROW EXCLUSIVE MODE NOWAIT; COMMIT"
+                ))
+                .await
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(4), async {
+            tokio::try_join!(deploy.batch_execute(blocked_step), finish_writer)
+        })
+        .await??;
     }
     Ok(())
 }

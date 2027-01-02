@@ -200,11 +200,22 @@ impl CommanderRelease {
         custom_entries: &[crate::native_game::preparation_source::PreparationCustomEntry],
         allow_custom_cards: bool,
     ) -> bool {
+        self.check_event_deck(source, entries, custom_entries, allow_custom_cards)
+            .unwrap_or(false)
+    }
+
+    fn check_event_deck(
+        &self,
+        source: &NativeProgramSource,
+        entries: &[PreparationEntry],
+        custom_entries: &[crate::native_game::preparation_source::PreparationCustomEntry],
+        allow_custom_cards: bool,
+    ) -> Result<bool, EventStartError> {
         let Some(inventory) = &source.commander_inventory else {
-            return false;
+            return Err(EventStartError::Rejected("deck_source_mismatch"));
         };
         if !custom_entries.is_empty() && !allow_custom_cards {
-            return false;
+            return Ok(false);
         }
         let mut main = Vec::new();
         let mut commanders = Vec::new();
@@ -220,7 +231,7 @@ impl CommanderRelease {
                 .strip_prefix("scryfall:oracle:")
                 .unwrap_or(entry.oracle_ref.as_str());
             let Ok(oracle) = OracleId::try_from(oracle_raw.to_owned()) else {
-                return false;
+                return Err(EventStartError::Rejected("deck_source_mismatch"));
             };
             if !Uuid::parse_str(oracle.as_str())
                 .ok()
@@ -232,7 +243,7 @@ impl CommanderRelease {
                         && source.registry.resolve(&oracle).is_some()
                 })
             {
-                return false;
+                return Err(EventStartError::Rejected("deck_source_mismatch"));
             }
             let Some(quantity) = entry
                 .quantity
@@ -240,26 +251,26 @@ impl CommanderRelease {
                 .to_usize()
                 .filter(|n| (1..=100).contains(n))
             else {
-                return false;
+                return Ok(false);
             };
             if entry.section.as_str() == "companion" {
                 if quantity != 1 || companion.is_some() || !source.registry.resolve(&oracle).is_some_and(|p| {
                     let program = p.program();
                     program.continuous.as_deref().into_iter().chain(&program.additional_battlefield_abilities).any(|a| matches!(a, spellwake_engine::characteristics::StaticContinuousAbility::Companion { .. }))
                 }) {
-                    return false;
+                    return Ok(false);
                 }
                 companion = Some(oracle);
                 continue;
             }
             count += quantity;
             if count > 100 {
-                return false;
+                return Ok(false);
             }
             match entry.section.as_str() {
                 "main" => main.extend(std::iter::repeat_n(oracle, quantity)),
                 "commander" if quantity == 1 => commanders.push(oracle),
-                _ => return false,
+                _ => return Ok(false),
             }
         }
         if custom_entries.is_empty() {
@@ -271,7 +282,7 @@ impl CommanderRelease {
                 &BTreeMap::new(),
             ) {
                 Ok(deck) => {
-                    return companion.as_ref().is_none_or(|id| {
+                    return Ok(companion.as_ref().is_none_or(|id| {
                         !main.contains(id)
                             && !commanders.contains(id)
                             && inventory
@@ -289,7 +300,7 @@ impl CommanderRelease {
                                         })
                                     })
                                 })
-                    });
+                    }));
                 }
                 Err(err) => {
                     tracing::warn!(
@@ -298,7 +309,7 @@ impl CommanderRelease {
                         main_len = main.len(),
                         "validate_deck_with_custom prepare_deck rejected"
                     );
-                    return false;
+                    return Ok(false);
                 }
             }
         }
@@ -306,20 +317,20 @@ impl CommanderRelease {
         let mut commander_ci = std::collections::BTreeSet::<String>::new();
         for cmd in &commanders {
             let Some(card) = source.source_card(cmd) else {
-                return false;
+                return Err(EventStartError::Rejected("deck_source_mismatch"));
             };
             if !seen_names.insert(card.name.to_ascii_lowercase()) {
-                return false;
+                return Ok(false);
             }
             let Some(ci) = inventory.source_color_identity(cmd.as_str()) else {
-                return false;
+                return Err(EventStartError::Rejected("deck_source_mismatch"));
             };
             commander_ci.extend(ci.iter().cloned());
         }
         let mut official_main_ci = Vec::new();
         for oracle in main.iter().chain(companion.iter()) {
             let Some(card) = source.source_card(oracle) else {
-                return false;
+                return Err(EventStartError::Rejected("deck_source_mismatch"));
             };
             let is_basic = card
                 .faces
@@ -328,10 +339,10 @@ impl CommanderRelease {
                 .and_then(|line| line.split('—').next())
                 .is_some_and(|left| left.split_whitespace().any(|w| w == "Basic"));
             if !is_basic && !seen_names.insert(card.name.to_ascii_lowercase()) {
-                return false;
+                return Ok(false);
             }
             let Some(ci) = inventory.source_color_identity(oracle.as_str()) else {
-                return false;
+                return Err(EventStartError::Rejected("deck_source_mismatch"));
             };
             official_main_ci.push(ci);
         }
@@ -342,7 +353,7 @@ impl CommanderRelease {
             if ce.compiler_revision
                 != spellwake_card_programs::catalog_support::SUPPORT_COMPILER_REVISION
             {
-                return false;
+                return Err(EventStartError::Rejected("deck_source_mismatch"));
             }
             let compiled = spellwake_card_programs::custom_card::compile_custom_card(
                 &spellwake_card_programs::custom_card::CustomCardCompileInput {
@@ -354,17 +365,17 @@ impl CommanderRelease {
                 &source.vocabulary,
             );
             if !compiled.report.stage2_playable || compiled.report.rules_sha256 != ce.rules_sha256 {
-                return false;
+                return Err(EventStartError::Rejected("deck_source_mismatch"));
             }
             let Some(quantity) = ce.quantity.integer().to_usize().filter(|n| *n == 1) else {
-                return false;
+                return Ok(false);
             };
             if !seen_names.insert(ce.name.to_ascii_lowercase()) {
-                return false;
+                return Ok(false);
             }
             count += quantity;
             if count > 100 {
-                return false;
+                return Ok(false);
             }
             match ce.section.as_str() {
                 "main" => custom_main_ci.push(compiled.report.color_identity),
@@ -381,17 +392,17 @@ impl CommanderRelease {
                                 .contains("can be your commander")
                     });
                     if !eligible {
-                        return false;
+                        return Ok(false);
                     }
                     commander_ci.extend(compiled.report.color_identity);
                     custom_commanders += 1;
                 }
-                _ => return false,
+                _ => return Ok(false),
             }
         }
         let total_commanders = commanders.len() + custom_commanders;
         if count != 100 || !(1..=2).contains(&total_commanders) {
-            return false;
+            return Ok(false);
         }
         if official_main_ci
             .iter()
@@ -400,9 +411,9 @@ impl CommanderRelease {
                 .iter()
                 .any(|ci| ci.iter().any(|c| !commander_ci.contains(c)))
         {
-            return false;
+            return Ok(false);
         }
-        true
+        Ok(true)
     }
 
     /// Prepare start inputs for a unified `single_match` event backed by a room.
@@ -411,7 +422,7 @@ impl CommanderRelease {
         &self,
         source: &NativeProgramSource,
         observation: &NativeRoomSource,
-    ) -> Option<(String, Value)> {
+    ) -> Result<(String, Value), EventStartError> {
         let terms = observation.terms();
         let room = &terms.room;
         let team_based =
@@ -444,7 +455,7 @@ impl CommanderRelease {
                 release_program_manifest = %terms.release.program_manifest_ref.as_str(),
                 "prepare_event_start binds() failed"
             );
-            return None;
+            return Err(EventStartError::Rejected("profile_or_release_mismatch"));
         }
         let is_ranked_cedh = room.mode == PlayMode::Collection && room.competitive;
         let mode_and_profile_ok = if is_ranked_cedh {
@@ -494,25 +505,30 @@ impl CommanderRelease {
                 competitive = room.competitive,
                 "prepare_event_start room/slot policy check failed"
             );
-            return None;
+            return Err(EventStartError::Rejected("room_not_ready"));
         }
         let allow_custom =
             room.allow_custom_cards && room.mode == PlayMode::Open && !room.competitive;
         let mut inputs = Vec::with_capacity(terms.slots.len());
         for slot in &terms.slots {
-            let revision_id = slot.selected_revision_id?;
+            let revision_id = slot
+                .selected_revision_id
+                .ok_or(EventStartError::Rejected("missing_revision"))?;
             let Some(entries) = slot.entries.as_ref() else {
                 tracing::warn!(slot_id = %slot.slot_id, %revision_id, "prepare_event_start slot has no entries");
-                return None;
+                return Err(EventStartError::Rejected("missing_deck"));
             };
-            if !self.validate_deck_with_custom(
+            if !self.check_event_deck(
                 source,
                 entries,
                 slot.custom_entries.as_deref().unwrap_or(&[]),
                 allow_custom,
-            ) {
+            )? {
                 tracing::warn!(slot_id = %slot.slot_id, %revision_id, "prepare_event_start validate_deck_with_custom failed");
-                return None;
+                return Err(EventStartError::Rejected(match slot.controller_kind {
+                    ControllerKind::Human => "human_deck_rejected",
+                    ControllerKind::Ai => "ai_deck_rejected",
+                }));
             }
             let snap_digest = digest(
                 format!(
@@ -531,7 +547,7 @@ impl CommanderRelease {
         }
         let stamp = digest(observation.source_hash().as_bytes());
         let qualification_ref = format!("{COUNTDOWN_PROOF}{}", stamp.as_str());
-        Some((qualification_ref, Value::Array(inputs)))
+        Ok((qualification_ref, Value::Array(inputs)))
     }
 
     pub(in crate::native_game) fn prepare_room(

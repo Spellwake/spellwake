@@ -1536,22 +1536,51 @@ impl LaunchError {
         fail(StatusCode::CONFLICT, "event", self.message())
     }
 
+    fn admission(error: crate::native_game::EventStartError) -> Self {
+        use crate::native_game::EventStartError::Rejected;
+        match error {
+            Rejected("human_cards_rejected") => Self::Cards,
+            Rejected("human_deck_rejected") => Self::Deck,
+            _ => Self::Unavailable,
+        }
+    }
+
     fn rejection(data: &std::collections::BTreeMap<String, String>) -> Self {
-        if data
-            .get("cards")
-            .is_some_and(|v| v == "unsupported or not legal in accepted revision")
-        {
-            Self::Cards
-        } else if data.contains_key("aiQuota") {
-            Self::Quota
-        } else if data.contains_key("basicAiQuota") {
-            Self::BasicQuota
-        } else if data.contains_key("match") {
-            Self::ActiveMatch
-        } else if data.contains_key("deck") || data.contains_key("collection") {
-            Self::Deck
-        } else {
-            Self::Unavailable
+        let mut fields = data.iter();
+        let (Some((key, value)), None) = (fields.next(), fields.next()) else {
+            return Self::Unavailable;
+        };
+        match (key.as_str(), value.as_str()) {
+            ("cards", "unsupported or not legal in accepted revision") => Self::Cards,
+            (
+                "aiQuota",
+                "daily advanced AI limit reached"
+                | "Daily limit reached. Switch to Basic Bots to start.",
+            ) => Self::Quota,
+            ("basicAiQuota", "Basic Bots are cooling down. Try again tomorrow.") => {
+                Self::BasicQuota
+            }
+            ("match", "already in an active match") => Self::ActiveMatch,
+            ("botDeck", "invalid loan" | "unavailable") => Self::NoBotDeck,
+            ("collection", "not enough available copies" | "limited pool proof required")
+            | (
+                "deck",
+                "unavailable or incompatible"
+                | "qualified selected revision required"
+                | "unavailable selected revision"
+                | "selected revision changed"
+                | "a deck is unavailable or does not match the table"
+                | "canadian highlander allows main deck cards only"
+                | "canadian highlander requires at least 100 main deck cards"
+                | "canadian highlander singleton rule violated"
+                | "canadian highlander 10-point budget exceeded"
+                | "duel commander allows commander and main deck cards only"
+                | "duel commander requires 1-2 distinct commanders and 100 total cards"
+                | "tiny leaders reborn allows commander, main, and sideboard sections only"
+                | "tiny leaders reborn allows mana value 3 or less only"
+                | "tiny leaders reborn requires 1-2 distinct commanders, 50 main+commander cards, and at most 10 sideboard cards",
+            ) => Self::Deck,
+            _ => Self::Unavailable,
         }
     }
 
@@ -1723,9 +1752,6 @@ fn provision_event_room_with_ai_wake(
         };
         let room = match provision {
             ApiResponse::Success { data } => data,
-            ApiResponse::Fail { data } if data.contains_key("botDeck") => {
-                return Err(LaunchError::NoBotDeck);
-            }
             ApiResponse::Fail { data } => return Err(LaunchError::rejection(&data)),
             _ => return Err(LaunchError::Unavailable),
         };
@@ -1976,14 +2002,14 @@ fn reserve_event_match(
         SingleAdmission::Commander {
             release: commander, ..
         } => runtime.prepare_commander_event_start(commander, &observation),
-        SingleAdmission::Constructed { manifest, .. } => manifest
-            .prepare_event_start(&repo, runtime.admission_programs(), &observation)
-            .map_err(|err| {
-                tracing::warn!(%room_id, ?err, "constructed room qualification failed");
-                LaunchError::Unavailable
-            })?,
+        SingleAdmission::Constructed { manifest, .. } => {
+            manifest.prepare_event_start(&repo, runtime.admission_programs(), &observation)
+        }
     }
-    .ok_or(LaunchError::Deck)?;
+    .map_err(|err| {
+        tracing::warn!(%room_id, ?err, "room qualification failed");
+        LaunchError::admission(err)
+    })?;
     let request_id = Uuid::new_v4();
     let combined_payload = json!({
         "p_event_id": event_id,
@@ -2813,8 +2839,26 @@ mod phantom_action_tests {
         assert_eq!(cards, LaunchError::Cards);
         assert!(cards.message().contains("unsupported cards"));
         assert_eq!(cards.response().status(), StatusCode::CONFLICT);
-        assert_eq!(LaunchError::Deck.response().status(), StatusCode::CONFLICT);
+        use crate::native_game::EventStartError::Rejected;
+        let rejection =
+            |key: &str, reason: &str| LaunchError::rejection(&[(key.into(), reason.into())].into());
+        for conflict in [
+            rejection("deck", "canadian highlander 10-point budget exceeded"),
+            rejection("collection", "not enough available copies"),
+            LaunchError::admission(Rejected("human_deck_rejected")),
+            LaunchError::admission(Rejected("human_cards_rejected")),
+        ] {
+            assert_eq!(conflict.response().status(), StatusCode::CONFLICT);
+        }
         for failure in [
+            rejection("deck", "canadian highlander points schedule unavailable"),
+            rejection("collection", "database unavailable"),
+            rejection("deck", "unexpected"),
+            LaunchError::admission(Rejected("profile_or_release_mismatch")),
+            LaunchError::admission(Rejected("legality_mismatch")),
+            LaunchError::admission(Rejected("room_not_ready")),
+            LaunchError::admission(Rejected("deck_source_mismatch")),
+            LaunchError::admission(Rejected("release_content_mismatch")),
             LaunchError::Unavailable,
             LaunchError::Opening,
             LaunchError::rejection(&[("cards".into(), "provider timeout".into())].into()),

@@ -1,11 +1,6 @@
 BEGIN;
 SET LOCAL lock_timeout = '2s';
 SET LOCAL statement_timeout = '10s';
-CREATE INDEX event_participant_viewer ON app.event_participant(account_id,event_id)
-  WHERE account_id IS NOT NULL;
-CREATE INDEX event_host_directory ON app.event(host_account_id,state,created_at DESC);
-CREATE INDEX event_public_directory ON app.event(state,(host_account_id IS NULL) DESC,created_at DESC,id) WHERE visibility='open';
-
 -- The newest public page plus every viewer-specific candidate is sufficient:
 -- only a host or participant can move ahead of the public creation order.
 -- Keep dropped seats for visibility, but never for member priority.
@@ -221,11 +216,22 @@ BEGIN
      OR p_play_mode NOT IN ('open','collection') OR p_state NOT IN ('scheduled','lobby','drafting','deckbuilding','running','completed') THEN
     RETURN jsonb_build_object('status','fail','data',jsonb_build_object('query','invalid'));
   END IF;
-  SELECT NOT coalesce(bool_or(personal OR friend_present),false),
-    encode(sha256(convert_to(coalesce(string_agg(event_id::text||stamp||friend_present::text||personal::text,','
-      ORDER BY priority DESC,created DESC,event_id),''),'UTF8')),'hex')
+  -- Only inspect seats and prizes for the bounded visible page. Blind
+  -- identities never contribute a handle, including to the opaque version.
+  SELECT NOT coalesce(bool_or(page.personal OR page.friend_present),false),
+    encode(sha256(convert_to(coalesce(jsonb_agg(jsonb_build_array(
+      page.event_id,page.stamp,page.friend_present,page.personal,host.username,
+      (SELECT jsonb_agg(jsonb_build_array(ep.id,ep.xmin::text,
+         CASE WHEN NOT page.blind OR ep.account_id=actor THEN a.username END) ORDER BY ep.seat_index)
+       FROM app.event_participant ep LEFT JOIN app.account a ON a.id=ep.account_id
+       WHERE ep.event_id=page.event_id AND NOT ep.dropped),
+      (SELECT count(*) FROM app.event_prize_slot prize
+       WHERE prize.event_id=page.event_id AND prize.disposition='pending')
+    ) ORDER BY page.priority DESC,page.created DESC,page.event_id),'[]')::text,'UTF8')),'hex')
     INTO shared,version
-    FROM app.directory_page(actor,p_play_mode,coalesce(p_state,'lobby'),p_limit);
+    FROM app.directory_page(actor,p_play_mode,coalesce(p_state,'lobby'),p_limit) page
+    JOIN app.event e ON e.id=page.event_id
+    LEFT JOIN app.account host ON host.id=e.host_account_id;
   IF p_fill THEN
     result := app.read_tables_directory(p_play_mode,p_state,p_limit);
     IF result->>'status'<>'success' THEN RETURN result; END IF;

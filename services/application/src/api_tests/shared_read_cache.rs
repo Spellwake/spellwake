@@ -229,36 +229,29 @@ async fn supply_shop_caches_across_active_callers_rejects_unauthorized_and_inval
     let shop_v2 =
         json!({"status":"success","data":{"pools":[{"poolId":pool_id,"remainingPackUnits":99}]}});
 
+    let version = "/rest/v1/rpc/read_my_shop_version";
+    let fill = "/rest/v1/rpc/read_my_supply_shop";
+    let initial = lobby_reply(&session_b, true, Value::Null);
+    let mut reserved = initial.clone();
+    reserved["data"]["version"] = json!("b".repeat(64));
+    let mut held = shop_v1.clone();
+    held["data"]["pools"][0]["reservedPackUnits"] = json!(7);
     let backend = Mock::new(vec![
         caller_step(
-            "/rest/v1/rpc/read_current_session",
+            version,
             &token_a,
-            session_a.clone(),
+            lobby_reply(&session_a, true, Value::Null),
         ),
-        // 1. Caller A miss -> hits read_my_supply_shop
+        caller_step(fill, &token_a, shop_v1.clone()),
+        caller_step(version, &token_b, initial),
+        // A remote reservation changes the generation without a local eviction.
+        caller_step(version, &token_b, reserved.clone()),
+        caller_step(fill, &token_b, held),
         caller_step(
-            "/rest/v1/rpc/read_my_supply_shop",
-            &token_a,
-            shop_v1.clone(),
-        ),
-        // 2. Caller B hit -> verifies token B once via read_current_session
-        caller_step(
-            "/rest/v1/rpc/read_current_session",
-            &token_b,
-            session_b.clone(),
-        ),
-        caller_step(
-            "/rest/v1/rpc/read_current_session",
-            &token_b,
-            session_b.clone(),
-        ),
-        // 3. Unauthorized caller -> verifies token via read_current_session and fails 401
-        caller_step(
-            "/rest/v1/rpc/read_current_session",
+            version,
             &token_unauth,
             json!({"status":"fail","data":{"session":"unauthorized"}}),
         ),
-        // 4. Caller A buys sealed product -> resolves actor + service RPC -> invalidates cache
         caller_step(
             "/rest/v1/rpc/read_current_session",
             &token_a,
@@ -268,17 +261,9 @@ async fn supply_shop_caches_across_active_callers_rejects_unauthorized_and_inval
             "/rest/v1/rpc/buy_sealed_product",
             json!({"status":"success","data":{"receiptId":Uuid::new_v4()}}),
         ),
-        caller_step(
-            "/rest/v1/rpc/read_current_session",
-            &token_b,
-            session_b.clone(),
-        ),
-        // 5. Caller B reads supply shop after invalidation -> cache miss -> hits read_my_supply_shop again
-        caller_step(
-            "/rest/v1/rpc/read_my_supply_shop",
-            &token_b,
-            shop_v2.clone(),
-        ),
+        // The local buy must also evict the entry independently of the version.
+        caller_step(version, &token_b, reserved),
+        caller_step(fill, &token_b, shop_v2.clone()),
     ]);
 
     let app = router(config(&backend.base).with_read_cache(true));
@@ -332,10 +317,7 @@ async fn supply_shop_caches_across_active_callers_rejects_unauthorized_and_inval
         .await
         .unwrap();
     assert_eq!(r2b.status(), StatusCode::OK);
-    assert_eq!(
-        body(r2b).await["data"]["pools"][0]["remainingPackUnits"],
-        100
-    );
+    assert_eq!(body(r2b).await["data"]["pools"][0]["reservedPackUnits"], 7);
 
     // 3. Unauthorized caller never sees cached data
     let r3 = app
@@ -390,7 +372,7 @@ async fn supply_shop_caches_across_active_callers_rejects_unauthorized_and_inval
     assert_eq!(r5.status(), StatusCode::OK);
     assert_eq!(body(r5).await["data"]["pools"][0]["remainingPackUnits"], 99);
 
-    assert_eq!(backend.finish().len(), 9);
+    assert_eq!(backend.finish().len(), 10);
 }
 
 #[tokio::test]
@@ -2468,8 +2450,8 @@ async fn later_lobby_callers_never_join_dispatched_authority() {
                     if checks.fetch_add(1, SeqCst) == 0 {
                         dispatched.notify_one();
                         release.notified().await;
-                        if rpc == "read_current_session" {
-                            return Json(session);
+                        if rpc == "read_my_shop_version" {
+                            return Json(lobby_reply(&session, true, Value::Null));
                         }
                     }
                     Json(json!({"status":"fail","data":{"session":"unauthorized"}}))

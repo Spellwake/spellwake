@@ -239,15 +239,31 @@ impl ApiState {
         let mut generation = 0;
         let mut checked = None;
         if cache.enabled {
-            let actor = match self.live_caller(&token).await {
-                Ok(a) if a.state() == ActorState::Active && a.account().is_some() => a,
-                Ok(_) => return fail(StatusCode::CONFLICT, "account", "unavailable"),
+            let (actor, version) = match self
+                .lobby_check(&token, "read_my_shop_version", json!({}))
+                .await
+            {
+                Ok(ApiResponse::Success { data })
+                    if data.shared
+                        && data.actor.state() == ActorState::Active
+                        && data.actor.account().is_some() =>
+                {
+                    (data.actor, data.version)
+                }
+                Ok(ApiResponse::Fail { .. } | ApiResponse::Success { .. }) => {
+                    return fail(StatusCode::CONFLICT, "account", "unavailable");
+                }
+                Ok(ApiResponse::Error { .. }) => return unavailable(),
                 Err(e) => return actor_error(e),
             };
+            if let Err(e) = actor.ensure_unexpired() {
+                return actor_error(e);
+            }
             let lookup = || {
                 let shop = cache.supply_shop.lock().ok()?;
                 let entry = shop.entries.get(&key)?;
-                (entry.fresh_until > Instant::now()).then(|| entry.value.clone())
+                (entry.version == version && entry.fresh_until > Instant::now())
+                    .then(|| entry.value.clone())
             };
             if let Some(hit) = lookup() {
                 return catalogue_response(hit);
@@ -270,10 +286,10 @@ impl ApiState {
                 stale = shop
                     .entries
                     .get(&key)
-                    .filter(|entry| entry.stale_until > Instant::now())
+                    .filter(|entry| entry.version == version && entry.stale_until > Instant::now())
                     .map(|entry| entry.value.clone());
             }
-            checked = Some(actor);
+            checked = Some((actor, version));
         }
         let Ok(permit) = cache.acquire_lobby_read_permit().await else {
             return unavailable();
@@ -288,7 +304,7 @@ impl ApiState {
                     4 * 1024 * 1024,
                 )
             });
-            if let Some(actor) = checked {
+            if let Some((actor, version)) = checked {
                 if let Err(e) = actor.ensure_unexpired() {
                     return actor_error(e);
                 }
@@ -306,6 +322,7 @@ impl ApiState {
                         shop.entries.insert(
                             key,
                             SupplyShopEntry {
+                                version,
                                 fresh_until: now + SUPPLY_SHOP_FRESH_TTL,
                                 stale_until: now + SUPPLY_SHOP_STALE_TTL,
                                 value: value.clone(),
@@ -843,6 +860,7 @@ type CardSummaryCache = Arc<Mutex<lru::LruCache<Uuid, (Instant, CardSummary)>>>;
 type PrintingSummaryCache = Arc<Mutex<lru::LruCache<Uuid, (Instant, PrintingSummary)>>>;
 
 struct SupplyShopEntry {
+    version: String,
     fresh_until: Instant,
     stale_until: Instant,
     value: Bytes,

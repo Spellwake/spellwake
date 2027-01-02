@@ -2467,6 +2467,13 @@
     ]
   },
   {
+    "name": "read_my_shop_version",
+    "arguments": "",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
     "name": "read_my_social_people",
     "arguments": "p_kind text, p_query text, p_after uuid, p_limit integer",
     "roles": [
