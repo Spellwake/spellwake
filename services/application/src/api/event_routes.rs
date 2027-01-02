@@ -1528,6 +1528,11 @@ enum LaunchError {
     Opening,
 }
 
+#[cfg(test)]
+pub(crate) fn event_admission_status(error: crate::native_game::EventStartError) -> StatusCode {
+    LaunchError::admission(error).response().status()
+}
+
 impl LaunchError {
     fn response(&self) -> Response {
         if matches!(self, Self::Unavailable | Self::Opening) {

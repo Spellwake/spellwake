@@ -153,6 +153,12 @@ pub(crate) enum EventStartError {
     Source(preparation_source::NativePreparationError),
 }
 
+impl From<(&'static str, NativeInitialError)> for EventStartError {
+    fn from((reason, _): (&'static str, NativeInitialError)) -> Self {
+        Self::Rejected(reason)
+    }
+}
+
 impl AdmissionManifest {
     pub(crate) fn release_id(&self) -> Uuid {
         self.release_id
@@ -578,9 +584,11 @@ impl AdmissionManifest {
     ) -> Result<(String, serde_json::Value), EventStartError> {
         let p = self.event_start_profile(repo, observation)?;
         let t = observation.terms();
-        let qualification_ref = programs
-            .constructed_room_reference_with_custom_plugin(observation, &p.format_key, set_plugin)
-            .map_err(|(reason, _)| EventStartError::Rejected(reason))?;
+        let qualification_ref = programs.constructed_room_reference_with_custom_plugin(
+            observation,
+            &p.format_key,
+            set_plugin,
+        )?;
         let mut inputs = Vec::with_capacity(t.slots.len());
         for slot in &t.slots {
             let Some(revision_id) = slot.selected_revision_id else {

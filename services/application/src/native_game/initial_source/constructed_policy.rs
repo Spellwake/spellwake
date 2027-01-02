@@ -84,6 +84,42 @@ impl Table<'_> {
         Ok(format!("{VERSION}/{key}/{}", digest(&bytes).as_str()))
     }
 }
+// Keep failures to load the bound source distinct from player deck rules.
+fn qualify_event_deck<T>(
+    controller: ControllerKind,
+    checked: Result<Result<T, super::release_candidate::DeckFailure>, NativeInitialError>,
+) -> Result<T, (&'static str, NativeInitialError)> {
+    use super::release_candidate::DeckFailure;
+    checked
+        .map_err(|error| {
+            let reason = match error {
+                NativeInitialError::RulesDigestMismatch => "rules_digest_mismatch",
+                _ => "deck_source_mismatch",
+            };
+            (reason, error)
+        })?
+        .map_err(|rule| {
+            let reason = match (controller, rule) {
+                (ControllerKind::Ai, _) => "ai_deck_rejected",
+                (_, DeckFailure::UnsupportedFormat | DeckFailure::PreparationCapacity) => {
+                    "deck_policy_unavailable"
+                }
+                (_, DeckFailure::UnsupportedCard | DeckFailure::IllegalCard) => {
+                    "human_cards_rejected"
+                }
+                (
+                    _,
+                    DeckFailure::InvalidQuantity
+                    | DeckFailure::UnsupportedSection
+                    | DeckFailure::CopyLimit
+                    | DeckFailure::MainTooSmall
+                    | DeckFailure::SideboardTooLarge,
+                ) => "human_deck_rejected",
+            };
+            (reason, NativeInitialError::ForeignSource)
+        })
+}
+
 impl NativeProgramSource {
     pub(super) fn constructed_room_reference(
         &self,
@@ -140,36 +176,16 @@ impl NativeProgramSource {
                 t.room.allow_custom_cards && t.room.mode == PlayMode::Open && !t.room.competitive;
             self.verify_constructed_release_content(&t.release, entries)
                 .map_err(|error| ("release_content_mismatch", error))?;
-            // Keep failures to load the bound source distinct from player deck rules.
-            use super::release_candidate::DeckFailure;
-            self.selected_match_deck_counts_with_custom_plugin(
-                key,
-                entries,
-                custom_entries,
-                allow_custom,
-                set_plugin,
-            )
-            .map_err(|error| ("deck_source_mismatch", error))?
-            .map_err(|rule| {
-                let reason = match (slot.controller_kind, rule) {
-                    (ControllerKind::Ai, _) => "ai_deck_rejected",
-                    (_, DeckFailure::UnsupportedFormat | DeckFailure::PreparationCapacity) => {
-                        "deck_policy_unavailable"
-                    }
-                    (_, DeckFailure::UnsupportedCard | DeckFailure::IllegalCard) => {
-                        "human_cards_rejected"
-                    }
-                    (
-                        _,
-                        DeckFailure::InvalidQuantity
-                        | DeckFailure::UnsupportedSection
-                        | DeckFailure::CopyLimit
-                        | DeckFailure::MainTooSmall
-                        | DeckFailure::SideboardTooLarge,
-                    ) => "human_deck_rejected",
-                };
-                (reason, NativeInitialError::ForeignSource)
-            })?;
+            qualify_event_deck(
+                slot.controller_kind,
+                self.selected_match_deck_counts_with_custom_plugin(
+                    key,
+                    entries,
+                    custom_entries,
+                    allow_custom,
+                    set_plugin,
+                ),
+            )?;
             seats.push(Seat {
                 index: &slot.seat_index,
                 controller: slot.controller_kind,
@@ -251,4 +267,42 @@ pub fn inspect_constructed_room(
         &read_bounded(vocabulary, 1_048_576)?,
     )?;
     Ok(programs.constructed_room_reference(&room, &key)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::release_candidate::{DeckFailure, custom_card_support};
+    use super::*;
+    use axum::http::StatusCode;
+
+    #[test]
+    fn constructed_admission_digest_mismatch_reaches_http_as_unavailable() {
+        let status = |checked| {
+            let error = qualify_event_deck(ControllerKind::Human, checked).unwrap_err();
+            crate::api::event_admission_status(EventStartError::from(error))
+        };
+        for playable in [true, false] {
+            let mismatch = custom_card_support("new", "stored", playable);
+            assert!(matches!(
+                mismatch,
+                Err(NativeInitialError::RulesDigestMismatch)
+            ));
+            assert_eq!(status(mismatch), StatusCode::SERVICE_UNAVAILABLE);
+        }
+        assert_eq!(
+            status(custom_card_support("same", "same", false)),
+            StatusCode::CONFLICT
+        );
+        assert_eq!(
+            status(Ok(Err(DeckFailure::IllegalCard))),
+            StatusCode::CONFLICT
+        );
+        assert!(
+            qualify_event_deck(
+                ControllerKind::Human,
+                custom_card_support("same", "same", true)
+            )
+            .is_ok()
+        );
+    }
 }
