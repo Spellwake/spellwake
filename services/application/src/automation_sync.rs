@@ -1517,6 +1517,7 @@ fn sync_scryfall_catalog(
         .map_err(|_| "catalog_revision_unavailable")?
         && can_skip(&prev, &fingerprint, &vocabulary)?
     {
+        ai_pool::reconcile(backend, release, "scryfall_catalog")?;
         return Ok(Some(prev));
     }
 
@@ -1642,7 +1643,7 @@ fn sync_scryfall_catalog(
         );
     }
 
-    ai_pool::reconcile(backend, release, "scryfall_catalog");
+    ai_pool::reconcile(backend, release, "scryfall_catalog")?;
 
     Ok(Some(format!(
         "{fingerprint}|rulings:{rulings_updated}|sets:{}|supported:{supported_count}|unsupported:{unsupported_count}|printings:{total_printings}|legality_rows:{legality_rows_published}|members:{}",
@@ -2737,7 +2738,7 @@ fn sync_commander_brackets(
             )
         })?;
 
-    ai_pool::reconcile(backend, release, "commander_brackets");
+    ai_pool::reconcile(backend, release, "commander_brackets")?;
 
     Ok(Some(source_digest))
 }
@@ -2884,7 +2885,7 @@ fn sync_canlander_points(
         })?;
     tracing::info!("published canlander points manifest");
 
-    ai_pool::reconcile(backend, release, "canlander_points");
+    ai_pool::reconcile(backend, release, "canlander_points")?;
 
     Ok(Some(manifest.content_digest))
 }

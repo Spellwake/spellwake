@@ -2,6 +2,7 @@
 //! atomically through `app.read_native_queue_work`, `app.read_native_queue_intent_source`,
 //! and `app.claim_matchmaking`.
 use crate::backend::{BackendClient, BackendConfig};
+use crate::supervisor_lease::SupervisorLease;
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -338,6 +339,7 @@ pub fn select_matchmaking_claims_ranked(
 
 /// Shared background matchmaking supervisor spawned by `application_api`.
 pub struct MatchmakingSupervisor {
+    lease: SupervisorLease,
     config: MatchmakingSupervisorConfig,
     recent_competitive_pairs: Mutex<HashMap<(Uuid, Uuid), Instant>>,
     intent_source_cache: Mutex<HashMap<Uuid, Arc<NormalizedQueueSource>>>,
@@ -348,6 +350,7 @@ impl MatchmakingSupervisor {
     #[must_use]
     pub fn new(config: MatchmakingSupervisorConfig) -> Self {
         Self {
+            lease: SupervisorLease::new("matchmaking"),
             config,
             recent_competitive_pairs: Mutex::new(HashMap::new()),
             intent_source_cache: Mutex::new(HashMap::new()),
@@ -442,6 +445,9 @@ impl MatchmakingSupervisor {
         )
         .map_err(|_| "failed to construct matchmaking HTTP client".to_owned())?;
 
+        if !self.lease.allows(&client) {
+            return Ok(false);
+        }
         let intents = read_all_queue_work(&client)?;
         if intents.is_empty() {
             if let Ok(mut cache) = self.intent_source_cache.lock() {

@@ -7,8 +7,179 @@ use uuid::Uuid;
 type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
 
 // The current application schema table count (verified alongside whole_access.rs).
-const APPLICATION_TABLE_COUNT: i64 = 220;
+const APPLICATION_TABLE_COUNT: i64 = 224;
 const APPLICATION_VIEW_COUNT: i64 = 12;
+
+#[tokio::test]
+#[ignore = "requires isolated migrated Postgres"]
+async fn supervisor_lease_elects_one_of_five_and_fences_the_expired_worker() -> TestResult {
+    let admin = connection().await?;
+    let domain = "matchmaking";
+    admin
+        .execute(
+            "DELETE FROM app.supervisor_lease WHERE domain=$1",
+            &[&domain],
+        )
+        .await?;
+    let claim = "SELECT app.claim_supervisor_lease($1,$2)";
+    let mut clients = Vec::new();
+    for _ in 0..5 {
+        let c = connection().await?;
+        c.batch_execute("SET ROLE service_role").await?;
+        clients.push((c, Uuid::new_v4()));
+    }
+    let results = futures::future::try_join_all(clients.iter().map(|(c, worker)| {
+        let domain = &domain;
+        async move { c.query_one(claim, &[domain, worker]).await }
+    }))
+    .await?;
+    let winners: Vec<_> = results
+        .iter()
+        .enumerate()
+        .filter(|(_, row)| row.get::<_, bool>(0))
+        .collect();
+    assert_eq!(winners.len(), 1);
+    let winner = winners[0].0;
+    let (c, worker) = &clients[winner];
+    let (_, other) = &clients[(winner + 1) % clients.len()];
+    assert!(
+        c.query_one(claim, &[&domain, worker])
+            .await?
+            .get::<_, bool>(0)
+    );
+    admin
+        .execute(
+            "UPDATE app.supervisor_lease SET expires_at=clock_timestamp() WHERE domain=$1",
+            &[&domain],
+        )
+        .await?;
+    assert!(
+        c.query_one(claim, &[&domain, other])
+            .await?
+            .get::<_, bool>(0)
+    );
+    assert!(
+        !c.query_one(claim, &[&domain, worker])
+            .await?
+            .get::<_, bool>(0)
+    );
+    for invalid in [
+        ("unknown", *worker),
+        ("clocks:owner", *worker),
+        ("ai_binding", *worker),
+        ("ai_limited", *worker),
+        ("ai_fallback", *worker),
+        ("ai_binding_normal", Uuid::nil()),
+    ] {
+        assert_eq!(
+            c.query_one(claim, &[&invalid.0, &invalid.1])
+                .await
+                .unwrap_err()
+                .code(),
+            Some(&tokio_postgres::error::SqlState::INVALID_PARAMETER_VALUE)
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires isolated migrated Postgres"]
+async fn supervisor_lease_secondary_loops_cannot_renew_stalled_primaries() -> TestResult {
+    let mut c = connection().await?;
+    let tx = c.transaction().await?;
+    let a = Uuid::new_v4();
+    let b = Uuid::new_v4();
+    let claim = "SELECT app.claim_supervisor_lease($1,$2)";
+    for (primary, secondary) in [
+        ("lifecycle", "scheduled"),
+        ("ai_binding_normal", "ai_limited_normal"),
+        ("ai_limited_normal", "ai_binding_normal"),
+        ("ai_limited_advanced", "ai_binding_advanced"),
+        ("ai_binding_advanced", "ai_discovery"),
+    ] {
+        tx.execute(
+            "DELETE FROM app.supervisor_lease WHERE domain IN ($1, $2)",
+            &[&primary, &secondary],
+        )
+        .await?;
+        assert!(
+            tx.query_one(claim, &[&primary, &a])
+                .await?
+                .get::<_, bool>(0)
+        );
+        assert!(
+            tx.query_one(claim, &[&secondary, &a])
+                .await?
+                .get::<_, bool>(0)
+        );
+        tx.execute(
+            "UPDATE app.supervisor_lease SET expires_at = now() WHERE domain = $1",
+            &[&primary],
+        )
+        .await?;
+        assert!(
+            tx.query_one(claim, &[&secondary, &a])
+                .await?
+                .get::<_, bool>(0)
+        );
+        assert!(
+            tx.query_one(claim, &[&primary, &b])
+                .await?
+                .get::<_, bool>(0)
+        );
+        assert!(
+            !tx.query_one(claim, &[&secondary, &b])
+                .await?
+                .get::<_, bool>(0)
+        );
+    }
+    tx.rollback().await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires isolated migrated Postgres"]
+async fn supervisor_lease_complementary_tiers_can_poll_and_recover_independently() -> TestResult {
+    let mut c = connection().await?;
+    let tx = c.transaction().await?;
+    tx.execute(
+        "DELETE FROM app.supervisor_lease WHERE domain LIKE 'ai_%'",
+        &[],
+    )
+    .await?;
+    tx.batch_execute("SET LOCAL ROLE service_role").await?;
+    let normal = Uuid::new_v4();
+    let advanced = Uuid::new_v4();
+    let claim = "SELECT app.claim_supervisor_lease($1,$2)";
+    for (tier, worker, peer) in [("normal", normal, advanced), ("advanced", advanced, normal)] {
+        let cleanup = format!("ai_cleanup_{tier}");
+        // An outstanding cleanup claim must never block a capable worker.
+        assert!(
+            tx.query_one(claim, &[&cleanup, &peer])
+                .await?
+                .get::<_, bool>(0)
+        );
+        for domain in [format!("ai_binding_{tier}"), format!("ai_limited_{tier}")] {
+            assert!(
+                tx.query_one(claim, &[&domain, &worker])
+                    .await?
+                    .get::<_, bool>(0)
+            );
+            assert!(
+                !tx.query_one(claim, &[&domain, &peer])
+                    .await?
+                    .get::<_, bool>(0)
+            );
+        }
+        assert!(
+            !tx.query_one(claim, &[&cleanup, &peer])
+                .await?
+                .get::<_, bool>(0)
+        );
+    }
+    tx.rollback().await?;
+    Ok(())
+}
 
 #[path = "database/game_scope.rs"]
 mod game_scope;
@@ -1245,6 +1416,9 @@ mod between_deadline_recovery_integrity;
 
 #[path = "database/handoff_integrity.rs"]
 mod handoff_integrity;
+
+#[path = "database/scaled_reads.rs"]
+mod scaled_reads;
 
 #[path = "database/whole_access.rs"]
 mod whole_access;

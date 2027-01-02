@@ -359,6 +359,49 @@ async fn first_view_wins_and_raw_split_frame_cursors_keep_their_issued_ceiling()
 }
 #[tokio::test]
 #[ignore = "requires isolated migrated Postgres"]
+async fn ai_follower_renews_own_game_and_can_recover_an_expired_driver() -> TestResult {
+    let admin = connection().await?;
+    let f = native_with_roster(&admin, "bo1", false).await?;
+    let c = connection().await?;
+    c.batch_execute("SET ROLE service_role").await?;
+    let a = Uuid::new_v4();
+    let b = Uuid::new_v4();
+    let poll = "SELECT app.read_native_ai_worker_games($1,NULL,NULL,100)->'items' @> jsonb_build_array(jsonb_build_object('id',$2::uuid))";
+    let claim = "SELECT app.claim_native_ai_game_drivers($1,ARRAY[$2::uuid])";
+    assert!(c.query_one(poll, &[&a, &f.game]).await?.get::<_, bool>(0));
+    c.query_one(claim, &[&a, &f.game]).await?;
+    let scoped = "SELECT app.read_native_ai_worker_games($1,ARRAY[$2::uuid],NULL,100)->'items' @> jsonb_build_array(jsonb_build_object('id',$3::uuid))";
+    assert!(
+        c.query_one(scoped, &[&a, &f.game, &f.game])
+            .await?
+            .get::<_, bool>(0)
+    );
+    assert!(
+        !c.query_one(scoped, &[&a, &Uuid::new_v4(), &f.game])
+            .await?
+            .get::<_, bool>(0)
+    );
+    assert!(!c.query_one(poll, &[&b, &f.game]).await?.get::<_, bool>(0));
+    admin
+        .execute(
+            "UPDATE app.native_ai_driver_lease SET expires_at=now() WHERE game_id=$1",
+            &[&f.game],
+        )
+        .await?;
+    assert!(c.query_one(poll, &[&b, &f.game]).await?.get::<_, bool>(0));
+    for _ in 0..2 {
+        assert_eq!(
+            c.query_one(claim, &[&b, &f.game]).await?.get::<_, Value>(0),
+            json!([f.game])
+        );
+        assert!(c.query_one(poll, &[&b, &f.game]).await?.get::<_, bool>(0));
+        assert!(!c.query_one(poll, &[&a, &f.game]).await?.get::<_, bool>(0));
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires isolated migrated Postgres"]
 async fn player_original_replays_before_new_preparation_and_changed_terms_conflict() -> TestResult {
     let c = connection().await?;
     let f = native(&c, "bo1").await?;
@@ -427,6 +470,47 @@ async fn stale_original_has_no_child_and_operational_errors_do_not_become_player
     assert_eq!(c.query_one("SELECT count(*) FROM app.command_receipt WHERE scope='native_player_v1' AND request_ref=$1", &[&current["requestId"].as_str().unwrap()]).await?.get::<_,i64>(0),0);
     Ok(())
 }
+#[tokio::test]
+#[ignore = "requires isolated migrated Postgres"]
+async fn room_source_distinguishes_missing_from_ambiguous_programs() -> TestResult {
+    let c = connection().await?;
+    let f = rooms::room(&c, true).await?;
+    let release: Uuid = c.query_one(
+        "INSERT INTO app.qualified_release(release_ref,kernel_ref,rules_ref,program_manifest_ref,evidence_ref)
+         VALUES($1,'fixture','fixture','fixture','fixture') RETURNING id",
+        &[&Uuid::new_v4().to_string()],
+    ).await?.get(0);
+    let read = "SELECT app.read_native_room_source(id,revision,$2,$3) FROM app.room WHERE id=$1";
+    let source: Value = c
+        .query_one(read, &[&f.id, &release, &f.legality])
+        .await?
+        .get(0);
+    assert_eq!(
+        source["data"]["terms"]["slots"][0]["sourceStatus"],
+        "unsupported"
+    );
+    for _ in 0..2 {
+        c.execute(
+            "WITH body AS (
+               INSERT INTO app.card_definition_revision(definition_id,revision_ref,rules_text_ref)
+               VALUES($1,$2,'fixture') RETURNING id
+             ) INSERT INTO app.release_card_program(release_id,definition_revision_id,program_ref)
+               SELECT $3,id,'fixture' FROM body",
+            &[&f.source.definition, &Uuid::new_v4().to_string(), &release],
+        )
+        .await?;
+    }
+    let error = c
+        .query_one(read, &[&f.id, &release, &f.legality])
+        .await
+        .unwrap_err();
+    assert_eq!(
+        error.code(),
+        Some(&tokio_postgres::error::SqlState::CHECK_VIOLATION)
+    );
+    Ok(())
+}
+
 #[tokio::test]
 #[ignore = "requires isolated migrated Postgres"]
 async fn individual_ready_does_not_require_an_opponents_selection() -> TestResult {

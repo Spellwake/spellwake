@@ -88,10 +88,7 @@ async fn rank_filters_calendar_and_history_are_owner_bound_and_keep_exact_wire_t
     let season:Uuid=c.query_one("INSERT INTO app.season(year,quarter,start_at,end_at,policy_ref,state) VALUES(1981,1,'1981-01-01T00:00:00Z','1981-04-01T00:00:00Z','fixture','closed') RETURNING id",&[]).await?.get(0);
     let (result, format, owner, _) =
         rank_source_integrity::source(&c, None, 1, "1981-02-01T00:00:00Z").await?;
-    assert_eq!(
-        rank_source_integrity::consume(&c, result).await?["status"],
-        "success"
-    );
+    let remote = connection().await?;
     let subject: Uuid = c
         .query_one(
             "SELECT auth_subject FROM app.account WHERE id=$1",
@@ -99,6 +96,22 @@ async fn rank_filters_calendar_and_history_are_owner_bound_and_keep_exact_wire_t
         )
         .await?
         .get(0);
+    set_auth_claims(&remote, subject).await?;
+    let version_sql =
+        "SELECT app.read_my_page_projection('ranks',NULL,100,$1,$2,false)->'data'->>'version'";
+    let before: String = remote
+        .query_one(version_sql, &[&format, &season])
+        .await?
+        .get(0);
+    assert_eq!(
+        rank_source_integrity::consume(&c, result).await?["status"],
+        "success"
+    );
+    let after: String = remote
+        .query_one(version_sql, &[&format, &season])
+        .await?
+        .get(0);
+    assert_ne!(before, after);
     let (_, other) = account(&c).await?;
     set_auth_claims(&c, subject).await?;
     let value: Value = c

@@ -438,6 +438,11 @@ pub trait AiDecisionProvider: Send + Sync {
         true
     }
 
+    /// A hybrid provider can still serve one tier while the other is cooling down.
+    fn ready_for_tier(&self, tier: AiTier) -> bool {
+        !self.quota_exhausted(tier, None) && self.ready_for_new_seats()
+    }
+
     /// Request one structured JSON decision for a live AI boundary.
     /// # Errors
     /// Returns a safe `AiProviderError` if transport, auth, timeout, or parsing fails.
@@ -1724,6 +1729,10 @@ impl AiDecisionProvider for HybridTierProvider {
     fn quota_exhausted(&self, tier: AiTier, model_override: Option<&str>) -> bool {
         self.select_provider(tier, model_override)
             .quota_exhausted(tier, model_override)
+    }
+
+    fn ready_for_tier(&self, tier: AiTier) -> bool {
+        self.select_provider(tier, None).ready_for_tier(tier)
     }
 
     fn ready_for_new_seats(&self) -> bool {
