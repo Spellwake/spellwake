@@ -9,6 +9,127 @@ use uuid::Uuid;
 
 #[tokio::test]
 #[ignore = "requires migrated isolated Postgres and SPELLWAKE_TEST_DATABASE_URL"]
+async fn dynamic_boot_migrations_do_not_invert_v110_writer_locks() -> TestResult {
+    let writer = connection().await?;
+    let deploy = connection().await?;
+    let pid: i32 = deploy
+        .query_one("SELECT pg_backend_pid()", &[])
+        .await?
+        .get(0);
+    // Replay each live-table migration while a v110 registration holds its
+    // earlier lock. The writer must still be able to take its next lock without
+    // waiting behind DDL. In particular v110 reads Commander before programs.
+    for (first, next, migration) in [
+        (
+            "SELECT 1 FROM app.dynamic_commander_input LIMIT 1",
+            "app.release_card_program, app.release_standard_admission",
+            include_str!("../../supabase/migrations/20270102080754_dynamic_commander_overlap.sql"),
+        ),
+        (
+            "LOCK TABLE app.dynamic_commander_input IN ROW EXCLUSIVE MODE",
+            "app.release_card_program, app.release_standard_admission",
+            include_str!("../../supabase/migrations/20270102080755_seal_commander_admission.sql"),
+        ),
+        (
+            "LOCK TABLE app.release_standard_admission IN ROW EXCLUSIVE MODE",
+            "app.release_card_program, app.dynamic_commander_input",
+            include_str!("../../supabase/migrations/20270102080756_seal_standard_admission.sql"),
+        ),
+        (
+            "LOCK TABLE app.release_card_program IN ROW EXCLUSIVE MODE",
+            "app.dynamic_commander_input, app.release_standard_admission",
+            include_str!("../../supabase/migrations/20270102080757_dynamic_release_boot.sql"),
+        ),
+    ] {
+        let migration = migration.trim_end().strip_suffix("COMMIT;").unwrap();
+        writer.batch_execute(&format!("BEGIN; {first}")).await?;
+        let finish_writer = async {
+            loop {
+                let waiting: bool = writer
+                    .query_one("SELECT pg_backend_pid()=ANY(pg_blocking_pids($1))", &[&pid])
+                    .await?
+                    .get(0);
+                if waiting {
+                    break;
+                }
+                tokio::task::yield_now().await;
+            }
+            writer
+                .batch_execute(&format!(
+                    "LOCK TABLE {next} IN ROW EXCLUSIVE MODE NOWAIT; COMMIT"
+                ))
+                .await
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(4), async {
+            tokio::try_join!(deploy.batch_execute(migration), finish_writer)
+        })
+        .await??;
+        // Also catch a second DDL statement *after* the blocked statement.
+        // Pause immediately before COMMIT and verify both other tables
+        // remain writable for the full duration of the deployment step.
+        writer
+            .batch_execute(&format!(
+                "BEGIN; LOCK TABLE {next} IN ROW EXCLUSIVE MODE NOWAIT; COMMIT"
+            ))
+            .await?;
+        deploy.batch_execute("COMMIT").await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires migrated isolated Postgres and SPELLWAKE_TEST_DATABASE_URL"]
+async fn dynamic_boot_elects_one_uploader_and_recovers_an_abandoned_lease() -> TestResult {
+    let release = Uuid::new_v4();
+    let mut workers = Vec::new();
+    for _ in 0..5 {
+        let client = connection().await?;
+        client.batch_execute("SET ROLE service_role").await?;
+        workers.push((client, Uuid::new_v4()));
+    }
+    let claim = "SELECT app.claim_dynamic_release_upload($1,$2)";
+    let results =
+        futures::future::try_join_all(workers.iter().map(|(client, worker)| async move {
+            Ok::<_, tokio_postgres::Error>(
+                client
+                    .query_one(claim, &[&release, worker])
+                    .await?
+                    .get::<_, bool>(0),
+            )
+        }))
+        .await?;
+    assert_eq!(results.iter().filter(|won| **won).count(), 1);
+    let loser = &workers[results.iter().position(|won| !won).unwrap()];
+    let admin = connection().await?;
+    admin
+        .execute(
+            "UPDATE app.dynamic_release_boot SET expires_at=now() WHERE release_id=$1",
+            &[&release],
+        )
+        .await?;
+    assert!(
+        loser
+            .0
+            .query_one(claim, &[&release, &loser.1])
+            .await?
+            .get::<_, bool>(0)
+    );
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires migrated isolated Postgres and SPELLWAKE_TEST_DATABASE_URL"]
+async fn dynamic_boot_checks_exact_inputs_completeness_and_current_commander() -> TestResult {
+    let mut client = connection().await?;
+    let tx = client.transaction().await?;
+    tx.batch_execute(include_str!("dynamic_release_boot.sql"))
+        .await?;
+    tx.rollback().await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires migrated isolated Postgres and SPELLWAKE_TEST_DATABASE_URL"]
 async fn concurrent_constructed_registration_reuses_the_committed_successor() -> TestResult {
     let mut first = connection().await?;
     let second = connection().await?;
@@ -39,19 +160,62 @@ async fn concurrent_constructed_registration_reuses_the_committed_successor() ->
         .query_one("SELECT pg_backend_pid()", &[])
         .await?
         .get(0);
+    let retry = connection().await?;
+    retry.batch_execute("SET ROLE service_role").await?;
+    let worker = Uuid::new_v4();
+    let lease = retry
+        .query_one(
+            "SELECT pg_backend_pid(), app.claim_dynamic_release_upload($1,$2)",
+            &[&successor, &worker],
+        )
+        .await?;
+    let retry_pid: i32 = lease.get(0);
+    assert!(lease.get::<_, bool>(1));
     let tx = first.transaction().await?;
     let evidence: String = tx
-        .query_one(REGISTER, &[&parent, &hash, &manifest])
+        .query_one(
+            "SELECT app.register_leased_dynamic_release('constructed',$1,$2,$3,$4,$4,$4,$4,$5)",
+            &[&successor, &worker, &parent, &hash, &manifest],
+        )
         .await?
         .get(0);
-    // Keep the first insert uncommitted until the second session is actually waiting.
+    // Simulate an HTTP timeout. The first probe misses the uncommitted
+    // completion, then renewal blocks behind it while a v110 upload waits too.
+    const PROBE: &str = "SELECT app.read_registered_dynamic_release_pin(
+        'constructed',$1,$2,$3,$4,$4,$4,$4,NULL,NULL)->>'pin'";
+    let args: &[&(dyn tokio_postgres::types::ToSql + Sync)] =
+        &[&successor, &evidence, &parent, &hash];
+    assert_eq!(
+        retry
+            .query_one(PROBE, args)
+            .await?
+            .get::<_, Option<String>>(0),
+        None
+    );
+    let renewal = tokio::spawn(async move {
+        let renewed = retry
+            .query_one(
+                "SELECT app.renew_dynamic_release_upload($1,$2)",
+                &[&successor, &worker],
+            )
+            .await;
+        (retry, renewed)
+    });
+    let legacy_hash = hash.clone();
     let waiting = tokio::spawn(async move {
         second
-            .query_one(REGISTER, &[&parent, &hash, &manifest])
+            .query_one(REGISTER, &[&parent, &legacy_hash, &manifest])
             .await
     });
     super::wait_for_database_lock(tx.client(), pid).await?;
+    super::wait_for_database_lock(tx.client(), retry_pid).await?;
     tx.commit().await?;
+    let (retry, renewed) = renewal.await?;
+    assert!(!renewed?.get::<_, bool>(0));
+    assert_eq!(
+        retry.query_one(PROBE, args).await?.get::<_, String>(0),
+        evidence
+    );
     assert_eq!(waiting.await??.get::<_, String>(0), evidence);
     let row = first
         .query_one(

@@ -257,6 +257,12 @@ impl ApiConfig {
     }
 
     pub fn from_env() -> Result<Self, ActorError> {
+        Self::prepare_from_env(&crate::native_game::ReleaseStartup::default())
+    }
+
+    pub fn prepare_from_env(
+        startup: &crate::native_game::ReleaseStartup,
+    ) -> Result<Self, ActorError> {
         let required = |name| std::env::var(name).map_err(|_| ActorError::Configuration);
         let id = |name| {
             required(name)?
@@ -351,6 +357,7 @@ impl ApiConfig {
             &config.secret_key,
             commander.as_mut(),
             admission.as_mut(),
+            startup,
         )
         .map_err(|_| cfg_err("native_views"))?
         .map(Arc::new);
