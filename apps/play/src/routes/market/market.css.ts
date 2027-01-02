@@ -75,96 +75,6 @@ export const search = style({
     [TOOLBAR_STACKED]: { flex: "1 1 0", minWidth: "160px", maxWidth: "none" },
   },
 });
-globalStyle(`${search} > div > div`, {
-  height: "48px",
-  minHeight: "48px",
-  borderRadius: t.radius.md,
-  backgroundColor: t.glass.control,
-  backdropFilter: t.glass.blurControl,
-  WebkitBackdropFilter: t.glass.blurControl,
-  borderColor: t.glass.border,
-  boxShadow: "none",
-});
-globalStyle(`${search} input`, {
-  height: "100%",
-  border: 0,
-  backgroundColor: "transparent",
-  fontFamily: t.font.face,
-  fontSize: t.type.md,
-  boxShadow: "none",
-});
-
-export const capsule = style({
-  appearance: "none",
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  gap: "8px",
-  minInlineSize: "24PX",
-  minBlockSize: "48px",
-  padding: "0 16px",
-  borderRadius: t.radius.pill,
-  border: `1px solid ${t.glass.border}`,
-  backgroundColor: t.glass.control,
-  backdropFilter: t.glass.blurControl,
-  WebkitBackdropFilter: t.glass.blurControl,
-  color: t.ink.secondary,
-  fontFamily: t.font.face,
-  fontSize: t.type.md,
-  fontWeight: 500,
-  lineHeight: 1,
-  whiteSpace: "nowrap",
-  cursor: "pointer",
-  selectors: {
-    "&:focus-visible": focus,
-    '&[aria-pressed="true"], &[aria-expanded="true"]': {
-      borderColor: t.chrome.selectedBorder,
-      color: t.ink.primary,
-    },
-    '&[aria-disabled="true"], &:disabled': {
-      opacity: 0.45,
-      cursor: "default",
-    },
-  },
-  "@media": {
-    "(hover: hover)": {
-      selectors: {
-        "&:hover:not(:disabled):not([aria-disabled='true'])": {
-          borderColor: edgeHover,
-          color: t.ink.primary,
-        },
-      },
-    },
-    [standardMotion]: {
-      transition: "border-color 140ms ease, color 140ms ease",
-    },
-    "(pointer: coarse)": { minBlockSize: "44PX" },
-    "(forced-colors: active)": {
-      borderColor: "ButtonText",
-      selectors: {
-        '&[aria-pressed="true"]': {
-          borderColor: "Highlight",
-          color: "Highlight",
-        },
-      },
-    },
-  },
-});
-
-export const capsuleCount = style({
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  minWidth: "26px",
-  height: "26px",
-  padding: "0 8px",
-  borderRadius: t.radius.pill,
-  backgroundColor: tint(t.ink.gold, 16),
-  color: t.ink.goldBright,
-  fontSize: t.type.xs,
-  fontWeight: 600,
-  fontVariantNumeric: "tabular-nums",
-});
 
 export const toolbarSpacer = style({
   flex: "1 1 0",
@@ -819,8 +729,8 @@ export const inspectorActionSecondary = style([
     minBlockSize: "46px",
     padding: "0 14px",
     borderRadius: t.radius.pill,
-    border: `1px solid ${t.color.formEdge}`,
-    backgroundColor: t.color.surface,
+    border: `1px solid ${t.glass.border}`,
+    backgroundColor: t.glass.control,
     color: t.ink.primary,
     fontFamily: t.font.face,
     fontSize: t.type.sm,
@@ -836,8 +746,8 @@ export const inspectorActionSecondary = style([
       "(hover: hover)": {
         selectors: {
           "&:hover:not(:disabled)": {
-            borderColor: edgeHover,
-            backgroundColor: t.color.hover,
+            borderColor: "rgba(186, 230, 253, 0.34)",
+            backgroundColor: t.glass.elevated,
           },
         },
       },

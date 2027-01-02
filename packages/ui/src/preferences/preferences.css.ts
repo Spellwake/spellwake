@@ -60,7 +60,7 @@ export const range = style({
     "&:focus": {
       outline: "none",
       vars: {
-        [halo]: `0 0 0 ${p.focusGap} rgba(12, 16, 24, 0.85), 0 0 0 calc(${p.focusGap} + ${t.ring.line}) ${t.color.gold}`,
+        [halo]: `0 0 0 ${p.focusGap} rgba(12, 16, 24, 0.85), 0 0 0 calc(${p.focusGap} + ${t.ring.line}) ${t.color.focus}`,
       },
     },
     "&:disabled": { opacity: 0.48, cursor: "default" },
@@ -90,10 +90,9 @@ const thumb = {
   width: diameter,
   height: diameter,
   borderRadius: "50%",
-  background:
-    "radial-gradient(circle at 35% 30%, #fff4d8, #e6cb91 65%, #b59254 100%)",
-  border: `${p.thin} solid rgba(255, 248, 228, 0.72)`,
-  boxShadow: fallbackVar(halo, "0 2px 8px rgba(0, 0, 0, 0.55), 0 0 8px rgba(215, 183, 124, 0.32)"),
+  backgroundColor: p.thumb,
+  border: `${p.thin} solid ${p.thumbEdge}`,
+  boxShadow: fallbackVar(halo, `0 2px 8px rgba(0, 0, 0, 0.55), ${p.thumbHalo}`),
   "@media": {
     [standardMotion]: { transition: `transform ${feedbackTransition}` },
   },
@@ -138,9 +137,9 @@ export const stepButton = style({
   },
   selectors: {
     "&:enabled:hover": {
-      background: t.color.hover,
+      backgroundColor: t.glass.elevated,
       borderColor: t.color.goldEdge,
-      color: t.color.gold,
+      color: t.ink.primary,
     },
     "&:focus-visible": focus,
     "&:disabled": { opacity: 0.45, cursor: "default" },
@@ -177,10 +176,10 @@ export const toggle = style({
   cursor: "pointer",
   selectors: {
     "&:checked": {
-      backgroundColor: "rgba(215, 183, 124, 0.24)",
-      borderColor: t.color.gold,
+      backgroundColor: "rgba(239, 233, 216, 0.22)",
+      borderColor: "rgba(239, 233, 216, 0.72)",
       boxShadow:
-        "inset 0 1px 0 rgba(255, 244, 214, 0.2), 0 0 12px rgba(215, 183, 124, 0.22)",
+        "inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 0 10px rgba(239, 233, 216, 0.14)",
     },
     "&:focus-visible": focus,
     "&:disabled": { opacity: 0.48, cursor: "default" },
@@ -218,9 +217,8 @@ export const thumbTravel = style({
       boxShadow: t.shadow.card,
     },
     [`${toggle}:checked + &::before`]: {
-      background:
-        "radial-gradient(circle at 35% 30%, #fff4d8, #e6cb91 68%, #b99658 100%)",
-      boxShadow: "0 1px 6px rgba(215, 183, 124, 0.48)",
+      backgroundColor: p.thumb,
+      boxShadow: `0 1px 6px rgba(0, 0, 0, 0.45), ${p.thumbHalo}`,
     },
     [`${toggle}:disabled + &`]: { opacity: 0.5 },
   },
@@ -276,10 +274,10 @@ export const radio = style({
   margin: 0,
   width: p.radioSize,
   height: p.radioSize,
-  border: `1.5px solid ${t.color.goldEdge}`,
+  border: "1.5px solid rgba(255, 255, 255, 0.22)",
   borderRadius: "50%",
   cursor: "inherit",
-  background: t.glass.control,
+  backgroundColor: t.glass.control,
   backdropFilter: t.glass.blurControl,
   WebkitBackdropFilter: t.glass.blurControl,
   selectors: {
@@ -290,12 +288,15 @@ export const radio = style({
       width: p.radioDot,
       height: p.radioDot,
       borderRadius: "50%",
-      background:
-        "radial-gradient(circle at 35% 30%, #fff4d8, #e6cb91 70%, #b59254 100%)",
+      backgroundColor: p.thumb,
+    },
+    "&:hover:not(:disabled)": {
+      borderColor: "rgba(239, 233, 216, 0.48)",
     },
     "&:checked": {
-      borderColor: t.color.gold,
-      boxShadow: "0 0 8px rgba(215, 183, 124, 0.28)",
+      backgroundColor: "rgba(239, 233, 216, 0.16)",
+      borderColor: "rgba(239, 233, 216, 0.78)",
+      boxShadow: "inset 0 1px 0 rgba(255, 255, 255, 0.14)",
     },
     "&:checked::before": { opacity: 1, transform: "scale(1)" },
     "&:focus-visible": focus,
@@ -343,13 +344,12 @@ export const chip = style({
   boxSizing: "border-box",
   minHeight: 44,
   padding: "5px 18px",
-  borderRadius: 999,
-  border: `1px solid ${t.color.edge}`,
-  background: t.color.surface,
-  backdropFilter: t.effect.backdrop,
-  WebkitBackdropFilter: t.effect.backdrop,
-  boxShadow: "inset 0 1px 0 rgba(255, 248, 228, 0.18)",
-  color: t.color.ink,
+  borderRadius: t.radius.pill,
+  border: `1px solid ${t.glass.border}`,
+  backgroundColor: t.glass.control,
+  backdropFilter: t.glass.blurControl,
+  WebkitBackdropFilter: t.glass.blurControl,
+  color: t.ink.primary,
   font: `500 ${t.type.lg}/1.15 ${t.font.face}`,
   WebkitFontSmoothing: "antialiased",
   selectors: {
@@ -360,15 +360,13 @@ export const chip = style({
       zIndex: -1,
       borderRadius: "inherit",
       opacity: 0,
-      background:
-        "linear-gradient(180deg, rgba(246, 224, 170, 0.96), rgba(203, 169, 102, 0.96))",
+      backgroundColor: t.ink.ivory,
     },
     "input:checked + &": {
       color: t.ink.inverse,
       fontWeight: 600,
-      borderColor: t.color.gold,
-      boxShadow:
-        "inset 0 1px 0 rgba(255, 250, 232, 0.52), 0 0 12px rgba(215, 183, 124, 0.3)",
+      borderColor: t.ink.ivory,
+      boxShadow: t.shadow.card,
     },
     "input:checked + &::before": { opacity: 1 },
     "input:focus-visible + &": {
@@ -376,8 +374,8 @@ export const chip = style({
       outlineOffset: 2,
     },
     "input:enabled:not(:checked) + &:hover": {
-      borderColor: t.color.goldEdge,
-      background: t.glass.elevated,
+      borderColor: "rgba(255, 255, 255, 0.22)",
+      backgroundColor: t.glass.elevated,
     },
     "input:disabled + &": { opacity: 0.48, cursor: "default" },
   },
@@ -437,7 +435,7 @@ export const segmentOption = style({
       paddingInline: "19px",
       fontSize: t.type.sm,
     },
-    "&:has(input:checked)": { color: t.ink.goldBright },
+    "&:has(input:checked)": { color: t.ink.primary, fontWeight: 600 },
     "&:hover:has(input:enabled:not(:checked))": { color: t.ink.primary },
     "&:has(input:disabled)": { opacity: 0.48 },
   },
@@ -480,8 +478,8 @@ export const segmentPlate = style({
   position: "absolute",
   inset: 0,
   borderRadius: t.radius.pill,
-  background: `linear-gradient(color-mix(in srgb, ${t.ink.ivory} 18%, transparent), color-mix(in srgb, ${t.ink.gold} 10%, transparent))`,
-  boxShadow: `inset 0 0 0 1px color-mix(in srgb, ${t.ink.goldBright} 56%, transparent)`,
+  backgroundColor: "rgba(239, 233, 216, 0.14)",
+  boxShadow: "inset 0 0 0 1px rgba(239, 233, 216, 0.38)",
   pointerEvents: "none",
   "@media": { "(forced-colors: active)": { outline: "2px solid Highlight" } },
 });

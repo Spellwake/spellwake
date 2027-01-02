@@ -1,5 +1,6 @@
 import {
   infiniteQueryOptions,
+  keepPreviousData,
   queryOptions,
   useInfiniteQuery,
   useQuery,
@@ -321,6 +322,7 @@ export function packQuoteQueryOptions(
   return queryOptions({
     ...options,
     staleTime: 60_000,
+    placeholderData: keepPreviousData,
     queryKey: [...options.queryKey, quantity],
   });
 }

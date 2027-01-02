@@ -34,9 +34,9 @@ export const box = style({
   font: "inherit",
   cursor: "inherit",
   border: "1px solid rgba(255, 255, 255, 0.22)",
-  borderRadius: "6px",
+  borderRadius: t.radius.sm,
   backgroundColor: "#10131a",
-  color: "#f6f2e8",
+  color: t.ink.primary,
   selectors: {
     "&::before": {
       content: '""',
@@ -55,7 +55,7 @@ export const box = style({
     "&:checked": {
       background: "rgba(239, 233, 216, 0.16)",
       borderColor: "rgba(239, 233, 216, 0.78)",
-      color: "#f6f2e8",
+      color: t.ink.primary,
       boxShadow: "inset 0 1px 0 rgba(255, 255, 255, 0.14)",
     },
     "&:checked::before": {
@@ -90,7 +90,7 @@ export const outlined = style({
     "&:checked": {
       background: "rgba(239, 233, 216, 0.14)",
       borderColor: "#efe9d8",
-      color: "#f6f2e8",
+      color: t.ink.primary,
     },
   },
 });
@@ -110,7 +110,7 @@ export const chip = style({
   fontSize: t.font.small,
   fontWeight: 500,
   lineHeight: 1,
-  color: "#f2ede2",
+  color: t.ink.primary,
   background: "rgba(255, 255, 255, 0.06)",
   backdropFilter: t.effect.backdrop,
   WebkitBackdropFilter: t.effect.backdrop,
@@ -118,6 +118,10 @@ export const chip = style({
   userSelect: "none",
   WebkitUserSelect: "none",
   selectors: {
+    '&[data-visual="true"]': {
+      paddingInline: "10px 11px",
+      gap: "6px",
+    },
     "&:focus-visible": {
       outline: `2px solid ${t.color.focus}`,
       outlineOffset: "2px",
@@ -135,23 +139,23 @@ export const chip = style({
 });
 
 export const compact = style({
-  fontSize: "15.5px",
+  fontSize: t.type.sm,
   minHeight: "34px",
   paddingInline: "13px",
-  borderRadius: "999px",
+  borderRadius: t.radius.pill,
   color: t.color.ink,
   background: "rgba(255, 255, 255, 0.06)",
   borderColor: "rgba(255, 255, 255, 0.14)",
 });
 
 export const outlinedChip = style({
-  fontSize: "16px",
+  fontSize: t.type.md,
   minHeight: "38px",
   paddingInline: "15px",
-  borderRadius: "999px",
+  borderRadius: t.radius.pill,
   background: "rgba(239, 233, 216, 0.12)",
   borderColor: "rgba(239, 233, 216, 0.34)",
-  color: "#f6f2e8",
+  color: t.ink.primary,
 });
 
 globalStyle(`${chip} svg`, {
@@ -167,7 +171,22 @@ const appear = keyframes({
 });
 
 export const chipEntry = style({
+  display: "inline-flex",
+  alignItems: "center",
   "@media": {
     [standardMotion]: { animation: `${appear} ${feedbackTransition}` },
   },
+});
+
+export const chipVisual = style({
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+});
+
+globalStyle(`${chipVisual} img`, {
+  width: "18px",
+  height: "18px",
+  display: "block",
+  flexShrink: 0,
 });

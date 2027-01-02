@@ -138,13 +138,15 @@ function startToss(piece: PreviewPiece): void {
   const angle =
     2 * Math.acos(THREE.MathUtils.clamp(turn.w, -1, 1)) +
     Math.PI * (key === "coin" ? 4 : 2);
+  // Match the approved Soft Bone Roll (dice, settle +0.305s after contact)
+  // and High Crown (coin, settle +0.19s after contact) stems seamlessly.
   piece.toss = {
     from,
     to,
     axis,
     angle,
     elapsed: 0,
-    duration: key === "coin" ? 0.5 : 0.44,
+    duration: key === "coin" ? 0.3 : 0.23,
   };
 }
 
@@ -152,12 +154,15 @@ function stepToss(piece: PreviewPiece, dt: number, reduced: boolean): void {
   const toss = piece.toss;
   if (!toss) return;
   toss.elapsed += dt;
-  const time = reduced ? 2 : Math.max(0, toss.elapsed / toss.duration);
+  const isCoin = piece.key === "coin";
+  const bounceSpan = isCoin ? 0.42 : 0.88;
+  const lastSpan = isCoin ? 0.2 : 0.42;
+  const time = reduced ? 3 : Math.max(0, toss.elapsed / toss.duration);
   const t = Math.min(time, 1);
-  const bounce = THREE.MathUtils.clamp((time - 1) / 0.3, 0, 1);
-  const last = THREE.MathUtils.clamp((time - 1.3) / 0.13, 0, 1);
+  const bounce = THREE.MathUtils.clamp((time - 1) / bounceSpan, 0, 1);
+  const last = THREE.MathUtils.clamp((time - 1 - bounceSpan) / lastSpan, 0, 1);
   const lift =
-    (piece.key === "coin" ? 4.4 : 3.6) * t * (1 - t) +
+    (isCoin ? 4.2 : 3.4) * t * (1 - t) +
     0.34 * bounce * (1 - bounce) +
     0.06 * last * (1 - last);
   const rock =
@@ -214,6 +219,12 @@ export async function createDicePreview(
         .premultiply(new THREE.Quaternion().setFromAxisAngle(UP, RESTING_YAW[key]));
     } else if (key === "coin") {
       mesh.quaternion.setFromAxisAngle(UP, RESTING_YAW[key]);
+    } else if (key === "d4") {
+      // A tetrahedron's opposite of a face is a sharp vertex; align one
+      // triangular face flat against the table so the D4 rests naturally on its base.
+      mesh.quaternion.copy(
+        restingQuaternion(FACES_BY_PIECE.get("d4")![0]!, RESTING_YAW.d4),
+      );
     } else {
       const sides = SIDES_BY_PIECE[key];
       mesh.quaternion
@@ -338,8 +349,10 @@ export async function createDicePreview(
             : pickPiece(req.ndcX, req.ndcY);
         if (target) {
           startToss(target);
-          const duration = target.toss!.duration;
-          input.onToss?.(target.key, reduced.matches ? 0.1 : duration, reduced.matches ? 0.18 : duration * 1.43);
+          const isCoin = target.key === "coin";
+          const contact = reduced.matches ? 0.1 : isCoin ? 0.29 : 0.22;
+          const settle = reduced.matches ? 0.18 : isCoin ? 0.48 : 0.525;
+          input.onToss?.(target.key, contact, settle);
           if (!reduced.matches) built.shake(SIDES_BY_PIECE[target.key]);
         }
       }

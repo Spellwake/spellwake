@@ -16,12 +16,13 @@ import {
 } from "nuqs";
 import { AnimatePresence, useReducedMotion } from "motion/react";
 import { preloadPackStage } from "@spellwake/booster-pack";
-import { Play, SlidersHorizontal } from "@spellwake/ui/icons";
+import { Play } from "@spellwake/ui/icons";
 import {
   ActionButton,
   Dialog,
   EmptyState,
   FilterChip,
+  FiltersButton,
   NotificationDot,
   SelectMenu,
   SettingSwitch,
@@ -414,24 +415,16 @@ export function PacksPage({ source }: { source: PacksSource }): ReactElement {
             value={query}
             onValueChange={(value) => void setQuery(value || null)}
             hideLabel
-            treatment="compact-form"
+            treatment="toolbar"
           />
         </div>
-        <button
+        <FiltersButton
           ref={filtersButton}
-          type="button"
-          className={cards.filtersButton}
-          aria-expanded={isFilterOpen}
-          aria-haspopup="dialog"
+          open={isFilterOpen}
+          count={filterCount}
           disabled={!ready}
           onClick={() => setIsFilterOpen((open) => !open)}
-        >
-          <SlidersHorizontal className={cards.chevron} aria-hidden="true" />
-          <span>Filters</span>
-          {filterCount > 0 && (
-            <span className={cards.filtersCount}>{filterCount}</span>
-          )}
-        </button>
+        />
         <div className={s.filterControls}>
           <div className={cards.sortWrap}>
             <SortSelector

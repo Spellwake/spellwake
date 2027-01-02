@@ -734,7 +734,7 @@ export function TablesBrowserPage({
             label="Search tables"
             hideLabel
             type="search"
-            treatment="compact-form"
+            treatment="toolbar"
             placeholder="Search tables, hosts, formats…"
             value={query.q}
             onValueChange={(value) => void setQuery({ q: value })}
@@ -744,6 +744,7 @@ export function TablesBrowserPage({
         <div className={mode === "open" ? s.formatSelect : s.filterSelect}>
           <SelectMenu
             label="Format"
+            variant="toolbar"
             searchable={isLongOptionList(formatOptions.length - 1)}
             value={query.format}
             options={formatOptions}
@@ -754,6 +755,7 @@ export function TablesBrowserPage({
         <div className={s.filterSelect}>
           <SelectMenu
             label="Type"
+            variant="toolbar"
             value={query.type}
             options={TYPE_OPTIONS}
             onValueChange={(value) => void setQuery({ type: value })}

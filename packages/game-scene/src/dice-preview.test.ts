@@ -124,6 +124,26 @@ test("cosmetics dice preview displays all seven resting pieces and rolls the cli
     );
     expect(pieceMeshes).toHaveLength(7);
 
+    // Verify D4 starts resting flat on a 3-vertex triangular base (not upside-down on its tip).
+    const d4 = pieceMeshes[5]!;
+    d4.updateMatrixWorld(true);
+    const d4Geo = (d4.children[0] as THREE.Mesh).geometry;
+    const d4Pos = d4Geo.getAttribute("position");
+    const uniqueVerts: THREE.Vector3[] = [];
+    for (let i = 0; i < d4Pos.count; i++) {
+      const world = new THREE.Vector3()
+        .fromBufferAttribute(d4Pos, i)
+        .applyMatrix4(d4.matrixWorld);
+      if (!uniqueVerts.some((v) => v.distanceTo(world) < 1e-3)) {
+        uniqueVerts.push(world);
+      }
+    }
+    const minY = Math.min(...uniqueVerts.map((v) => v.y));
+    const maxY = Math.max(...uniqueVerts.map((v) => v.y));
+    const baseVerts = uniqueVerts.filter((v) => Math.abs(v.y - minY) < 1e-2);
+    expect(baseVerts.length).toBeGreaterThanOrEqual(3);
+    expect(maxY - minY).toBeGreaterThan(0.2);
+
     // Project the D6 center into NDC and click it: only D6 should move.
     const d6 = pieceMeshes[4]!;
     const d20 = pieceMeshes[0]!;

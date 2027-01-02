@@ -91,7 +91,8 @@ export const item = style({
   selectors: {
     "&[aria-current=page]": {
       backgroundColor: t.color.emphasis,
-      color: t.color.gold,
+      color: t.ink.primary,
+      fontWeight: 600,
     },
     "&[data-highlighted]": { backgroundColor: t.color.highlight },
     "&[data-disabled]": { opacity: 0.46, cursor: "default" },

@@ -350,6 +350,7 @@ export type CardFacetTarget = {
 export type CardFilterChipItem = {
   key: string;
   label: string;
+  manaSymbol?: CardColor | "C";
   remove: () => void;
 };
 
@@ -387,6 +388,7 @@ export function buildCardFilterChips(
     ...query.colors.map((color: CardColor) => ({
       key: `color-${color}`,
       label: COLOR_NAMES[color],
+      manaSymbol: color,
       remove: () =>
         update({ colors: query.colors.filter((value) => value !== color) }),
     })),
@@ -395,6 +397,7 @@ export function buildCardFilterChips(
           {
             key: "colorless",
             label: "Colorless",
+            manaSymbol: "C" as const,
             remove: () => update({ colorless: false }),
           },
         ]

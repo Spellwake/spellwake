@@ -73,6 +73,7 @@ export function ObjectShelfLayout({
             value={searchValue}
             onValueChange={onSearchChange}
             hideLabel
+            treatment="toolbar"
           />
         </div>
         <div className={`${s.format} ${s.formatWide}`}>{filterControl}</div>
