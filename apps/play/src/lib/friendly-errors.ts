@@ -48,11 +48,11 @@ const EXACT_OR_SUBSTRING_MAP: readonly (readonly [RegExp, string])[] = [
   ],
   [
     /price is outside the fair-market band for new accounts/i,
-    "Price must be within 60%–140% of fair value for new accounts.",
+    "Price is outside the allowed range (trade-restricted new account).",
   ],
   [
     /listing price is below the minimum floor for new accounts/i,
-    "Listing price must be within 60%–140% of fair value for new accounts.",
+    "Listing price is outside the allowed range (trade-restricted new account).",
   ],
   [
     /invalid whole-lot listing/i,
@@ -65,7 +65,7 @@ const EXACT_OR_SUBSTRING_MAP: readonly (readonly [RegExp, string])[] = [
   ],
   [
     /^uneven_trade$/i,
-    "Trade value must be within 60%–140% for new accounts.",
+    "Trade value is outside the allowed range (trade-restricted new account).",
   ],
   [
     /listing terms or state changed|listing quantity or revision changed/i,
@@ -213,6 +213,18 @@ const EXACT_OR_SUBSTRING_MAP: readonly (readonly [RegExp, string])[] = [
 const SNAKE_OR_CODE_ONLY = /^[a-z0-9]+(?:_[a-z0-9]+)+$/;
 const SINGLE_RAW_TOKEN = /^(?:invalid|stale|conflict|unauthorized|forbidden|unavailable|missing|denied)$/;
 
+const PRICE_BAND_PATTERN =
+  /^price must be between (\d[\d,]*) and (\d[\d,]*) (?:whole )?coins?\b(?:\s*\([^)]*\))?\.?$/i;
+const BETWEEN_COINS_PATTERN =
+  /\bbetween (\d[\d,]*) and (\d[\d,]*) (?:whole )?coins?\b/gi;
+const AMOUNT_COINS_PATTERN = /\b(\d[\d,]*) (?:whole )?coins?\b/gi;
+
+function normalizeCoinWords(text: string): string {
+  return text
+    .replace(BETWEEN_COINS_PATTERN, "between $1 ¤ and $2 ¤")
+    .replace(AMOUNT_COINS_PATTERN, "$1 ¤");
+}
+
 /** Map a raw backend/RPC failure string to concise, user-friendly copy. */
 export function friendlyErrorMessage(
   raw: string | null | undefined,
@@ -220,17 +232,24 @@ export function friendlyErrorMessage(
 ): string {
   const trimmed = raw?.trim();
   if (!trimmed) return fallback;
+  const priceBandMatch = PRICE_BAND_PATTERN.exec(trimmed);
+  if (priceBandMatch) {
+    const low = Number(priceBandMatch[1]!.replace(/,/g, "")).toLocaleString("en-US");
+    const high = Number(priceBandMatch[2]!.replace(/,/g, "")).toLocaleString("en-US");
+    return `Price must be between ${low} ¤ and ${high} ¤ (trade-restricted new account).`;
+  }
   for (const [pattern, replacement] of EXACT_OR_SUBSTRING_MAP) {
     if (pattern.test(trimmed)) return replacement;
   }
   if (SNAKE_OR_CODE_ONLY.test(trimmed) || SINGLE_RAW_TOKEN.test(trimmed.toLowerCase())) {
     return fallback;
   }
+  const normalized = normalizeCoinWords(trimmed);
   // Ensure clean sentence casing if the backend returned a lowercase phrase.
   const capitalized =
-    trimmed.charAt(0) === trimmed.charAt(0).toLowerCase()
-      ? trimmed.charAt(0).toUpperCase() + trimmed.slice(1)
-      : trimmed;
+    normalized.charAt(0) === normalized.charAt(0).toLowerCase()
+      ? normalized.charAt(0).toUpperCase() + normalized.slice(1)
+      : normalized;
   return /[.!?…]$/.test(capitalized) ? capitalized : `${capitalized}.`;
 }
 

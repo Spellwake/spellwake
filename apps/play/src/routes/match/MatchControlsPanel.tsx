@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import { useAtomValue, useSetAtom } from "jotai";
-import { ChevronDown, ChevronRight, RotateCcw, X } from "@spellwake/ui/icons";
+import { AnimatePresence, motion } from "motion/react";
+import { ChevronDown, RotateCcw, X } from "@spellwake/ui/icons";
 import { RadioGroup, SelectMenu, SettingSwitch, toast } from "@spellwake/ui";
 import {
   DEFAULT_MATCH_CONTROLS,
@@ -62,7 +63,6 @@ export function MatchControlsPanel({
 
   const [device, setDevice] = useState<ControlInputDevice>("keyboard");
   const [advanced, setAdvanced] = useState(false);
-  const AdvancedChevron = advanced ? ChevronDown : ChevronRight;
   const [listeningAction, setListeningAction] =
     useState<MatchControlActionId | null>(null);
 
@@ -346,27 +346,50 @@ export function MatchControlsPanel({
             }}
           >
             <span className={account.rowTitle}>Advanced</span>
-            <AdvancedChevron className={account.chevronIcon} aria-hidden="true" size={18} strokeWidth={1.8} />
+            <ChevronDown
+              className={account.chevronIcon}
+              aria-hidden="true"
+              size={18}
+              strokeWidth={1.8}
+              style={{
+                transform: advanced ? "rotate(0deg)" : "rotate(-90deg)",
+                transition: "transform 200ms cubic-bezier(0.22, 1, 0.36, 1)",
+              }}
+            />
           </button>
-          {advanced && (
-            <div className={account.staticRow}>
-              <span className={account.rowTitle}>Button prompts</span>
-              <span className={s.settingControl}>
-                <SelectMenu
-                  label="Controller button prompts"
-                  value={controls.gamepadGlyphOverride}
-                  options={GAMEPAD_GLYPH_OPTIONS}
-                  onValueChange={(value) => {
-                    setListeningAction(null);
-                    store({
-                      ...controls,
-                      gamepadGlyphOverride: parseGamepadGlyphOverride(value),
-                    });
-                  }}
-                />
-              </span>
-            </div>
-          )}
+          <AnimatePresence initial={false}>
+            {advanced && (
+              <motion.div
+                key="controller-advanced-body"
+                initial={{ height: 0, opacity: 0, overflow: "hidden" }}
+                animate={{
+                  height: "auto",
+                  opacity: 1,
+                  transitionEnd: { overflow: "visible" },
+                }}
+                exit={{ height: 0, opacity: 0, overflow: "hidden" }}
+                transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+              >
+                <div className={account.staticRow}>
+                  <span className={account.rowTitle}>Button prompts</span>
+                  <span className={s.settingControl}>
+                    <SelectMenu
+                      label="Controller button prompts"
+                      value={controls.gamepadGlyphOverride}
+                      options={GAMEPAD_GLYPH_OPTIONS}
+                      onValueChange={(value) => {
+                        setListeningAction(null);
+                        store({
+                          ...controls,
+                          gamepadGlyphOverride: parseGamepadGlyphOverride(value),
+                        });
+                      }}
+                    />
+                  </span>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </>
       )}
 

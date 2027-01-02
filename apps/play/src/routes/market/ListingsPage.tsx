@@ -74,6 +74,7 @@ import { CardPreviewStage } from "../cards/CardPreviewStage";
 import { useContentWarningBlurred } from "../cards/card-preview-policy";
 import { FilterPanel } from "../cards/FilterPanel";
 import * as cards from "../cards/cards.css";
+import { compareListingItems } from "./order-draft";
 import { BuyOrderDialog, type BuyOrderTarget } from "./BuyOrderDialog";
 import { CreateListingDialog } from "./CreateListingDialog";
 import {
@@ -638,15 +639,6 @@ export function ListingsPage({
         });
       }
     }
-    for (const asset of ready.assets ?? []) {
-      if (!byId.has(asset.id)) {
-        byId.set(asset.id, {
-          assetId: asset.id,
-          item: asset.item,
-          referenceUnitPrice: null,
-        });
-      }
-    }
     for (const pack of ready.catalogPacks ?? []) {
       if (!byId.has(pack.assetId)) {
         byId.set(pack.assetId, {
@@ -657,7 +649,7 @@ export function ListingsPage({
       }
     }
     return [...byId.values()].sort((a, b) =>
-      listingName(a.item).localeCompare(listingName(b.item)),
+      compareListingItems(a.item, b.item),
     );
   }, [ready, allListings]);
 

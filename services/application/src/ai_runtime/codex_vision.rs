@@ -2661,7 +2661,31 @@ fn prepare_vision_codex_home(
     seed_auth_json: Option<&str>,
 ) -> Result<(), AiProviderError> {
     create_private_dir(codex_home)?;
+    let auth_path = codex_home.join("auth.json");
     let Some(raw_seed) = seed_auth_json else {
+        if !auth_path.exists()
+            && let Some(parent_auth) = codex_home.parent().map(|p| p.join("auth.json"))
+            && parent_auth.is_file()
+            && let Ok(bytes) = fs::read(&parent_auth)
+            && bytes.len() <= 65_536
+        {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                if let Ok(mut file) = fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .mode(0o600)
+                    .open(&auth_path)
+                {
+                    let _ = file.write_all(&bytes).and_then(|()| file.sync_all());
+                }
+            }
+            #[cfg(not(unix))]
+            {
+                let _ = fs::write(&auth_path, &bytes);
+            }
+        }
         return Ok(());
     };
     let trimmed = raw_seed.trim();
@@ -2704,7 +2728,6 @@ fn prepare_vision_codex_home(
             "ChatGPT auth JSON missing required token fields",
         ));
     }
-    let auth_path = codex_home.join("auth.json");
     if !auth_path.exists() {
         #[cfg(unix)]
         {

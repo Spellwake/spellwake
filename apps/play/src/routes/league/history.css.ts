@@ -183,9 +183,9 @@ export const winRateFill = style({
 
 const narrow = "history (max-width: 660px)";
 const matchColumns =
-  "96px minmax(0, 1fr) minmax(0, 1.15fr) 60px 108px 80px 122px";
+  "92px minmax(0, 1fr) minmax(0, 1.05fr) 60px 96px 118px 140px";
 const compactMatchColumns =
-  "88px minmax(0, 1fr) minmax(0, 1fr) 68px 116px";
+  "84px minmax(0, 1fr) minmax(0, 0.95fr) 104px 132px";
 
 export const tableHead = style([
   dividerBottom,
@@ -197,7 +197,7 @@ export const tableHead = style([
     display: "grid",
     gridTemplateColumns: matchColumns,
     alignItems: "center",
-    gap: "12px",
+    gap: "14px",
     padding: "12px 28px",
     font: `600 ${t.type.xs}/1.2 ${t.font.face}`,
     letterSpacing: "0.09em",
@@ -245,7 +245,7 @@ export const row = style([
     display: "grid",
     gridTemplateColumns: matchColumns,
     alignItems: "center",
-    gap: "12px",
+    gap: "14px",
     minHeight: "80px",
     flexShrink: 0,
     padding: "10px 28px",
@@ -415,6 +415,8 @@ export const playedCell = style({
   fontVariantNumeric: "tabular-nums",
   color: muted,
   whiteSpace: "nowrap",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
 });
 
 export const replayCell = style({
@@ -580,24 +582,39 @@ export const verified = style({
 });
 export const failedCheck = style({ color: t.status.dangerInk });
 export const commitment = style({ padding: "12px 0", color: muted });
-globalStyle(`${commitment} summary`, {
+export const commitmentTrigger = style({
+  appearance: "none",
+  width: "100%",
+  padding: 0,
+  border: 0,
+  background: "transparent",
+  color: "inherit",
+  font: "inherit",
   cursor: "pointer",
   display: "flex",
   alignItems: "center",
   justifyContent: "space-between",
   gap: "8px",
-  listStyle: "none",
   borderRadius: t.radius.sm,
+  transition: "color 150ms ease",
+  selectors: {
+    "&:hover": { color: brightInk },
+    "&:focus-visible": focus,
+  },
 });
-globalStyle(`${commitment} summary::-webkit-details-marker`, {
-  display: "none",
+export const commitmentChevron = style({
+  flexShrink: 0,
+  transition: "transform 200ms cubic-bezier(0.22, 1, 0.36, 1)",
+  selectors: {
+    '&[data-open="true"]': { transform: "rotate(180deg)" },
+  },
 });
-globalStyle(`${commitment} summary:hover`, { color: brightInk });
-globalStyle(`${commitment} summary:focus-visible`, focus);
-globalStyle(`${commitment}[open] svg`, { transform: "rotate(180deg)" });
+export const commitmentBody = style({
+  overflow: "hidden",
+});
 globalStyle(`${commitment} code`, {
   display: "block",
-  marginTop: "10px",
+  paddingTop: "10px",
   color: t.ink.secondary,
   userSelect: "text",
   font: `400 ${t.type.xs}/1.5 ${t.font.mono}`,
