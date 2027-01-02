@@ -373,6 +373,54 @@ BEGIN
     IF SQLERRM<>'Commander rules regression' THEN RAISE; END IF;
   END;
 
+  -- A legality refresh changes the composite release ID even when the
+  -- binary is unchanged. B can displace A and advance L1 -> L2. A at L2
+  -- still needs rollback intent, while a previously unseen C does not.
+  DECLARE
+    legality_two uuid := gen_random_uuid();
+    kernel_c text := 'sha256:' || repeat('c',64);
+    target_kernel text;
+    target_legality uuid;
+    target uuid;
+    target_pin text;
+    prior uuid;
+    prior_epoch uuid;
+    needs_rollback boolean;
+  BEGIN
+    INSERT INTO app.legality_revision(id,source_ref,effective_at,imported_at)
+      VALUES(legality_two,legality_two::text,now(),now());
+    FOR target_kernel,target_legality,needs_rollback IN VALUES
+      (other,legality,false), (other,legality_two,false),
+      (h,legality_two,true), (kernel_c,legality_two,false)
+    LOOP
+      boot := app.read_dynamic_commander_boot(parent);
+      prior := (boot#>>'{current,release}')::uuid;
+      prior_epoch := (boot#>>'{current,epoch}')::uuid;
+      target := app.legacy_dynamic_release_id('commander',parent,h,target_kernel,h,h,target_legality);
+      bad_candidate := jsonb_set(bad_candidate,'{releaseId}',to_jsonb(target));
+      bad_candidate := jsonb_set(bad_candidate,'{legalityRevisionId}',to_jsonb(target_legality));
+      IF NOT app.claim_dynamic_release_upload(target,worker) THEN RAISE EXCEPTION 'kernel lease failed'; END IF;
+      target_pin := app.register_leased_dynamic_release('commander',target,worker,parent,
+        h,target_kernel,h,h,bad_candidate::text);
+      IF needs_rollback THEN
+        BEGIN
+          PERFORM app.activate_dynamic_commander_release(target,target_pin,prior,prior_epoch,false);
+          RAISE EXCEPTION 'new legality let displaced kernel reverse the serving deployment';
+        EXCEPTION WHEN raise_exception THEN
+          IF SQLERRM<>'Commander rollback requires explicit intent' THEN RAISE; END IF;
+        END;
+        IF NOT EXISTS (SELECT FROM app.dynamic_commander_input WHERE release_id=prior
+            AND current_release AND activation_epoch=prior_epoch AND admitted_until IS NULL)
+          THEN RAISE EXCEPTION 'rejected rollback changed the serving deployment'; END IF;
+      END IF;
+      PERFORM app.activate_dynamic_commander_release(target,target_pin,prior,prior_epoch,needs_rollback);
+      IF NOT EXISTS (SELECT FROM app.dynamic_commander_input WHERE release_id=target
+          AND current_release AND admitted_until IS NULL)
+        THEN RAISE EXCEPTION 'expected kernel promotion did not persist'; END IF;
+      INSERT INTO boot_admission VALUES(fmt,target);
+    END LOOP;
+  END;
+
   INSERT INTO app.card_definition_revision(definition_id,revision_ref,rules_text_ref)
     VALUES(card,gen_random_uuid()::text,'fixture');
   IF app.dynamic_commander_additions(ARRAY[card]) <> '{}'::jsonb

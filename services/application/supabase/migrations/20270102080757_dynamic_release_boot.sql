@@ -180,6 +180,8 @@ DECLARE
   published app.dynamic_release_boot;
   active uuid;
   active_epoch uuid;
+  active_kernel text;
+  candidate_kernel text;
   previous jsonb;
   next_vocab jsonb;
   grace_end timestamptz;
@@ -190,8 +192,9 @@ BEGIN
     JOIN app.dynamic_commander_input i ON i.release_id=b.release_id AND i.parent=b.parent
     JOIN app.qualified_release q ON q.id=i.release_id AND q.evidence_ref=b.pin
     WHERE b.release_id=p_release AND b.pin=p_pin AND b.commander_format=fmt;
-  SELECT release_id, activation_epoch INTO active, active_epoch FROM app.dynamic_commander_input
-    WHERE parent=published.parent AND current_release;
+  SELECT i.release_id, i.activation_epoch, q.kernel_ref INTO active, active_epoch, active_kernel
+    FROM app.dynamic_commander_input i JOIN app.qualified_release q ON q.id=i.release_id
+    WHERE i.parent=published.parent AND i.current_release;
   IF EXISTS (SELECT FROM app.private_pilot_profile WHERE release_id IN (published.parent,p_release))
     OR EXISTS (SELECT FROM app.commander_pilot_member WHERE release_id IN (published.parent,p_release))
   THEN RAISE EXCEPTION 'Stale Commander activation'; END IF;
@@ -199,14 +202,24 @@ BEGIN
   IF active=p_release THEN RETURN p_pin; END IF;
   IF p_expected_predecessor IS DISTINCT FROM active OR p_expected_epoch IS DISTINCT FROM active_epoch
   THEN RAISE EXCEPTION 'Stale Commander activation'; END IF;
-  SELECT vocabulary::jsonb, admitted_until INTO STRICT next_vocab, grace_end
-    FROM app.dynamic_commander_input WHERE release_id=p_release;
+  SELECT i.vocabulary::jsonb, i.admitted_until, q.kernel_ref
+    INTO STRICT next_vocab, grace_end, candidate_kernel
+    FROM app.dynamic_commander_input i JOIN app.qualified_release q ON q.id=i.release_id
+    WHERE i.release_id=p_release;
   IF NOT ((published.pending AND published.predecessor IS NOT DISTINCT FROM active)
           OR (grace_end IS NOT NULL AND grace_end>clock_timestamp()))
   THEN RAISE EXCEPTION 'Stale Commander activation'; END IF;
-  -- Revalidating an expired dictionary can stage it again. Only the very
-  -- first promotion is automatic, even after a full upload or lease takeover.
-  IF NOT published.first_promotion AND p_allow_rollback IS NOT TRUE
+  -- A new legality revision or content-derived ID must not let a retired
+  -- binary displace the serving kernel. Check history under the refresh lock.
+  -- A staged-only release never served. Legacy rows without receipts did.
+  IF p_allow_rollback IS NOT TRUE AND (NOT published.first_promotion OR
+      (candidate_kernel IS DISTINCT FROM active_kernel AND EXISTS (
+        SELECT FROM app.dynamic_commander_input i
+        JOIN app.qualified_release q ON q.id=i.release_id
+        LEFT JOIN app.dynamic_release_boot b ON b.release_id=i.release_id
+        WHERE i.parent=published.parent AND NOT i.current_release
+          AND q.kernel_ref=candidate_kernel AND b.first_promotion IS NOT TRUE
+      )))
   THEN RAISE EXCEPTION 'Commander rollback requires explicit intent'; END IF;
   SELECT vocabulary::jsonb INTO previous FROM app.dynamic_commander_input WHERE release_id=active;
   PERFORM app.check_commander_transition(previous,next_vocab);
