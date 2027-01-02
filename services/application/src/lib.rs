@@ -91,6 +91,7 @@ pub mod source_protocol;
 pub mod store;
 pub mod stripe;
 pub mod stripe_workflow;
+mod supervisor_lease;
 pub mod supply;
 pub mod supply_ballot;
 pub mod supply_source_ports;

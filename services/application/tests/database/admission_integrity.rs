@@ -229,6 +229,36 @@ async fn admission_rejects_foreign_repeated_or_incomplete_seat_inputs_and_preser
 }
 #[tokio::test]
 #[ignore = "requires isolated migrated Postgres"]
+async fn collection_admission_does_not_lock_unrelated_assets() -> TestResult {
+    let c = connection().await?;
+    let f = fixture(&c, "collection", false, 2).await?;
+    c.execute(
+        "INSERT INTO app.asset_definition(kind,currency_key) VALUES('coin','coin') ON CONFLICT(currency_key) DO NOTHING",
+        &[],
+    ).await?;
+    let unrelated: Uuid = c.query_one(
+        "SELECT app.ensure_inventory($1, id) FROM app.asset_definition WHERE kind='coin' LIMIT 1",
+        &[&f.actor],
+    ).await?.get(0);
+    let locker = connection().await?;
+    locker.batch_execute("BEGIN").await?;
+    locker
+        .query_one(
+            "SELECT id FROM app.inventory_asset WHERE id=$1 FOR UPDATE",
+            &[&unrelated],
+        )
+        .await?;
+    c.batch_execute("SET lock_timeout = '500ms'").await?;
+    assert_eq!(
+        accept(&c, &f, &inputs(&f), Uuid::new_v4()).await?["status"],
+        "success"
+    );
+    locker.batch_execute("ROLLBACK").await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires isolated migrated Postgres"]
 async fn admission_waits_for_a_competing_inventory_debit_and_rechecks_availability() -> TestResult {
     let c = connection().await?;
     let f = fixture(&c, "collection", false, 2).await?;

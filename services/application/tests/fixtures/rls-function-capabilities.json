@@ -414,6 +414,13 @@
     ]
   },
   {
+    "name": "claim_supervisor_lease",
+    "arguments": "p_domain text, p_worker uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "close_prediction_trading",
     "arguments": "p_market uuid",
     "roles": [
@@ -2518,6 +2525,13 @@
   {
     "name": "read_native_ai_draft_work",
     "arguments": "p_limit integer",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "read_native_ai_worker_games",
+    "arguments": "p_worker uuid, p_owned uuid[], p_after uuid, p_limit integer",
     "roles": [
       "service_role"
     ]
