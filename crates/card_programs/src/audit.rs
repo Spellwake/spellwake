@@ -458,6 +458,16 @@ mod tests {
             let corpus = load(&path).unwrap();
             let registry =
                 crate::Registry::from_dynamic_inventory(&corpus.inventory, &vocabulary).unwrap();
+            let parallel =
+                crate::Registry::compile_dynamic_inventory(&corpus.inventory, &vocabulary, 2)
+                    .unwrap();
+            assert_eq!(
+                serde_json::to_vec(registry.coverage()).unwrap(),
+                serde_json::to_vec(parallel.coverage()).unwrap()
+            );
+            for (id, bound) in &registry.bindings {
+                assert_eq!(bound.program(), parallel.resolve(id).unwrap().program());
+            }
             let get = |id: &str| {
                 registry
                     .resolve(&crate::OracleId::try_from(id.to_owned()).unwrap())

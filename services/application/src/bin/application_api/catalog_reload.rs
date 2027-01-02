@@ -22,12 +22,15 @@ fn prepare(
     active: &CreatureTypeVocabulary,
     _bind: SocketAddr,
     resources: RouterResources,
+    shutdown: watch::Receiver<bool>,
 ) -> Result<Option<Candidate>, &'static str> {
     let Some(expected) = creature_rules::successor(active)? else {
         return Ok(None);
     };
     // BootRules::select keeps the active creature-type vocabulary while Commander games are active.
-    let config = ApiConfig::from_env().map_err(|_| "catalog_configuration_rejected")?;
+    let startup = spellwake_application::native_game::ReleaseStartup::new(shutdown);
+    let config =
+        ApiConfig::prepare_from_env(&startup).map_err(|_| "catalog_configuration_rejected")?;
     let rules = config
         .dynamic_table_rules()
         .ok_or("dynamic_rules_disabled")?;
@@ -44,11 +47,13 @@ fn prepare(
     } else {
         config
     };
-    Ok(Some(Candidate {
+    let candidate = Candidate {
         rules,
         ai,
         app: resources.reload(config),
-    }))
+    };
+    startup.activate()?;
+    Ok(Some(candidate))
 }
 
 fn dispatch(rx: watch::Receiver<Router>) -> Router {
@@ -89,13 +94,14 @@ pub(super) fn serve(
                     _=shutdown.changed()=>break None,
                     _=tokio::time::sleep(Duration::from_secs(3600))=>{}
                 }
+                let stop_reload = shutdown.clone();
                 let current = Arc::clone(&active);
                 let resources = resources.clone();
                 let result = tokio::task::spawn_blocking(move || {
                     std::thread::Builder::new()
                         .name("catalog-reload".into())
                         .stack_size(64 * 1024 * 1024)
-                        .spawn(move || prepare(&current, bind, resources))
+                        .spawn(move || prepare(&current, bind, resources, stop_reload))
                         .map_err(|_| "reload_spawn_failed")?
                         .join()
                         .map_err(|_| "reload_worker_failed")?
