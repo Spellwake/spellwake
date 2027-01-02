@@ -378,6 +378,13 @@
     ]
   },
   {
+    "name": "claim_dynamic_release_upload",
+    "arguments": "p_release uuid, p_worker uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "claim_kofi_order",
     "arguments": "p_hash text, p_confirm boolean",
     "roles": [
@@ -2975,6 +2982,13 @@
     "arguments": "p_entry uuid",
     "roles": [
       "authenticated"
+    ]
+  },
+  {
+    "name": "read_registered_dynamic_release_pin",
+    "arguments": "p_kind text, p_release uuid, p_pin text, p_parent uuid, p_evidence text, p_kernel text, p_rules text, p_source text, p_legality uuid, p_format uuid",
+    "roles": [
+      "service_role"
     ]
   },
   {

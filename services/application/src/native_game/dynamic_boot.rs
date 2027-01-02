@@ -1,7 +1,8 @@
 //! Retry only the idempotent reads and evidence-bound registrations used at startup.
 use crate::backend::{BackendClient, RpcDiagnosticError};
 use serde::de::DeserializeOwned;
-use serde_json::Value;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::time::{Duration, Instant};
 use uuid::Uuid;
 
@@ -11,6 +12,26 @@ const BOOT_BUDGET: Duration = Duration::from_secs(180);
 const READ_ATTEMPT_LIMIT: Duration = Duration::from_secs(30);
 const REGISTER_ATTEMPT_LIMIT: Duration = Duration::from_secs(90);
 const BACKOFF_MS: [u64; 3] = [250, 500, 1000];
+
+// At most 4,000 UUID bindings (under 640 KiB) per 1 MiB bounded response.
+pub(super) const ADDITIONS_PAGE: usize = 4000;
+
+pub(super) struct ReleaseInputs<'a> {
+    pub parent: Uuid,
+    pub evidence: &'a str,
+    pub kernel: &'a str,
+    pub rules: &'a str,
+    pub source: &'a str,
+    pub legality: Uuid,
+    pub commander_format: Option<Uuid>,
+}
+
+#[derive(serde::Deserialize)]
+struct Probe {
+    busy: bool,
+    conflict: bool,
+    pin: Option<String>,
+}
 
 pub(super) struct DynamicBoot<'a> {
     backend: &'a BackendClient,
@@ -25,17 +46,115 @@ impl<'a> DynamicBoot<'a> {
         }
     }
 
-    pub(super) fn register(
+    // Preserve v110 IDs when their evidence matches. Additions and per-card
+    // decisions can change independently of the original UUID seed. If that
+    // slot is occupied by different bytes, bind a new ID to the entire original
+    // candidate (including its seeded ID), then serialize and verify it again.
+    pub(super) fn register<T>(
         &self,
-        name: &'static str,
-        payload: &Value,
-    ) -> Result<String, RpcDiagnosticError> {
-        // Spread the large manifest uploads even when every machine's first attempt succeeds.
-        let delay = jitter(750);
-        if delay < self.deadline.saturating_duration_since(Instant::now()) {
-            std::thread::sleep(delay);
+        inputs: ReleaseInputs<'_>,
+        initial: Uuid,
+        mut prepare: impl FnMut(Uuid) -> Result<(String, String, T), &'static str>,
+    ) -> Result<T, &'static str> {
+        let mut release = initial;
+        loop {
+            let (manifest, pin, verified) = prepare(release)?;
+            let result = self
+                .publish(&inputs, release, &pin, &manifest)
+                .map_err(|err| {
+                    tracing::error!(error = %err.safe_tag(), parent = %inputs.parent, %release,
+                    "dynamic release startup RPC failed");
+                    "dynamic_registration_failed"
+                })?;
+            match result {
+                Some(actual) if actual == pin => return Ok(verified),
+                None if release == initial => {
+                    let hash = Sha256::digest(format!("dynamic-release-content-v1/{pin}"));
+                    let mut id = [0; 16];
+                    id.copy_from_slice(&hash[..16]);
+                    release = uuid::Builder::from_custom_bytes(id).into_uuid();
+                    if release == initial {
+                        return Err("dynamic_release_collision");
+                    }
+                }
+                _ => return Err("dynamic_evidence_mismatch"),
+            }
         }
-        self.call(name, payload, REGISTER_ATTEMPT_LIMIT)
+    }
+
+    fn publish(
+        &self,
+        inputs: &ReleaseInputs<'_>,
+        release: Uuid,
+        pin: &str,
+        manifest: &str,
+    ) -> Result<Option<String>, RpcDiagnosticError> {
+        let (kind, name) = if inputs.commander_format.is_some() {
+            ("commander", "register_dynamic_commander_release")
+        } else {
+            ("constructed", "register_dynamic_constructed_release")
+        };
+        let mut payload = json!({
+            "p_parent": inputs.parent, "p_evidence": inputs.evidence,
+            "p_kernel": inputs.kernel, "p_rules": inputs.rules, "p_source": inputs.source,
+        });
+        let mut key = payload.clone();
+        key["p_kind"] = json!(kind);
+        key["p_release"] = json!(release);
+        key["p_pin"] = json!(pin);
+        key["p_legality"] = json!(inputs.legality);
+        key["p_format"] = json!(inputs.commander_format);
+        let probe = || self.rpc::<Probe>("read_registered_dynamic_release_pin", &key);
+        let worker = Uuid::new_v4();
+        let mut elected = false;
+        let mut poll_ms = 100;
+        loop {
+            let state = probe()?;
+            if state.pin.is_some() || state.conflict {
+                return Ok(state.pin);
+            }
+            if elected {
+                break;
+            }
+            if !state.busy
+                && self.rpc::<bool>(
+                    "claim_dynamic_release_upload",
+                    &json!({"p_release":release, "p_worker":worker}),
+                )?
+            {
+                // A publisher may have committed between the miss and claim.
+                elected = true;
+                continue;
+            }
+            let remaining = self.deadline.saturating_duration_since(Instant::now());
+            std::thread::sleep(remaining.min(Duration::from_millis(poll_ms) + jitter(poll_ms)));
+            poll_ms = (poll_ms * 2).min(750);
+        }
+        payload["p_manifest"] = json!(manifest);
+        let mut first = true;
+        retry(
+            name,
+            self.deadline,
+            REGISTER_ATTEMPT_LIMIT,
+            |timeout| {
+                if !first {
+                    // The prior upload may have committed despite a lost HTTP reply.
+                    let state = probe()?;
+                    if state.pin.is_some() || state.conflict {
+                        return Ok(state.pin);
+                    }
+                }
+                first = false;
+                let remaining = self.deadline.saturating_duration_since(Instant::now());
+                if remaining.is_zero() {
+                    return Err(RpcDiagnosticError::Transport("boot_deadline"));
+                }
+                self.backend
+                    .rpc_diagnostic_with_timeout(name, &payload, timeout.min(remaining))
+                    .map(Some)
+            },
+            std::thread::sleep,
+        )
     }
 
     pub(super) fn rpc<T: DeserializeOwned>(
@@ -75,7 +194,7 @@ fn retryable(error: &RpcDiagnosticError) -> bool {
         RpcDiagnosticError::Http { status, pg_code } => {
             error.is_retryable()
                 || matches!(status, 408 | 409)
-                || matches!(pg_code.as_deref(), Some("55P03" | "23505"))
+                || matches!(pg_code.as_deref(), Some("55P03" | "23505" | "57P03"))
         }
         _ => error.is_retryable(),
     }
@@ -133,35 +252,127 @@ mod tests {
         }
     }
 
-    #[test]
-    fn registration_replays_the_same_payload_after_transient_failures() {
-        let path = "/rest/v1/rpc/register_dynamic_constructed_release";
-        let mut gateway = Step::json(path, json!({}));
-        gateway.status = 502;
-        let mut contention = Step::json(path, json!({"code":"55P03"}));
-        contention.status = 400;
-        let mut interrupted = Step::json(path, Value::Null);
-        interrupted.raw_response =
-            Some(b"HTTP/1.1 200 OK\r\nContent-Length: 50\r\n\r\n\"part".to_vec());
-        let mock = Mock::new(vec![
-            gateway,
-            contention,
-            interrupted,
-            Step::json(path, json!("pin")),
-        ]);
-        let client = BackendClient::new(
+    const READ: &str = "/rest/v1/rpc/read_registered_dynamic_release_pin";
+    const CLAIM: &str = "/rest/v1/rpc/claim_dynamic_release_upload";
+    const REGISTER: &str = "/rest/v1/rpc/register_dynamic_constructed_release";
+
+    fn probe(pin: Option<&str>, busy: bool) -> Step {
+        Step::json(READ, json!({"pin":pin,"busy":busy,"conflict":false}))
+    }
+
+    fn inputs() -> ReleaseInputs<'static> {
+        ReleaseInputs {
+            parent: Uuid::from_u128(1),
+            evidence: "parent-pin",
+            kernel: "kernel",
+            rules: "rules",
+            source: "source",
+            legality: Uuid::from_u128(2),
+            commander_format: None,
+        }
+    }
+
+    fn client(mock: &Mock) -> BackendClient {
+        BackendClient::new(
             BackendConfig::new(&mock.base, "sb_secret_test_only").unwrap(),
             "dynamic-boot-test",
             Duration::from_secs(5),
         )
-        .unwrap();
-        let payload = json!({"p_manifest": "fixture"});
-        let result =
-            DynamicBoot::new(&client).register("register_dynamic_constructed_release", &payload);
-        assert_eq!(result.as_deref(), Ok("pin"));
+        .unwrap()
+    }
+
+    #[test]
+    fn warm_or_waiting_workers_never_send_the_manifest() {
+        for steps in [
+            vec![probe(Some("pin"), false)],
+            vec![probe(None, true), probe(Some("pin"), false)],
+            vec![
+                probe(None, false),
+                Step::json(CLAIM, json!(false)),
+                probe(Some("pin"), false),
+            ],
+            vec![
+                probe(None, false),
+                Step::json(CLAIM, json!(true)),
+                probe(Some("pin"), false),
+            ],
+        ] {
+            let mock = Mock::new(steps);
+            let client = client(&mock);
+            let result = DynamicBoot::new(&client).publish(&inputs(), Uuid::nil(), "pin", "large");
+            assert_eq!(result, Ok(Some("pin".to_string())));
+            for (path, _, body) in mock.finish() {
+                let body: Value = serde_json::from_slice(&body).unwrap();
+                assert!(body.get("p_manifest").is_none());
+                if path == READ {
+                    assert_eq!(body["p_pin"], "pin");
+                    assert_eq!(body["p_rules"], "rules");
+                    assert_eq!(body["p_source"], "source");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn occupied_id_rekeys_changed_card_and_verifies_the_new_pin() {
+        let mock = Mock::new(vec![
+            Step::json(READ, json!({"pin":null,"busy":false,"conflict":true})),
+            probe(None, false),
+            Step::json(CLAIM, json!(true)),
+            probe(None, true),
+            Step::json(REGISTER, json!("new")),
+        ]);
+        let client = client(&mock);
+        let id = DynamicBoot::new(&client)
+            .register(inputs(), Uuid::nil(), |id| {
+                Ok((
+                    json!({"releaseId":id,"cards":["changed"]}).to_string(),
+                    if id.is_nil() { "old" } else { "new" }.to_owned(),
+                    id,
+                ))
+            })
+            .unwrap();
+        assert!(!id.is_nil());
         let requests = mock.finish();
-        assert_eq!(requests.len(), 4);
-        assert!(requests.iter().all(|r| r.2 == requests[0].2));
+        let body: Value = serde_json::from_slice(&requests.last().unwrap().2).unwrap();
+        assert_eq!(
+            body["p_manifest"],
+            json!({"releaseId":id,"cards":["changed"]}).to_string()
+        );
+    }
+
+    #[test]
+    fn wrong_pin_fails_closed() {
+        let mock = Mock::new(vec![probe(Some("wrong"), false)]);
+        let client = client(&mock);
+        let result = DynamicBoot::new(&client).register(inputs(), Uuid::nil(), |_| {
+            Ok(("manifest".into(), "pin".into(), ()))
+        });
+        assert_eq!(result, Err("dynamic_evidence_mismatch"));
+        mock.finish();
+    }
+
+    #[test]
+    fn registration_reprobes_before_replaying_or_accepting_a_lost_reply() {
+        let mut gateway = Step::json(REGISTER, json!({}));
+        gateway.status = 502;
+        let mut interrupted = Step::json(REGISTER, Value::Null);
+        interrupted.raw_response =
+            Some(b"HTTP/1.1 200 OK\r\nContent-Length: 50\r\n\r\n\"part".to_vec());
+        let mock = Mock::new(vec![
+            probe(None, false),
+            Step::json(CLAIM, json!(true)),
+            probe(None, true),
+            gateway,
+            probe(None, true),
+            interrupted,
+            probe(Some("pin"), false),
+        ]);
+        let client = client(&mock);
+        let result = DynamicBoot::new(&client).publish(&inputs(), Uuid::nil(), "pin", "fixture");
+        assert_eq!(result, Ok(Some("pin".to_owned())));
+        let requests = mock.finish();
+        assert_eq!(requests[3].2, requests[5].2);
     }
 
     #[test]
@@ -214,6 +425,7 @@ mod tests {
             http(400, "40001"),
             http(400, "40P01"),
             http(400, "55P03"),
+            http(400, "57P03"),
             http(400, "57014"),
             http(400, "23505"),
         ] {

@@ -9,6 +9,57 @@ use uuid::Uuid;
 
 #[tokio::test]
 #[ignore = "requires migrated isolated Postgres and SPELLWAKE_TEST_DATABASE_URL"]
+async fn dynamic_boot_elects_one_uploader_and_recovers_an_abandoned_lease() -> TestResult {
+    let release = Uuid::new_v4();
+    let mut workers = Vec::new();
+    for _ in 0..5 {
+        let client = connection().await?;
+        client.batch_execute("SET ROLE service_role").await?;
+        workers.push((client, Uuid::new_v4()));
+    }
+    let claim = "SELECT app.claim_dynamic_release_upload($1,$2)";
+    let results =
+        futures::future::try_join_all(workers.iter().map(|(client, worker)| async move {
+            Ok::<_, tokio_postgres::Error>(
+                client
+                    .query_one(claim, &[&release, worker])
+                    .await?
+                    .get::<_, bool>(0),
+            )
+        }))
+        .await?;
+    assert_eq!(results.iter().filter(|won| **won).count(), 1);
+    let loser = &workers[results.iter().position(|won| !won).unwrap()];
+    let admin = connection().await?;
+    admin
+        .execute(
+            "UPDATE app.dynamic_release_boot SET expires_at=now() WHERE release_id=$1",
+            &[&release],
+        )
+        .await?;
+    assert!(
+        loser
+            .0
+            .query_one(claim, &[&release, &loser.1])
+            .await?
+            .get::<_, bool>(0)
+    );
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires migrated isolated Postgres and SPELLWAKE_TEST_DATABASE_URL"]
+async fn dynamic_boot_checks_exact_inputs_completeness_and_current_commander() -> TestResult {
+    let mut client = connection().await?;
+    let tx = client.transaction().await?;
+    tx.batch_execute(include_str!("dynamic_release_boot.sql"))
+        .await?;
+    tx.rollback().await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires migrated isolated Postgres and SPELLWAKE_TEST_DATABASE_URL"]
 async fn concurrent_constructed_registration_reuses_the_committed_successor() -> TestResult {
     let mut first = connection().await?;
     let second = connection().await?;
