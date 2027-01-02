@@ -132,20 +132,14 @@ async fn stream_missing_native_runtime_is_a_service_error_after_actual_identity_
     assert_eq!(backend.finish().len(), 1);
 }
 
-fn state(base: &str, workers: usize, streams: usize) -> ApiState {
-    ApiState {
-        config: Arc::new(config(base)),
-        permits: Arc::new(Semaphore::new(workers)),
-        max_requests: workers,
-        stream_permits: Arc::new(Semaphore::new(streams)),
-        max_streams: streams,
-        account_streams: AccountStreamTracker::new(DEFAULT_MAX_STREAMS_PER_ACCOUNT),
-        chat_limiter: TableChatLimiter::new(),
-        match_presence: match_presence::MatchPresenceTracker::new(),
-        sealed_stills: SealedStillCache::new(32),
-        read_cache: crate::api::shared_read_cache::SharedReadCache::disabled(),
-        shutdown: tokio::sync::watch::channel(false).1,
-    }
+pub(super) fn state(base: &str, workers: usize, streams: usize) -> ApiState {
+    let mut state = ApiState::new(config(base));
+    state.resources.permits = Arc::new(Semaphore::new(workers));
+    state.resources.max_requests = workers;
+    state.resources.stream_permits = Arc::new(Semaphore::new(streams));
+    state.resources.max_streams = streams;
+    state.resources.account_streams = AccountStreamTracker::new(DEFAULT_MAX_STREAMS_PER_ACCOUNT);
+    state
 }
 async fn direct(state: ApiState, token: &str) -> Response {
     native_stream_routes::read(
