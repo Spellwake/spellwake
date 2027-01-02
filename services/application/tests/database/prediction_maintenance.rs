@@ -1,6 +1,55 @@
 use super::*;
 
 #[tokio::test]
+#[ignore = "requires isolated migrated Postgres"]
+async fn sweep_leaves_future_samples_unlocked_and_settles_due_markets() -> TestResult {
+    let client = connection().await?;
+    let writer = connection().await?;
+    let pending = historical(&client, "reached_by").await?;
+    let due = historical(&client, "at_deadline").await?;
+    client
+        .batch_execute("SET session_replication_role=replica")
+        .await?;
+    client
+        .execute(
+            "UPDATE app.prediction_market SET trading_closes_at=now()-interval '1 hour',
+         observation_starts_at=app.price_slot_start(current_date+1),
+         deadline=app.price_slot_start(current_date+1)+interval '1 hour',
+         terminal_slot_ref=(current_date+1)::text WHERE id=$1",
+            &[&pending.market],
+        )
+        .await?;
+    client
+        .batch_execute("SET session_replication_role=origin; BEGIN")
+        .await?;
+    client
+        .query_one("SELECT app.sweep_prediction_maintenance(50)", &[])
+        .await?;
+    let resolved: String = client
+        .query_one(
+            "SELECT state FROM app.prediction_market WHERE id=$1",
+            &[&due.market],
+        )
+        .await?
+        .get(0);
+    assert_eq!(resolved, "resolved");
+    writer
+        .query_one(
+            "SELECT id FROM app.account WHERE id=$1 FOR UPDATE NOWAIT",
+            &[&pending.yes],
+        )
+        .await?;
+    writer
+        .query_one(
+            "SELECT id FROM app.prediction_market WHERE id=$1 FOR UPDATE NOWAIT",
+            &[&pending.market],
+        )
+        .await?;
+    client.batch_execute("ROLLBACK").await?;
+    Ok(())
+}
+
+#[tokio::test]
 #[ignore = "requires migrated isolated Postgres and SPELLWAKE_TEST_DATABASE_URL"]
 async fn maintenance_proven_positive_settles_before_future_samples_are_ready() -> TestResult {
     let client = connection().await?;

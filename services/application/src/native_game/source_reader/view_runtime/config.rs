@@ -1,7 +1,7 @@
 //! Optional trusted startup configuration, never client request input.
 use super::*;
 use crate::native_game::MAX_NATIVE_ARTIFACT_BYTES;
-use crate::native_game::dynamic_boot::DynamicBoot;
+use crate::native_game::dynamic_boot::{DynamicBoot, release_client};
 use crate::native_game::{CommanderRelease, ReleaseStartup};
 use std::{fs::File, io::Read, time::Duration};
 
@@ -141,15 +141,8 @@ impl NativeGameRuntime {
             MAX_NATIVE_ARTIFACT_BYTES,
         )?;
         let mut vocabulary = read_file(&lookup("SPELLWAKE_CREATURE_VOCABULARY_INPUT")?, 1_048_576)?;
-        let backend = crate::backend::BackendConfig::new(base, key)
-            .and_then(|config| {
-                crate::backend::BackendClient::new(
-                    config,
-                    "spellwake-native-views",
-                    Duration::from_secs(120),
-                )
-            })
-            .map_err(ConfigError::Backend)?;
+        let config = crate::backend::BackendConfig::new(base, key).map_err(ConfigError::Backend)?;
+        let backend = release_client(config.clone()).map_err(ConfigError::Backend)?;
         if let Some(parent) = release.as_deref() {
             let saved: BootRules = DynamicBoot::new(&backend, startup)
                 .commander_input(
@@ -213,7 +206,14 @@ impl NativeGameRuntime {
                     ConfigError::Invalid
                 })?;
         }
-        let store = NativeArtifactStore::new(backend, bucket)
+        // Only release preparation needs the longer upload deadline.
+        let artifacts = crate::backend::BackendClient::new(
+            config,
+            "spellwake-native-views",
+            Duration::from_secs(120),
+        )
+        .map_err(ConfigError::Backend)?;
+        let store = NativeArtifactStore::new(artifacts, bucket)
             .and_then(NativeArtifactStore::with_r2_from_env)
             .map_err(|err| {
                 tracing::error!(

@@ -196,6 +196,21 @@ async fn sealed_supply_and_owned_openings_require_the_same_complete_collation() 
         .await?
         .get(0);
     assert_eq!(changed["data"]["pools"][0]["reservedPackUnits"], 7);
+    assert_eq!(
+        changed["data"]["pools"][0]["products"][0]["availableQuantity"],
+        92
+    );
+    remote
+        .execute(
+            "DELETE FROM app.supply_product_projection WHERE pool_id=$1",
+            &[&pool],
+        )
+        .await?;
+    let rebuilt: Value = c
+        .query_one("SELECT app.read_my_supply_shop($1)", &[&code])
+        .await?
+        .get(0);
+    assert_eq!(rebuilt, changed);
     remote
         .execute(
             "UPDATE app.set_supply_pool SET reserved_pack_units=0 WHERE id=$1",

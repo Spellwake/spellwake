@@ -1150,6 +1150,15 @@ async fn replacement_controller_recovers_original_without_reusing_revoked_author
         .await?
         .get(0);
     let start_id: Uuid = start["startId"].as_str().unwrap().parse()?;
+    // A retired stop leaves the pending queue but still authorizes this start.
+    let previous = Uuid::from_u128(binding.as_u128() - 1);
+    let work: Value = c
+        .query_one("SELECT app.read_native_ai_binding_work($1,1)", &[&previous])
+        .await?
+        .get(0);
+    assert_eq!(work["items"][0]["id"], json!(binding));
+    assert_eq!(work["items"][0]["hasPendingStops"], false);
+    assert_eq!(work["items"][0]["startWork"], start);
     let provider:Value=c.query_one("SELECT app.observe_ai_provider($1,$2::text::numeric,$3,'running',$4,'fixture:provider-proof',$5)", &[&binding,&next_epoch,&start_id,&format!("fixture:replacement:{}",Uuid::new_v4()),&Uuid::new_v4()]).await?.get(0);
     assert_eq!(provider["status"], "success");
     let new_secret = format!("fixture:replacement-secret:{}", Uuid::new_v4());
