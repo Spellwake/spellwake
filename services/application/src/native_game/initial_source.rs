@@ -51,6 +51,8 @@ pub enum NativeInitialError {
     Invalid,
     /// Exact authorized root/header/roster/source identity does not match.
     ForeignSource,
+    /// Stored custom card rules do not match the server's compiled rules.
+    RulesDigestMismatch,
     /// Original private root exceeds the declared engineering bound.
     Size,
     /// Original JSON syntax/shape failure.
@@ -72,6 +74,7 @@ impl fmt::Display for NativeInitialError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::ForeignSource => "native initial source does not match",
+            Self::RulesDigestMismatch => "custom card rules do not match the stored digest",
             Self::Size => "native initial source exceeds its boundary",
             Self::Artifact(_) => "native initial artifact is unavailable",
             Self::Invalid | Self::Json(_) => "invalid native initial source",
@@ -99,7 +102,11 @@ impl Error for NativeInitialError {
                 SnapshotError::Operational(e) => Some(e),
                 SnapshotError::Invalid { .. } => None,
             },
-            Self::Invalid | Self::ForeignSource | Self::Size | Self::Native(_) => None,
+            Self::Invalid
+            | Self::ForeignSource
+            | Self::RulesDigestMismatch
+            | Self::Size
+            | Self::Native(_) => None,
         }
     }
 }

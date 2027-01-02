@@ -4447,6 +4447,16 @@
     }
   },
   {
+    "relation": "read_generation",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [],
+      "service_role": [],
+      "supabase_auth_admin": []
+    }
+  },
+  {
     "relation": "release_card_program",
     "kind": "table",
     "reads": {
@@ -5014,6 +5024,16 @@
         "modifier_denominator",
         "publication_payload"
       ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "supply_product_projection",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [],
+      "service_role": [],
       "supabase_auth_admin": []
     }
   },

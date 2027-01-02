@@ -146,11 +146,17 @@ fn revision_variant_matches(rev: &str, profile_key: Option<&str>, seat_count: u8
     }
 }
 
-/// Internal categories only. API callers still receive the original unavailable/refused split.
+/// Internal diagnostics. Only explicit human deck-rule failures are client conflicts.
 #[derive(Debug)]
 pub(crate) enum EventStartError {
     Rejected(&'static str),
     Source(preparation_source::NativePreparationError),
+}
+
+impl From<(&'static str, NativeInitialError)> for EventStartError {
+    fn from((reason, _): (&'static str, NativeInitialError)) -> Self {
+        Self::Rejected(reason)
+    }
 }
 
 impl AdmissionManifest {
@@ -491,9 +497,8 @@ impl AdmissionManifest {
         repo: &NativePreparationRepository,
         programs: &NativeProgramSource,
         observation: &preparation_source::NativeRoomSource,
-    ) -> Result<Option<(String, serde_json::Value)>, preparation_source::NativePreparationError>
-    {
-        self.prepare_event_start_with_custom_plugin(repo, programs, observation, None)
+    ) -> Result<(String, serde_json::Value), EventStartError> {
+        self.prepare_event_start_diagnostic(repo, programs, observation, None)
     }
 
     pub(crate) fn prepare_event_start_with_custom_plugin(
@@ -579,9 +584,11 @@ impl AdmissionManifest {
     ) -> Result<(String, serde_json::Value), EventStartError> {
         let p = self.event_start_profile(repo, observation)?;
         let t = observation.terms();
-        let qualification_ref = programs
-            .constructed_room_reference_with_custom_plugin(observation, &p.format_key, set_plugin)
-            .map_err(|(reason, _)| EventStartError::Rejected(reason))?;
+        let qualification_ref = programs.constructed_room_reference_with_custom_plugin(
+            observation,
+            &p.format_key,
+            set_plugin,
+        )?;
         let mut inputs = Vec::with_capacity(t.slots.len());
         for slot in &t.slots {
             let Some(revision_id) = slot.selected_revision_id else {
