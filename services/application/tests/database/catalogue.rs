@@ -9,6 +9,76 @@ use uuid::Uuid;
 
 #[tokio::test]
 #[ignore = "requires migrated isolated Postgres and SPELLWAKE_TEST_DATABASE_URL"]
+async fn dynamic_boot_migrations_do_not_invert_v110_writer_locks() -> TestResult {
+    let writer = connection().await?;
+    let deploy = connection().await?;
+    let pid: i32 = deploy
+        .query_one("SELECT pg_backend_pid()", &[])
+        .await?
+        .get(0);
+    // Replay each live-table migration while a v110 registration holds its
+    // earlier lock. The writer must still be able to take its next lock without
+    // waiting behind DDL. In particular v110 reads Commander before programs.
+    for (first, next, migration) in [
+        (
+            "SELECT 1 FROM app.dynamic_commander_input LIMIT 1",
+            "app.release_card_program, app.release_standard_admission",
+            include_str!("../../supabase/migrations/20270102080754_dynamic_commander_overlap.sql"),
+        ),
+        (
+            "LOCK TABLE app.dynamic_commander_input IN ROW EXCLUSIVE MODE",
+            "app.release_card_program, app.release_standard_admission",
+            include_str!("../../supabase/migrations/20270102080755_seal_commander_admission.sql"),
+        ),
+        (
+            "LOCK TABLE app.release_standard_admission IN ROW EXCLUSIVE MODE",
+            "app.release_card_program, app.dynamic_commander_input",
+            include_str!("../../supabase/migrations/20270102080756_seal_standard_admission.sql"),
+        ),
+        (
+            "LOCK TABLE app.release_card_program IN ROW EXCLUSIVE MODE",
+            "app.dynamic_commander_input, app.release_standard_admission",
+            include_str!("../../supabase/migrations/20270102080757_dynamic_release_boot.sql"),
+        ),
+    ] {
+        let migration = migration.trim_end().strip_suffix("COMMIT;").unwrap();
+        writer.batch_execute(&format!("BEGIN; {first}")).await?;
+        let finish_writer = async {
+            loop {
+                let waiting: bool = writer
+                    .query_one("SELECT pg_backend_pid()=ANY(pg_blocking_pids($1))", &[&pid])
+                    .await?
+                    .get(0);
+                if waiting {
+                    break;
+                }
+                tokio::task::yield_now().await;
+            }
+            writer
+                .batch_execute(&format!(
+                    "LOCK TABLE {next} IN ROW EXCLUSIVE MODE NOWAIT; COMMIT"
+                ))
+                .await
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(4), async {
+            tokio::try_join!(deploy.batch_execute(migration), finish_writer)
+        })
+        .await??;
+        // Also catch a second DDL statement *after* the blocked statement.
+        // Pause immediately before COMMIT and verify both other tables
+        // remain writable for the full duration of the deployment step.
+        writer
+            .batch_execute(&format!(
+                "BEGIN; LOCK TABLE {next} IN ROW EXCLUSIVE MODE NOWAIT; COMMIT"
+            ))
+            .await?;
+        deploy.batch_execute("COMMIT").await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires migrated isolated Postgres and SPELLWAKE_TEST_DATABASE_URL"]
 async fn dynamic_boot_elects_one_uploader_and_recovers_an_abandoned_lease() -> TestResult {
     let release = Uuid::new_v4();
     let mut workers = Vec::new();

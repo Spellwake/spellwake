@@ -2,31 +2,11 @@ BEGIN;
 SET LOCAL lock_timeout = '2s';
 SET LOCAL statement_timeout = '10s';
 
--- An upload lease is never proof of registration. Only the registration
--- transaction can replace it with a completion record, after validating all
--- cards. No lease transaction takes a refresh lock or locks a release row.
-CREATE TABLE app.dynamic_release_boot (
-  release_id uuid PRIMARY KEY,
-  uploader uuid,
-  expires_at timestamptz,
-  parent uuid,
-  pin text UNIQUE,
-  legality uuid,
-  commander_format uuid,
-  program_count integer CHECK (program_count BETWEEN 1 AND 50000),
-  admission_digest bytea CHECK (octet_length(admission_digest)=32),
-  pending boolean NOT NULL DEFAULT false,
-  predecessor uuid,
-  CHECK ((pin IS NULL) = (program_count IS NULL)),
-  CHECK ((pin IS NULL) = (admission_digest IS NULL)),
-  CHECK ((uploader IS NULL) = (expires_at IS NULL)),
-  CHECK ((parent IS NULL) = (pin IS NULL))
-);
-ALTER TABLE app.dynamic_release_boot ENABLE ROW LEVEL SECURITY;
-ALTER TABLE app.dynamic_release_boot FORCE ROW LEVEL SECURITY;
-REVOKE ALL ON app.dynamic_release_boot FROM PUBLIC, anon, authenticated, service_role, supabase_auth_admin;
+-- Only release_card_program receives existing-table DDL in this step.
+CREATE OR REPLACE TRIGGER seal_completed_programs AFTER INSERT ON app.release_card_program
+  REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION app.guard_completed_programs();
 
-CREATE FUNCTION app.claim_dynamic_release_upload(p_release uuid, p_worker uuid)
+CREATE OR REPLACE FUNCTION app.claim_dynamic_release_upload(p_release uuid, p_worker uuid)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $fn$
 BEGIN
   IF p_worker IS NULL THEN RAISE EXCEPTION 'Missing lease owner'; END IF;
@@ -40,7 +20,7 @@ END
 $fn$;
 
 -- Renewals never acquire somebody else's lease, including after expiration.
-CREATE FUNCTION app.renew_dynamic_release_upload(p_release uuid, p_worker uuid)
+CREATE OR REPLACE FUNCTION app.renew_dynamic_release_upload(p_release uuid, p_worker uuid)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $fn$
 BEGIN
   UPDATE app.dynamic_release_boot SET expires_at = clock_timestamp() + interval '120 seconds'
@@ -49,31 +29,9 @@ BEGIN
 END
 $fn$;
 
--- The existing release_dictionary_freeze trigger locks qualified_release rows in
--- UUID order and release_program_history forbids updates and deletes. Run after
--- the former so the completion check sees any publisher we waited for.
-CREATE FUNCTION app.guard_completed_programs() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $fn$
-BEGIN
-  IF EXISTS (SELECT FROM (SELECT DISTINCT release_id FROM new_rows) n
-      JOIN app.dynamic_release_boot b USING(release_id) WHERE b.pin IS NOT NULL)
-  THEN RAISE EXCEPTION 'Completed release programs are immutable'; END IF;
-  RETURN NULL;
-END
-$fn$;
-REVOKE ALL ON FUNCTION app.guard_completed_programs() FROM PUBLIC,anon,authenticated,service_role,supabase_auth_admin;
-CREATE TRIGGER seal_completed_programs AFTER INSERT ON app.release_card_program
-  REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION app.guard_completed_programs();
-CREATE TRIGGER seal_standard_admission BEFORE UPDATE OR DELETE ON app.release_standard_admission
-  FOR EACH ROW EXECUTE FUNCTION app.reject_history_change();
-CREATE TRIGGER seal_commander_admission BEFORE UPDATE OF release_id,parent,vocabulary OR DELETE
-  ON app.dynamic_commander_input FOR EACH ROW EXECUTE FUNCTION app.reject_history_change();
-
 -- Fly continues routing to Blue until every Green machine passes health
 -- checks. Only a displaced current generation receives a bounded grace
 -- period. Staging, health probes and retries never extend that period.
-ALTER TABLE app.dynamic_commander_input ADD COLUMN admitted_until timestamptz;
-
 CREATE OR REPLACE FUNCTION app.guard_dynamic_commander_cutover() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $fn$
 BEGIN
@@ -94,7 +52,7 @@ $fn$;
 
 -- A legacy Constructed row has no parent column. Check the original Rust
 -- seed before sealing its fully validated dictionary to the claimed parent.
-CREATE FUNCTION app.legacy_dynamic_release_id(
+CREATE OR REPLACE FUNCTION app.legacy_dynamic_release_id(
   p_kind text, p_parent uuid, p_evidence text, p_kernel text, p_rules text, p_source text, p_legality uuid
 ) RETURNS uuid LANGUAGE sql IMMUTABLE STRICT SET search_path = '' AS $fn$
   WITH seed AS (
@@ -113,7 +71,7 @@ REVOKE ALL ON FUNCTION app.legacy_dynamic_release_id(text,uuid,text,text,text,te
 
 -- A pre-migration release has no completion proof. Its first upload validates
 -- every stored binding and admission in the same transaction that seals it.
-CREATE FUNCTION app.read_registered_dynamic_release_pin(
+CREATE OR REPLACE FUNCTION app.read_registered_dynamic_release_pin(
   p_kind text, p_release uuid, p_pin text, p_parent uuid, p_evidence text,
   p_kernel text, p_rules text, p_source text, p_legality uuid, p_format uuid
 ) RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $fn$
@@ -121,6 +79,10 @@ CREATE FUNCTION app.read_registered_dynamic_release_pin(
     'busy', coalesce(b.expires_at > statement_timestamp(), false),
     'conflict', coalesce(q.evidence_ref <> p_pin, false),
     'pending', coalesce(b.pending,false),
+    'current', CASE WHEN p_kind='commander' THEN (
+      SELECT jsonb_build_object('release',i.release_id,'epoch',i.activation_epoch)
+      FROM app.dynamic_commander_input i WHERE i.parent=p_parent AND i.current_release
+    ) END,
     'pin', CASE WHEN q.id <> p_parent AND q.release_ref = 'dynamic-' || p_kind || '-' || q.id::text
       AND q.evidence_ref = p_pin AND q.kernel_ref = p_kernel AND q.rules_ref = p_rules
       AND q.program_manifest_ref = p_source AND b.pin=p_pin AND b.parent=p_parent
@@ -179,15 +141,34 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $fn$
   ) resolved WHERE resolved.choices = 1;
 $fn$;
 
--- Cutover is separate from v111 publication. The caller has already built
--- its router and prepared all fallible dependencies. No stale candidate
--- can replace a newer generation selected while that work was in progress.
-CREATE FUNCTION app.activate_dynamic_commander_release(p_release uuid, p_pin text)
-RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $fn$
+-- The exact same vocabulary monotonicity rule applies to initial publication,
+-- activation of a staged release and rollback to a still-admitted predecessor.
+CREATE OR REPLACE FUNCTION app.check_commander_transition(previous jsonb, candidate jsonb)
+RETURNS void LANGUAGE plpgsql IMMUTABLE SET search_path = '' AS $fn$
+BEGIN
+  IF previous IS NOT NULL AND (previous->>'rules_revision' > candidate->>'rules_revision'
+    OR (previous->>'rules_revision' = candidate->>'rules_revision' AND previous IS DISTINCT FROM candidate)
+    OR NOT ((candidate->'members') @> (previous->'members'))) THEN
+    RAISE EXCEPTION 'Commander rules regression';
+  END IF;
+END
+$fn$;
+REVOKE ALL ON FUNCTION app.check_commander_transition(jsonb,jsonb)
+  FROM PUBLIC,anon,authenticated,service_role,supabase_auth_admin;
+
+-- Compare the first observed predecessor and promotion epoch under the
+-- refresh lock. The epoch distinguishes G -> B -> G from the original G.
+CREATE OR REPLACE FUNCTION app.activate_dynamic_commander_release(
+  p_release uuid, p_pin text, p_expected_predecessor uuid, p_expected_epoch uuid
+) RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $fn$
 DECLARE
   fmt uuid;
   published app.dynamic_release_boot;
   active uuid;
+  active_epoch uuid;
+  previous jsonb;
+  next_vocab jsonb;
+  grace_end timestamptz;
 BEGIN
   SELECT id INTO STRICT fmt FROM app.format WHERE key='commander';
   PERFORM pg_advisory_xact_lock(hashtextextended('commander-refresh:' || fmt::text,0));
@@ -195,24 +176,29 @@ BEGIN
     JOIN app.dynamic_commander_input i ON i.release_id=b.release_id AND i.parent=b.parent
     JOIN app.qualified_release q ON q.id=i.release_id AND q.evidence_ref=b.pin
     WHERE b.release_id=p_release AND b.pin=p_pin AND b.commander_format=fmt;
-  SELECT release_id INTO active FROM app.dynamic_commander_input
+  SELECT release_id, activation_epoch INTO active, active_epoch FROM app.dynamic_commander_input
     WHERE parent=published.parent AND current_release;
   IF EXISTS (SELECT FROM app.private_pilot_profile WHERE release_id IN (published.parent,p_release))
     OR EXISTS (SELECT FROM app.commander_pilot_member WHERE release_id IN (published.parent,p_release))
   THEN RAISE EXCEPTION 'Stale Commander activation'; END IF;
-  -- A delayed response or second Green may arrive after another cutover.
-  -- A still-admitted predecessor needs no change to the current generation.
-  IF active=p_release OR EXISTS (SELECT FROM app.dynamic_commander_input
-      WHERE release_id=p_release AND admitted_until>clock_timestamp())
-  THEN RETURN p_pin; END IF;
-  IF NOT published.pending OR published.predecessor IS DISTINCT FROM active
+  -- An already committed promotion is idempotent, including a lost reply.
+  IF active=p_release THEN RETURN p_pin; END IF;
+  IF p_expected_predecessor IS DISTINCT FROM active OR p_expected_epoch IS DISTINCT FROM active_epoch
   THEN RAISE EXCEPTION 'Stale Commander activation'; END IF;
-  -- Both vocabularies are immutable. The predecessor comparison above binds
-  -- this cutover to the exact rules regression check performed at registration.
+  SELECT vocabulary::jsonb, admitted_until INTO STRICT next_vocab, grace_end
+    FROM app.dynamic_commander_input WHERE release_id=p_release;
+  IF NOT ((published.pending AND published.predecessor IS NOT DISTINCT FROM active)
+          OR (grace_end IS NOT NULL AND grace_end>clock_timestamp()))
+  THEN RAISE EXCEPTION 'Stale Commander activation'; END IF;
+  SELECT vocabulary::jsonb INTO previous FROM app.dynamic_commander_input WHERE release_id=active;
+  PERFORM app.check_commander_transition(previous,next_vocab);
   UPDATE app.dynamic_commander_input
     SET current_release=false, admitted_until=clock_timestamp()+interval '15 minutes'
-    WHERE release_id=active AND current_release;
-  UPDATE app.dynamic_commander_input SET current_release=true, admitted_until=NULL WHERE release_id=p_release;
+    WHERE release_id=active AND current_release AND admitted_until IS NULL;
+  IF active IS NOT NULL AND NOT FOUND THEN RAISE EXCEPTION 'Invalid Commander admission'; END IF;
+  UPDATE app.dynamic_commander_input
+    SET current_release=true, admitted_until=NULL, activation_epoch=gen_random_uuid()
+    WHERE release_id=p_release;
   UPDATE app.dynamic_release_boot SET pending=false, predecessor=NULL WHERE release_id=p_release;
   RETURN p_pin;
 END
@@ -221,7 +207,7 @@ $fn$;
 -- This private implementation is shared by the unchanged v110 entry points
 -- and the fenced v111 RPC. Acquire the refresh lock before the lease row.
 -- Claim and renewal are single-row transactions and never take refresh locks.
-CREATE FUNCTION app.publish_dynamic_release(
+CREATE OR REPLACE FUNCTION app.publish_dynamic_release(
   p_kind text, p_release uuid, p_worker uuid, p_parent uuid, p_evidence text,
   p_kernel text, p_rules text, p_source text, p_manifest text
 ) RETURNS text LANGUAGE plpgsql SET search_path = '' AS $fn$
@@ -234,6 +220,7 @@ DECLARE
   recorded_legality uuid;
   previous jsonb;
   active uuid;
+  active_epoch uuid;
   vocab jsonb;
   existing boolean;
   expected_cards integer;
@@ -275,8 +262,11 @@ BEGIN
     receipt := app.read_registered_dynamic_release_pin(p_kind,successor,evidence,p_parent,
         p_evidence,p_kernel,p_rules,p_source,recorded_legality,fmt);
     IF receipt->>'pin'=evidence THEN
-      IF commander AND p_worker IS NULL AND (receipt->>'pending')::boolean THEN
-        RETURN app.activate_dynamic_commander_release(successor,evidence);
+      -- Legacy callers register and activate in a single locked transaction.
+      -- A grace hit is a rollback request, never a reason to leave Blue expiring.
+      IF commander AND p_worker IS NULL AND (receipt#>>'{current,release}')::uuid IS DISTINCT FROM successor THEN
+        RETURN app.activate_dynamic_commander_release(successor,evidence,
+          (receipt#>>'{current,release}')::uuid,(receipt#>>'{current,epoch}')::uuid);
       END IF;
       RETURN evidence;
     END IF;
@@ -302,13 +292,9 @@ BEGIN
       OR EXISTS (SELECT FROM app.private_pilot_profile WHERE release_id IN (p_parent,successor))
       OR EXISTS (SELECT FROM app.commander_pilot_member WHERE release_id IN (p_parent,successor))
     THEN RAISE EXCEPTION 'Unapproved Commander parent'; END IF;
-    SELECT release_id, vocabulary::jsonb INTO active, previous
+    SELECT release_id, activation_epoch, vocabulary::jsonb INTO active, active_epoch, previous
       FROM app.dynamic_commander_input WHERE parent=p_parent AND current_release;
-    IF FOUND AND (previous->>'rules_revision' > vocab->>'rules_revision'
-        OR (previous->>'rules_revision' = vocab->>'rules_revision' AND previous IS DISTINCT FROM vocab)
-        OR NOT ((vocab->'members') @> (previous->'members'))) THEN
-      RAISE EXCEPTION 'Commander rules regression';
-    END IF;
+    PERFORM app.check_commander_transition(previous,vocab);
   ELSIF candidate->>'schema' IS DISTINCT FROM 'spellwake-accepted-constructed-v2'
     OR jsonb_typeof(candidate->'cards') IS DISTINCT FROM 'array'
   THEN RAISE EXCEPTION 'Invalid Constructed manifest schema'; END IF;
@@ -416,9 +402,7 @@ BEGIN
   END IF;
 
   IF NOT existing THEN ANALYZE app.release_card_program (release_id); END IF;
-  staged := commander AND active IS DISTINCT FROM successor
-    AND NOT EXISTS (SELECT FROM app.dynamic_commander_input
-      WHERE release_id=successor AND admitted_until>clock_timestamp());
+  staged := commander AND active IS DISTINCT FROM successor;
   UPDATE app.dynamic_release_boot b
     SET parent=p_parent, pin=evidence, uploader=NULL, expires_at=NULL,
       legality=(candidate->>'legalityRevisionId')::uuid, commander_format=fmt,
@@ -428,7 +412,7 @@ BEGIN
       AND b.admission_digest=admission AND b.program_count=verified_cards));
   IF NOT FOUND THEN RAISE EXCEPTION 'Dynamic release binding mismatch'; END IF;
   IF staged AND p_worker IS NULL THEN
-    RETURN app.activate_dynamic_commander_release(successor,evidence);
+    RETURN app.activate_dynamic_commander_release(successor,evidence,active,active_epoch);
   END IF;
   RETURN evidence;
 END
@@ -436,7 +420,7 @@ $fn$;
 REVOKE ALL ON FUNCTION app.publish_dynamic_release(text,uuid,uuid,uuid,text,text,text,text,text)
   FROM PUBLIC,anon,authenticated,service_role,supabase_auth_admin;
 
-CREATE FUNCTION app.register_leased_dynamic_release(
+CREATE OR REPLACE FUNCTION app.register_leased_dynamic_release(
   p_kind text, p_release uuid, p_worker uuid, p_parent uuid, p_evidence text,
   p_kernel text, p_rules text, p_source text, p_manifest text
 ) RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' SET statement_timeout = '120s' AS $fn$
@@ -463,12 +447,12 @@ $fn$;
 REVOKE ALL ON FUNCTION app.read_registered_dynamic_release_pin(text,uuid,text,uuid,text,text,text,text,uuid,uuid),
   app.claim_dynamic_release_upload(uuid,uuid), app.renew_dynamic_release_upload(uuid,uuid),
   app.register_leased_dynamic_release(text,uuid,uuid,uuid,text,text,text,text,text),
-  app.activate_dynamic_commander_release(uuid,text)
+  app.activate_dynamic_commander_release(uuid,text,uuid,uuid)
   FROM PUBLIC,anon,authenticated,supabase_auth_admin;
 GRANT EXECUTE ON FUNCTION app.read_registered_dynamic_release_pin(text,uuid,text,uuid,text,text,text,text,uuid,uuid),
   app.claim_dynamic_release_upload(uuid,uuid), app.renew_dynamic_release_upload(uuid,uuid),
   app.register_leased_dynamic_release(text,uuid,uuid,uuid,text,text,text,text,text),
-  app.activate_dynamic_commander_release(uuid,text)
+  app.activate_dynamic_commander_release(uuid,text,uuid,uuid)
   TO service_role;
 
 NOTIFY pgrst, 'reload schema';
