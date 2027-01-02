@@ -98,7 +98,7 @@
         "services/application/supabase/migrations/20261211000900_gilt_store_listing.sql",
         "services/application/supabase/migrations/20261211001000_thistle_store_listing.sql",
         "services/application/supabase/migrations/20261212000100_four_pet_store_listings.sql",
-        "services/application/supabase/migrations/20270102130000_three_new_pet_store_listings.sql",
+        "services/application/supabase/migrations/20270102181000_three_new_pet_store_listings.sql",
         "packages/game-scene/src/pet-bakes.ts",
         "services/application/supabase/migrations/20261211000800_rattle_and_pet_prices.sql",
         "packages/game-scene/src/wick.ts"
