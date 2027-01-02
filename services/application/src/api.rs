@@ -1849,7 +1849,10 @@ fn router_with_state(state: ApiState) -> Router {
                     // A caller-scoped denial also fences any older session
                     // lookup that has yet to return from the database.
                     if response.status() == StatusCode::UNAUTHORIZED
-                        && path != "/v1/session" // already handled before notifying waiters
+                        && response
+                            .extensions()
+                            .get::<SessionDenialHandled>()
+                            .is_none()
                         && let Some(token) = authorization
                             .as_ref()
                             .and_then(|v| v.to_str().ok())
@@ -2210,6 +2213,20 @@ fn unavailable_response() -> Response {
     )
         .into_response()
 }
+// A canonical check already fenced older snapshots before waking its
+// subscribers. Repeating the invalidation in middleware would also discard
+// independent checks dispatched since then. This marker stays in-process.
+#[derive(Clone, Copy)]
+struct SessionDenialHandled;
+
+fn session_error(error: ActorError) -> Response {
+    let mut response = actor_error(error);
+    if response.status() == StatusCode::UNAUTHORIZED {
+        response.extensions_mut().insert(SessionDenialHandled);
+    }
+    response
+}
+
 fn actor_error(error: ActorError) -> Response {
     match error {
         ActorError::Unauthorized => fail(StatusCode::UNAUTHORIZED, "session", "unauthorized"),
@@ -2260,7 +2277,7 @@ async fn session(State(state): State<ApiState>, request: Request) -> Response {
     };
     match state.resolve_session(token).await {
         Ok(actor) => success(SessionOutput::from(actor)),
-        Err(error) => actor_error(error),
+        Err(error) => session_error(error),
     }
 }
 #[derive(Deserialize)]

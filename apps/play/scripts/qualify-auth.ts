@@ -79,7 +79,9 @@ await withPlayE2eRuntime(
       const url = new URL(request.url());
       const cors = {
         ...CORS_HEADERS,
-        "access-control-allow-headers": "*",
+        // Authorization must be named explicitly on logout preflight.
+        "access-control-allow-headers":
+          request.headers()["access-control-request-headers"] ?? CORS_HEADERS["access-control-allow-headers"]!,
       };
       if (request.method() === "OPTIONS") {
         await route.fulfill({ status: 204, headers: cors });
@@ -117,7 +119,7 @@ await withPlayE2eRuntime(
         return json(200, standInSession(OWNER_TOKEN, SUBJECT));
       }
       if (url.pathname === "/auth/v1/logout") {
-        return json(204, {});
+        return route.fulfill({ status: 204, headers: cors });
       }
       return json(404, { msg: "No such route." });
     };
@@ -433,7 +435,13 @@ await withPlayE2eRuntime(
                 `${name} must open its approved destination in an isolated tab`,
               );
             }
-            await page.getByRole("menuitem", { name: "Sign out" }).click();
+            const [logout] = await Promise.all([
+              page.waitForResponse((response) =>
+                response.url().startsWith(runtime.authOrigin + "/auth/v1/logout") &&
+                response.request().method() === "POST"),
+              page.getByRole("menuitem", { name: "Sign out" }).click(),
+            ]);
+            assertCondition(logout.ok(), "Logout request failed");
             await page
               .getByRole("heading", { name: "Sign in to Spellwake" })
               .waitFor();
@@ -487,9 +495,14 @@ await withPlayE2eRuntime(
             await dialog
               .getByRole("button", { name: "Delete account" })
               .click();
-            await confirm
-              .getByRole("button", { name: "Confirm delete" })
-              .click();
+            const [deletion] = await Promise.all([
+              page.waitForResponse((response) =>
+                new URL(response.url()).pathname === "/v1/account/deletion" &&
+                response.request().method() === "POST"),
+              confirm.getByRole("button", { name: "Confirm delete" }).click(),
+            ]);
+            assertCondition(deletion.ok(), "Deletion request failed");
+            await confirm.waitFor({ state: "hidden" });
             // The hold screen can mount behind the still-open confirmation pane.
             const settings = dialog.getByRole("region", { name: "Account settings" });
             await settings

@@ -14,7 +14,9 @@ const SUPPLY_SHOP_STALE_TTL: Duration = Duration::from_secs(600);
 const CRUCIBLE_MANIFEST_FRESH_TTL: Duration = Duration::from_secs(60);
 const CRUCIBLE_MANIFEST_STALE_TTL: Duration = Duration::from_secs(600);
 const CARD_ITEM_CAPACITY: usize = 8_192;
-const CARD_ITEM_TTL: Duration = Duration::from_secs(600);
+// RouterResources::state creates fresh stores on each catalogue generation.
+// Keep a finite bound for independent legality or printing corrections.
+pub(super) const CARD_ITEM_TTL: Duration = Duration::from_secs(3_600);
 const SHARED_JSON_CAPACITY: usize = 2_048;
 const PLAYER_SUMMARY_CAPACITY: usize = 4_096;
 const ACCOUNT_JSON_CAPACITY: usize = 8_192;
@@ -25,7 +27,13 @@ const LOBBY_READ_ACQUIRE_TIMEOUT: Duration = Duration::from_secs(12);
 const PRESENTATION_CACHE_CAPACITY: usize = 2_048;
 const PRESENTATION_CACHE_TTL: Duration = Duration::from_secs(120);
 
-type JsonItemCache = Arc<Mutex<lru::LruCache<Uuid, (Instant, Value)>>>;
+pub(super) type MetadataEntry = (Arc<[String]>, Value);
+type JsonItemCache = Arc<Mutex<lru::LruCache<Uuid, (Instant, MetadataEntry)>>>;
+
+pub(super) enum CataloguePolicy<T> {
+    Public(fn(&T) -> bool),
+    ByFormat(fn(&mut T, Option<&[String]>) -> bool),
+}
 type SharedJsonCache = Arc<Mutex<lru::LruCache<String, (Instant, Value)>>>;
 type AccountJsonCache = Arc<Mutex<lru::LruCache<(Uuid, String), AccountEntry>>>;
 type FillLocks = HashMap<(Uuid, String), std::sync::Weak<tokio::sync::Mutex<()>>>;
@@ -38,7 +46,7 @@ type EventChanges = tokio::sync::broadcast::Receiver<EventChange>;
 
 const PLAYER_SUMMARY_TTL: Duration = Duration::from_secs(20);
 const OWNER_TTL: Duration = Duration::from_secs(15);
-const CATALOGUE_TTL: Duration = Duration::from_secs(120);
+pub(super) const CATALOGUE_TTL: Duration = Duration::from_secs(120);
 const DIRECTORY_TTL: Duration = Duration::from_secs(3);
 
 // Rich pages can be hundreds of KiB. Store the wire bytes once, so hits
@@ -51,12 +59,9 @@ struct CataloguePages {
 impl CataloguePages {
     const MAX_BYTES: usize = 128 * 1024 * 1024;
 
-    fn insert(&mut self, key: String, page: Bytes) {
+    fn insert(&mut self, key: String, page: Bytes, ttl: Duration) {
         self.bytes += page.len();
-        if let Some((_, (_, old))) = self
-            .entries
-            .push(key, (Instant::now() + CATALOGUE_TTL, page))
-        {
+        if let Some((_, (_, old))) = self.entries.push(key, (Instant::now() + ttl, page)) {
             self.bytes -= old.len();
         }
         while self.bytes > Self::MAX_BYTES {
@@ -353,17 +358,7 @@ impl ApiState {
     }
 
     pub(super) async fn live_caller(&self, token: &str) -> Result<RequestActor, ActorError> {
-        self.batched_check(
-            self.read_cache.catalogue_checks.clone(),
-            Sha256::digest(token.as_bytes()).into(),
-            token,
-            |config, bearer| {
-                config
-                    .actor_with_timeout(INTERACTIVE_TIMEOUT)?
-                    .resolve(bearer)
-            },
-        )
-        .await
+        self.resolve_session(token.to_owned()).await
     }
 
     pub(super) async fn format_page(
@@ -483,9 +478,10 @@ impl ApiState {
     pub(super) async fn catalogue_read<T, F>(
         &self,
         token: String,
-        key: String,
+        mut key: String,
+        ttl: Duration,
         fetch: F,
-        public: fn(&T) -> bool,
+        policy: CataloguePolicy<T>,
         render: fn(Result<ApiResponse<T>, ActorError>) -> Response,
     ) -> Response
     where
@@ -494,13 +490,22 @@ impl ApiState {
     {
         let cache = self.read_cache.clone();
         let mut guard = None;
+        let mut formats = None;
         if cache.is_enabled() {
             let actor = match self.live_caller(&token).await {
                 Ok(actor) => actor,
-                Err(e) => return actor_error(e),
+                Err(e) => return session_error(e),
             };
             match actor.state() {
+                // A pilot grant or an older database has no public scope.
+                ActorState::Active
+                    if matches!(policy, CataloguePolicy::ByFormat(_))
+                        && actor.public_formats.is_none() => {}
                 ActorState::Active if actor.account().is_some() => {
+                    if let CataloguePolicy::ByFormat(_) = policy {
+                        formats = actor.public_formats.clone();
+                        key = json!([key, formats.as_deref()]).to_string();
+                    }
                     let lookup = || cache.catalogue_pages.lock().ok()?.get(&key);
                     let mut hit = lookup();
                     if hit.is_none() {
@@ -527,15 +532,19 @@ impl ApiState {
             return unavailable();
         };
         self.blocking_lobby(permit, move |config| {
-            let result = config.actor().and_then(|client| fetch(client, &token));
-            if guard.is_some()
-                && let Ok(ApiResponse::Success { data }) = &result
-                && public(data)
+            let mut result = config.actor().and_then(|client| fetch(client, &token));
+            if let Ok(ApiResponse::Success { data }) = &mut result
+                // Strip the fill-only scope even for caller-only responses.
+                && match policy {
+                    CataloguePolicy::Public(public) => public(data),
+                    CataloguePolicy::ByFormat(public) => public(data, formats.as_deref()),
+                }
+                && guard.is_some()
                 && let Ok(encoded) = serde_json::to_vec(&ApiResponse::Success { data })
             {
                 let page = Bytes::from(encoded);
                 if let Ok(mut pages) = cache.catalogue_pages.lock() {
-                    pages.insert(key, page.clone());
+                    pages.insert(key, page.clone(), ttl);
                 }
                 return catalogue_response(page);
             }
@@ -939,7 +948,6 @@ pub(super) struct SharedReadCache {
     pending_proofs: OwnerChecks,
     lobby_checks: LobbyChecks,
     format_checks: FormatChecks,
-    catalogue_checks: PendingChecks<[u8; 32], RequestActor>,
     event_changes: tokio::sync::broadcast::Sender<EventChange>,
     pub(super) lobby_read_permits: Arc<tokio::sync::Semaphore>,
     match_presentations: PresentationCache,
@@ -999,7 +1007,6 @@ impl SharedReadCache {
             pending_proofs: Default::default(),
             lobby_checks: Default::default(),
             format_checks: Default::default(),
-            catalogue_checks: Default::default(),
             lobby_read_permits,
             match_presentations: Arc::new(Mutex::new(lru::LruCache::new(presentation_cap))),
         }
@@ -1187,19 +1194,27 @@ impl SharedReadCache {
         Arc::clone(&self.crucible_manifest_fill)
     }
 
-    pub(super) fn get_metadata_printings(&self, ids: &[Uuid]) -> (Vec<(Uuid, Value)>, Vec<Uuid>) {
-        get_many(&self.metadata_printings, self.enabled, ids)
+    pub(super) fn get_metadata_printings(
+        &self,
+        ids: &[Uuid],
+        formats: &[String],
+    ) -> (Vec<(Uuid, Value)>, Vec<Uuid>) {
+        get_metadata(&self.metadata_printings, self.enabled, ids, formats)
     }
 
-    pub(super) fn get_metadata_definitions(&self, ids: &[Uuid]) -> (Vec<(Uuid, Value)>, Vec<Uuid>) {
-        get_many(&self.metadata_definitions, self.enabled, ids)
+    pub(super) fn get_metadata_definitions(
+        &self,
+        ids: &[Uuid],
+        formats: &[String],
+    ) -> (Vec<(Uuid, Value)>, Vec<Uuid>) {
+        get_metadata(&self.metadata_definitions, self.enabled, ids, formats)
     }
 
-    pub(super) fn put_metadata_printings(&self, items: &[(Uuid, Value)]) {
+    pub(super) fn put_metadata_printings(&self, items: &[(Uuid, MetadataEntry)]) {
         put_many(&self.metadata_printings, self.enabled, items);
     }
 
-    pub(super) fn put_metadata_definitions(&self, items: &[(Uuid, Value)]) {
+    pub(super) fn put_metadata_definitions(&self, items: &[(Uuid, MetadataEntry)]) {
         put_many(&self.metadata_definitions, self.enabled, items);
     }
 
@@ -1412,7 +1427,7 @@ impl SharedReadCache {
 
     /// Only the leader reserves database slots. Dropping a failed or canceled
     /// leader releases its waiter, including when blocking work outlives HTTP.
-    async fn acquire_fill(
+    pub(super) async fn acquire_fill(
         &self,
         account: Uuid,
         key: &str,
@@ -1625,6 +1640,26 @@ fn purge_expired_map<K, V>(
     }
 }
 
+// A format may become public or private without a catalogue reload. Keep
+// at most one version per ID and treat any other public key set as a miss.
+fn get_metadata(
+    cache: &JsonItemCache,
+    enabled: bool,
+    ids: &[Uuid],
+    formats: &[String],
+) -> (Vec<(Uuid, Value)>, Vec<Uuid>) {
+    let (entries, mut misses) = get_many(cache, enabled, ids);
+    let mut hits = Vec::new();
+    for (id, (keys, value)) in entries {
+        if &*keys == formats {
+            hits.push((id, value));
+        } else {
+            misses.push(id);
+        }
+    }
+    (hits, misses)
+}
+
 fn get_many<V: Clone>(
     cache: &Arc<Mutex<lru::LruCache<Uuid, (Instant, V)>>>,
     enabled: bool,
@@ -1683,11 +1718,11 @@ mod tests {
             let mut pages = cache.catalogue_pages.lock().unwrap();
             let page = Bytes::from(vec![0; 1024 * 1024]);
             for i in 0..129 {
-                pages.insert(i.to_string(), page.clone());
+                pages.insert(i.to_string(), page.clone(), CATALOGUE_TTL);
             }
             assert!(pages.get("0").is_none());
             assert_eq!(pages.bytes, CataloguePages::MAX_BYTES);
-            pages.insert("1".into(), Bytes::from_static(b"short"));
+            pages.insert("1".into(), Bytes::from_static(b"short"), CATALOGUE_TTL);
             assert_eq!(pages.bytes, 127 * 1024 * 1024 + 5);
             pages.entries.get_mut("1").unwrap().0 = Instant::now();
             assert!(pages.get("1").is_none());

@@ -10,6 +10,17 @@ fn active_identity() -> (String, Value) {
     (token, session)
 }
 
+fn catalogue_identity() -> (String, Value) {
+    let (token, mut session) = active_identity();
+    session["data"]["publicFormats"] = json!(["standard"]);
+    (token, session)
+}
+
+fn catalogue_fill(mut page: Value, scope: &Value) -> Value {
+    page["data"]["publicFormats"] = scope.clone();
+    page
+}
+
 fn lobby_reply(session: &Value, shared: bool, projection: Value) -> Value {
     json!({"status":"success","data":{"session":session["data"],"version":"a".repeat(64),"shared":shared,"projection":projection}})
 }
@@ -377,7 +388,7 @@ async fn supply_shop_caches_across_active_callers_rejects_unauthorized_and_inval
 
 #[tokio::test]
 async fn per_card_metadata_and_catalogue_cache_reuses_overlapping_batches_and_skips_custom() {
-    let (token, session) = active_identity();
+    let (token, session) = catalogue_identity();
     let id1 = Uuid::from_u128(10);
     let id2 = Uuid::from_u128(20);
     let id3 = Uuid::from_u128(30);
@@ -417,22 +428,37 @@ async fn per_card_metadata_and_catalogue_cache_reuses_overlapping_batches_and_sk
 
     let backend = Mock::new(vec![
         // 1. card_metadata miss for [id2, id1]
-        caller_step("/rest/v1/rpc/read_card_metadata", &token, meta_12),
+        caller_step("/rest/v1/rpc/read_current_session", &token, session.clone()),
+        caller_step(
+            "/rest/v1/rpc/read_card_metadata",
+            &token,
+            catalogue_fill(meta_12, &json!(["standard"])),
+        ),
         // 2. card_metadata overlapping [id3, id1] -> ONLY fetches missing [id3]!
-        caller_step("/rest/v1/rpc/read_card_metadata", &token, meta_3),
-        // 3. card_metadata full hit for [id1, id2, id3] -> verifies session once (then cached 10s)
-        caller_step("/rest/v1/rpc/read_current_session", &token, session),
+        caller_step("/rest/v1/rpc/read_current_session", &token, session.clone()),
+        caller_step(
+            "/rest/v1/rpc/read_card_metadata",
+            &token,
+            catalogue_fill(meta_3, &json!(["standard"])),
+        ),
+        // 3. card_metadata full hit for [id1, id2, id3] -> checks live authority
+        caller_step("/rest/v1/rpc/read_current_session", &token, session.clone()),
         // 4. catalogue/resolve miss for [id2, id1]
+        caller_step("/rest/v1/rpc/read_current_session", &token, session.clone()),
         caller_step("/rest/v1/rpc/read_my_catalogue", &token, cat_12),
         // 5. catalogue/resolve overlapping [id3, id1] -> ONLY fetches missing [id3]!
+        caller_step("/rest/v1/rpc/read_current_session", &token, session.clone()),
         caller_step("/rest/v1/rpc/read_my_catalogue", &token, cat_3),
-        // 6. catalogue/resolve full hit for [id1, id2, id3] -> 0 DB calls (token already verified!)
+        // Catalogue resolution has its own caller verification.
+        caller_step("/rest/v1/rpc/read_current_session", &token, session.clone()),
         // 7. catalogue/resolve custom card -> NOT cached, hits DB twice
+        caller_step("/rest/v1/rpc/read_current_session", &token, session.clone()),
         caller_step(
             "/rest/v1/rpc/read_my_catalogue",
             &token,
             custom_catalogue.clone(),
         ),
+        caller_step("/rest/v1/rpc/read_current_session", &token, session.clone()),
         caller_step("/rest/v1/rpc/read_my_catalogue", &token, custom_catalogue),
     ]);
 
@@ -557,10 +583,10 @@ async fn per_card_metadata_and_catalogue_cache_reuses_overlapping_batches_and_sk
     }
 
     let calls = backend.finish();
-    assert_eq!(calls.len(), 7);
-    let meta_partial_req: Value = serde_json::from_slice(&calls[1].2).unwrap();
+    assert_eq!(calls.len(), 14);
+    let meta_partial_req: Value = serde_json::from_slice(&calls[3].2).unwrap();
     assert_eq!(meta_partial_req["p_definition_ids"], json!([id3]));
-    let cat_partial_req: Value = serde_json::from_slice(&calls[4].2).unwrap();
+    let cat_partial_req: Value = serde_json::from_slice(&calls[8].2).unwrap();
     assert_eq!(cat_partial_req["p_definitions"], json!([id3]));
 }
 
@@ -938,8 +964,8 @@ async fn invitation_routes_preserve_caller_and_wrap_raw_json() {
 
 #[tokio::test]
 async fn catalogue_search_and_printings_cache_across_callers_and_reject_unauth() {
-    let (token_a, session_a) = active_identity();
-    let (token_b, session_b) = active_identity();
+    let (token_a, session_a) = catalogue_identity();
+    let (token_b, session_b) = catalogue_identity();
     let (token_unauth, _) = identity();
     let def_id = Uuid::new_v4();
     let printing_id = Uuid::new_v4();
@@ -1016,7 +1042,11 @@ async fn catalogue_search_and_printings_cache_across_callers_and_reject_unauth()
             &token_a,
             session_a.clone(),
         ),
-        caller_step("/rest/v1/rpc/search_cards_rich", &token_a, rich_page),
+        caller_step(
+            "/rest/v1/rpc/search_cards_rich",
+            &token_a,
+            catalogue_fill(rich_page, &json!(["standard"])),
+        ),
         // 2. Caller B hits search_cards_rich -> verifies session once, 0 search RPCs
         caller_step(
             "/rest/v1/rpc/read_current_session",
@@ -1239,8 +1269,8 @@ async fn catalogue_search_and_printings_cache_across_callers_and_reject_unauth()
 #[tokio::test]
 async fn catalogue_and_owner_bursts_share_fills_but_never_session_authority() {
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
-    let (a, session_a) = active_identity();
-    let (b, session_b) = active_identity();
+    let (a, session_a) = catalogue_identity();
+    let (b, session_b) = catalogue_identity();
     let fills = Arc::new([const { AtomicUsize::new(0) }; 4]);
     let checks = Arc::new(AtomicUsize::new(0));
     let revoked = Arc::new(AtomicBool::new(false));
@@ -1300,6 +1330,9 @@ async fn catalogue_and_owner_bursts_share_fills_but_never_session_authority() {
                         fills[2 + usize::from(rpc == "search_cards_rich")].fetch_add(1, SeqCst);
                         tokio::time::sleep(Duration::from_millis(20)).await;
                         data = json!({"items":[],"nextCursor":null});
+                        if rpc == "search_cards_rich" {
+                            data["publicFormats"] = session["data"]["publicFormats"].clone();
+                        }
                     }
                     "set_my_profile_badge" => {
                         version.fetch_add(1, SeqCst);
@@ -1545,8 +1578,10 @@ async fn catalogue_hit_after_remote_revocation_cannot_join_a_dispatched_check() 
     })
     .await
     .unwrap();
+    // The newer denial must displace the earlier positive snapshot even
+    // before that worker returns. It must not become a retryable outage.
+    assert_eq!(earlier.await.status(), StatusCode::UNAUTHORIZED);
     release.notify_one();
-    assert_eq!(earlier.await.status(), StatusCode::OK);
     assert_eq!(checks.load(SeqCst), 3);
     server.abort();
 }
@@ -1608,7 +1643,7 @@ async fn warm_catalogue_and_session_bursts_respect_remaining_lobby_and_auth_budg
     }
     assert!(peak.load(SeqCst) <= 2);
     assert_eq!(reads.load(SeqCst), 1);
-    for bound in [2, 8] {
+    for bound in [2, session_flights::AUTH_WORKERS] {
         peak.store(0, SeqCst);
         let requests = callers
             .iter()
@@ -1651,10 +1686,11 @@ async fn pending_deletion_neither_populates_nor_consumes_catalogue_pages() {
 
 #[tokio::test]
 async fn rich_catalogue_never_shares_custom_or_unreviewed_fields() {
-    let (a, session_a) = active_identity();
-    let (b, session_b) = active_identity();
+    let (a, session_a) = catalogue_identity();
+    let (b, session_b) = catalogue_identity();
     for private in [
         json!({"name":"Missing both"}),
+        json!({"externalPrintingRef":"official","oracleRef":"official","legalities":{"pilot":"legal"}}),
         json!({"oracleRef":"official"}),
         json!({"externalPrintingRef":"official"}),
         json!({"externalPrintingRef":"official","oracleRef":null}),
@@ -1671,7 +1707,7 @@ async fn rich_catalogue_never_shares_custom_or_unreviewed_fields() {
             caller_step(
                 rpc,
                 &a,
-                json!({"status":"success","data":{"items":[private],"nextCursor":null}}),
+                json!({"status":"success","data":{"items":[private],"nextCursor":null,"publicFormats":["standard"]}}),
             ),
             caller_step("/rest/v1/rpc/read_current_session", &b, session_b.clone()),
             caller_step(
@@ -2458,7 +2494,7 @@ async fn session_and_owner_pages_do_not_join_a_pre_revocation_snapshot() {
         assert_eq!(
             earlier.await.status(),
             if page == 0 {
-                StatusCode::SERVICE_UNAVAILABLE
+                StatusCode::UNAUTHORIZED
             } else {
                 StatusCode::OK
             }
@@ -2519,5 +2555,424 @@ async fn later_lobby_callers_never_join_dispatched_authority() {
         let _ = first.await;
         assert_eq!(checks.load(SeqCst), 2);
         server.abort();
+    }
+}
+
+#[tokio::test]
+async fn outsider_lobby_burst_shares_one_fill_and_checks_each_bearer() {
+    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+    let event = Uuid::new_v4();
+    let callers: Vec<_> = (0..16).map(|_| active_identity()).collect();
+    let sessions = Arc::new(callers.iter().cloned().collect::<HashMap<_, _>>());
+    let checks = Arc::new(AtomicUsize::new(0));
+    let fills = Arc::new(AtomicUsize::new(0));
+    let projection = {
+        let checks = checks.clone();
+        let fills = fills.clone();
+        move |headers: HeaderMap, Json(args): Json<Value>| {
+            let token = bearer(&headers).unwrap();
+            let Some(session) = sessions.get(&token) else {
+                return std::future::ready(Json(
+                    json!({"status":"fail","data":{"session":"unauthorized"}}),
+                ));
+            };
+            let data = if args["p_fill"] == true {
+                fills.fetch_add(1, SeqCst);
+                json!({"handles":{"participants":{}},"lent":[]})
+            } else {
+                checks.fetch_add(1, SeqCst);
+                Value::Null
+            };
+            let mut reply = lobby_reply(session, false, data);
+            reply["data"]["publicLobby"] = json!(true);
+            std::future::ready(Json(reply))
+        }
+    };
+    let backend = Router::new()
+        .route("/rest/v1/rpc/read_my_event_projection", post(projection))
+        .route("/rest/v1/event", get(move || async move {
+            Json(json!([{"id":event,"visibility":"open","state":"lobby","card_source":"constructed",
+                "allow_custom_cards":false,"prizes":[],"messages":[]}]))
+        }))
+        .route("/rest/v1/event_participant", get(|| async { Json(json!([])) }));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move { axum::serve(listener, backend).await.unwrap() });
+    let mut state = ApiState::new(config(&format!("http://{addr}")).with_read_cache(true));
+    state.read_cache.isolate_event_changes();
+    let app = router_with_state(state);
+    let uri = format!("/v1/events/{event}");
+    for response in
+        futures::future::join_all(callers.iter().map(|(token, _)| poll(&app, token, &uri))).await
+    {
+        assert_eq!(body(response).await["data"]["event"]["id"], json!(event));
+    }
+    assert_eq!(checks.load(SeqCst), callers.len());
+    assert_eq!(fills.load(SeqCst), 1);
+    assert_eq!(
+        poll(&app, &identity().0, &uri).await.status(),
+        StatusCode::UNAUTHORIZED
+    );
+    server.abort();
+}
+
+#[tokio::test]
+async fn metadata_burst_shares_one_fill_then_bypasses_it_for_pending_and_revoked_callers() {
+    let (token, active) = catalogue_identity();
+    let mut pending = active.clone();
+    pending["data"]["state"] = json!("deletion_pending");
+    let id = Uuid::new_v4();
+    let check = "/rest/v1/rpc/read_current_session";
+    let read = "/rest/v1/rpc/read_card_metadata";
+    let page = json!({"status":"success","data":{"printings":[],"definitions":[{
+        "definitionId":id,"oracleRef":"official","externalPrintingRef":"printing"
+    }]}});
+    let backend = Mock::new(vec![
+        caller_step(check, &token, active),
+        caller_step(
+            read,
+            &token,
+            catalogue_fill(page.clone(), &json!(["standard"])),
+        ),
+        caller_step(check, &token, pending),
+        caller_step(
+            read,
+            &token,
+            json!({"status":"success","data":{"printings":[],"definitions":[]}}),
+        ),
+        caller_step(
+            check,
+            &token,
+            json!({"status":"fail","data":{"session":"unauthorized"}}),
+        ),
+    ]);
+    let app = router(config(&backend.base).with_read_cache(true));
+    let request = || {
+        app.clone().oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/catalogue/metadata")
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"printingIds":[],"definitionIds":[id]}).to_string(),
+                ))
+                .unwrap(),
+        )
+    };
+    for response in futures::future::join_all((0..16).map(|_| request())).await {
+        assert_eq!(body(response.unwrap()).await, page);
+    }
+    assert_eq!(
+        body(request().await.unwrap()).await["data"]["definitions"],
+        json!([])
+    );
+    assert_eq!(request().await.unwrap().status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(backend.finish().len(), 5);
+}
+
+async fn catalogue_ids(app: &Router, token: &str, path: &str, id: Uuid) -> Response {
+    app.clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(path)
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"definitionIds":[id],"printingIds":[]}).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn resolve_rechecks_remote_revocation_and_bypasses_warm_labels_for_pending_deletion() {
+    let (token, active) = active_identity();
+    let mut pending = active.clone();
+    pending["data"]["state"] = json!("deletion_pending");
+    let id = Uuid::new_v4();
+    let account = serde_json::from_value(active["data"]["accountId"].clone()).unwrap();
+    let check = "/rest/v1/rpc/read_current_session";
+    let rpc = "/rest/v1/rpc/read_my_catalogue";
+    let labels = json!({"status":"success","data":{"cards":[{"id":id,"name":"Mountain","oracleRef":"oracle:1"}],"printings":[]}});
+    let empty = json!({"status":"success","data":{"cards":[],"printings":[]}});
+    let backend = Mock::new(vec![
+        caller_step(check, &token, active.clone()),
+        caller_step(rpc, &token, labels.clone()),
+        caller_step(check, &token, active),
+        caller_step(check, &token, pending),
+        caller_step(rpc, &token, empty.clone()),
+        caller_step(
+            check,
+            &token,
+            json!({"status":"fail","data":{"session":"unauthorized"}}),
+        ),
+    ]);
+    let state = ApiState::new(config(&backend.base).with_read_cache(true));
+    let app = router_with_state(state.clone());
+    let read = || catalogue_ids(&app, &token, "/v1/catalogue/resolve", id);
+    assert_eq!(body(read().await).await, labels);
+    assert_eq!(body(read().await).await, labels);
+    assert_eq!(body(read().await).await, empty);
+    // A different machine revoked the session while this one's actor remained warm.
+    state
+        .read_cache
+        .record_actor(&token, &RequestActor::for_test(Some(account), u64::MAX));
+    assert_eq!(state.read_cache.cached_account_id(&token), Some(account));
+    assert_eq!(read().await.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(state.read_cache.cached_account_id(&token), None);
+    assert_eq!(backend.finish().len(), 6);
+}
+
+#[tokio::test]
+async fn metadata_and_search_separate_pilot_grants_and_revalidate_public_formats() {
+    let (token, mut active) = active_identity();
+    let mut hidden = active.clone();
+    let mut pilot = active.clone();
+    active["data"]["publicFormats"] = json!(["pilot", "standard"]);
+    hidden["data"]["publicFormats"] = json!(["standard"]);
+    pilot["data"]["publicFormats"] = Value::Null;
+    let id = Uuid::new_v4();
+    for search in [false, true] {
+        let rpc = if search {
+            "/rest/v1/rpc/search_cards_rich"
+        } else {
+            "/rest/v1/rpc/read_card_metadata"
+        };
+        let page = |visible: bool| {
+            let card = json!({"definitionId":id,"oracleRef":"official","externalPrintingRef":"printing",
+                "legalities": if visible { json!({"pilot":"legal"}) } else { json!({}) }});
+            let data = if search {
+                json!({"items":[card],"nextCursor":null})
+            } else {
+                json!({"definitions":[card],"printings":[]})
+            };
+            json!({"status":"success","data":data})
+        };
+        // Hide on another machine, grant and revoke without a catalogue reload.
+        // The pilot must neither consume nor replace the public entry.
+        let phases = [
+            (&active, true, true),
+            (&hidden, false, true),
+            (&pilot, true, true),
+            (&hidden, false, false),
+            (&active, true, !search),
+        ];
+        let mut steps = Vec::new();
+        for (session, visible, fill) in phases {
+            steps.push(caller_step(
+                "/rest/v1/rpc/read_current_session",
+                &token,
+                session.clone(),
+            ));
+            if fill {
+                steps.push(caller_step(
+                    rpc,
+                    &token,
+                    catalogue_fill(page(visible), &session["data"]["publicFormats"]),
+                ));
+            }
+        }
+        let backend = Mock::new(steps);
+        let app = router(config(&backend.base).with_read_cache(true));
+        for (_, visible, _) in phases {
+            let response = if search {
+                poll(&app, &token, "/v1/catalogue/cards").await
+            } else {
+                catalogue_ids(&app, &token, "/v1/catalogue/metadata", id).await
+            };
+            assert_eq!(body(response).await, page(visible));
+        }
+        backend.finish();
+    }
+}
+
+#[tokio::test]
+async fn pending_metadata_check_preserves_newer_dispatched_session_check() {
+    metadata_and_newer_session_verdict(false).await;
+}
+
+#[tokio::test]
+async fn metadata_401_middleware_preserves_newer_dispatched_session_check() {
+    metadata_and_newer_session_verdict(true).await;
+}
+
+async fn metadata_and_newer_session_verdict(unauthorized: bool) {
+    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+    use tokio::sync::Notify;
+    let (token, mut pending) = active_identity();
+    pending["data"]["state"] = json!("deletion_pending");
+    let expected = if unauthorized {
+        pending = json!({"status":"fail","data":{"session":"unauthorized"}});
+        StatusCode::UNAUTHORIZED
+    } else {
+        StatusCode::OK
+    };
+    let calls = Arc::new(AtomicUsize::new(0));
+    let started = Arc::new([Notify::new(), Notify::new()]);
+    let release = Arc::new([Notify::new(), Notify::new()]);
+    let handler = {
+        let started = started.clone();
+        let release = release.clone();
+        move || {
+            let index = calls.fetch_add(1, SeqCst);
+            let (started, release, pending) = (started.clone(), release.clone(), pending.clone());
+            async move {
+                started[index].notify_one();
+                release[index].notified().await;
+                Json(pending)
+            }
+        }
+    };
+    let backend = Router::new()
+        .route("/rest/v1/rpc/read_current_session", post(handler))
+        .route(
+            "/rest/v1/rpc/read_card_metadata",
+            post(|| async {
+                Json(json!({"status":"success","data":{"definitions":[],"printings":[]}}))
+            }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move { axum::serve(listener, backend).await.unwrap() });
+    let app = router(config(&format!("http://{addr}")).with_read_cache(true));
+    tokio::time::timeout(Duration::from_secs(5),async {
+        let mut metadata = Box::pin(catalogue_ids(&app,&token,"/v1/catalogue/metadata",Uuid::new_v4()));
+        tokio::select!{_=started[0].notified()=>{},_=&mut metadata=>panic!("check must remain pending")}
+        let mut session = Box::pin(poll(&app,&token,"/v1/session"));
+        tokio::select!{_=started[1].notified()=>{},_=&mut session=>panic!("second check must dispatch")}
+        release[0].notify_one();
+        assert_eq!(metadata.await.status(), expected);
+        assert!(futures::poll!(&mut session).is_pending());
+        release[1].notify_one();
+        let response = session.await;
+        assert_eq!(response.status(), expected);
+        if unauthorized {
+            assert_eq!(body(response).await["data"]["session"], "unauthorized");
+        } else {
+            assert_eq!(body(response).await["data"]["state"], "deletion_pending");
+        }
+    }).await.unwrap();
+    server.abort();
+}
+
+#[tokio::test]
+async fn metadata_full_hit_skips_second_permit_and_queued_miss_rechecks_expiry() {
+    for warm in [true, false] {
+        let (mut token, session) = catalogue_identity();
+        let expiry = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+            + 3;
+        if !warm {
+            let parts: Vec<_> = token.split('.').collect();
+            let mut claims: Value =
+                serde_json::from_slice(&URL_SAFE_NO_PAD.decode(parts[1]).unwrap()).unwrap();
+            claims["exp"] = json!(expiry);
+            token = format!(
+                "{}.{}.{}",
+                parts[0],
+                URL_SAFE_NO_PAD.encode(serde_json::to_vec(&claims).unwrap()),
+                parts[2]
+            );
+        }
+        let id = Uuid::new_v4();
+        let started = Arc::new(tokio::sync::Notify::new());
+        let (release, wait) = std::sync::mpsc::channel();
+        let mut step = caller_step("/rest/v1/rpc/read_current_session", &token, session.clone());
+        let dispatched = started.clone();
+        step.reply = Some(Box::new(move |_| {
+            dispatched.notify_one();
+            wait.recv_timeout(Duration::from_secs(5)).unwrap();
+            serde_json::to_vec(&session).unwrap()
+        }));
+        let backend = Mock::new(vec![step]);
+        let state = ApiState::new(config(&backend.base).with_read_cache(true));
+        let permits = state.read_cache.lobby_read_permits.clone();
+        let capacity = permits.available_permits() as u32;
+        if warm {
+            state.read_cache.put_metadata_definitions(&[(
+                id,
+                (
+                    Arc::from(["standard".to_owned()]),
+                    json!({"definitionId":id}),
+                ),
+            )]);
+        }
+        let app = router_with_state(state);
+        let mut request = Box::pin(catalogue_ids(&app, &token, "/v1/catalogue/metadata", id));
+        tokio::select! {_=started.notified()=>{},_=&mut request=>panic!("session check did not dispatch")}
+        // Queue ahead of the fill while the live check owns its permit.
+        let mut all = Box::pin(permits.acquire_many_owned(capacity));
+        assert!(futures::poll!(&mut all).is_pending());
+        release.send(()).unwrap();
+        let held = all.await.unwrap();
+        if warm {
+            assert_eq!(
+                tokio::time::timeout(Duration::from_secs(2), request)
+                    .await
+                    .unwrap()
+                    .status(),
+                StatusCode::OK
+            );
+        } else {
+            let deadline = UNIX_EPOCH + Duration::from_secs(expiry);
+            tokio::select! {
+                _=tokio::time::sleep(deadline.duration_since(SystemTime::now()).unwrap())=>{},
+                _=&mut request=>panic!("miss must wait for admission"),
+            }
+            drop(held);
+            assert_eq!(request.await.status(), StatusCode::UNAUTHORIZED);
+        }
+        assert_eq!(backend.finish().len(), 1);
+    }
+}
+
+#[tokio::test]
+async fn hidden_during_fill_then_restored_does_not_cache_missing_legalities() {
+    let (token, session) = catalogue_identity();
+    let id = Uuid::new_v4();
+    for search in [false, true] {
+        let rpc = if search {
+            "/rest/v1/rpc/search_cards_rich"
+        } else {
+            "/rest/v1/rpc/read_card_metadata"
+        };
+        let page = |visible: bool| {
+            let card = json!({"definitionId":id,"oracleRef":"official","externalPrintingRef":"printing",
+                "legalities": if visible { json!({"standard":"legal"}) } else { json!({}) }});
+            let data = if search {
+                json!({"items":[card],"nextCursor":null})
+            } else {
+                json!({"printings":[],"definitions":[card]})
+            };
+            json!({"status":"success","data":data})
+        };
+        let check = || caller_step("/rest/v1/rpc/read_current_session", &token, session.clone());
+        let backend = Mock::new(vec![
+            check(),
+            caller_step(rpc, &token, catalogue_fill(page(false), &json!([]))),
+            check(),
+            caller_step(
+                rpc,
+                &token,
+                catalogue_fill(page(true), &json!(["standard"])),
+            ),
+            check(),
+        ]);
+        let app = router(config(&backend.base).with_read_cache(true));
+        for visible in [false, true, true] {
+            let response = if search {
+                poll(&app, &token, "/v1/catalogue/cards").await
+            } else {
+                catalogue_ids(&app, &token, "/v1/catalogue/metadata", id).await
+            };
+            assert_eq!(body(response).await, page(visible));
+        }
+        assert_eq!(backend.finish().len(), 5);
     }
 }

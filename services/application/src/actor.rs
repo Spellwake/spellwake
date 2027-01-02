@@ -236,6 +236,8 @@ pub struct RequestActor {
     state: ActorState,
     account: Option<Uuid>,
     verified_bearer_expiry: u64,
+    // Only used with a freshly dispatched authority check. None is caller-only.
+    pub(crate) public_formats: Option<Arc<[String]>>,
 }
 impl RequestActor {
     /// Distinguish a refreshed bearer from an earlier queued access check.
@@ -263,6 +265,7 @@ impl RequestActor {
             },
             account,
             verified_bearer_expiry,
+            public_formats: None,
         }
     }
     /// Check the original verified bearer's deadline immediately before publication.
@@ -598,7 +601,11 @@ impl ActorClient {
             data: LobbyProjection {
                 actor,
                 version,
-                shared,
+                shared: if rpc == "read_my_event_projection" {
+                    !shared && fields.get("publicLobby") == Some(&Value::Bool(true))
+                } else {
+                    shared
+                },
                 projection: fields.remove("projection").ok_or(ActorError::Unavailable)?,
             },
         })
@@ -1895,6 +1902,11 @@ impl ActorClient {
             .rpc(name)
             .map_err(ActorError::caused)?
             .header("Authorization", header);
+        if (name == "read_current_session" && self.deadline.is_some())
+            || matches!(name, "read_card_metadata" | "search_cards_rich")
+        {
+            request = request.header("x-catalogue-visibility", "1");
+        }
         if let Some(deadline) = self.deadline {
             let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
             if remaining.is_zero() {
@@ -2034,6 +2046,8 @@ struct SessionWire {
     method: SignInMethod,
     state: ActorState,
     account_id: RequiredAccount,
+    #[serde(default)]
+    public_formats: Option<Vec<String>>,
 }
 impl SessionWire {
     fn into_actor(self, local: Claims) -> Result<RequestActor, ActorError> {
@@ -2054,6 +2068,7 @@ impl SessionWire {
         ensure_bearer_deadline(local.exp)?;
         Ok(RequestActor {
             verified_bearer_expiry: local.exp,
+            public_formats: self.public_formats.map(Into::into),
             subject: self.subject_id,
             session: self.session_id,
             method: self.method,

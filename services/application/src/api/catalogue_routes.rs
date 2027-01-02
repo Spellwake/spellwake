@@ -1,6 +1,7 @@
 //! Caller-only catalogue reads. These labels confer no inventory or rules support.
 use super::*;
 use crate::catalogue::{CardNameLookup, CatalogueLookup, PrintingFilter};
+use shared_read_cache::CataloguePolicy;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -58,12 +59,13 @@ pub(super) async fn cards(State(state): State<ApiState>, request: Request) -> Re
         .catalogue_read(
             token,
             key,
+            shared_read_cache::CATALOGUE_TTL,
             move |client, token| client.cards(token, &query.query, query.exact, query.after, limit),
-            |page| {
+            CataloguePolicy::Public(|page: &crate::catalogue::CardPage| {
                 page.items
                     .iter()
                     .all(|card| !card.oracle_ref.starts_with("custom:"))
-            },
+            }),
             projection,
         )
         .await
@@ -127,6 +129,7 @@ pub(super) async fn printings(
         .catalogue_read(
             token,
             key,
+            shared_read_cache::CARD_ITEM_TTL,
             move |client, token| {
                 client.printings(
                     token,
@@ -140,16 +143,18 @@ pub(super) async fn printings(
                     limit,
                 )
             },
-            public_printings,
+            CataloguePolicy::Public(public_printings),
             projection,
         )
         .await
 }
 
 fn public_printings(page: &crate::catalogue::PrintingPage) -> bool {
-    page.items
-        .iter()
-        .all(|p| !p.external_printing_ref.starts_with("custom:"))
+    page.items.iter().all(|p| {
+        !p.external_printing_ref
+            .to_ascii_lowercase()
+            .starts_with("custom:")
+    })
 }
 
 pub(super) async fn named_printings(State(state): State<ApiState>, request: Request) -> Response {
@@ -187,6 +192,7 @@ pub(super) async fn named_printings(State(state): State<ApiState>, request: Requ
         .catalogue_read(
             token,
             key,
+            shared_read_cache::CARD_ITEM_TTL,
             move |client, token| {
                 client.printings(
                     token,
@@ -200,7 +206,7 @@ pub(super) async fn named_printings(State(state): State<ApiState>, request: Requ
                     limit,
                 )
             },
-            public_printings,
+            CataloguePolicy::Public(public_printings),
             projection,
         )
         .await
@@ -228,16 +234,27 @@ pub(super) async fn resolve(State(state): State<ApiState>, request: Request) -> 
         return fail(StatusCode::BAD_REQUEST, "query", "invalid");
     }
     let read_cache = state.read_cache.clone();
+    let verified = if read_cache.is_enabled() {
+        match state.live_caller(&token).await {
+            Ok(actor) if actor.state() == ActorState::Active && actor.account().is_some() => {
+                Some(actor)
+            }
+            Ok(_) => None,
+            Err(e) => return session_error(e),
+        }
+    } else {
+        None
+    };
     state
         .blocking(move |config| {
-            if read_cache.is_enabled() {
+            if let Some(actor) = verified {
                 let (mut card_hits, missing_defs) =
                     read_cache.get_catalogue_cards(&input.definition_ids);
                 let (mut printing_hits, missing_printings) =
                     read_cache.get_catalogue_printings(&input.printing_ids);
                 if missing_defs.is_empty() && missing_printings.is_empty() {
-                    if let Err(resp) = read_cache.verify_active_caller(config, &token) {
-                        return resp;
+                    if let Err(error) = actor.ensure_unexpired() {
+                        return actor_error(error);
                     }
                     card_hits.sort_by_key(|(id, _)| *id);
                     printing_hits.sort_by_key(|(id, _)| *id);
@@ -335,8 +352,9 @@ pub(super) async fn sets(State(state): State<ApiState>, request: Request) -> Res
             .catalogue_read(
                 token,
                 key,
+                shared_read_cache::CATALOGUE_TTL,
                 move |client, token| client.sets(token, &query.query, query.after, limit),
-                |_| true,
+                CataloguePolicy::Public(|_| true),
                 projection,
             )
             .await,

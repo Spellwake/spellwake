@@ -115,7 +115,7 @@ function AccountSessionProvider({
         const previous =
           queries.getQueryData<ApiResponse<AccountSession>>(queryKey);
         if (canRevalidateSession(previous))
-          void queries.invalidateQueries({ queryKey });
+          void queries.invalidateQueries({ queryKey }, { cancelRefetch: false });
         return;
       }
       if (
@@ -234,13 +234,27 @@ function AccountSessionProvider({
     retry: false,
     staleTime: 0,
     refetchOnWindowFocus: (query) => canRevalidateSession(query.state.data),
-    refetchOnReconnect: (query) => canRevalidateSession(query.state.data),
+    // Revalidate on a spread-out timer below, independently of owner reads.
+    refetchOnReconnect: false,
   });
   const { refetch } = canonical;
   const reconnect = useCallback(() => {
     if (readIssue?.status === "unavailable") retryRead.current?.();
     else if (!readIssue) void refetch({ cancelRefetch: false });
   }, [readIssue, refetch]);
+  useEffect(() => {
+    if (!credential.bearer || readIssue || canonical.data?.status !== "success") return;
+    let timer: number | undefined;
+    const online = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(reconnect, 250 + Math.random() * 1_750);
+    };
+    window.addEventListener("online", online);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("online", online);
+    };
+  }, [credential.generation, credential.bearer, canonical.data?.status, readIssue, reconnect]);
   let state: AccountState;
   if (readIssue?.status === "rejected") state = { status: "rejected" };
   else if (readIssue)
@@ -282,12 +296,8 @@ function AccountSessionProvider({
       reconnect();
     };
     const timer = window.setTimeout(retry, recoveryDelay(failures.current));
-    // Canonical API outages use the timer. Keep manual Reconnect immediate.
-    if (readIssue) window.addEventListener("online", retry);
-    return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener("online", retry);
-    };
+    // Both SDK and canonical outages use the timer. Manual Reconnect stays immediate.
+    return () => window.clearTimeout(timer);
   }, [
     unavailable,
     pending,

@@ -79,7 +79,7 @@ async fn own(state: ApiState, request: Request, kind: OwnKind) -> Response {
                 (StatusCode::OK, Json(ApiResponse::Success { data: cached })).into_response()
             }
             Ok(_) => fail(StatusCode::CONFLICT, "account", "unavailable"),
-            Err(e) => actor_error(e),
+            Err(e) => session_error(e),
         };
     }
     let Ok(lobby_permit) = cache.acquire_lobby_read_permit().await else {

@@ -390,6 +390,10 @@ async fn lobby_projections_follow_visibility_seats_handles_and_lending() -> Test
     // The viewer remains a nonfriend and the event row itself is untouched.
     let check =
         "SELECT app.read_my_directory_projection('open','lobby',100,false)->'data'->>'version'";
+    assert_eq!(public_detail["data"]["publicLobby"], true);
+    assert_eq!(dropped["data"]["publicLobby"], false);
+    let check_version: String = reader.query_one(check, &[]).await?.get(0);
+    assert_eq!(public["data"]["version"], check_version);
     let (newcomer, _) = account(&c).await?;
     c.execute(
         "INSERT INTO app.event_participant(event_id,account_id,controller_kind,seat_index)
@@ -568,6 +572,167 @@ async fn online_read_ddl_releases_each_table_before_waiting_on_writers() -> Test
             tokio::try_join!(deploy.batch_execute(blocked_step), finish_writer)
         })
         .await??;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires isolated migrated Postgres"]
+async fn rich_pages_keep_ties_order_and_refill_sparse_searches() -> TestResult {
+    let c = connection().await?;
+    let (_, subject) = account(&c).await?;
+    let prefix = Uuid::new_v4().simple().to_string();
+    let set = Uuid::new_v4();
+    c.execute(
+        "INSERT INTO app.card_set(id,external_set_ref,name) VALUES($1,$2,$2)",
+        &[&set, &prefix],
+    )
+    .await?;
+    let mut ids = Vec::new();
+    for rank in 1..=5_i32 {
+        let def = Uuid::new_v4();
+        let name = format!("{prefix} {rank}");
+        c.execute(
+            "INSERT INTO app.card_definition(id,oracle_ref,name,edhrec_rank) VALUES($1,$2,$2,$3)",
+            &[&def, &name, &rank],
+        )
+        .await?;
+        // The highest-ranked definition has no printing. The first page
+        // must fall through to later candidates before calculating its cursor.
+        if rank > 1 {
+            let id = Uuid::new_v4();
+            c.execute("INSERT INTO app.printing(id,definition_id,set_id,external_printing_ref,rarity,finish)
+                VALUES($1,$2,$3,$4,'common','nonfoil')", &[&id,&def,&set,&name]).await?;
+            ids.push(id);
+        }
+    }
+    set_auth_claims(&c, subject).await?;
+    for unique in [false, true] {
+        let mut after: Option<Uuid> = None;
+        for page in ids.chunks(2) {
+            let response: Value = c
+                .query_one(
+                    "SELECT app.search_cards_rich($1,NULL,NULL,NULL,$2,2,$3)",
+                    &[&prefix, &after, &unique],
+                )
+                .await?
+                .get(0);
+            let data = &response["data"];
+            assert_eq!(data["items"][0]["printingId"], json!(page[0]));
+            assert_eq!(data["items"][1]["printingId"], json!(page[1]));
+            assert_eq!(data["nextCursor"], json!(page[1]));
+            after = Some(page[1]);
+        }
+    }
+    let metadata: Value = c
+        .query_one(
+            "SELECT app.read_card_metadata($1,'{}')",
+            &[&vec![ids[2], ids[0], ids[2]]],
+        )
+        .await?
+        .get(0);
+    let rows = metadata["data"]["printings"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0]["printingId"], json!(ids[0].min(ids[2])));
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires isolated migrated Postgres"]
+async fn rich_legalities_follow_remote_format_hiding_and_pilot_grants() -> TestResult {
+    let admin = connection().await?;
+    let f = super::admission_integrity::fixture(&admin, "collection", true, 0).await?;
+    let set: Uuid = admin
+        .query_one(
+            "SELECT set_id FROM app.printing WHERE id=$1",
+            &[&f.printing],
+        )
+        .await?
+        .get(0);
+    let row = admin.query_one("INSERT INTO app.private_pilot_profile(profile_id,format_id,release_id,hide_format,commander)
+        SELECT $1,format_id,$2,false,true FROM app.match WHERE id=$3 RETURNING format_id", &[&f.profile,&f.release,&f.match_id]).await?;
+    let format: Uuid = row.get(0);
+    let key = format.to_string();
+    let subject = admin
+        .query_one(
+            "SELECT auth_subject FROM app.account WHERE id=$1",
+            &[&f.actor],
+        )
+        .await?
+        .get(0);
+    let reader = connection().await?;
+    set_auth_claims(&reader, subject).await?;
+    reader
+        .batch_execute(r#"SET request.headers='{"x-catalogue-visibility":"1"}'"#)
+        .await?;
+    let read = "SELECT app.read_current_session()->'data'->'publicFormats',
+        app.read_card_metadata(ARRAY[$1::uuid],ARRAY[$2::uuid])->'data',
+        app.search_cards_rich(NULL,NULL,NULL,$3,NULL,10,false)->'data',
+        app.search_cards_rich(NULL,$4,NULL,$3,NULL,10,false)->'data'->'items'";
+    for (stage, visible) in [
+        ("public", true),
+        ("hidden", false),
+        ("pilot", true),
+        ("revoked", false),
+        ("restored", true),
+    ] {
+        match stage {
+            "hidden" | "restored" => {
+                admin
+                    .execute(
+                        "UPDATE app.private_pilot_profile SET hide_format=$2 WHERE profile_id=$1",
+                        &[&f.profile, &!visible],
+                    )
+                    .await?;
+            }
+            "pilot" => {
+                admin.execute("INSERT INTO app.commander_pilot_member(release_id,account_id) VALUES($1,$2)", &[&f.release,&f.actor]).await?;
+            }
+            "revoked" => {
+                admin.execute("DELETE FROM app.commander_pilot_member WHERE release_id=$1 AND account_id=$2", &[&f.release,&f.actor]).await?;
+            }
+            _ => {}
+        }
+        let row = reader
+            .query_one(read, &[&f.printing, &f.definition, &set, &format])
+            .await?;
+        let scope: Value = row.get(0);
+        if stage == "pilot" {
+            assert!(scope.is_null());
+        } else {
+            assert_eq!(
+                scope.as_array().unwrap().contains(&json!(key)),
+                visible,
+                "{stage}"
+            );
+        }
+        let metadata: Value = row.get(1);
+        let search: Value = row.get(2);
+        for fill in [&metadata, &search] {
+            assert_eq!(fill.get("publicFormats"), Some(&scope), "{stage}");
+        }
+        let items = &search["items"];
+        let filtered: Value = row.get(3);
+        for card in [
+            &metadata["printings"][0],
+            &metadata["definitions"][0],
+            &items[0],
+        ] {
+            assert_eq!(card["definitionId"], json!(f.definition), "{stage}");
+            assert_eq!(
+                card["legalities"].get(&key),
+                visible.then_some(&json!("legal")),
+                "{stage}"
+            );
+        }
+        assert_eq!(
+            filtered.as_array().unwrap().len(),
+            usize::from(visible),
+            "{stage}"
+        );
+        if visible {
+            assert_eq!(filtered[0]["legalities"][&key], "legal");
+        }
     }
     Ok(())
 }
