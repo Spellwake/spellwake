@@ -1668,19 +1668,7 @@ async fn inventory_rejects_replayed_page_and_requires_cursor_field() {
 }
 #[tokio::test]
 async fn cancellation_retains_permit_until_blocking_work_really_finishes() {
-    let state = ApiState {
-        config: Arc::new(config("http://127.0.0.1:1/")),
-        permits: Arc::new(Semaphore::new(1)),
-        max_requests: 1,
-        stream_permits: Arc::new(Semaphore::new(1)),
-        max_streams: 1,
-        account_streams: AccountStreamTracker::new(DEFAULT_MAX_STREAMS_PER_ACCOUNT),
-        chat_limiter: TableChatLimiter::new(),
-        match_presence: match_presence::MatchPresenceTracker::new(),
-        sealed_stills: SealedStillCache::new(32),
-        read_cache: crate::api::shared_read_cache::SharedReadCache::disabled(),
-        shutdown: tokio::sync::watch::channel(false).1,
-    };
+    let state = native_stream::state("http://127.0.0.1:1/", 1, 1);
     let (started_tx, started_rx) = tokio::sync::oneshot::channel();
     let (finish_tx, finish_rx) = std::sync::mpsc::channel();
     let task_state = state.clone();

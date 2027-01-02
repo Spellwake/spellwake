@@ -1428,25 +1428,50 @@ fn crucible_curated_seed_feed(out: &mut Vec<Value>) {
     }
 }
 
-/// A failed refresh must not undo a successful publication. The import RPC
-/// independently validates each candidate against the authoritative rules.
+/// Postgres publishes and checkpoints each bounded page in one transaction.
+/// A fresh invocation resumes the current generation from its durable cursor.
 pub(super) fn reconcile(
     backend: &BackendClient,
     release: Option<&crate::native_game::CommanderRelease>,
     domain: &'static str,
-) {
-    match backend.rpc_diagnostic::<Value>(
-        "reconcile_ai_system_pool_legality",
-        &json!({
-            "p_commander_legality": release.map(|r| r.legality_revision_id),
-        }),
-    ) {
-        Ok(_) => tracing::info!(domain, "reconciled ai_system_pool legality"),
-        Err(err) => tracing::warn!(
-            domain,
-            reason = %err.safe_tag(),
-            "reconcile_ai_system_pool_legality failed"
-        ),
+) -> Result<(), String> {
+    let mut after: Option<uuid::Uuid> = None;
+    let mut limit = 32;
+    loop {
+        let page = backend.rpc_diagnostic::<Value>(
+            "reconcile_ai_system_pool_legality_page",
+            &json!({
+                "p_commander_legality": release.map(|r| r.legality_revision_id),
+                "p_after":after,"p_limit":limit,
+            }),
+        );
+        match page {
+            Ok(value) if value.get("nextCursor") == Some(&Value::Null) => {
+                tracing::info!(domain, "reconciled ai_system_pool legality");
+                return Ok(());
+            }
+            Ok(value) => {
+                let cursor = value["nextCursor"]
+                    .as_str()
+                    .and_then(|s| s.parse::<uuid::Uuid>().ok());
+                if cursor <= after {
+                    return Err("invalid_pool_reconciliation_cursor".into());
+                }
+                after = cursor;
+            }
+            // A timed-out PostgreSQL statement rolls back the entire page.
+            // Retry from the last committed cursor with less work.
+            Err(crate::backend::RpcDiagnosticError::Http {
+                pg_code: Some(code),
+                ..
+            }) if code == "57014" && limit > 1 => {
+                limit /= 2;
+            }
+            Err(err) => {
+                tracing::warn!(domain,reason=%err.safe_tag(),"reconcile_ai_system_pool_legality failed");
+                return Err(format!("pool_reconciliation_incomplete:{}", err.safe_tag()));
+            }
+        }
     }
 }
 
@@ -1465,7 +1490,7 @@ pub(super) fn sync(
     backend: &BackendClient,
     release: Option<&crate::native_game::CommanderRelease>,
 ) -> Result<Option<String>, String> {
-    reconcile(backend, release, "ai_system_pool");
+    reconcile(backend, release, "ai_system_pool")?;
     let rules = load_rules(backend)?;
     let mut candidates = Vec::new();
 
@@ -1577,20 +1602,59 @@ mod tests {
     }
 
     #[test]
-    fn pool_sync_reports_the_rules_failure_even_if_reconciliation_failed() {
-        let mut reconcile = Step::json(
-            "/rest/v1/rpc/reconcile_ai_system_pool_legality",
-            json!({"code": "42501", "message": "private detail"}),
+    fn reconciliation_retries_timeout_at_same_cursor_with_smaller_page() {
+        let path = "/rest/v1/rpc/reconcile_ai_system_pool_legality_page";
+        let cursor = uuid::Uuid::new_v4();
+        let mut timeout = Step::json(path, json!({"code":"57014"}));
+        timeout.status = 500;
+        let mock = Mock::new(vec![
+            Step::json(path, json!({"nextCursor":cursor})),
+            timeout,
+            Step::json(path, json!({"nextCursor":null})),
+        ]);
+        reconcile(&mock_backend(&mock), None, "scryfall_catalog").unwrap();
+        let calls = mock.finish();
+        for (call, (after, limit)) in
+            calls
+                .iter()
+                .zip([(None, 32), (Some(cursor), 32), (Some(cursor), 16)])
+        {
+            let payload: Value = serde_json::from_slice(&call.2).unwrap();
+            assert_eq!(
+                payload,
+                json!({"p_after":after,"p_limit":limit,"p_commander_legality":null})
+            );
+        }
+    }
+
+    #[test]
+    fn failed_page_stops_publication_and_retry_resumes_server_checkpoint() {
+        let path = "/rest/v1/rpc/reconcile_ai_system_pool_legality_page";
+        let mut failure = Step::json(path, json!({"code":"55P03","message":"private detail"}));
+        failure.status = 500;
+        let first = uuid::Uuid::new_v4();
+        let mock = Mock::new(vec![
+            Step::json(path, json!({"nextCursor":first})),
+            failure,
+            Step::json(path, json!({"nextCursor":null})),
+        ]);
+        let backend = mock_backend(&mock);
+        assert_eq!(
+            sync(&Client::new(), &backend, None).unwrap_err(),
+            "pool_reconciliation_incomplete:http_500_pg_55P03"
         );
-        reconcile.status = 403;
-        let mut rules = Step::json(
-            "/rest/v1/rpc/ai_pool_bracket_rules",
-            json!({"code": "57014", "message": "private query", "details": "private row"}),
-        );
-        rules.status = 500;
-        let mock = Mock::new(vec![reconcile, rules]);
-        let err = sync(&Client::new(), &mock_backend(&mock), None).unwrap_err();
-        assert_eq!(err, "ai_pool_bracket_rules_unavailable:http_500_pg_57014");
+        reconcile(&backend, None, "ai_system_pool").unwrap();
+        for (call, after) in mock.finish().iter().zip([None, Some(first), None]) {
+            let payload: Value = serde_json::from_slice(&call.2).unwrap();
+            assert_eq!(payload["p_after"], json!(after));
+        }
+    }
+
+    #[test]
+    fn invalid_reconciliation_cursor_is_not_completion() {
+        let path = "/rest/v1/rpc/reconcile_ai_system_pool_legality_page";
+        let mock = Mock::new(vec![Step::json(path, json!({}))]);
+        assert!(reconcile(&mock_backend(&mock), None, "scryfall_catalog").is_err());
         mock.finish();
     }
 

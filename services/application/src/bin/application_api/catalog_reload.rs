@@ -3,7 +3,7 @@
 use axum::{Router, extract::Request};
 use spellwake_application::{
     ai_runtime::AiRuntimeService,
-    api::{ApiConfig, router},
+    api::{ApiConfig, RouterResources},
     automation_sync::creature_rules,
 };
 use spellwake_contracts::creature_types::CreatureTypeVocabulary;
@@ -21,6 +21,7 @@ struct Candidate {
 fn prepare(
     active: &CreatureTypeVocabulary,
     _bind: SocketAddr,
+    resources: RouterResources,
 ) -> Result<Option<Candidate>, &'static str> {
     let Some(expected) = creature_rules::successor(active)? else {
         return Ok(None);
@@ -46,7 +47,7 @@ fn prepare(
     Ok(Some(Candidate {
         rules,
         ai,
-        app: router(config),
+        app: resources.reload(config),
     }))
 }
 
@@ -63,6 +64,7 @@ pub(super) fn serve(
     ai: Ai,
     mut shutdown: watch::Receiver<bool>,
     bind: SocketAddr,
+    resources: RouterResources,
 ) -> (Router, JoinHandle<()>) {
     let Some(mut active) = rules else {
         return (
@@ -88,11 +90,12 @@ pub(super) fn serve(
                     _=tokio::time::sleep(Duration::from_secs(3600))=>{}
                 }
                 let current = Arc::clone(&active);
+                let resources = resources.clone();
                 let result = tokio::task::spawn_blocking(move || {
                     std::thread::Builder::new()
                         .name("catalog-reload".into())
                         .stack_size(64 * 1024 * 1024)
-                        .spawn(move || prepare(&current, bind))
+                        .spawn(move || prepare(&current, bind, resources))
                         .map_err(|_| "reload_spawn_failed")?
                         .join()
                         .map_err(|_| "reload_worker_failed")?

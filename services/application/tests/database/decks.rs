@@ -644,6 +644,9 @@ async fn invalid_deck_entries_do_not_publish_partial_revisions() -> TestResult {
     let valid = json!({"definitionId":definition,"section":"main","quantity":"1"});
     let mut invalid = vec![
         json!([valid.clone(), valid.clone()]),
+        json!([valid.clone(), {"definitionId":definition,"printingId":null,"section":"main","quantity":"2"}]),
+        json!([valid.clone(), null]),
+        json!([valid.clone(), {"definitionId":other_definition,"printingId":printing,"section":"main","quantity":1}]),
         json!({}),
         json!([{"definitionId":definition,"section":"main","quantity":1}]),
     ];
