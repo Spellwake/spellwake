@@ -10,14 +10,8 @@ fn active_identity() -> (String, Value) {
     (token, session)
 }
 
-async fn warm_actor(state: &ApiState, token: &str) {
-    let token = token.to_owned();
-    let cache = state.read_cache.clone();
-    state
-        .blocking_value(move |config| cache.resolve_actor_result(config, &token))
-        .await
-        .unwrap()
-        .unwrap();
+fn lobby_reply(session: &Value, shared: bool, projection: Value) -> Value {
+    json!({"status":"success","data":{"session":session["data"],"version":"a".repeat(64),"shared":shared,"projection":projection}})
 }
 
 #[test]
@@ -31,11 +25,15 @@ fn saturated_general_pool_skips_cancelled_queue_and_keeps_lobby_reads_running() 
         let (token, session) = active_identity();
         let directory = json!({"status":"success","data":{"events":[]}});
         let backend = Mock::new(vec![
-            caller_step("/rest/v1/rpc/read_current_session", &token, session),
             caller_step(
-                "/rest/v1/rpc/read_tables_directory",
+                "/rest/v1/rpc/read_my_directory_projection",
                 &token,
-                directory.clone(),
+                lobby_reply(&session, true, Value::Null),
+            ),
+            caller_step(
+                "/rest/v1/rpc/read_my_directory_projection",
+                &token,
+                lobby_reply(&session, true, directory["data"].clone()),
             ),
         ]);
         let mut state = ApiState::new(config(&backend.base).with_read_cache(true));
@@ -231,26 +229,29 @@ async fn supply_shop_caches_across_active_callers_rejects_unauthorized_and_inval
     let shop_v2 =
         json!({"status":"success","data":{"pools":[{"poolId":pool_id,"remainingPackUnits":99}]}});
 
+    let version = "/rest/v1/rpc/read_my_shop_version";
+    let fill = "/rest/v1/rpc/read_my_supply_shop";
+    let initial = lobby_reply(&session_b, true, Value::Null);
+    let mut reserved = initial.clone();
+    reserved["data"]["version"] = json!("b".repeat(64));
+    let mut held = shop_v1.clone();
+    held["data"]["pools"][0]["reservedPackUnits"] = json!(7);
     let backend = Mock::new(vec![
-        // 1. Caller A miss -> hits read_set_supply_shop
         caller_step(
-            "/rest/v1/rpc/read_set_supply_shop",
+            version,
             &token_a,
-            shop_v1.clone(),
+            lobby_reply(&session_a, true, Value::Null),
         ),
-        // 2. Caller B hit -> verifies token B once via read_current_session
+        caller_step(fill, &token_a, shop_v1.clone()),
+        caller_step(version, &token_b, initial),
+        // A remote reservation changes the generation without a local eviction.
+        caller_step(version, &token_b, reserved.clone()),
+        caller_step(fill, &token_b, held),
         caller_step(
-            "/rest/v1/rpc/read_current_session",
-            &token_b,
-            session_b.clone(),
-        ),
-        // 3. Unauthorized caller -> verifies token via read_current_session and fails 401
-        caller_step(
-            "/rest/v1/rpc/read_current_session",
+            version,
             &token_unauth,
             json!({"status":"fail","data":{"session":"unauthorized"}}),
         ),
-        // 4. Caller A buys sealed product -> resolves actor + service RPC -> invalidates cache
         caller_step(
             "/rest/v1/rpc/read_current_session",
             &token_a,
@@ -260,12 +261,9 @@ async fn supply_shop_caches_across_active_callers_rejects_unauthorized_and_inval
             "/rest/v1/rpc/buy_sealed_product",
             json!({"status":"success","data":{"receiptId":Uuid::new_v4()}}),
         ),
-        // 5. Caller B reads supply shop after invalidation -> cache miss -> hits read_set_supply_shop again
-        caller_step(
-            "/rest/v1/rpc/read_set_supply_shop",
-            &token_b,
-            shop_v2.clone(),
-        ),
+        // The local buy must also evict the entry independently of the version.
+        caller_step(version, &token_b, reserved),
+        caller_step(fill, &token_b, shop_v2.clone()),
     ]);
 
     let app = router(config(&backend.base).with_read_cache(true));
@@ -306,7 +304,7 @@ async fn supply_shop_caches_across_active_callers_rejects_unauthorized_and_inval
         100
     );
 
-    // 2b. Second hit for Caller B within 10s uses verified_tokens (0 DB calls!)
+    // 2b. Even an immediate repeat validates the live session again.
     let r2b = app
         .clone()
         .oneshot(
@@ -319,10 +317,7 @@ async fn supply_shop_caches_across_active_callers_rejects_unauthorized_and_inval
         .await
         .unwrap();
     assert_eq!(r2b.status(), StatusCode::OK);
-    assert_eq!(
-        body(r2b).await["data"]["pools"][0]["remainingPackUnits"],
-        100
-    );
+    assert_eq!(body(r2b).await["data"]["pools"][0]["reservedPackUnits"], 7);
 
     // 3. Unauthorized caller never sees cached data
     let r3 = app
@@ -377,7 +372,7 @@ async fn supply_shop_caches_across_active_callers_rejects_unauthorized_and_inval
     assert_eq!(r5.status(), StatusCode::OK);
     assert_eq!(body(r5).await["data"]["pools"][0]["remainingPackUnits"], 99);
 
-    assert_eq!(backend.finish().len(), 6);
+    assert_eq!(backend.finish().len(), 10);
 }
 
 #[tokio::test]
@@ -1783,24 +1778,42 @@ async fn event_detail_caches_per_account_skips_lending_for_collection_and_invali
             }),
         )
         .route(
-            "/rest/v1/rpc/read_event_participant_handles",
+            "/rest/v1/rpc/read_my_event_projection",
             axum::routing::post({
-                move |State(st): State<MockState>, headers: axum::http::HeaderMap| async move {
-                    st.handles_hits.fetch_add(1, Ordering::SeqCst);
+                move |State(st): State<MockState>,
+                      headers: axum::http::HeaderMap,
+                      Json(args): Json<Value>| async move {
                     let caller = bearer_from(&headers);
                     let is_a = caller.as_deref() == Some(st.token_a.as_str());
                     let is_b = caller.as_deref() == Some(st.token_b.as_str());
-                    Json(json!({
-                        "status": "success",
-                        "data": {
-                            "hostUsername": "Alice",
-                            "allReady": st.ready_state.load(Ordering::SeqCst),
-                            "participants": {
-                                st.part_a.to_string(): { "username": "Alice", "is_self": is_a },
-                                st.part_b.to_string(): { "username": "Bob", "is_self": is_b }
+                    let session = if is_a {
+                        &st.session_a
+                    } else if is_b {
+                        &st.session_b
+                    } else {
+                        return Json(json!({"status":"fail","data":{"session":"unauthorized"}}));
+                    };
+                    if args["p_fill"] != true {
+                        return Json(lobby_reply(session, false, Value::Null));
+                    }
+                    st.handles_hits.fetch_add(1, Ordering::SeqCst);
+                    let lent = if args["p_event_id"] == json!(st.event_open) {
+                        st.lent_hits.fetch_add(1, Ordering::SeqCst);
+                        json!([{"id":Uuid::new_v4(),"deck":{"name":"Loaner"}}])
+                    } else {
+                        json!([])
+                    };
+                    Json(lobby_reply(
+                        session,
+                        false,
+                        json!({"lent":lent,"handles":{
+                            "hostUsername":"Alice","allReady":st.ready_state.load(Ordering::SeqCst),
+                            "participants":{
+                                st.part_a.to_string():{"username":"Alice","is_self":is_a},
+                                st.part_b.to_string():{"username":"Bob","is_self":is_b}
                             }
-                        }
-                    }))
+                        }}),
+                    ))
                 }
             }),
         )
@@ -1866,18 +1879,6 @@ async fn event_detail_caches_per_account_skips_lending_for_collection_and_invali
             }),
         )
         .route(
-            "/rest/v1/rpc/read_event_lent_decks_for_event",
-            axum::routing::post({
-                move |State(st): State<MockState>| async move {
-                    st.lent_hits.fetch_add(1, Ordering::SeqCst);
-                    Json(json!({
-                        "status": "success",
-                        "data": { "items": [{ "id": Uuid::new_v4(), "deck": { "name": "Loaner" } }] }
-                    }))
-                }
-            }),
-        )
-        .route(
             "/rest/v1/rpc/set_event_ready",
             axum::routing::post({
                 move |State(st): State<MockState>, headers: axum::http::HeaderMap| async move {
@@ -1936,7 +1937,7 @@ async fn event_detail_caches_per_account_skips_lending_for_collection_and_invali
     assert_eq!(mock_state.participants_hits.load(Ordering::SeqCst), 1);
     assert_eq!(mock_state.lent_hits.load(Ordering::SeqCst), 0);
 
-    // 2. Caller A second poll hits RAM cache (0 DB calls)
+    // 2. Caller A second poll validates the session and reuses the cached detail
     let r_a2 = app
         .clone()
         .oneshot(
@@ -1970,7 +1971,7 @@ async fn event_detail_caches_per_account_skips_lending_for_collection_and_invali
     assert_eq!(parts_b1[1]["deck_revision_id"], json!(deck_rev_b));
     assert_eq!(mock_state.event_hits.load(Ordering::SeqCst), 2);
 
-    // 4. Caller B second poll hits RAM cache (0 DB calls)
+    // 4. Caller B second poll validates the session and reuses the cached detail
     let r_b2 = app
         .clone()
         .oneshot(
@@ -2148,8 +2149,8 @@ async fn summary_coalesces_public_reads_rebinds_viewer_and_invalidates_on_badge_
     let session = "/rest/v1/rpc/read_current_session";
     let backend = Mock::new(vec![
         caller_step(session, &a, session_a.clone()),
-        caller_step(session, &b, session_b.clone()),
         caller_step(rpc, &a, summary(&session_a, "old")),
+        caller_step(session, &b, session_b.clone()),
         caller_step(
             session,
             &invalid,
@@ -2162,8 +2163,11 @@ async fn summary_coalesces_public_reads_rebinds_viewer_and_invalidates_on_badge_
             &owner,
             json!({"status":"success","data":{"accountId":player,"selectedBadge":"rank"}}),
         ),
+        caller_step(session, &b, session_b.clone()),
         caller_step(rpc, &b, summary(&session_b, "rank")),
+        caller_step(session, &owner, session_owner.clone()),
         caller_step(rpc, &owner, summary(&session_owner, "rank")),
+        caller_step(session, &a, session_a.clone()),
         caller_step(
             rpc,
             &a,
@@ -2171,20 +2175,10 @@ async fn summary_coalesces_public_reads_rebinds_viewer_and_invalidates_on_badge_
         ),
     ]);
     let state = ApiState::new(config(&backend.base).with_read_cache(true));
-    for token in [&a, &b] {
-        warm_actor(&state, token).await;
-    }
     let app = router_with_state(state);
-    let polls = (0..12).map(|i| poll(&app, if i % 2 == 0 { &a } else { &b }, &uri));
-    for (i, response) in futures::future::join_all(polls)
-        .await
-        .into_iter()
-        .enumerate()
-    {
-        assert_eq!(
-            body(response).await,
-            summary(if i % 2 == 0 { &session_a } else { &session_b }, "old")
-        );
+    let polls = (0..12).map(|_| poll(&app, &a, &uri));
+    for response in futures::future::join_all(polls).await {
+        assert_eq!(body(response).await, summary(&session_a, "old"));
     }
     assert_eq!(
         body(poll(&app, &b, &uri).await).await,
@@ -2222,7 +2216,7 @@ async fn summary_coalesces_public_reads_rebinds_viewer_and_invalidates_on_badge_
         poll(&app, &a, &missing).await.status(),
         StatusCode::NOT_FOUND
     );
-    assert_eq!(backend.finish().len(), 10);
+    assert_eq!(backend.finish().len(), 13);
 }
 
 #[tokio::test]
@@ -2233,25 +2227,45 @@ async fn directory_coalesces_canonical_polls_isolates_viewers_and_refreshes_afte
     let event = Uuid::new_v4();
     let private = json!({"status":"success","data":{"events":[{"id":event,"is_member":true,"visibility":"invite_only"}]}});
     let empty = json!({"status":"success","data":{"events":[]}});
-    let rpc = "/rest/v1/rpc/read_tables_directory";
+    let rpc = "/rest/v1/rpc/read_my_directory_projection";
+    let check = |token: &str, session: &Value, shared| {
+        caller_step(rpc, token, lobby_reply(session, shared, Value::Null))
+    };
+    let fill = |token: &str, session: &Value, shared, body: &Value| {
+        caller_step(
+            rpc,
+            token,
+            lobby_reply(session, shared, body["data"].clone()),
+        )
+    };
     let backend = Mock::new(vec![
-        caller_step("/rest/v1/rpc/read_current_session", &a, session_a),
-        caller_step(rpc, &a, private.clone()),
-        caller_step("/rest/v1/rpc/read_current_session", &b, session_b),
-        caller_step(rpc, &b, empty.clone()),
-        caller_step(rpc, &a, empty.clone()),
+        check(&a, &session_a, false),
+        fill(&a, &session_a, false, &private),
+        check(&b, &session_b, true),
+        fill(&b, &session_b, true, &empty),
+        check(&a, &session_a, true),
+        fill(&a, &session_a, true, &empty),
+        check(&a, &session_a, false),
         caller_step(
             "/rest/v1/rpc/set_event_ready",
             &b,
             json!({"status":"success","data":{"ready":true}}),
         ),
-        caller_step(rpc, &a, empty.clone()),
-        caller_step(rpc, &b, private.clone()),
-        caller_step(rpc, &a, private.clone()),
+        check(&a, &session_a, true),
+        fill(&a, &session_a, true, &empty),
+        check(&b, &session_b, true),
+        check(&b, &session_b, false),
+        fill(&b, &session_b, false, &private),
+        check(&a, &session_a, false),
+        fill(&a, &session_a, false, &private),
+        caller_step(
+            rpc,
+            &a,
+            json!({"status":"fail","data":{"session":"unauthorized"}}),
+        ),
     ]);
     let mut state = ApiState::new(config(&backend.base).with_read_cache(true));
     state.read_cache.isolate_event_changes();
-    warm_actor(&state, &a).await;
     let app = router_with_state(state);
     let uri = "/v1/events?playMode=open";
     let canonical = "/v1/events?state=lobby&limit=50&playMode=open";
@@ -2277,14 +2291,18 @@ async fn directory_coalesces_canonical_polls_isolates_viewers_and_refreshes_afte
     )
     .await;
     assert_eq!(body(poll(&app, &a, uri).await).await, empty);
+    // The same public page is served without a second fill, then a new personal
+    // scope for the same bearer must bypass it immediately.
+    assert_eq!(body(poll(&app, &b, uri).await).await, empty);
     assert_eq!(body(poll(&app, &b, uri).await).await, private);
     tokio::time::sleep(Duration::from_millis(3050)).await;
     assert_eq!(body(poll(&app, &a, uri).await).await, private);
+    assert_eq!(poll(&app, &a, uri).await.status(), StatusCode::UNAUTHORIZED);
     let calls = backend.finish();
-    assert_eq!(calls.len(), 9);
+    assert_eq!(calls.len(), 16);
     assert_eq!(
         serde_json::from_slice::<Value>(&calls[1].2).unwrap(),
-        json!({"p_play_mode":"open","p_state":null,"p_limit":50})
+        json!({"p_play_mode":"open","p_state":"lobby","p_limit":50,"p_fill":true})
     );
 }
 
@@ -2399,6 +2417,60 @@ async fn session_and_owner_pages_do_not_join_a_pre_revocation_snapshot() {
             }
         );
         assert_eq!(checks.load(SeqCst), 5);
+        server.abort();
+    }
+}
+
+#[tokio::test]
+async fn later_lobby_callers_never_join_dispatched_authority() {
+    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+    for path in [
+        "/v1/supply/shop".to_owned(),
+        "/v1/events".to_owned(),
+        format!("/v1/events/{}", Uuid::new_v4()),
+    ] {
+        let (token, session) = active_identity();
+        let checks = Arc::new(AtomicUsize::new(0));
+        let dispatched = Arc::new(tokio::sync::Notify::new());
+        let release = Arc::new(tokio::sync::Notify::new());
+        let handler = {
+            let checks = checks.clone();
+            let dispatched = dispatched.clone();
+            let release = release.clone();
+            move |Path(rpc): Path<String>, Json(args): Json<Value>| {
+                let checks = checks.clone();
+                let dispatched = dispatched.clone();
+                let release = release.clone();
+                let session = session.clone();
+                async move {
+                    if rpc == "read_my_supply_shop" {
+                        return Json(json!({"status":"success","data":{"pools":[]}}));
+                    }
+                    assert_ne!(args["p_fill"], true);
+                    if checks.fetch_add(1, SeqCst) == 0 {
+                        dispatched.notify_one();
+                        release.notified().await;
+                        if rpc == "read_my_shop_version" {
+                            return Json(lobby_reply(&session, true, Value::Null));
+                        }
+                    }
+                    Json(json!({"status":"fail","data":{"session":"unauthorized"}}))
+                }
+            }
+        };
+        let backend = Router::new().route("/rest/v1/rpc/{rpc}", post(handler));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move { axum::serve(listener, backend).await.unwrap() });
+        let app = router(config(&format!("http://{addr}")).with_read_cache(true));
+        let mut first = Box::pin(poll(&app, &token, &path));
+        tokio::time::timeout(Duration::from_secs(5),async{
+            tokio::select!{_=dispatched.notified()=>{},_=&mut first=>panic!("expected pending check")}
+            assert_eq!(poll(&app,&token,&path).await.status(),StatusCode::UNAUTHORIZED);
+        }).await.unwrap();
+        release.notify_one();
+        let _ = first.await;
+        assert_eq!(checks.load(SeqCst), 2);
         server.abort();
     }
 }

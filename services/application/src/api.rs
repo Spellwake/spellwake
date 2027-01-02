@@ -44,6 +44,8 @@ mod developer_routes;
 mod discord_announcements;
 mod economy_routes;
 mod event_routes;
+#[cfg(test)]
+pub(crate) use event_routes::event_admission_status;
 mod feature_routes;
 mod fly_replay;
 mod history_routes;
