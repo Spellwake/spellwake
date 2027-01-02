@@ -708,9 +708,12 @@ fn populate_cast_offers(
                 if ability.kind == PlayerAbilityKind::Mana {
                     // Abilities with an explicit price use their action offer.
                     // Never expose the unpriced ActivateMana shortcut for them.
-                    ability.can_activate = Some(surface.mana_sources.iter().any(|mana| {
+                    let mana = surface.mana_sources.iter().find(|mana| {
                         mana.source == object.handle && mana.ability == ability.handle
-                    }));
+                    });
+                    ability.can_activate = Some(mana.is_some());
+                    ability.mana_color =
+                        mana.and_then(|source| source.production.single_fixed_color());
                 }
             }
         }

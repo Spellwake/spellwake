@@ -9,8 +9,8 @@ import {
 } from "react";
 import { useAllowsControlMotion } from "@spellwake/ui";
 import type { CastOffer } from "../../match/cast-draft";
-import { LoyaltyBadge } from "../../components/CardIcon";
-import { CardCounters, Designations, StatPair } from "./CardCounters";
+import { DefenseBadge, LoyaltyBadge } from "../../components/CardIcon";
+import { CardCounters, Designations, Signed, StatBadge } from "./CardCounters";
 import { battlefieldCounters, battlefieldDesignations, battlefieldStats } from "../../match/battlefield-stats";
 import { projectedActivatableAbilities } from "../../match/action-wiring";
 import type {
@@ -81,6 +81,9 @@ import { hasAnchorListeners, notifyAnchorsChanged } from "./anchors";
 import { objectColorHex, permanentImpactTier, type MatchOutcomeSound } from "../../match/match-events";
 import { useMatchFeedback } from "./use-match-feedback";
 import { useTableGestures } from "./use-table-gestures";
+
+import { landscapeStatAnchor } from "./battle-anchor";
+import { overlayClipBehind } from "./raised-hand";
 import { BoardSeatCrest } from "./BoardSeatCrest";
 import type { SeatTurnClock } from "../../match/seat-turn-clock";
 import type { CardMark } from "./combat";
@@ -250,9 +253,11 @@ function positionHitAnchor(
     activeRect.brY !== undefined &&
     activeRect.angleDeg !== undefined
   ) {
-    const ptX = `${keepSubpixel(activeRect.brX - left)}px`;
-    const ptY = `${keepSubpixel(activeRect.brY - top)}px`;
-    const ptRot = `${Math.round(activeRect.angleDeg * 10) / 10}deg`;
+    const anchor = (node.dataset.landscapeFace ? landscapeStatAnchor(activeRect) : null) ??
+      { x: activeRect.brX, y: activeRect.brY, angleDeg: activeRect.angleDeg };
+    const ptX = `${keepSubpixel(anchor.x - left)}px`;
+    const ptY = `${keepSubpixel(anchor.y - top)}px`;
+    const ptRot = `${Math.round(anchor.angleDeg * 10) / 10}deg`;
     if (node.style.getPropertyValue("--pt-x") !== ptX) node.style.setProperty("--pt-x", ptX);
     if (node.style.getPropertyValue("--pt-y") !== ptY) node.style.setProperty("--pt-y", ptY);
     if (node.style.getPropertyValue("--pt-rot") !== ptRot) node.style.setProperty("--pt-rot", ptRot);
@@ -293,7 +298,6 @@ function crestPresentationChanged(
     if (!key.startsWith("seat-board:")) continue;
     if (
       (old.width < 44) !== (rect.width < 44) ||
-      (old.width < 84) !== (rect.width < 84) ||
       isCrestVisible(old, stage) !== isCrestVisible(rect, stage)
     ) {
       return true;
@@ -310,13 +314,32 @@ function positionCrest(node: HTMLElement, rect: ProjectedCardRect) {
   node.style.width = node.style.height = `${diameter}px`;
 }
 
-// Only a held card passes in front of the table's DOM captions. Cut out its
-// projected rectangle once for all stats, life and counters. Hover is unchanged.
+// A held card passes in front of the table's DOM captions. Cut out its
+// projected rectangle once for all stats, life and counters. A hovered card is
+// still under the pointer, so cutting this layer would also cut its own hit
+// area. Its permanents lose only their drawn badges (see overlayClipBehind).
 function heldCardClip(card: ProjectedCardRect | undefined) {
   if (!card) return "";
   const { left: l, top: t } = card;
   const r = l + card.width, b = t + card.height;
   return `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${l}px ${t}px, ${r}px ${t}px, ${r}px ${b}px, ${l}px ${b}px, ${l}px ${t}px)`;
+}
+
+/** When a tossed piece first lands and when it stops, in seconds after release.
+ * Without motion it turns over at once, so one short knock is enough. */
+function tableTossTiming(piece: "die" | "coin", reduced: boolean) {
+  if (reduced) return { contact: 0.03, settle: 0.07 };
+  return piece === "coin" ? { contact: 0.49, settle: 0.64 } : { contact: 0.43, settle: 0.56 };
+}
+
+/** The scene lowers a hand card within this time of losing the pointer. */
+const HAND_RETURN_MS = 500;
+
+/** Read by `raisedMask`. Written outside React, on the projected frame. */
+function setOverlayClip(node: HTMLElement, clip: string) {
+  if (node.style.getPropertyValue("--raised-clip") === clip) return;
+  if (clip) node.style.setProperty("--raised-clip", clip);
+  else node.style.removeProperty("--raised-clip");
 }
 
 /**
@@ -703,6 +726,8 @@ export function MatchTable({
   const hitLayer = useRef<HTMLDivElement>(null);
   const portraits = useRef<HTMLDivElement>(null);
   const hitAnchorNodes = useRef(new Map<string, HTMLElement>());
+  // Outlives the hover, so badges stay behind the card until it is back down.
+  const raisedHandKey = useRef<string | null>(null);
   const seatAnchorNodes = useRef(new Map<string, HTMLElement>());
   const projectionContextRef = useRef<{
     carriedKey?: string | undefined;
@@ -725,10 +750,11 @@ export function MatchTable({
       const overlay = hitLayer.current;
       if (overlay && (ctx.carriedKey || overlay.style.clipPath))
         overlay.style.clipPath = heldCardClip(ctx.carriedKey ? next.get(ctx.carriedKey) : undefined);
-      if (portraits.current) {
-        const lifted = ctx.hoveredKey && ctx.handSlots.has(ctx.hoveredKey) ? next.get(ctx.hoveredKey) : undefined;
-        portraits.current.style.clipPath = heldCardClip(lifted);
-      }
+      if (ctx.hoveredKey && ctx.handSlots.has(ctx.hoveredKey)) raisedHandKey.current = ctx.hoveredKey;
+      // Once played it is a permanent like any other, and must not cut its own badges.
+      else if (raisedHandKey.current && !ctx.handSlots.has(raisedHandKey.current)) raisedHandKey.current = null;
+      const raised = raisedHandKey.current ? next.get(raisedHandKey.current) : undefined;
+      if (portraits.current) portraits.current.style.clipPath = heldCardClip(raised);
       for (const [key, node] of crestNodes.current) {
         const rect = next.get(key);
         if (rect) positionCrest(node, rect);
@@ -747,6 +773,7 @@ export function MatchTable({
         if (slot && ctx.hoveredKey !== key) continue;
         const rect = hitRect(next, key);
         if (!rect) continue;
+        if (!slot) setOverlayClip(node, raised ? overlayClipBehind(raised, rect) : "");
         positionHitAnchor(
           node,
           rect,
@@ -790,6 +817,8 @@ export function MatchTable({
     return () => observer.disconnect();
   }, []);
 
+  // Dice and pets answer a touch without the game's involvement.
+  const playToy = useRef<(toy: "die" | "coin" | "pet", petId?: string) => void>(() => {});
   const { renderer, host } = useTableRenderer(
     { backSpec, sleeveFinish, sleeveSpec, playmatId, playmatEffect, deckBoxColors, diceStyle },
     onRoomFailure,
@@ -798,6 +827,8 @@ export function MatchTable({
       onPlaymatsReady: () => setPlaymatsReady(true),
       onLoadProgress: (value) => onLoadProgress?.(value),
       onMetrics: (value) => onMetrics?.(value),
+      onDiceRoll: ({ sides }) => playToy.current(sides === 2 ? "coin" : "die"),
+      onPetInteract: ({ petId }) => playToy.current("pet", petId),
     },
     prepared,
   );
@@ -1087,6 +1118,15 @@ export function MatchTable({
     setHoveredKey(hit ?? null);
   }, [handSlots, hoveredKey, activeInspectKey, freeLook, visiblePlacements]);
   const handTop = Math.min(...Array.from(handSlots.values(), (slot) => slot.top));
+  useEffect(() => {
+    if (hoveredKey && handSlots.has(hoveredKey)) return;
+    const timer = window.setTimeout(() => {
+      raisedHandKey.current = null;
+      if (portraits.current) portraits.current.style.clipPath = "";
+      for (const node of hitAnchorNodes.current.values()) setOverlayClip(node, "");
+    }, HAND_RETURN_MS);
+    return () => window.clearTimeout(timer);
+  }, [hoveredKey, handSlots]);
   // Only the complete, visible hand can be rearranged. Command, role and
   // exile shortcuts keep their own slots, even when they share the fan.
   const hand = useMemo(() => {
@@ -1586,7 +1626,7 @@ export function MatchTable({
     freeLook,
   ]);
 
-  useMatchFeedback({
+  const playTableSound = useMatchFeedback({
     snapshot: feedbackSnapshot ?? snapshot,
     movementFrame,
     sceneRef,
@@ -1596,6 +1636,10 @@ export function MatchTable({
     volume: effectsVolume,
     outcome,
   });
+  playToy.current = (toy, petId) => playTableSound(
+    toy === "pet" ? { kind: "pet-react", ...(petId ? { petId } : {}) }
+      : { kind: toy === "coin" ? "coin-flip" : "dice-roll", ...tableTossTiming(toy, reduced) },
+  );
 
   const viewerSeat = snapshot.viewerSeatId;
   const latestProjected =
@@ -1603,9 +1647,8 @@ export function MatchTable({
 
   const dieRect = latestProjected.get("plane:die");
   const rollLabel = planechase?.nextRollCost ? `Roll planar die for ${planechase.nextRollCost} mana` : "Roll planar die for free";
-  const dieTitle = [rollLabel, planechase?.lastRoll && `Last roll · ${planechase.lastRoll}`,
-    !onRollPlanarDie && "Roll in your main phase with priority, an empty stack and enough floating mana."]
-    .filter(Boolean).join("\n");
+  const rollHint = !onRollPlanarDie &&
+    "Roll in your main phase with priority, an empty stack and enough floating mana.";
 
   projectionContextRef.current = {
     carriedKey: draggedCard?.key,
@@ -1734,6 +1777,7 @@ export function MatchTable({
         }}
         className={s.hitAnchor}
         data-anchor={anchored ? `card:${object.handle}` : undefined}
+        data-landscape-face={permanent?.publicProperties?.cardTypes.includes("battle") || undefined}
         style={{
           visibility: placement.key === activeInspectKey ? "hidden" : undefined,
           zIndex:
@@ -1751,9 +1795,6 @@ export function MatchTable({
           data-board-card={inFan ? undefined : placement.seatId}
           data-opponent-fan={placement.opponentFan || undefined}
           data-pile={placement.scheme ? "scheme-" + placement.scheme : placement.planar ?? (pile ? kind : undefined)}
-          title={(placement.planar || placement.scheme) && object?.identity.kind === "known"
-            ? `${label}\n${object.identity.characteristics.rulesText}`
-            : pile ? label : counters?.description || undefined}
           data-home-library={mine && kind === "library" ? "" : undefined}
           data-zone={zone === "pile" ? "battlefield" : zone}
           data-playable={playable ? "true" : undefined}
@@ -2047,27 +2088,30 @@ export function MatchTable({
             if (object) onCard(object, zone === "pile" ? "battlefield" : zone, sourceRect(event.currentTarget));
           }}
         >
+          <span className={s.raisedMask}>
           {permanent && eligibleAttackers?.has(permanent.handle) && !attackers?.has(permanent.handle) && (
             <span className={s.attackOffer} data-selected={marks?.get(permanent.handle) === "gold"} aria-hidden="true" />
           )}
           {leading && (stats || counters?.value) && (
             <span className={s.powerToughness} aria-hidden="true">
-              {stats && <StatPair stats={stats} />}
-              {counters?.valueName === "loyalty" && counters.value !== null
+              {stats && <StatBadge stats={stats} />}
+              {counters?.value && (counters.valueName === "loyalty"
                 ? <LoyaltyBadge value={counters.value} />
-                : counters?.value}
+                : <DefenseBadge value={counters.value} />)}
             </span>
           )}
-          {copies && !permanent?.faceDown && <span className={s.copyCount} aria-hidden="true">×{copies}</span>}
+          {copies && !permanent?.faceDown && <span className={s.copyCount} aria-hidden="true"><Signed text={`×${copies}`} /></span>}
           {leading && counters && counters.marks.length > 0 && <CardCounters marks={counters.marks} />}
           {leading && permanent && designations.length > 0 && <Designations card={permanent} />}
           {badgeText && <span className={s.badge} aria-hidden="true">{badgeText}</span>}
+          </span>
         </button>
         {placement.landStack && placement.group && (
           <>
             {placement.landStack.folded.map(card => (
               <span key={card.handle} data-anchor={`card:${card.handle}`} className={s.foldedAnchor} />
             ))}
+            <span className={s.raisedMask}>
             <button
               type="button"
               className={s.landCount}
@@ -2077,8 +2121,9 @@ export function MatchTable({
               disabled={!onGroup || targetingActive}
               onClick={() => onGroup?.(name, placement.group!)}
             >
-              ×{placement.landStack.count}
+              <Signed text={`×${placement.landStack.count}`} />
             </button>
+            </span>
           </>
         )}
       </div>
@@ -2127,7 +2172,8 @@ export function MatchTable({
               <button type="button" className={s.hitButton} data-planar-die=""
                 disabled={!onRollPlanarDie}
                 aria-label={rollLabel}
-                title={dieTitle}
+                aria-description={[planechase.lastRoll && `Last roll ${planechase.lastRoll}`, rollHint]
+                  .filter(Boolean).join(". ") || undefined}
                 onClick={async () => {
                   if (!onRollPlanarDie || rolling.current) return;
                   rolling.current = true;
@@ -2142,6 +2188,7 @@ export function MatchTable({
                   {planechase.nextRollCost ? `{${planechase.nextRollCost}}` : "Free"}
                   {planechase.lastRoll ? ` · ${planechase.lastRoll}` : ""}
                 </span>
+                <span className={s.planarDieHint} aria-hidden="true">{rollHint || rollLabel}</span>
               </button>
             </div>
           )}
@@ -2200,11 +2247,6 @@ export function MatchTable({
                 seatNames={seatNames}
                 turnClock={seatTurnClocks?.get(player.seatId)}
                 diameter={proj.width}
-                size={
-                  view.kind === "overview" || proj.width < 84
-                    ? "compact"
-                    : "regular"
-                }
                 anchorRef={(node) => {
                   const key = `seat-board:${player.seatId}`;
                   if (node) {
@@ -2224,9 +2266,6 @@ export function MatchTable({
                         ? "View your board"
                         : `View ${name}’s board`
                       : undefined
-                }
-                onHoverTilt={(tilt) =>
-                  renderer?.scene.setSeatSealHover(player.seatId, tilt)
                 }
                 onClick={
                   canTarget

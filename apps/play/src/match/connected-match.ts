@@ -1562,7 +1562,7 @@ export function useConnectedMatch(
           }
           if (offer && !autoTap && offer.paySources?.length &&
               (action.kind === "cast-untargeted" || action.kind === "cast-targeted" || action.kind === "cast-with-resources") &&
-              !action.payment) {
+              (!action.payment || (action.kind === "cast-with-resources" && action.payment.useGrantedFlashback && !action.payment.fromLots))) {
             // Announce the spell without consuming the solver's preferred taps.
             // The engine now owns which mana abilities and payments remain legal.
             const cast = action.kind === "cast-with-resources" ? action : {
@@ -1572,7 +1572,7 @@ export function useConnectedMatch(
             finalAction = { ...cast, intent: { ...("intent" in cast ? cast.intent : {}), openManaWindow: true } };
           } else if (offer) {
             const taps = paymentTaps(current, offer);
-            if (!taps || (taps.length && !autoTap && "ability" in action)) {
+            if (!taps || (taps.length && !autoTap)) {
               setCommandError("Choose your mana sources before paying.");
               return;
             }

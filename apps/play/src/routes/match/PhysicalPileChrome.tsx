@@ -23,6 +23,7 @@ import {
 } from "@spellwake/game-scene";
 import type { StackBrowserCard } from "../../match/browsed-pile";
 import { usePhysicalDecisionHost } from "./PhysicalDecisionHost";
+import { easePanSpeed, pileEdgePanSpeed } from "./pile-edge-pan";
 import * as s from "./card-overlays.css";
 
 type DragState = {
@@ -46,10 +47,11 @@ function cardAccessibleLabel(card: StackBrowserCard): string {
  * Zero-chrome interaction overlay paired directly with the live 3D pile fan
  * rendered in Foreground space inside `live-match-scene.ts`.
  *
- * - Graveyard & Exile: STRICTLY zero visible chrome (no title, no owner header,
- *   no tabs, no panel, no close button). The 3D cards ARE the interface.
- * - Library: ONLY the upgraded tactile bottom scrub slider (~58% desktop width,
- *   zero title, zero competing numeric labels).
+ * - The 3D cards ARE the interface: no title, owner header, tabs, panel or
+ *   close button for any pile.
+ * - Every pile too long for one fan gets the same tactile bottom scrub slider
+ *   (~58% desktop width, zero competing numeric labels).
+ * - Resting a mouse near either side pans the fan that way, faster at the edge.
  * - Stays continuously mounted while a card from the fan is inspected so the
  *   remaining fan never closes or reopens and the inspected card returns
  *   straight into its reserved slot.
@@ -194,6 +196,60 @@ export function PhysicalPileChrome({
     [cards, clampedScroll, count, maxScroll, onHoverIndexChange, scrollTo],
   );
 
+  // Pan while a mouse rests near either side. The frame loop reads live values,
+  // so a render partway through never restarts it.
+  const restingPointerRef = useRef<{ x: number; y: number } | null>(null);
+  const panFrameRef = useRef(0);
+  // State can land a frame late, so the running pan keeps its own position. The
+  // wheel and the slider move it too.
+  const panPositionRef = useRef(0);
+  const panLiveRef = useRef({ scroll: clampedScroll, layout, inspecting, scrollTo, onHoverIndexChange });
+  panLiveRef.current = { scroll: clampedScroll, layout, inspecting, scrollTo, onHoverIndexChange };
+  const edgeSpeedAt = (point: { x: number; y: number } | null): number => {
+    const { layout: fan, scroll, inspecting: reading } = panLiveRef.current;
+    if (!point || reading || dragRef.current) return 0;
+    const reach = fan.cardHeightPx * 0.72;
+    return pileEdgePanSpeed({
+      ...point,
+      width: layerRef.current?.clientWidth ?? 0,
+      top: fan.stageCenterY - reach,
+      bottom: fan.stageCenterY + reach,
+      scroll,
+      maxScroll: fan.maxScroll,
+    });
+  };
+  const edgeSpeedRef = useRef(edgeSpeedAt);
+  edgeSpeedRef.current = edgeSpeedAt;
+  const panFromEdge = useCallback(() => {
+    if (panFrameRef.current || !edgeSpeedRef.current(restingPointerRef.current)) return;
+    let speed = 0;
+    let last = performance.now();
+    panPositionRef.current = panLiveRef.current.scroll;
+    const step = (now: number) => {
+      const dtSec = Math.min(0.05, Math.max(0, (now - last) / 1000));
+      last = now;
+      const wanted = edgeSpeedRef.current(restingPointerRef.current);
+      speed = easePanSpeed(speed, wanted, dtSec);
+      const live = panLiveRef.current;
+      if ((!speed && !wanted) || dragRef.current || live.inspecting) {
+        panFrameRef.current = 0;
+        return;
+      }
+      panPositionRef.current = Math.max(
+        0,
+        Math.min(live.layout.maxScroll, panPositionRef.current + speed * dtSec),
+      );
+      live.onHoverIndexChange(null);
+      live.scrollTo(panPositionRef.current);
+      panFrameRef.current = requestAnimationFrame(step);
+    };
+    panFrameRef.current = requestAnimationFrame(step);
+  }, []);
+  useEffect(() => () => {
+    cancelAnimationFrame(panFrameRef.current);
+    panFrameRef.current = 0;
+  }, []);
+
   const activateCardAt = useCallback(
     (index: number, readOnly: boolean, element?: Element | null) => {
       const card = cards[index];
@@ -224,7 +280,9 @@ export function PhysicalPileChrome({
           ? event.deltaX
           : event.deltaY;
       const px = raw * (event.deltaMode ? 32 : 1);
-      if (maxScroll > 0) {
+      if (panFrameRef.current) {
+        panPositionRef.current += px / 92;
+      } else if (maxScroll > 0) {
         scrollTo(clampedScroll + px / 92);
       } else if (Math.abs(px) >= 24) {
         stepSelection(focusedIndex + Math.sign(px));
@@ -258,6 +316,7 @@ export function PhysicalPileChrome({
       if (target !== undefined) {
         event.preventDefault();
         event.stopPropagation();
+        restingPointerRef.current = null;
         stepSelection(target);
       } else if (event.key === "Enter" || event.key === " ") {
         event.preventDefault();
@@ -357,15 +416,17 @@ export function PhysicalPileChrome({
           event.target instanceof Element &&
           event.target.closest("[data-physical-library-scrubber]")
         ) {
+          restingPointerRef.current = null;
           onHoverIndexChange(null);
           return;
         }
         const bounds = event.currentTarget.getBoundingClientRect();
-        const hit = exposedPhysicalPileIndex(
-          layout,
-          event.clientX - bounds.left,
-          event.clientY - bounds.top,
-        );
+        const point = { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
+        restingPointerRef.current = point;
+        panFromEdge();
+        // Raising cards that slide past the pointer would make the fan flicker.
+        if (panFrameRef.current) return;
+        const hit = exposedPhysicalPileIndex(layout, point.x, point.y);
         if (hit !== null && cards[hit]?.faceUp) {
           onHoverIndexChange(hit);
         } else {
@@ -373,7 +434,7 @@ export function PhysicalPileChrome({
         }
       }
     },
-    [cards, inspecting, interaction, layout, maxScroll, onHoverIndexChange, scrollTo],
+    [cards, inspecting, interaction, layout, maxScroll, onHoverIndexChange, panFromEdge, scrollTo],
   );
 
   const handlePointerUp = useCallback(
@@ -451,7 +512,7 @@ export function PhysicalPileChrome({
     [activateCardAt, inspecting, interaction, layout],
   );
 
-  const showLibraryScrubber = kind === "library" && maxScroll > 0;
+  const showScrubber = maxScroll > 0;
   const scrubFraction = maxScroll > 0 ? clampedScroll / maxScroll : 0;
 
   return (
@@ -473,6 +534,7 @@ export function PhysicalPileChrome({
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerCancel}
       onPointerLeave={(event) => {
+        restingPointerRef.current = null;
         if (event.pointerType === "mouse" && !event.buttons) {
           onHoverIndexChange(null);
         }
@@ -553,7 +615,7 @@ export function PhysicalPileChrome({
         );
       })}
 
-      {showLibraryScrubber && (
+      {showScrubber && (
         <div
           className={s.physicalLibraryScrubDock}
           data-physical-library-scrubber=""
@@ -584,6 +646,7 @@ export function PhysicalPileChrome({
               onChange={(event) => {
                 const next = Number(event.currentTarget.value);
                 if (Number.isFinite(next)) {
+                  panPositionRef.current = next;
                   scrollTo(next);
                   setFocusedIndex(
                     Math.min(Math.max(0, count - 1), Math.max(0, Math.round(next))),

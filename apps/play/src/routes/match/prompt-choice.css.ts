@@ -94,7 +94,7 @@ export const cardResultRow = style({
   selectors: {
     "&:enabled:hover": {
       background: t.chrome.hover,
-      borderColor: `color-mix(in srgb, ${t.ink.gold} 60%, transparent)`,
+      borderColor: t.chrome.selectedBorder,
     },
     '&[data-picked="true"]': {
       background: goldTint,
@@ -178,7 +178,7 @@ export const unverifiedOption = style({
   transition: "border-color 140ms ease, background 140ms ease, color 140ms ease",
   selectors: {
     "&:enabled:hover": {
-      borderColor: t.ink.gold,
+      borderColor: t.chrome.selectedBorder,
       color: t.ink.ivory,
       background: t.chrome.hover,
     },

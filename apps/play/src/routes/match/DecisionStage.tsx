@@ -1,13 +1,15 @@
 import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { DecisionConnection } from "./decision-connection";
 import { usePhysicalDecisionHost } from "./PhysicalDecisionHost";
-import { ActionButton, QuantityControl } from "@spellwake/ui";
+import { ActionButton, QuantityControl, TextField } from "@spellwake/ui";
+import { filterChoices, UNFILTERED_CHOICES } from "./choice-filter";
 import type { CompositedTriggerCardSpec } from "./trigger-card-spec";
 import { Check, SkipForward, Undo2 } from "@spellwake/ui/icons";
 import * as hud from "./match-hud.css";
 import { manaSymbolUrl } from "@spellwake/card-renderer/mana-symbols";
 import { manaSymbols } from "../../match/seat-counters";
 import * as s from "./decision-stage.css";
+import { promptHint } from "./prompt-choice.css";
 
 export type StageChoice = {
   id: string;
@@ -277,11 +279,11 @@ export function DecisionWorkspace({
           className={hud.skipBtn}
           aria-label="Undo last move"
           aria-keyshortcuts="Control+z Meta+z"
-          title="Undo last move (Ctrl+Z)"
           disabled={!onUndo || pending || connection !== "live"}
           onClick={() => onUndo?.()}
         >
           <Undo2 size={20} aria-hidden="true" />
+          <span className={hud.skipTooltip} aria-hidden="true">Undo last move (Ctrl+Z)</span>
         </button>
       )}
       {onSkip && !onUndo && connection !== "ended" && (
@@ -289,11 +291,11 @@ export function DecisionWorkspace({
           type="button"
           className={hud.skipBtn}
           aria-label={cancelCast ? "Cancel cast" : "Skip payment"}
-          title={cancelCast ? "Cancel cast" : "Skip payment"}
           disabled={pending || connection !== "live"}
           onClick={onSkip}
         >
           {cancelCast ? <Undo2 size={20} aria-hidden="true" /> : <SkipForward size={20} aria-hidden="true" />}
+          <span className={hud.skipTooltip} aria-hidden="true">{cancelCast ? "Cancel cast" : "Skip payment"}</span>
         </button>
       )}
     </div>
@@ -499,15 +501,51 @@ export function DecisionStage({
   next,
 }: StageProps) {
   const [single, setSingle] = useState(selected[0]);
+  const [query, setQuery] = useState("");
   const picked = next ? selected : single != null ? [single] : [];
   const current = choices.find(
     (choice) =>
       choice.id === single && !choice.disabled && !choice.unavailableReason,
   );
+  const choose = next ? onChoose : setSingle;
+  const filterable = choices.length > UNFILTERED_CHOICES;
+  const matches = filterable ? filterChoices(choices, query) : choices;
+  // A pick the filter hides would still be confirmed, so it stays in view.
+  const shown = !filterable || !query.trim() ? choices : [
+    ...choices.filter((choice) => picked.includes(choice.id) && !matches.includes(choice)),
+    ...matches,
+  ];
+  const rows = (
+    <DecisionChoiceRows choices={shown} picked={picked} pending={pending}
+      onChoose={choose} onRemove={onRemove} />
+  );
   return (
     <DecisionWorkspace
       title={title}
-      toolbar={toolbar}
+      toolbar={filterable ? (
+        <>
+          {toolbar}
+          <TextField
+            className={s.filterField}
+            label="Search options"
+            hideLabel
+            placeholder="Search options"
+            type="search"
+            treatment="compact-form"
+            value={query}
+            maxLength={80}
+            disabled={pending}
+            onValueChange={setQuery}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter" || !query.trim()) return;
+              event.preventDefault();
+              const best = matches.find((choice) => !choice.disabled && !choice.unavailableReason);
+              // Enter picks the best match. Confirming stays a separate step.
+              if (best && !picked.includes(best.id)) choose(best.id);
+            }}
+          />
+        </>
+      ) : toolbar}
       face={face}
       pending={pending}
       {...(onUndo !== undefined && { onUndo })}
@@ -523,8 +561,12 @@ export function DecisionStage({
       }}
     >
       {details}
-      <DecisionChoiceRows choices={choices} picked={picked} pending={pending}
-        onChoose={next ? onChoose : setSingle} onRemove={onRemove} />
+      {filterable ? (
+        <div className={s.filteredChoices}>
+          {rows}
+          {!matches.length && <p role="status" className={promptHint}>No matching options</p>}
+        </div>
+      ) : rows}
     </DecisionWorkspace>
   );
 }

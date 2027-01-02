@@ -3,7 +3,7 @@ import * as T from "three";
 import { ALL_COSMETIC_DICE_3D_SPECS } from "./cosmetic-dice-3d";
 import { THREE_SEAT_GAP } from "./table-dimensions";
 import { OpeningRoll } from "./opening-roll";
-import { seatDice } from "./seat-dice";
+import { seatDice, type TableDiceRoll } from "./seat-dice";
 import { buildTableDice } from "./table-dice-set";
 import { dieRadii, tablePieces } from "./table-dice-layout";
 
@@ -50,7 +50,8 @@ function table() {
     getBoundingClientRect: () => ({ left: 0, top: 0, height: 1000, width: 1000 }),
   }) as unknown as HTMLCanvasElement;
   let changes = 0;
-  const sets = seatDice(parent, canvas, camera, () => changes++, () => true);
+  const rolls: TableDiceRoll[] = [];
+  const sets = seatDice(parent, canvas, camera, () => changes++, () => true, undefined, roll => rolls.push(roll));
   const meshes = () => parent.getObjectByName("spellwake-seat-dice")!.children.filter(o => o instanceof T.Group);
   function click(mesh: T.Group, drag = false) {
     camera.position.copy(mesh.position);
@@ -66,7 +67,7 @@ function table() {
     if (drag) pointer("pointermove", 530);
     pointer("pointerup");
   }
-  return { meshes, click, sets, changes: () => changes };
+  return { meshes, click, sets, rolls, changes: () => changes };
 }
 
 test.each([mats, sixSeats].map(seats => ({ seats, count: seats.length })))(
@@ -96,12 +97,13 @@ test.each([mats, sixSeats].map(seats => ({ seats, count: seats.length })))(
 );
 
 test("only local clicks flip a piece and all seven return to the wood on another face", () => {
-  const { sets, meshes, click, changes } = table();
+  const { sets, meshes, click, changes, rolls } = table();
   sets.sync(mats, [], "arcane-sanctum", false);
   const all = meshes();
   click(all[7]!);
   click(all[0]!, true);
   expect(changes()).toBe(0);
+  expect(rolls).toEqual([]);
   for (const mesh of all.slice(0, 7)) {
     const down = () => new T.Vector3(0, -1, 0).applyQuaternion(mesh.quaternion.clone().invert());
     const start = down();
@@ -117,6 +119,7 @@ test("only local clicks flip a piece and all seven return to the wood on another
     expect(new T.Box3().setFromObject(mesh, true).min.y).toBeCloseTo(0.018);
   }
   expect(changes()).toBe(7);
+  expect(rolls).toEqual([20, 12, 10, 8, 6, 4, 2].map(sides => ({ seatId: "me", sides } as TableDiceRoll)));
   click(all[0]!);
   sets.update(performance.now(), true);
   expect(sets.update(performance.now(), false)).toBe(false);

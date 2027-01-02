@@ -47,9 +47,16 @@ impl ManaProduction {
             Self::ChooseColor { amount, .. } => *amount,
         }
     }
+    /// Returns the single fixed mana color only when this ability produces
+    /// strictly one unit of a single mana type, so reversible 1-mana staged
+    /// taps never mis-preview multi-mana producers (e.g. Basalt Monolith,
+    /// Sol Ring, Thran Dynamo) as +1 mana.
     pub fn single_fixed_color(&self) -> Option<ManaColor> {
         match self {
-            Self::Fixed(b) if b.len() == 1 => b.keys().next().copied(),
+            Self::Fixed(b) if b.len() == 1 => b
+                .iter()
+                .next()
+                .and_then(|(&color, &amount)| (amount == 1).then_some(color)),
             _ => None,
         }
     }
@@ -458,9 +465,13 @@ pub fn probe_legal_surface(
     scope: &NativeScope<'_>,
     snapshot: &PlayerSnapshot,
 ) -> Result<LegalActionSurface, NativeBridgeError> {
-    let native = session_for(scope, snapshot)
-        .query_priority()
-        .map_err(map_session_error)?;
+    let session = session_for(scope, snapshot);
+    let native = if is_mana_decision(snapshot) {
+        session.query_mana_decision()
+    } else {
+        session.query_priority()
+    }
+    .map_err(map_session_error)?;
     Ok(map_priority_surface(scope, native))
 }
 

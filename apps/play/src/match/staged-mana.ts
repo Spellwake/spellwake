@@ -11,6 +11,24 @@ export type StagedManaTap = {
 };
 
 /**
+ * Guard against staging any mana ability that has extra costs before the colon
+ * (e.g. `{T}, Pay 1 life:` or `{T}, Mill a card:`), produces more than one mana
+ * (e.g. Basalt Monolith's `{C}{C}{C}`, Sol Ring's `{C}{C}`), is conditional or
+ * dynamic (e.g. `Add {G} for each Elf`), or carries an additional sentence/side
+ * effect (e.g. Ancient Tomb's 2 damage). Those must commit directly to the
+ * authoritative engine rather than previewing +1.
+ */
+const SINGLE_UNCONDITIONAL_TAP_MANA_RE = /^\{T\}:\s*Add\s+\{[WUBRGC]\}\.?$/i;
+
+function producesSingleUnconditionalMana(
+  ab: PlayerObject["abilities"][number],
+): boolean {
+  const text = ab.oracleText?.trim();
+  if (!text) return true;
+  return SINGLE_UNCONDITIONAL_TAP_MANA_RE.test(text);
+}
+
+/**
  * Check whether an engine-projected mana ability can be staged locally as a
  * reversible uncommitted land tap (in-place rotation, stable land slot).
  * Relies strictly on engine-projected `EffectiveAbility` flags — zero client rules math.
@@ -31,7 +49,8 @@ export function stageableManaTap(
     !ab.input?.tapsSource ||
     ab.input.selectedCost ||
     ab.input.chosenX ||
-    ab.input.needsTarget
+    ab.input.needsTarget ||
+    !producesSingleUnconditionalMana(ab)
   ) {
     return null;
   }

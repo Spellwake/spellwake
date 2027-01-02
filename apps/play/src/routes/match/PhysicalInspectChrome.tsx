@@ -16,16 +16,15 @@ import {
 } from "@spellwake/game-scene";
 import type { PlayerObject, PlayerSnapshot } from "@spellwake/application-contracts";
 import type { SpecialActionItem } from "../../match/action-wiring";
-import { inspectionFacts } from "../../match/battlefield-stats";
+import { battlefieldStats, inspectionFacts } from "../../match/battlefield-stats";
 import type { ReconstructedCardDescriptor } from "../../match/reconstructed-card";
 import { faceDownLabel } from "../../match/face-down-art";
 import { CARD_RATIO } from "../../match/table-model";
 import { abilityChoice } from "./AbilityChoice";
-import { cardDetails } from "./CardCounters";
+import { cardDetails, inspectedValue, StatReading } from "./CardCounters";
 import { ChoiceText, RulesText } from "./DecisionStage";
 import type { KingdomFace } from "./kingdoms-card";
 import { usePhysicalDecisionHost } from "./PhysicalDecisionHost";
-import * as choice from "./decision-stage.css";
 import * as s from "./card-overlays.css";
 
 export type PhysicalInspectLayout = {
@@ -305,9 +304,6 @@ export function PhysicalInspectChrome({
         historyCard.subtitle,
         face?.manaCost,
         face?.rulesText,
-        face && face.printedPower !== null && face.printedToughness !== null
-          ? `${face.printedPower}/${face.printedToughness}`
-          : undefined,
         face?.printedLoyalty !== null && face?.printedLoyalty !== undefined
           ? `Loyalty ${face.printedLoyalty}`
           : undefined,
@@ -345,10 +341,20 @@ export function PhysicalInspectChrome({
       // own title, type line, and oracle text — never duplicate it beside the card.
       return null;
     }
-    return object
-      ? cardDetails(object, onBattlefield, reconstructedDescriptor, facts)
-      : null;
-  }, [historyCard, stackCard, helperCard, object, onBattlefield, reconstructedDescriptor, facts]);
+    return object ? cardDetails(object, facts) : null;
+  }, [historyCard, stackCard, helperCard, object, facts]);
+  const value = object && !stackCard && !helperCard && !historyCard
+    ? inspectedValue(object, onBattlefield, facts, flipped) : null;
+  const stats = useMemo(() => {
+    const face = historyCard?.revealedFace;
+    if (historyCard) {
+      return face && face.printedPower !== null && face.printedToughness !== null
+        ? { power: face.printedPower, toughness: face.printedToughness, powerTone: "normal", toughnessTone: "normal" }
+        : null;
+    }
+    return object && onBattlefield && !stackCard && !helperCard
+      ? battlefieldStats(object, reconstructedDescriptor) : null;
+  }, [historyCard, stackCard, helperCard, object, onBattlefield, reconstructedDescriptor]);
 
   const showAbilities = !stackCard && hasPriority && abilities.length > 0;
   const showCastOrPlay = !stackCard && hasPriority && canCastOrPlay && Boolean(onCastOrPlay);
@@ -406,10 +412,13 @@ export function PhysicalInspectChrome({
         ]
       : [];
 
-  const singleAction = actions.length === 1 ? actions[0] : null;
-  const sideActions = actions.length >= 2 ? actions : [];
+  // Playing the card is its one call to action, under the card. Everything the
+  // card itself can do reads as rules text, so even a single ability sits beside it.
+  const isPrimary = (id: string) => id === "play" || id === "helper:activate";
+  const primaryAction = actions.find(({ id }) => isPrimary(id));
+  const sideActions = actions.filter(({ id }) => !isPrimary(id));
   const hasSideActions = sideActions.length > 0;
-  const hasDetails = Boolean(details || hasSideActions);
+  const hasDetails = Boolean(details || stats || value || hasSideActions);
   const decisionHost = usePhysicalDecisionHost();
   const localControllerRef = useRef<CardInteractionController | null>(null);
   if (!decisionHost?.interaction && !localControllerRef.current) {
@@ -563,7 +572,7 @@ export function PhysicalInspectChrome({
           {title}
           {object?.identity.kind === "known" &&
             object.identity.characteristics.typeLine &&
-            ` — ${object.identity.characteristics.typeLine}`}
+            `. ${object.identity.characteristics.typeLine}`}
           {object?.identity.kind === "known" &&
             object.identity.characteristics.rulesText &&
             `. ${object.identity.characteristics.rulesText}`}
@@ -574,11 +583,9 @@ export function PhysicalInspectChrome({
 
       {hasDetails && (
         <div
-          className={
-            layout.stacked
-              ? `${s.physicalInspectStackedDetails} ${s.inspectBelow}`
-              : s.inspectDetails
-          }
+          // A different card flies in from its own place, so its notes settle again.
+          key={inspectKey}
+          className={layout.stacked ? s.inspectBelow : s.inspectDetails}
           style={
             {
               "--action-offset":
@@ -590,23 +597,16 @@ export function PhysicalInspectChrome({
           }
           onClick={(event) => event.stopPropagation()}
         >
-          {!hasSideActions && details}
-          {hasSideActions && (
-            <div
-              className={`${choice.choicePanel} ${s.inspectAbilities}`}
-              role="group"
-              aria-label={`Actions for ${title}`}
-            >
-              <div className={s.inspectOptions}>
-                {details ??
-                  (facts.length > 0 && (
-                    <div className={s.inspectFacts}>{facts.join(" · ")}</div>
-                  ))}
-                {sideActions.map((item) => (
-                  <div key={item.id} className={choice.option}>
+          <div className={s.inspectPanel}>
+            {(details || hasSideActions) && <div className={s.inspectScroll}>
+              {details}
+              {hasSideActions && (
+                <div className={s.inspectActions} role="group" aria-label={`Actions for ${title}`}>
+                  {sideActions.map((item) => (
                     <button
+                      key={item.id}
                       type="button"
-                      className={choice.effect}
+                      className={s.inspectAction}
                       disabled={commandPending}
                       onClick={() => {
                         if (commandPending) return;
@@ -614,18 +614,20 @@ export function PhysicalInspectChrome({
                         onClose();
                       }}
                     >
-                      <span>{item.label}</span>
+                      {item.label}
                     </button>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
+                  ))}
+                </div>
+              )}
+            </div>}
+            <StatReading stats={stats} value={value} />
+          </div>
         </div>
       )}
 
-      {(canFlip || singleAction) && (
+      {(canFlip || primaryAction) && (
         <div
+          key={`actions:${inspectKey}`}
           className={s.inspectActionRow}
           style={
             layout.stacked
@@ -649,22 +651,18 @@ export function PhysicalInspectChrome({
               <span>{flipped ? "Show front" : "Flip card"}</span>
             </button>
           )}
-          {singleAction && (
+          {primaryAction && (
             <button
               type="button"
               className={s.inspectPrimaryBtn}
               disabled={commandPending}
               onClick={() => {
                 if (commandPending) return;
-                singleAction.choose();
+                primaryAction.choose();
                 onClose();
               }}
             >
-              {singleAction.id === "helper:activate"
-                ? (helperCard?.actionLabel ?? "Activate")
-                : singleAction.id === "play"
-                  ? castOrPlayLabel
-                  : singleAction.label}
+              {primaryAction.label}
             </button>
           )}
         </div>

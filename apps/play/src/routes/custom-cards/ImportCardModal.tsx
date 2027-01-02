@@ -7,7 +7,7 @@ import {
   type ReactElement,
 } from "react";
 import { Upload } from "@spellwake/ui/icons";
-import { ActionButton, Dialog, SplitStageBackdrop, toast } from "@spellwake/ui";
+import { ActionButton, Dialog, SplitStageBackdrop } from "@spellwake/ui";
 import type {
   CustomCardBorderColor,
   CustomCardCompileResult,
@@ -56,7 +56,10 @@ export interface ImportedStudioCardPayload {
 export interface ImportCardModalProps {
   open: boolean;
   onClose: () => void;
-  onImport: (payload: ImportedStudioCardPayload) => void;
+  onImport: (
+    payload: ImportedStudioCardPayload,
+    onProgress?: (title: string, detail?: string) => void,
+  ) => Promise<{ ok: true } | { ok: false; message: string }>;
   /** Runs server-side Vision OCR in connected mode, or simulated preview OCR in preview mode. */
   onRunVisionOcr: (input: {
     sourceKind: "external_png" | "external_image";
@@ -165,16 +168,15 @@ export function ImportCardModal({
 }: ImportCardModalProps): ReactElement | null {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [dragging, setDragging] = useState(false);
-  const [phase, setPhase] = useState<
-    "idle" | "reading-vision" | "ready" | "error"
-  >("idle");
-  const [fileName, setFileName] = useState<string | null>(null);
+  const [phase, setPhase] = useState<"idle" | "busy" | "error">("idle");
+  const [statusTitle, setStatusTitle] = useState("Reading card…");
+  const [statusDetail, setStatusDetail] = useState("Extracting rules & artwork");
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
-  const [staged, setStaged] = useState<ImportedStudioCardPayload | null>(null);
 
   const failImport = (message: string) => {
+    setErrorMessage(message);
     setPhase("error");
-    toast.error(message, { id: "import-card-error" });
   };
 
   useEffect(() => {
@@ -186,21 +188,32 @@ export function ImportCardModal({
   useEffect(() => {
     if (!open) {
       setPhase("idle");
-      setFileName(null);
+      setStatusTitle("Reading card…");
+      setStatusDetail("Extracting rules & artwork");
+      setErrorMessage(null);
       setPreviewImageUrl((prev) => {
         if (prev) URL.revokeObjectURL(prev);
         return null;
       });
-      setStaged(null);
       setDragging(false);
     }
   }, [open]);
 
   if (!open) return null;
 
+  const finishImport = async (payload: ImportedStudioCardPayload) => {
+    setPhase("busy");
+    const result = await onImport(payload, (title, detail) => {
+      setStatusTitle(title);
+      setStatusDetail(detail ?? "");
+    });
+    if (!result.ok) {
+      failImport(result.message);
+    }
+  };
+
   const handleFile = async (file: File) => {
-    setStaged(null);
-    setFileName(file.name);
+    setErrorMessage(null);
     const lower = file.name.toLowerCase();
     const isImageFile =
       file.type === "image/png" ||
@@ -220,8 +233,9 @@ export function ImportCardModal({
         const bytes = new Uint8Array(await file.arrayBuffer());
         const extracted = extractMetadataFromPng(bytes);
         if (extracted.kind === "embedded") {
-          setStaged(fileToDraftPayload(extracted.card, "Spellwake PNG"));
-          setPhase("ready");
+          setStatusTitle("Importing card…");
+          setStatusDetail("Reading embedded Spellwake card data");
+          await finishImport(fileToDraftPayload(extracted.card, "Spellwake PNG"));
           return;
         }
         if (extracted.kind === "invalid") {
@@ -230,16 +244,10 @@ export function ImportCardModal({
         }
       }
 
-      if (
-        file.type === "image/png" ||
-        file.type === "image/jpeg" ||
-        file.type === "image/webp" ||
-        lower.endsWith(".png") ||
-        lower.endsWith(".jpg") ||
-        lower.endsWith(".jpeg") ||
-        lower.endsWith(".webp")
-      ) {
-        setPhase("reading-vision");
+      if (isImageFile) {
+        setPhase("busy");
+        setStatusTitle("Reading card…");
+        setStatusDetail("Extracting rules & artwork");
         const prepared = await prepareVisionOcrUpload(file);
         const visionRes = await onRunVisionOcr({
           sourceKind:
@@ -257,7 +265,30 @@ export function ImportCardModal({
         const firstCard = vision.cards[0];
         if (!firstCard) {
           failImport(
-            "Couldn't read card fields from this image. Try a sharper crop or enter the card manually.",
+            "No Magic card detected in this image. Upload a full card image or create a card manually.",
+          );
+          return;
+        }
+        const hasRecognizedCardContent = firstCard.faces.some((face) => {
+          const name = face.name.trim();
+          const typeLine = face.typeLine.trim();
+          const hasName =
+            name.length > 0 && name.toLowerCase() !== "untitled card";
+          const hasSpecificType =
+            typeLine.length > 0 && typeLine.toLowerCase() !== "creature";
+          const hasRules = face.oracleText.trim().length > 0;
+          const hasCost = (face.manaCost ?? "").trim().length > 0;
+          const hasStats = [
+            face.power,
+            face.toughness,
+            face.loyalty,
+            face.defense,
+          ].some((v) => (v ?? "").trim().length > 0);
+          return hasName || hasSpecificType || hasRules || hasCost || hasStats;
+        });
+        if (!hasRecognizedCardContent) {
+          failImport(
+            "No Magic card detected in this image. Upload a full card image or create a card manually.",
           );
           return;
         }
@@ -284,7 +315,7 @@ export function ImportCardModal({
           cropY: 0,
           zoom: 1,
         }));
-        setStaged({
+        await finishImport({
           sourceLabel: "Vision OCR",
           layout: firstCard.layout,
           rarity: firstCard.rarity,
@@ -293,7 +324,6 @@ export function ImportCardModal({
           compile: firstCard.compiled,
           warnings: vision.warnings,
         });
-        setPhase("ready");
         return;
       }
 
@@ -318,9 +348,9 @@ export function ImportCardModal({
     if (file) void handleFile(file);
   };
 
-  const isBusy = phase === "reading-vision";
-  const isReady = phase === "ready" && staged !== null;
-  const stagedImageUrl = isBusy || isReady ? previewImageUrl : null;
+  const isBusy = phase === "busy";
+  const isError = phase === "error";
+  const stagedImageUrl = isBusy ? previewImageUrl : null;
 
   return (
     <Dialog
@@ -330,28 +360,14 @@ export function ImportCardModal({
       busy={isBusy}
       onClose={onClose}
       actions={
-        <>
-          <ActionButton
-            treatment="form"
-            className={stage.footerAction}
-            disabled={isBusy}
-            onClick={onClose}
-          >
-            Cancel
-          </ActionButton>
-          <ActionButton
-            treatment="form"
-            className={stage.footerAction}
-            emphasis="primary"
-            pending={isBusy}
-            disabled={phase !== "ready" || !staged}
-            onClick={() => {
-              if (staged) onImport(staged);
-            }}
-          >
-            Import
-          </ActionButton>
-        </>
+        <ActionButton
+          treatment="form"
+          className={stage.footerAction}
+          disabled={isBusy}
+          onClick={onClose}
+        >
+          Cancel
+        </ActionButton>
       }
     >
       <div className={s.cardPanel}>
@@ -371,7 +387,7 @@ export function ImportCardModal({
           data-over={dragging ? "true" : undefined}
           data-scanning={isBusy ? "true" : undefined}
           data-staged={stagedImageUrl ? "true" : undefined}
-          aria-invalid={phase === "error" || undefined}
+          aria-invalid={isError || undefined}
           onClick={() => {
             if (!isBusy) inputRef.current?.click();
           }}
@@ -411,17 +427,16 @@ export function ImportCardModal({
           )}
           <p className={s.dropTitle}>
             {isBusy
-              ? "Reading card…"
-              : isReady
-                ? staged.faces.map((f) => f.name).join(" // ")
+              ? statusTitle
+              : isError
+                ? "Import failed"
                 : "Upload card file here"}
           </p>
-          {isReady && <p className={s.dropSource}>{staged.sourceLabel}</p>}
           <p className={s.dropTypes}>
             {isBusy
-              ? "Extracting rules & artwork"
-              : isReady && fileName
-                ? fileName
+              ? statusDetail
+              : isError && errorMessage
+                ? errorMessage
                 : ".png, .jpg, .webp"}
           </p>
         </div>

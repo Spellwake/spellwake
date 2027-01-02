@@ -180,7 +180,6 @@ function OpeningChoice({
                 key={seat.seatId}
                 treatment="form"
                 emphasis={isWinner ? "primary" : "neutral"}
-                title={score ? `${name} (${score})` : name}
                 className={s.rollChoiceBtn}
                 pending={pending === seat.seatId}
                 disabled={!!pending}
@@ -548,7 +547,6 @@ export function OpeningTable({
       <MatchLoadingScreen
         ready={showTable}
         onLeave={onBack}
-        leaveLabel="Back"
         opening={opening}
         title={title}
         structure={structure}

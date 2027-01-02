@@ -2096,7 +2096,18 @@ export function resolutionDecisionToCastOffer(
     );
   }
 
-  const maxX = primary.allowsX ? Math.max(0, Math.min(poolTotal, 20)) : 0;
+  const baseFixedCost =
+    primary.kind === "impulse-cast" || primary.kind === "madness-cast"
+      ? Number(primary.generic) +
+        primary.required.reduce((sum, r) => sum + Number(r.amount), 0)
+      : 0;
+  const xMult =
+    primary.kind === "impulse-cast" || primary.kind === "madness-cast"
+      ? Math.max(1, primary.xManaSymbols ?? 1)
+      : 1;
+  const maxX = primary.allowsX
+    ? Math.max(0, Math.floor(Math.max(0, poolTotal - baseFixedCost) / xMult))
+    : 0;
   const xChoices: CastXOffer[] | undefined = primary.allowsX
     ? Array.from({ length: maxX + 1 }, (_, x) => {
         const opt = buildOption(routes[0]!, `x:${x}`, `X = ${x}`, false, x);
@@ -2189,15 +2200,22 @@ export function resolutionCastReply(
       Boolean(opt?.useAlternative) &&
       face.kind === "impulse-cast" &&
       Boolean(face.alternativePrice);
+    const useEntwine =
+      Boolean(opt?.additional?.length) &&
+      face.kind === "impulse-cast" &&
+      Boolean(face.modes?.entwinePrice);
     const price = useAlt && face.kind === "impulse-cast" && face.alternativePrice
       ? face.alternativePrice
       : face;
+    const entwinePrice =
+      useEntwine && face.kind === "impulse-cast" ? face.modes?.entwinePrice : null;
     const xVal = draft.chosenX ?? 0;
     const mult = face.allowsX ? (price.xManaSymbols ?? face.xManaSymbols ?? 1) : 0;
     let generic = Math.max(
       0,
       Number(price.generic) +
         Number(price.genericOffset ?? 0) +
+        Number(entwinePrice?.generic ?? 0) +
         mult * xVal,
     );
     const spend = new Map<string, number>();
@@ -2211,6 +2229,9 @@ export function resolutionCastReply(
     };
     let ok = true;
     for (const req of price.required) {
+      if (take(req.color, Number(req.amount)) < Number(req.amount)) ok = false;
+    }
+    for (const req of entwinePrice?.required ?? []) {
       if (take(req.color, Number(req.amount)) < Number(req.amount)) ok = false;
     }
     for (const color of available.keys()) {

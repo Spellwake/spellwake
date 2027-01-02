@@ -85,7 +85,6 @@ export function ReplayTransport({
           type="button"
           className={s.control}
           aria-label="Previous turn"
-          title="Previous turn"
           disabled={!step}
           onClick={() => move(source.previousTurn)}
         >
@@ -95,7 +94,6 @@ export function ReplayTransport({
           type="button"
           className={s.control}
           aria-label="Previous step"
-          title="Previous action"
           disabled={!step}
           onClick={() => move(() => go(step - 1))}
         >
@@ -104,7 +102,6 @@ export function ReplayTransport({
         <button
           type="button"
           aria-label={label}
-          title={label}
           className={s.play}
           disabled={!last || blocked}
           onClick={() => {
@@ -118,7 +115,6 @@ export function ReplayTransport({
           type="button"
           className={s.control}
           aria-label="Next step"
-          title="Next action"
           disabled={ended}
           onClick={() => move(() => go(step + 1))}
         >
@@ -128,7 +124,6 @@ export function ReplayTransport({
           type="button"
           className={s.control}
           aria-label="Next turn"
-          title="Next turn"
           disabled={ended}
           onClick={() => move(source.nextTurn)}
         >

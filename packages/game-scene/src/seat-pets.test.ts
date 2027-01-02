@@ -29,7 +29,8 @@ test("a pet claims its tap and leaves empty table taps and drags to navigation",
     }),
     dispose: () => {},
   });
-  const pets = seatPets(scene, canvas, camera, "", () => {});
+  const heard: unknown[] = [];
+  const pets = seatPets(scene, canvas, camera, "", () => {}, undefined, (pet) => heard.push(pet));
   function pointer(type: string, clientX: number) {
     const event = Object.assign(new Event(type, { cancelable: true }), {
       clientX,
@@ -54,6 +55,11 @@ test("a pet claims its tap and leaves empty table taps and drags to navigation",
     pointer("pointerdown", 210);
     expect(pointer("pointerup", 250)).toBe(false);
     expect(casts).toBe(1);
+    // Each click is reported, even while the last one is still playing.
+    pointer("pointerdown", 250);
+    pointer("pointerup", 250);
+    const click = { seatId: "self", petId: spec.id };
+    expect(heard).toEqual([click, click]);
   } finally {
     pets.dispose();
     load.mockRestore();

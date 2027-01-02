@@ -84,6 +84,7 @@ type Props = {
   spectating?: boolean | undefined;
   statusLabel?: string | undefined;
   onLeave?: (() => void) | undefined;
+  /** Matches the table's own exit, so the button never renames itself on arrival. */
   leaveLabel?: string | undefined;
 };
 
@@ -104,7 +105,7 @@ export function MatchLoadingScreen({
   spectating = false,
   statusLabel = "Preparing table",
   onLeave,
-  leaveLabel = "Leave",
+  leaveLabel = "Leave table",
 }: Props) {
   const overlay = useRef<HTMLDivElement>(null);
   const [faded, setFaded] = useState(false);
@@ -193,7 +194,7 @@ export function MatchLoadingScreen({
             />
           )}
         </div>
-        <span className={s.name} title={name}>
+        <span className={s.name}>
           {name}
         </span>
         {!spectating && (own || !snapshot) && (
