@@ -14,6 +14,12 @@ const READ_ATTEMPT_LIMIT: Duration = Duration::from_secs(30);
 const REGISTER_ATTEMPT_LIMIT: Duration = Duration::from_secs(150);
 const BACKOFF_MS: [u64; 3] = [250, 500, 1000];
 
+pub(super) fn release_client(
+    config: crate::backend::BackendConfig,
+) -> Result<BackendClient, crate::backend::BackendError> {
+    BackendClient::new(config, "spellwake-native-views", REGISTER_ATTEMPT_LIMIT)
+}
+
 // At most 4,000 UUID bindings (under 640 KiB) per 1 MiB bounded response.
 pub(super) const ADDITIONS_PAGE: usize = 4000;
 
@@ -803,6 +809,20 @@ mod tests {
         assert_eq!(result, Ok(Some(("pin".to_owned(), false))));
         let requests = mock.finish();
         assert_eq!(requests[3].2, requests[6].2);
+    }
+
+    #[test]
+    fn release_transport_allows_the_full_registration_attempt() {
+        let config = BackendConfig::new("http://127.0.0.1:9", "sb_secret_test_only").unwrap();
+        let client = release_client(config).unwrap();
+        assert_eq!(
+            client.rpc_timeout(REGISTER_ATTEMPT_LIMIT),
+            Duration::from_secs(150)
+        );
+        assert_eq!(
+            client.rpc_timeout(READ_ATTEMPT_LIMIT),
+            Duration::from_secs(30)
+        );
     }
 
     #[test]

@@ -71,7 +71,8 @@ BEGIN
     ) THEN RETURN NULL; END IF;
     IF EXISTS (
       SELECT FROM (
-        SELECT DISTINCT v->'slots' AS slots
+        -- Integer syntax matters to opening. JSONB equality merges 1 and 1.0.
+        SELECT DISTINCT ON ((v->>'slots') COLLATE "C") v->'slots' AS slots
         FROM jsonb_array_elements(sp.booster_config_json->'variants') v
       ) variant
       CROSS JOIN LATERAL (
