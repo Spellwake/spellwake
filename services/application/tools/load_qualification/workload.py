@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -26,6 +27,8 @@ BROWSE = (
 SEARCH = ("swamp", "island", "goblin", "dragon", "forest", "angel", "elf", "lotus")
 HEARTBEAT = 65
 STREAM = "POST /v1/games/:id/stream"
+COMMANDS = "POST /v1/games/:id/commands"
+COUNTDOWN = 5.15
 
 
 def matches(ccu: int) -> int:
@@ -145,9 +148,30 @@ def action(snapshot: dict) -> dict | None:
     return None
 
 
+def native_revision(text: str) -> int:
+    """The native wire uses canonical unsigned 64-bit decimal strings."""
+    value = int(text)
+    if str(value) != text or not 0 <= value < 2**64:
+        raise ValueError("Invalid native revision")
+    return value
+
+
+def valid_ack(ack: dict, command: dict, seat: str) -> bool:
+    """Mirror PlayerCommandAck::validate for the plain JSON command response."""
+    basis = command["basis"]
+    successor = native_revision(basis["revision"]) + 1
+    return successor < 2**64 and ack == {
+        "requestId": command["requestId"],
+        "actorSeatId": seat,
+        "basis": {**basis, "revision": str(successor)},
+    }
+
+
 async def play(run: "Run", player: Player, game: str, context: str) -> None:
     path = f"/v1/games/{game}"
     prior = None
+    seat = None
+    epoch = None
     async with run.stream(
         player, path + "/stream", {"gameId": game, "contextId": context, "cursor": None}
     ) as body:
@@ -158,23 +182,44 @@ async def play(run: "Run", player: Player, game: str, context: str) -> None:
                 return
             if not line.startswith(b"data:"):
                 continue
-            frame = json.loads(line[5:])["data"]
+            envelope = json.loads(line[5:])
+            frame = envelope["data"]
+            if envelope["status"] != "success" or frame["kind"] != "snapshot":
+                raise ValueError("Invalid stream frame")
             snapshot = frame["snapshot"]
             basis = snapshot["basis"]
-            if basis["gameId"] != game or basis["contextId"] != context:
+            viewer = UUID(snapshot["viewerSeatId"])
+            if not viewer.int or str(viewer) != snapshot["viewerSeatId"]:
+                raise ValueError("Invalid viewer seat")
+            current_epoch = native_revision(basis["epoch"])
+            revision = native_revision(basis["revision"])
+            if prior is None:
+                epoch, seat = current_epoch, str(viewer)
+            if (
+                basis["gameId"] != game
+                or basis["contextId"] != context
+                or current_epoch != epoch
+                or str(viewer) != seat
+                or set(basis) != {"gameId", "contextId", "epoch", "revision"}
+            ):
                 raise ValueError("Unexpected stream scope")
             run.streams.add(player.index)
-            if basis == prior:
+            if revision == prior:
                 continue
-            prior = basis
+            if prior is not None:
+                if revision < prior:
+                    raise ValueError("Snapshot went backwards")
+                run.advanced.add(player.index)
+            prior = revision
+            run.last_progress[player.index] = time.monotonic()
             if intent := action(snapshot):
                 await asyncio.sleep(0.2 if run.options.smoke else 2 + player.index % 3)
-                await run.call(
-                    player,
-                    path + "/commands",
-                    {"requestId": str(uuid4()), "basis": basis, "action": intent},
-                )
-                run.acted.add(game)
+                command = {"requestId": str(uuid4()), "basis": basis, "action": intent}
+                ack = await run.call(player, path + "/commands", command)
+                if not valid_ack(ack, command, seat):
+                    run.trip("invalid command acknowledgement", COMMANDS)
+                    return
+                run.acted[game] += 1
 
 
 async def match(run: "Run", host: Player, guest: Player) -> None:
@@ -183,7 +228,7 @@ async def match(run: "Run", host: Player, guest: Player) -> None:
     await run.call(guest, path + "/join", {"requestId": str(uuid4()), "deckRevisionId": guest.revision})
     for player in (host, guest):
         await run.call(player, path + "/ready", {"ready": True})
-    await asyncio.sleep(5.15)  # Server-owned readiness countdown.
+    await asyncio.sleep(COUNTDOWN)  # Server-owned readiness countdown.
     for _ in range(20):
         launch = await run.call(host, path + "/start", {})
         if launch.get("contextId"):

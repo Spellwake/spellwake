@@ -94,13 +94,14 @@ def markdown(stage: dict) -> str:
                 "",
                 (
                     f"At full load for {hold['seconds']} s · {hold['rps']} RPS · "
-                    f"p95 {hold.get('p95_ms', '-')} ms · {stage['games_with_actions']} active games"
+                    f"p95 {hold.get('p95_ms', '-')} ms · {stage['games_with_actions']} active games · "
+                    f"{stage['progressing_streams']} advancing streams"
                 ),
             ]
         )
     if wave := stage.get("reconnect"):
         lines.append(
-            f"\nReconnect wave · {wave['requests']} completed · "
+            f"\nSession-only reconnect wave (GET /v1/session) · {wave['requests']} verified · "
             f"p95 {wave.get('p95_ms', '-')} ms · {wave['seconds']} s"
         )
     if db := stage.get("postgres"):

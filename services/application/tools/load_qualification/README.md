@@ -33,7 +33,9 @@ uv run --no-project --with-requirements "$tool/requirements.txt" python -m "$mod
 
 Every run owns a fresh UUID-named loopback Supabase project. The helper
 applies repository migrations, verifies Docker ownership and listener bindings,
-and stops the processes and removes the project and volumes on exit. Private
+and stops the processes and removes the project and volumes on exit. Ctrl-C
+interrupts provisioning before the async driver starts and runs the same
+project cleanup as a normal exit. Private
 CLI and API diagnostics remain under the ignored application target directory.
 Only the new empty project's catalogue is restored. Before seeding accounts,
 the harness limits Postgres to two CPUs, 2 GiB with no additional swap, 512 MiB
@@ -73,8 +75,11 @@ uv run --no-project --with-requirements "$tool/requirements.txt" python -m "$mod
 ```
 
 Only bare HTTPS origins and HTTP loopback are accepted. Redirects and ambient
-HTTP proxies are disabled. The production API host requires an explicit
-`--allow-production`. Target mode never seeds, resets, or accesses a database.
+HTTP proxies are disabled. Known production domains (including the Fly API
+origin) and all non-loopback IPv4 and IPv6 literals require an explicit
+`--allow-production`. Use canonical IP notation. The guard checks hostnames,
+so verify the destination of any custom DNS alias before running.
+Target mode never seeds, resets, or accesses a database.
 Restore your dedicated environment between trials. Source-IP rate limits
 apply to the driver, including the shared authenticated IP ceiling. A 429
 invalidates the run. Check gateway limits before attributing it to Postgres.
@@ -94,10 +99,18 @@ invalidates the run. Check gateway limits before attributing it to Postgres.
 * Pairs create, join and ready a table, wait for the five-second countdown,
   start the game and resolve play/draw. Both seats consume native POST streams.
   They keep hands, play offered lands, pass priority and answer simple decisions
-  after 2–4 seconds. Each game must submit an accepted command during the hold.
-  The optional halfway reconnect wave rechecks 10% of distinct sessions at
-  once against the API's eight session workers per replica.
-* Each route table covers ramp plus hold. The JSON also splits out steady
+  after 2–4 seconds. During each hold both streams must advance and each
+  game must receive at least two acknowledgements matching the request ID,
+  acting seat and successor basis. Allow enough hold time for both actions.
+  A stream that stops advancing for 15 seconds trips the breaker even if
+  keepalive comments continue.
+* The optional halfway reconnect wave sends concurrent `GET /v1/session`
+  requests for 10% of players against the eight session workers per replica.
+  Each session must return the original active account. SSE streams stay open.
+* Each route table covers ramp plus hold, including the final health and
+  telemetry collection interval. Breaker windows continue across stage
+  boundaries. Consecutive SQL deltas share one boundary snapshot.
+  The JSON also splits out steady
   load and the reconnect wave. RPS counts completed HTTP responses and one
   handshake per stream. Latencies are nearest-rank milliseconds rounded up,
   through body completion or SSE headers. 429 and 503 are subsets of 4xx and

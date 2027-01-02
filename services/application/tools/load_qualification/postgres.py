@@ -58,6 +58,7 @@ class Monitor:
     def __init__(self, container: str):
         self.container = container
         self.task: asyncio.Task | None = None
+        self.before: list[dict] | None = None
 
     def docker(self, *args: str, sql: str | None = None) -> str:
         return subprocess.run(
@@ -106,16 +107,21 @@ class Monitor:
             await asyncio.sleep(0.25)
 
     async def begin(self) -> None:
-        self.before = await asyncio.to_thread(self.query, STATEMENTS)
+        if self.before is None:
+            self.before = await asyncio.to_thread(self.query, STATEMENTS)
         self.peaks: dict[str, float] = {}
         self.done = asyncio.Event()
         self.task = asyncio.create_task(self.sample_loop())
 
     async def finish(self) -> dict:
         self.done.set()
-        after = await asyncio.to_thread(self.query, STATEMENTS)
         await self.task
-        return {**self.peaks, "hotspots": hotspots(self.before, after)}
+        after = await asyncio.to_thread(self.query, STATEMENTS)
+        result = {**self.peaks, "hotspots": hotspots(self.before, after)}
+        # The same snapshot ends one interval and starts the next. Players
+        # continue running while the driver publishes each stage report.
+        self.before = after
+        return result
 
     async def close(self) -> None:
         if self.task:

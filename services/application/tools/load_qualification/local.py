@@ -7,8 +7,9 @@ import secrets
 import socket
 import subprocess
 import time
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager, contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -139,8 +140,15 @@ async def proxy(servers: list[str]) -> AsyncIterator[str]:
             await runner.cleanup()
 
 
-async def seed(stack: Small, http: aiohttp.ClientSession, url: str, count: int) -> Roster:
-    """Use the managed signup flow, API registration and Play's Commander test deck."""
+@dataclass
+class Project:
+    stack: Small
+    assets: dict[str, str]
+    roster: Roster
+    entries: list[dict]
+
+
+def fixtures(stack: Small, assets: dict[str, str]) -> Project:
     fmt, profile = json.loads(
         stack.sql("""
         SELECT json_build_array((SELECT id FROM app.format WHERE key='commander'),
@@ -170,7 +178,12 @@ async def seed(stack: Small, http: aiohttp.ClientSession, url: str, count: int) 
             ("Swamp", "main", "99"),
         )
     ]
-    roster = Roster(str(UUID(fmt)), str(UUID(profile)), [])
+    return Project(stack, assets, Roster(str(UUID(fmt)), str(UUID(profile)), []), entries)
+
+
+async def seed(project: Project, http: aiohttp.ClientSession, url: str, count: int) -> Roster:
+    """Use the managed signup flow, API registration and Play's Commander test deck."""
+    stack, roster = project.stack, project.roster
 
     async def post(base: str, path: str, headers: dict, body: dict) -> dict:
         async with http.post(
@@ -211,9 +224,9 @@ async def seed(stack: Small, http: aiohttp.ClientSession, url: str, count: int) 
             {
                 "requestId": str(uuid4()),
                 "name": "Commander",
-                "formatId": fmt,
+                "formatId": roster.format_id,
                 "mode": "open",
-                "entries": entries,
+                "entries": project.entries,
             },
         )
         return Player(i, player.token, str(UUID(deck["revisionId"])))
@@ -228,65 +241,72 @@ async def seed(stack: Small, http: aiohttp.ClientSession, url: str, count: int) 
     return roster
 
 
-@asynccontextmanager
-async def local_small(options, http: aiohttp.ClientSession) -> AsyncIterator[tuple[str, Roster, Monitor]]:
+@contextmanager
+def provision() -> Iterator[Project]:
+    """Keep startup and teardown under the main thread's normal SIGINT handler."""
     if os.name != "posix" or not CLI.is_file() or not BINARY.is_file():
         raise RuntimeError(
             "local-small requires POSIX, the cached qualification CLI and release application_api"
         )
-    result = await asyncio.to_thread(subprocess.run, ["bun", str(HELPER)], capture_output=True, check=True)
+    result = subprocess.run(["bun", str(HELPER)], capture_output=True, check=True)
     assets = json.loads(result.stdout)
     with Small(storage=True, jwt_expiry_seconds=86400) as stack:
         stack.configure()
-        servers: list[str] = []
-        async with proxy(servers) as url:
-            base = stack.status["API_URL"]
-            for i in range(options.replicas):
-                with socket.socket() as listener:
-                    listener.bind(("127.0.0.1", 0))
-                    bind = f"127.0.0.1:{listener.getsockname()[1]}"
-                servers.append("http://" + bind)
-                process = stack.start_background(
-                    [str(BINARY)],
-                    {
-                        **assets,
-                        "SPELLWAKE_API_BIND": bind,
-                        "SPELLWAKE_SUPABASE_URL": base,
-                        "SPELLWAKE_AUTH_ISSUER": base + "/auth/v1",
-                        "SPELLWAKE_SUPABASE_PUBLISHABLE_KEY": stack.status["PUBLISHABLE_KEY"],
-                        "SPELLWAKE_SUPABASE_SECRET_KEY": stack.status["SECRET_KEY"],
-                        "SPELLWAKE_NATIVE_HOST_OWNER": f"qualification-{i}",
-                        "SPELLWAKE_DYNAMIC_COMMANDER_REFRESH": "1",
-                        "SPELLWAKE_NATIVE_RECOVERY_MAX_RECORDS": "10000",
-                        "SPELLWAKE_NATIVE_RECOVERY_MAX_BYTES": "67108864",
-                        "SPELLWAKE_LIVE_GAME_RAM_MODE": "on",
-                        "SPELLWAKE_TRUST_PROXY": "xff",
-                        "SPELLWAKE_JEV_ENDPOINT": url + "/moderation",
-                        "TYPESAFE_API_KEY": secrets.token_hex(32),
-                        "SPELLWAKE_EVENT_BOTS": "off",
-                        "SPELLWAKE_CRUCIBLE_MANIFEST": str(
-                            ROOT.parents[1] / "formats/crucible/manifest.json"
-                        ),
-                        "RUST_LOG": "warn",
-                    },
-                )
-                async with asyncio.timeout(300):
-                    while process.poll() is None:
-                        try:
-                            async with http.get(servers[-1] + "/health", allow_redirects=False) as response:
-                                if (
-                                    response.status == 200
-                                    and (await response.json())["data"]["gameplayEnabled"]
-                                ):
-                                    break
-                        except aiohttp.ClientConnectionError:
-                            pass
-                        await asyncio.sleep(0.5)
-                    else:
-                        raise RuntimeError("Replica startup failed. Check private qualification logs.")
-            roster = await seed(stack, http, url, options.stages[-1])
-            db = Monitor(stack.db)
-            try:
-                yield url, roster, db
-            finally:
-                await db.close()
+        yield fixtures(stack, assets)
+
+
+@asynccontextmanager
+async def local_small(
+    options, http: aiohttp.ClientSession, project: Project
+) -> AsyncIterator[tuple[str, Roster, Monitor]]:
+    stack, assets = project.stack, project.assets
+    servers: list[str] = []
+    async with proxy(servers) as url:
+        base = stack.status["API_URL"]
+        for i in range(options.replicas):
+            with socket.socket() as listener:
+                listener.bind(("127.0.0.1", 0))
+                bind = f"127.0.0.1:{listener.getsockname()[1]}"
+            servers.append("http://" + bind)
+            process = stack.start_background(
+                [str(BINARY)],
+                {
+                    **assets,
+                    "SPELLWAKE_API_BIND": bind,
+                    "SPELLWAKE_SUPABASE_URL": base,
+                    "SPELLWAKE_AUTH_ISSUER": base + "/auth/v1",
+                    "SPELLWAKE_SUPABASE_PUBLISHABLE_KEY": stack.status["PUBLISHABLE_KEY"],
+                    "SPELLWAKE_SUPABASE_SECRET_KEY": stack.status["SECRET_KEY"],
+                    "SPELLWAKE_NATIVE_HOST_OWNER": f"qualification-{i}",
+                    "SPELLWAKE_DYNAMIC_COMMANDER_REFRESH": "1",
+                    "SPELLWAKE_NATIVE_RECOVERY_MAX_RECORDS": "10000",
+                    "SPELLWAKE_NATIVE_RECOVERY_MAX_BYTES": "67108864",
+                    "SPELLWAKE_LIVE_GAME_RAM_MODE": "on",
+                    "SPELLWAKE_TRUST_PROXY": "xff",
+                    "SPELLWAKE_JEV_ENDPOINT": url + "/moderation",
+                    "TYPESAFE_API_KEY": secrets.token_hex(32),
+                    "SPELLWAKE_EVENT_BOTS": "off",
+                    "SPELLWAKE_CRUCIBLE_MANIFEST": str(ROOT.parents[1] / "formats/crucible/manifest.json"),
+                    "RUST_LOG": "warn",
+                },
+            )
+            async with asyncio.timeout(300):
+                while process.poll() is None:
+                    try:
+                        async with http.get(servers[-1] + "/health", allow_redirects=False) as response:
+                            if (
+                                response.status == 200
+                                and (await response.json())["data"]["gameplayEnabled"]
+                            ):
+                                break
+                    except aiohttp.ClientConnectionError:
+                        pass
+                    await asyncio.sleep(0.5)
+                else:
+                    raise RuntimeError("Replica startup failed. Check private qualification logs.")
+        roster = await seed(project, http, url, options.stages[-1])
+        db = Monitor(stack.db)
+        try:
+            yield url, roster, db
+        finally:
+            await db.close()

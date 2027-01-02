@@ -5,6 +5,7 @@ import asyncio
 import math
 import re
 import sys
+from ipaddress import ip_address
 from pathlib import Path
 
 import aiohttp
@@ -12,6 +13,19 @@ from yarl import URL
 
 from .runner import Run
 from .workload import Roster
+
+PRODUCTION = {
+    "spellwake.com",
+    "www.spellwake.com",
+    "api.spellwake.com",
+    "app.spellwake.com",
+    "play.spellwake.com",
+    "patreon.spellwake.com",
+    "spellwake-api.fly.dev",
+    "spellwake-site.onrender.com",
+    "spellwake-play.onrender.com",
+    "spellwake-foundation.onrender.com",
+}
 
 
 def origin(value: str, allow_production: bool) -> str:
@@ -22,9 +36,20 @@ def origin(value: str, allow_production: bool) -> str:
     host = (url.raw_host or "").rstrip(".").lower()
     if not host or not url.port:
         raise ValueError("Missing API host or port")
-    if host == "api.spellwake.com" and not allow_production:
-        raise ValueError("Production requires --allow-production")
-    if url.scheme != "https" and host not in {"localhost", "127.0.0.1", "::1"}:
+    try:
+        address = ip_address(host)
+    except ValueError:
+        # Some resolvers accept integer, shortened, octal or hexadecimal IPv4.
+        if re.fullmatch(r"(?:0x[0-9a-f]+|[0-9]+)(?:\.(?:0x[0-9a-f]+|[0-9]+))*", host):
+            raise ValueError("Use canonical IP notation") from None
+        loopback = host == "localhost"
+        protected = host in PRODUCTION or host.endswith(".spellwake-api.fly.dev")
+    else:
+        loopback = address.is_loopback
+        protected = not loopback
+    if protected and not allow_production:
+        raise ValueError("Production hosts and non-loopback IPs require --allow-production")
+    if url.scheme != "https" and not loopback:
         raise ValueError("Non-loopback targets require HTTPS")
     return str(url.origin())
 
@@ -81,7 +106,7 @@ def parse(argv: list[str]) -> argparse.Namespace:
     return args
 
 
-async def main(args: argparse.Namespace) -> int:
+async def main(args: argparse.Namespace, project=None) -> int:
     async with aiohttp.ClientSession(
         connector=aiohttp.TCPConnector(limit=0), cookie_jar=aiohttp.DummyCookieJar(), trust_env=False
     ) as http:
@@ -91,14 +116,25 @@ async def main(args: argparse.Namespace) -> int:
         else:
             from .local import local_small
 
-            async with local_small(args, http) as (url, roster, db):
+            async with local_small(args, http, project) as (url, roster, db):
                 results = await Run(args, url, roster, http, db).execute()
         return int(bool(results[-1]["breaker"]))
 
 
+def run(args: argparse.Namespace) -> int:
+    if args.mode == "target":
+        return asyncio.run(main(args))
+    from .local import provision
+
+    # Outside asyncio.run, SIGINT interrupts synchronous process.communicate()
+    # immediately. DisposableSupabase reaps its process group before teardown.
+    with provision() as project:
+        return asyncio.run(main(args, project))
+
+
 if __name__ == "__main__":
     try:
-        sys.exit(asyncio.run(main(parse(sys.argv[1:]))))
+        sys.exit(run(parse(sys.argv[1:])))
     except (ValueError, KeyError, TypeError, OSError, aiohttp.ClientError) as error:
         sys.exit(
             f"Qualification setup failed ({type(error).__name__}). Check the roster and prerequisites."

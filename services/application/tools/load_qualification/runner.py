@@ -4,6 +4,7 @@ import asyncio
 import json
 import re
 import time
+from collections import Counter
 from collections.abc import AsyncIterator, Coroutine
 from contextlib import asynccontextmanager
 from uuid import UUID
@@ -39,9 +40,13 @@ class Run:
         self.options, self.url, self.roster, self.http, self.db = options, url, roster, http, db
         self.tasks: set[asyncio.Task] = set()
         self.accounts: set[str] = set()
+        self.identity: dict[int, str] = {}
         self.streams: set[int] = set()
-        self.acted: set[str] = set()
+        self.acted: Counter[str] = Counter()
+        self.advanced: set[int] = set()
+        self.last_progress: dict[int, float] = {}
         self.stop = asyncio.Event()
+        self.stopped_at: float | None = None
         self.breaker = None
         self.metrics = Metrics()
         self.window = Metrics()
@@ -51,6 +56,7 @@ class Run:
 
     def trip(self, reason: str, name: str) -> None:
         if not self.stop.is_set():
+            self.stopped_at = time.monotonic()
             self.breaker = {
                 "ccu": len(self.accounts),
                 "reason": reason,
@@ -58,6 +64,10 @@ class Run:
                 "open_sse": len(self.streams),
             }
             self.stop.set()
+            # A slow telemetry query must never delay stopping player traffic.
+            for task in self.tasks:
+                if task is not asyncio.current_task():
+                    task.cancel()
 
     def spawn(self, coroutine: Coroutine, name: str) -> asyncio.Task:
         def finished(task: asyncio.Task) -> None:
@@ -106,10 +116,15 @@ class Run:
                 timeout=aiohttp.ClientTimeout(total=None if stream else 20, connect=10, sock_read=15),
                 read_bufsize=524288 if stream else 65536,
             ) as response:
-                if not stream or response.status != 200:
+                if not stream:
                     await response.read()
                 self.record(name, response.status, started)
                 measured = True
+                if stream and response.status != 200:
+                    # No error body is needed. Close at headers even on an endless trickle.
+                    response.close()
+                    self.trip(f"HTTP {response.status}", name)
+                    raise Stop()
                 if not 200 <= response.status < 300:
                     # A failed dependency cannot yield meaningful follow-up traffic.
                     if response.status >= 500:
@@ -178,13 +193,21 @@ class Run:
             self.trip("inactive or duplicate account", "GET /v1/session")
             raise Stop()
         self.accounts.add(account)
+        self.identity[player.index] = account
         self.spawn(presence(self, player), "POST /v1/social/presence")
 
     async def watchdog(self) -> None:
-        """Keep probing while the stage is waiting on the reconnect queue."""
+        """Check windows independently of stage, telemetry and reconnect waits."""
+        next_health = time.monotonic() + 5
         while not self.stop.is_set():
-            await asyncio.sleep(5)
-            await self.health()
+            await asyncio.sleep(1)
+            self.check(self.window)
+            self.window = Metrics()
+            if self.last_progress and time.monotonic() - min(self.last_progress.values()) > 15:
+                self.trip("stalled game snapshot", STREAM)
+            if not self.stop.is_set() and time.monotonic() >= next_health:
+                self.spawn(self.health(), "GET /health")
+                next_health = time.monotonic() + 5
 
     async def admit(self, first: int, size: int) -> None:
         players = self.roster.players[first : first + size]
@@ -219,8 +242,8 @@ class Run:
         async def verify(player: Player) -> None:
             before = time.monotonic()
             data = await self.call(player, "/v1/session")
-            if data.get("state") != "active":
-                self.trip("reconnect rejected", "GET /v1/session")
+            if data.get("state") != "active" or data.get("accountId") != self.identity[player.index]:
+                self.trip("reconnect identity mismatch", "GET /v1/session")
                 return
             wave.record("GET /v1/session", 200, (time.monotonic() - before) * 1000)
 
@@ -229,16 +252,17 @@ class Run:
             _, pending = await asyncio.wait(pending, timeout=0.25)
             self.check(wave)
             self.check(self.window)
-        return wave.summary(time.monotonic() - started)
+        return {"scope": "session-only", **wave.summary(time.monotonic() - started)}
 
     def check(self, metrics: Metrics) -> None:
         if breach := metrics.breach(self.options.max_5xx_pct, self.options.max_p95_ms):
             self.trip(*breach)
 
     async def stage(self, previous: int, target: int) -> dict:
-        self.metrics, self.window = Metrics(), Metrics()
+        self.metrics = Metrics()
         self.hold = None
         self.acted.clear()
+        self.advanced.clear()
         start = time.monotonic()
         if self.db:
             await self.db.begin()
@@ -254,6 +278,7 @@ class Run:
                 ready = now
                 self.hold = Metrics()
                 self.acted.clear()
+                self.advanced.clear()
             if ready is None and now > deadline:
                 self.trip(
                     "admission timeout", STREAM if len(self.accounts) == target else "GET /v1/session"
@@ -267,36 +292,41 @@ class Run:
             try:
                 await asyncio.wait_for(self.stop.wait(), 1)
             except TimeoutError:
-                self.check(self.window)
-                self.window = Metrics()
+                pass
 
         if not self.stop.is_set():
             await self.health()
+        # A stage owns all completions until its report is frozen. Do not yield
+        # between the last checks and the next stage's metrics handoff.
+        postgres = await self.db.finish() if self.db else None
+        self.check(self.window)
         self.check(self.metrics)
         if self.hold:
             self.check(self.hold)
         if len(self.streams) != 2 * matches(target):
             self.trip("incomplete streams", STREAM)
-        if len(self.acted) < matches(target):
-            self.trip("missing game actions", "POST /v1/games/:id/commands")
-        end = time.monotonic()
+        if len(self.advanced) < 2 * matches(target):
+            self.trip("stalled game snapshot", STREAM)
+        active_games = sum(n >= 2 for n in self.acted.values())
+        if active_games < matches(target):
+            self.trip("insufficient game actions", "POST /v1/games/:id/commands")
+        end = self.stopped_at or time.monotonic()
         result = {
             **self.metrics.summary(end - start),
             "target_ccu": target,
             "achieved_ccu": len(self.accounts),
-            "open_sse": len(self.streams),
+            "open_sse": self.breaker["open_sse"] if self.breaker else len(self.streams),
             "hold_seconds": round(end - ready, 3) if ready else 0,
             "hold": self.hold.summary(end - ready) if ready else None,
             "reconnect": burst,
-            "games_with_actions": len(self.acted),
+            "games_with_actions": active_games,
+            "progressing_streams": len(self.advanced),
             "breaker": self.breaker,
         }
         if self.stop.is_set() or target == self.options.stages[-1]:
             await self.drain()
-        if self.db:
-            result["postgres"] = await self.db.finish()
-            if self.stop.is_set():
-                result["breaker"] = self.breaker
+        if postgres is not None:
+            result["postgres"] = postgres
         return result
 
     async def execute(self) -> list[dict]:
