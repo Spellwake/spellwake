@@ -520,7 +520,7 @@ function DecisionPanel({
         pending={pending}
         wide
         enabled={valid}
-        onUndo={undoHandles}
+        {...(max > 1 && { onUndo: undoHandles })}
         onConfirm={() => onChoose({ kind: "objects", objects: selectedHandles })}
       >
         <CardZone hand={hand} title={
@@ -593,7 +593,6 @@ function DecisionPanel({
       <DecisionWorkspace
         title="Choose a legendary permanent to keep"
         face={face}
-        onUndo={undoHandles}
         enabled={!!selectedHandles[0]}
         pending={pending}
         onConfirm={() => selectedHandles[0] && onChoose({
@@ -764,10 +763,11 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
   }, [snapshot]);
 
   const tableSnapshot = useMemo(() => {
-    if (pendingTappedHandles.size === 0) return plan ? previewStagedTaps(snapshot, plan) : snapshot;
+    const base = plan ? previewStagedTaps(snapshot, plan) : snapshot;
+    if (pendingTappedHandles.size === 0) return base;
     return {
-      ...snapshot,
-      visibleObjects: snapshot.visibleObjects.map((obj) =>
+      ...base,
+      visibleObjects: base.visibleObjects.map((obj) =>
         pendingTappedHandles.has(obj.handle) && !obj.tapped
           ? { ...obj, tapped: true }
           : obj,
@@ -1973,7 +1973,11 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
   // Read-only card inspection (with no playable actions) must not stall an
   // automatic pass or F6 yield while the player reads a card.
   const autoPassBlocked =
-    blockingOtherOverlay || inspectionHasActions || !!releaseHeld;
+    blockingOtherOverlay ||
+    inspectionHasActions ||
+    !!releaseHeld ||
+    Boolean(abilityTarget.ui) ||
+    Boolean(draft);
 
   const handlePassPriority = useCallback(() => {
     if (
@@ -1982,7 +1986,10 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
       passInFlightRef.current ||
       declaring ||
       activeDecision ||
-      casting.dividing
+      casting.dividing ||
+      casting.activeSource ||
+      abilityTarget.ui ||
+      draft
     ) {
       return;
     }
@@ -2008,6 +2015,9 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
     declaring,
     activeDecision,
     casting.dividing,
+    casting.activeSource,
+    abilityTarget.ui,
+    draft,
     snapshot.throughEventSequence,
   ]);
 
@@ -2584,14 +2594,14 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
                 waitingLabel={
                   watching
                     ? "Watching"
+                    : interrupted
+                      ? heartbeat.status === "ended" ? "Table connection ended" : "Reconnecting…"
                     : !snapshot.turn
                       ? heartbeat.status === "live"
                         ? snapshot.players.length > 2
                           ? "Waiting for players…"
                           : "Waiting for opponent…"
-                        : heartbeat.status === "ended"
-                          ? "Table connection ended"
-                          : heartbeat.label
+                        : heartbeat.label
                       : !rail && heartbeat.status === "live"
                         ? priorityWaitLabel(snapshot, seatNames) ??
                           (autoPass && pendingPass
@@ -2611,7 +2621,9 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
                     activeDecision ||
                     casting.dividing,
                 )}
-                onToggleSkip={() =>
+                // Nothing can be passed while the table is away, so the notice takes
+                // the whole row. An armed yield stays cancelable.
+                onToggleSkip={interrupted && effectivePriorityShortcuts.yieldMode === "none" ? undefined : () =>
                   setPriorityShortcuts((current) =>
                     applyPriorityShortcut(
                       current,
@@ -2623,7 +2635,7 @@ function LiveMatch({ source: live, room, prepared, onBoardReady, arrived = true,
                 }
                 primary={
                   interrupted
-                    ? { label: "Reconnecting…", disabled: true, onActivate: () => {} }
+                    ? null
                     : watching
                     ? { label: "Leave table", onActivate: handleLeaveTable }
                     : releaseHeld
@@ -2953,7 +2965,7 @@ export function MatchPage({ source }: { source: MatchSource }): ReactElement {
       viewerSeatId: reserved?.viewerSeatId ?? game?.snapshot.viewerSeatId,
     };
     const back = reserved?.onLeave ?? game?.onLeave ?? (() => void navigate("/open-play/tables"));
-    const loader = <MatchLoadingScreen opening={opening} {...presentation} onLeave={back} leaveLabel="Back" />;
+    const loader = <MatchLoadingScreen opening={opening} {...presentation} onLeave={back} />;
     return (
       <RequiredRoom
         pending={!opening || !matchId}
@@ -3016,7 +3028,7 @@ export function MatchPage({ source }: { source: MatchSource }): ReactElement {
   }
   return (
     <RequiredRoom
-      loading={<MatchLoadingScreen onLeave={source.onLeave} leaveLabel="Back" snapshot={source.snapshot} seatNames={source.seatNames} seatBadges={source.seatBadges} title={source.formatName} />}
+      loading={<MatchLoadingScreen onLeave={source.onLeave} snapshot={source.snapshot} seatNames={source.seatNames} seatBadges={source.seatBadges} title={source.formatName} />}
       seed={source.matchId ?? source.gameId}
       seatCount={source.snapshot.players.length}
       onBack={source.onLeave}

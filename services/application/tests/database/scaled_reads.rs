@@ -57,6 +57,11 @@ async fn presence_batches_preserve_newer_heartbeats_and_sign_out() -> TestResult
     let visible = "SELECT app.read_my_social_status($1)->'data'->'person'";
     let friend: Value = reader.query_one(visible, &[&peer]).await?.get(0);
     assert_eq!(friend["presence"], "online");
+    let threads = "SELECT app.read_my_social_people('threads',NULL,NULL,100)->'data'->'items'->0";
+    assert_eq!(
+        reader.query_one(threads, &[]).await?.get::<_, Value>(0),
+        friend
+    );
     assert!(friend.get("presenceAt").is_none());
     // The original page still says "friend". A newer observation must be
     // rechecked against the viewer's relationship at overlay time.
@@ -97,6 +102,11 @@ async fn presence_batches_preserve_newer_heartbeats_and_sign_out() -> TestResult
     let blocked: Option<Value> = reader.query_one(visible, &[&peer]).await?.get(0);
     if let Some(person) = blocked {
         assert!(person["presence"].is_null());
+        assert_eq!(person["canContact"], false);
+        assert_eq!(
+            reader.query_one(threads, &[]).await?.get::<_, Value>(0),
+            person
+        );
         assert!(person.get("presenceAt").is_none());
     }
     let observed: Value = reader
@@ -231,6 +241,15 @@ async fn page(c: &Client, kind: &str) -> Result<Value, tokio_postgres::Error> {
     assert_eq!(proof["data"]["version"], filled["data"]["version"]);
     assert_eq!(proof["data"]["version"].as_str().unwrap().len(), 64);
     assert!(proof["data"].get("projection").is_none());
+    let reference = match kind {
+        "inventory" => Some("SELECT app.read_my_inventory_page(NULL,100)"),
+        "cosmetics" => Some("SELECT app.read_my_cosmetic_catalogue(NULL,100)"),
+        _ => None,
+    };
+    if let Some(sql) = reference {
+        let direct: Value = c.query_one(sql, &[]).await?.get(0);
+        assert_eq!(filled["data"]["projection"], direct["data"]);
+    }
     Ok(filled["data"].clone())
 }
 
@@ -492,6 +511,13 @@ async fn online_read_ddl_releases_each_table_before_waiting_on_writers() -> Test
     // Reapply the actual migrations in a private database. Force the dangerous
     // order even if a deploy happens to visit the tables in writer order.
     for (reset, first, second, free_step, blocked_step) in [
+        (
+            "DROP INDEX app.room_nonclosed_poll, app.provider_pending_webhook_age",
+            "provider_event",
+            "room",
+            include_str!("../../supabase/migrations/20270102124655_open_room_poll.sql"),
+            include_str!("../../supabase/migrations/20270102124705_pending_evidence_age.sql"),
+        ),
         (
             "DROP TRIGGER shop_generation ON app.sealed_product_sheet;
              DROP TRIGGER shop_generation ON app.sealed_product",

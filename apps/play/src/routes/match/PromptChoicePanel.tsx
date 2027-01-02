@@ -146,6 +146,7 @@ export function PromptChoicePanel({
     }
   })();
 
+  // Choosing one thing is undone by choosing another, so only longer picks offer Undo.
   const props = { title, face, pending };
   const context = badge ? (
     <span className={p.categoryBadge} data-category={domain.category}>
@@ -162,7 +163,7 @@ export function PromptChoicePanel({
         title={title}
         wide
         pending={pending}
-        onUndo={undoHandles}
+        {...(max > 1 && { onUndo: undoHandles })}
         enabled={promptObjectsReady(prompt, selectedHandles) && rules.valid}
         confirmLabel={max > 1 && selectedHandles.length
           ? `Confirm (${selectedHandles.length})` : "Confirm"}
@@ -210,7 +211,7 @@ export function PromptChoicePanel({
             prompt.maximum > 1 &&
             selectedSeats.length >= prompt.maximum,
         }))}
-        onUndo={undoSeats}
+        {...(prompt.maximum > 1 && { onUndo: undoSeats })}
         selected={selectedSeats}
         onChoose={(id) =>
           setSelectedSeats((curr) => promptPlayersToggle(prompt, curr, id))
@@ -240,7 +241,7 @@ export function PromptChoicePanel({
             (prompt.allowRepeat ||
               (prompt.maximum > 1 && !selectedOptions.includes(o.handle))),
         }))}
-        onUndo={undoOptions}
+        {...((prompt.maximum > 1 || prompt.allowRepeat) && { onUndo: undoOptions })}
         selected={selectedOptions}
         onChoose={(id) =>
           prompt.allowRepeat
@@ -299,7 +300,7 @@ export function PromptChoicePanel({
             Excluded artist: {prompt.excluded}
             {textDraft.trim().toLowerCase() ===
             prompt.excluded.trim().toLowerCase()
-              ? " — choose a different artist"
+              ? ". Choose a different artist."
               : ""}
           </p>
         )}
@@ -387,7 +388,7 @@ export function PromptChoicePanel({
             max > 1 &&
             ids.length >= max,
         }))}
-        onUndo={undoTargets}
+        {...(max > 1 && { onUndo: undoTargets })}
         selected={ids}
         onChoose={(id) => {
           const target = prompt.candidates.find(

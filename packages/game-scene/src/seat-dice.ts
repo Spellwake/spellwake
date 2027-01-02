@@ -21,6 +21,9 @@ const faces = new Map<TablePiece, readonly T.Vector3[]>(tablePieces.map(key => {
 }));
 const box = new T.Box3();
 
+/** One piece flipped by a click. The coin has two sides. */
+export type TableDiceRoll = { readonly seatId: string; readonly sides: DieSides | 2 };
+
 type Flip = {
   from: T.Quaternion;
   to: T.Quaternion;
@@ -99,6 +102,7 @@ export function seatDice(
   parent: T.Group, canvas: HTMLCanvasElement, camera: T.Camera, dirty: () => void,
   canFlip: () => boolean,
   onMount?: (mesh: T.Group) => void,
+  onRoll?: (roll: TableDiceRoll) => void,
 ) {
   const sets = new Map<string, SetOnTable>();
   const patch = new T.PlaneGeometry(2.86, 2.86);
@@ -190,7 +194,7 @@ export function seatDice(
     }
   }
 
-  let press: { id: number; x: number; y: number; piece: Piece } | undefined;
+  let press: { id: number; x: number; y: number; seatId: string; piece: Piece } | undefined;
   const ray = new T.Raycaster();
   const point = new T.Vector2();
   const sphere = new T.Sphere();
@@ -199,12 +203,12 @@ export function seatDice(
     const rect = canvas.getBoundingClientRect();
     point.set((event.clientX - rect.left) * 2 / rect.width - 1, 1 - (event.clientY - rect.top) * 2 / rect.height);
     ray.setFromCamera(point, camera);
-    for (const set of sets.values()) {
+    for (const [seatId, set] of sets) {
       if (!set.viewer || set.assembly.loading) continue;
       for (const piece of set.pieces) {
         if (piece.flip || piece.origin) continue;
         sphere.set(piece.mesh.position, dieRadii[piece.key]);
-        if (ray.ray.intersectsSphere(sphere) && ray.intersectObject(piece.mesh, true).length) return piece;
+        if (ray.ray.intersectsSphere(sphere) && ray.intersectObject(piece.mesh, true).length) return { seatId, piece };
       }
     }
     return undefined;
@@ -215,15 +219,18 @@ export function seatDice(
   }
   function start(event: PointerEvent) {
     if (!event.isPrimary || event.button !== 0) return;
-    const piece = hit(event);
-    press = piece ? { id: event.pointerId, x: event.clientX, y: event.clientY, piece } : undefined;
+    const target = hit(event);
+    press = target ? { id: event.pointerId, x: event.clientX, y: event.clientY, ...target } : undefined;
   }
   function end(event: PointerEvent) {
-    if (press && press.id === event.pointerId && press.piece === hit(event)) {
-      toss(press.piece);
-      dirty();
-    }
+    const start = press;
     press = undefined;
+    if (!start || start.id !== event.pointerId || start.piece !== hit(event)?.piece) return;
+    // Claim this tap before the overview reads the same release as a seat change.
+    event.preventDefault();
+    toss(start.piece);
+    dirty();
+    onRoll?.({ seatId: start.seatId, sides: sidesByPiece[start.piece.key] });
   }
   function cancel() { press = undefined; }
   canvas.addEventListener("pointermove", move);

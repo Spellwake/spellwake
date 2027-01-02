@@ -30,7 +30,6 @@ export function ReplayPage({
             title={source.formatName}
             statusLabel="Preparing table"
             onLeave={onBack}
-            leaveLabel="Back"
           />
         }
       >
@@ -57,7 +56,6 @@ export function ReplayPage({
         title="Replay"
         statusLabel="Reading the match…"
         onLeave={onBack}
-        leaveLabel="Back"
       />
     );
   const canSwitch = source.status === "ready" && source.everyHand === true && source.steps > 0;

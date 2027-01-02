@@ -141,6 +141,14 @@ async fn deck_projection_version_follows_private_format_grant_revocation() -> Te
     );
     let read = "SELECT app.read_my_versioned_projection(true,NULL,10)";
     let visible: Value = client.query_one(read, &[]).await?.get(0);
+    let deck: Uuid =
+        serde_json::from_value(visible["data"]["projection"]["items"][0]["id"].clone())?;
+    let detail = "SELECT app.read_my_deck($1)";
+    let own: Value = client.query_one(detail, &[&deck]).await?.get(0);
+    assert_eq!(own["data"]["revision"]["id"], json!(f.revision));
+    let unavailable = json!({"status":"fail","data":{"deck":"unavailable"}});
+    let other: Value = stranger.query_one(detail, &[&deck]).await?.get(0);
+    assert_eq!(other, unavailable);
     assert_eq!(
         visible["data"]["projection"]["items"][0]["currentRevisionId"],
         json!(f.revision)
@@ -168,6 +176,8 @@ async fn deck_projection_version_follows_private_format_grant_revocation() -> Te
     assert_ne!(hidden, visible["data"]["version"]);
     let revoked: Value = client.query_one(read, &[]).await?.get(0);
     assert_eq!(revoked["data"]["projection"]["items"], json!([]));
+    let denied: Value = client.query_one(detail, &[&deck]).await?.get(0);
+    assert_eq!(denied, unavailable);
     admin
         .execute(
             "UPDATE app.private_pilot_profile SET hide_format=false WHERE profile_id=$1",
@@ -177,6 +187,22 @@ async fn deck_projection_version_follows_private_format_grant_revocation() -> Te
     let public: Value = client.query_one(read, &[]).await?.get(0);
     assert_ne!(public["data"]["version"], hidden);
     assert_eq!(public["data"]["projection"], visible["data"]["projection"]);
+    admin
+        .execute("DELETE FROM auth.sessions WHERE user_id=$1", &[&owner])
+        .await?;
+    let row = client
+        .query_one(
+            "SELECT app.read_my_deck($1), app.read_my_deck_library(NULL,10),
+                    app.read_my_account(), app.read_my_versioned_projection(true,NULL,10)",
+            &[&deck],
+        )
+        .await?;
+    for index in 0..4 {
+        assert_eq!(
+            row.get::<_, Value>(index)["data"]["session"],
+            "unauthorized"
+        );
+    }
     Ok(())
 }
 

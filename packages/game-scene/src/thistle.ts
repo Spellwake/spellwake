@@ -1,7 +1,8 @@
 import * as T from "three";
 import type { Model3DSubject } from "@spellwake/stage-3d";
 import { contactTexture, petGeometry, readPetPart } from "./pet-bakes";
-const duration = 4.67;
+import { bump, petActions, ring, slam } from "./pet-motion";
+const { duration, beats } = petActions.thistle;
 const V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z),
   M = () => new T.Matrix4();
 const clamp = (f: number, a = 0, b = 1) => Math.min(b, Math.max(a, f));
@@ -323,7 +324,7 @@ function rig(shared: Awaited<ReturnType<typeof resources>>, tabletop: boolean) {
     const windowed = (a: number, b: number, c: number, d: number) =>
       smooth(a, b, phase) - smooth(c, d, phase);
     // The ears find the sound before the head lifts. The rump stays over the hocks.
-    const relax = 1 - smooth(0, 0.332, t) + smooth(3.56, 4.61, t);
+    const relax = 1 - smooth(0, 0.332, t) + smooth(3.14, 4.19, t);
     const listen = windowed(0.88, 1.193, 2.25, 2.743) * relax;
     const reach = windowed(3.94, 4.773, 6.146, 6.863) * relax;
     const lower = windowed(3.788, 4.722, 6.18, 6.757) * relax;
@@ -342,13 +343,15 @@ function rig(shared: Awaited<ReturnType<typeof resources>>, tabletop: boolean) {
       (0.67 * Math.sin(time * 27) + 0.33 * Math.sin(time * 21)) *
       relax;
     const turn = windowed(7.59, 7.93, 8.81, 9.422) * relax;
-    const impact = 0.515,
+    const impact = beats.stomp,
       after = Math.max(0, t - impact);
-    const raise = smooth(0.126, 0.375, t) - smooth(0.406, impact, t);
-    const bounce = bell(t, 0.58, 0.081),
-      spring = bell(t, 0.786, 0.152);
-    const awake = smooth(0.17, 0.468, t) - smooth(2.81, 3.82, t);
-    const recoil = Math.exp(-after * 7) * Math.sin(after * 22);
+    // Lift, hold for a breath, then drop the foot with its full weight.
+    const raise =
+      smooth(beats.lift, beats.poised, t) - slam(t, 0.425, impact);
+    const bounce = bump(t, impact, 0.57, 0.74),
+      spring = bump(t, 0.6, 0.79, 1.12);
+    const awake = smooth(0.17, 0.468, t) - smooth(2.4, 3.4, t);
+    const recoil = ring(t, impact, 22, 6.4);
     const earFlick =
       (bell(phase, 0.699, 0.083) -
         0.35 * bell(phase, 0.859, 0.11) +
@@ -360,9 +363,9 @@ function rig(shared: Awaited<ReturnType<typeof resources>>, tabletop: boolean) {
     const high =
       0.88 +
       breath +
-      0.053 * raise -
-      0.079 * bounce +
-      0.018 * spring +
+      0.07 * raise -
+      0.1 * bounce +
+      0.03 * spring +
       0.049 * listen;
     const body = pivot(
       V(0, 0.013, 0),
@@ -372,7 +375,7 @@ function rig(shared: Awaited<ReturnType<typeof resources>>, tabletop: boolean) {
         1 + 0.01 * raise,
       ),
     );
-    body.premultiply(shift(V(-0.048 * raise, 0.02 * raise, 0.034)));
+    body.premultiply(shift(V(-0.064 * raise, 0.024 * raise, 0.034)));
     foldSpine.value = reach;
     const pitchAngle =
       0.117 +
@@ -380,8 +383,8 @@ function rig(shared: Awaited<ReturnType<typeof resources>>, tabletop: boolean) {
       0.164 * listen +
       0.826 * lower +
       0.029 * scent -
-      0.113 * raise +
-      0.184 * bounce -
+      0.14 * raise +
+      0.22 * bounce -
       0.148 * spring +
       0.02 * awake +
       0.051 * turn;
@@ -393,7 +396,7 @@ function rig(shared: Awaited<ReturnType<typeof resources>>, tabletop: boolean) {
       0.136 * windowed(5.252, 5.814, 6.42, 6.82) * relax +
       0.171 * awake;
     const target = V(
-      -0.043 * raise,
+      -0.058 * raise,
       0.96 + (high - 0.88) * 0.92 - 0.348 * reach - 0.014 * scent,
       0.383 + 0.224 * reach - 0.036 * listen,
     );
@@ -410,7 +413,7 @@ function rig(shared: Awaited<ReturnType<typeof resources>>, tabletop: boolean) {
         bell(phase, 6.472, 0.07) +
         bell(phase, 9.353, 0.065)) *
         relax +
-        bell(t, 0.555, 0.076),
+        bump(t, 0.47, 0.55, 0.7),
     );
     muzzle.value.set(0, 1.187, 0.837).applyMatrix4(head);
     lids.value = blink;
@@ -436,9 +439,9 @@ function rig(shared: Awaited<ReturnType<typeof resources>>, tabletop: boolean) {
       const lay =
         -0.142 +
         0.025 * Math.sin((Math.PI * 6 * time) / 10.4 + s) +
-        0.077 * raise -
-        0.153 * bounce +
-        0.144 * recoil -
+        0.11 * raise -
+        0.24 * bounce +
+        0.2 * recoil -
         0.684 * lower +
         0.115 * listen +
         (near ? -0.078 * scan : 0.046 * scan);
@@ -456,12 +459,12 @@ function rig(shared: Awaited<ReturnType<typeof resources>>, tabletop: boolean) {
       pose[near ? 6 : 7] = head;
       const legLift = near ? raise : 0;
       pose[near ? 9 : 10] = shift(
-        V(-0.023 * raise, 0.042 * legLift, 0),
-      ).multiply(pivot(V(s * 0.421, 0.241, -0.353), rot(X, -legLift * 0.189)));
+        V(-0.023 * raise, 0.085 * legLift, 0.02 * legLift),
+      ).multiply(pivot(V(s * 0.421, 0.241, -0.353), rot(X, -legLift * 0.27)));
       pose[near ? 11 : 12] = pivot(
         V(0.481 * s, 0.118, -0.356),
-        rot(X, -0.412 * legLift),
-      );
+        rot(X, -0.55 * legLift),
+      ).premultiply(shift(V(-0.01 * legLift, 0.075 * legLift, 0.02 * legLift)));
       // Fold at the shoulder, anchored on the planted carpus.
       const wrist = V(0.174 * s, 0.131, 0.502);
       const fold = M().makeScale(1, high - 0.344 * reach, 1);
@@ -493,13 +496,13 @@ function rig(shared: Awaited<ReturnType<typeof resources>>, tabletop: boolean) {
         ),
       ),
     );
-    const blossom = smooth(0.53, 1.52, t) - smooth(2.96, 4.11, t);
+    const blossom = smooth(0.53, 1.52, t) - smooth(2.6, 3.75, t);
     const pulse = bell(t, 0.697, 0.203) + 0.38 * blossom;
     light.intensity = 0.84 * pulse;
     light.position.set(0.535, 0.263, 0.64);
     glint.value = pulse;
     fall.value = raise;
-    wave.value = t > impact && t < 4.68 ? after : 0;
+    wave.value = t > impact && t < duration ? after : 0;
     clock.value = time;
     for (let i = 18; i < 43; i++) {
       const origin = origins.get(i)!;
@@ -507,8 +510,8 @@ function rig(shared: Awaited<ReturnType<typeof resources>>, tabletop: boolean) {
       const u = t - 0.491 - off;
       const grow =
         smooth(0, 0.32, u) *
-        (1 - smooth(2.31, 2.987, u)) *
-        (1 + 0.187 * bell(u, 0.35, 0.114) - 0.052 * bell(u, 0.544, 0.072));
+        (1 - smooth(1.95, 2.62, u)) *
+        (1 + 0.26 * bump(u, 0.16, 0.34, 0.5) - 0.07 * bump(u, 0.42, 0.55, 0.72));
       pose[i] = pivot(
         origin,
         rot(Y, 0.476 * Math.sin(time * 3.16 + i) * 0.23)
@@ -521,7 +524,7 @@ function rig(shared: Awaited<ReturnType<typeof resources>>, tabletop: boolean) {
 
     for (let i = 1; i < pose.length; i++) pose[i]!.toArray(palette, i * 16);
     joints.needsUpdate = true;
-    dust.visible = t > 0.49 && t < 4.68;
+    dust.visible = t > 0.49 && t < duration;
     for (let i = 0; i < 114; i++) {
       const d = rng(i + 401);
       const angle = i * 2.39996,
@@ -540,7 +543,7 @@ function rig(shared: Awaited<ReturnType<typeof resources>>, tabletop: boolean) {
       alpha.setX(i, size);
     }
     motes.needsUpdate = alpha.needsUpdate = true;
-    const frame = smooth(0.02, 1.168, t) - smooth(3.5, 4.617, t);
+    const frame = smooth(0.02, 1.168, t) - smooth(3.08, 4.19, t);
 
     return frame;
   }

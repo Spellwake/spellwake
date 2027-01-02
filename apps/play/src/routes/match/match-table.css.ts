@@ -1,6 +1,6 @@
 import { CARD_CURSOR_SELECTORS } from "../cards/card-cursor-selectors";
 import { grip } from "../cards/card-interaction.css";
-import { globalStyle, style } from "@vanilla-extract/css";
+import { createVar, globalStyle, style } from "@vanilla-extract/css";
 import { dividerTokens } from "@spellwake/ui/dividers";
 import { controlTokens as t } from "@spellwake/ui/tokens";
 import { glassEdge, navigationGlass } from "../../components/shell/glass.css";
@@ -68,6 +68,15 @@ export const hitButton = style({
   },
 });
 
+// Everything printed over a card. MatchTable cuts a raised hand card out of it,
+// so the badges pass behind that card while the button keeps its whole hit area.
+export const raisedMask = style({
+  position: "absolute",
+  inset: 0,
+  pointerEvents: "none",
+  clipPath: "var(--raised-clip, none)",
+});
+
 globalStyle(`${stage}[data-holding], ${stage}[data-holding] *`, { cursor: "grabbing !important" });
 
 export const attackOffer = style({
@@ -100,6 +109,7 @@ export const landCount = style({
   font: `600 13PX/1 ${t.font.face}`,
   fontVariantNumeric: "tabular-nums",
   cursor: "pointer",
+  pointerEvents: "auto",
   selectors: {
     "&[data-far]": { top: "auto", bottom: "-6PX", left: "auto", right: "-4PX" },
     "&:hover": { borderColor: gold },
@@ -142,6 +152,46 @@ export const planarDieBadge = style({
   },
 });
 
+export const planarDieHint = style({
+  position: "absolute",
+  left: "50%",
+  bottom: "calc(100% + 10PX)",
+  transform: "translateX(-50%)",
+  width: "max-content",
+  maxWidth: "236PX",
+  padding: "7PX 11PX",
+  borderRadius: t.radius.md,
+  border: `1PX solid ${glassEdge}`,
+  background: t.glass.elevated,
+  boxShadow: t.shadow.card,
+  color: t.ink.ivory,
+  font: `500 ${t.type.sm}/1.35 ${t.font.face}`,
+  pointerEvents: "none",
+  opacity: 0,
+  transition: "opacity 120ms ease",
+  selectors: {
+    [`${hitButton}:hover &, ${hitButton}:focus-visible &`]: { opacity: 1 },
+  },
+});
+
+// One struck material for every live number on a card: an enamel plate in a
+// brass rim, with a dark keyline to part it from any illustration. The loyalty
+// and defense stamps draw the same recipe as shaped vectors.
+const keyline = "#07080c";
+const plateLit = createVar();
+const plateShade = createVar();
+const struckPlate = {
+  vars: { [plateLit]: "#343b50", [plateShade]: "#0b0d14" },
+  border: "max(1PX, 0.085em) solid transparent",
+  background: [
+    "linear-gradient(90deg, rgba(255, 244, 220, 0.045) 50%, transparent 0) padding-box",
+    `linear-gradient(${plateLit}, ${plateShade} 78%) padding-box`,
+    `linear-gradient(160deg, #fbf0d6, ${t.ink.gold} 38%, #8f6c3b 72%, #d3ae71) border-box`,
+  ].join(", "),
+  /* token-allow: contact shadow and keyline scale with the badge on its card */
+  boxShadow: `0 0 0 max(0.75PX, 0.05em) ${keyline}, 0 0.1em 0.28em rgba(0, 0, 0, 0.62)`,
+} as const;
+
 export const badge = style({
   position: "absolute",
   right: "-4PX",
@@ -176,8 +226,8 @@ export const powerToughness = style([cardInk, {
   bottom: "2%",
   display: "grid",
   justifyItems: "end",
-  gap: "0.1em",
-  fontSize: "min(30cqi, 35cqb, clamp(11PX, 17cqi, 20PX))",
+  gap: "0.16em",
+  fontSize: "min(24cqi, 28cqb, clamp(11PX, 14.5cqi, 18PX))",
   selectors: {
     [`${hitAnchor}[data-pt-projected="true"] &`]: {
       left: "var(--pt-x)",
@@ -186,22 +236,63 @@ export const powerToughness = style([cardInk, {
       bottom: "auto",
       transformOrigin: "100% 100%",
       transform: "translate(-100%, -100%) rotate(var(--pt-rot, 0deg))",
-      fontSize: "min(30cqi, 30cqb, clamp(11PX, min(17cqi, 17cqb), 20PX))",
+      fontSize: "min(24cqi, 24cqb, clamp(11PX, min(14.5cqi, 14.5cqb), 18PX))",
     },
   },
 }]);
-globalStyle(`${powerToughness} [data-card-icon="loyalty"]`, {
-  fontSize: "min(13PX, max(9PX, 11cqi))",
+globalStyle(`${powerToughness} [data-card-icon]`, {
+  display: "block",
+  fontSize: "min(20cqmin, clamp(10PX, 12cqmin, 16PX))",
+});
+// Cover the printed stamp instead of sitting beside it. The projected point is
+// the corner of the P/T box, or the middle of a battle's Defense stamp.
+globalStyle(`${hitAnchor}[data-pt-projected="true"] ${powerToughness} [data-card-icon="loyalty"]`, {
+  transform: "translate(min(50% - 6.4cqmin, 5cqmin), min(50% - 7.4cqmin, 3cqmin))",
+});
+globalStyle(`${hitAnchor}[data-pt-projected="true"][data-landscape-face] ${powerToughness} [data-card-icon="defense"]`, {
+  transform: "translate(38%, 38%)",
 });
 export const statPair = style({ whiteSpace: "nowrap" });
+/** Corners stay tighter than a counter's, like the printed P/T box it covers. */
+export const statBadge = style({
+  ...struckPlate,
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  boxSizing: "border-box",
+  minWidth: "2.35em",
+  height: "1.44em",
+  paddingInline: "0.34em",
+  borderRadius: "0.36em",
+  color: t.ink.primary,
+  fontFamily: t.font.face,
+  fontWeight: 800,
+  fontVariantNumeric: "lining-nums",
+  lineHeight: 1,
+  letterSpacing: 0,
+  WebkitTextStroke: "0",
+  textShadow: `0 0.06em 0.08em ${keyline}`,
+  selectors: {
+    // The projected point is the printed box's own corner. Overlap it slightly.
+    [`${hitAnchor}[data-pt-projected="true"] ${powerToughness} &`]: {
+      transform: "translate(2.4cqmin, 1.6cqmin)",
+    },
+  },
+});
+// Center the visible numerals rather than reserving descender space.
+globalStyle(`${statBadge} > ${statPair}`, { textBoxTrim: "trim-both", textBoxEdge: "cap alphabetic" });
 globalStyle(`${statPair} [data-tone="buffed"]`, {
   color: t.status.liveInk,
 });
 globalStyle(`${statPair} [data-tone="reduced"]`, {
   color: `color-mix(in srgb, ${t.status.dangerInk} 67%, red)`,
 });
+// The slash sits low against full-height numerals, like the signs below.
 export const statSlash = style({
-  marginInline: "0.035em",
+  position: "relative",
+  top: "-0.08em",
+  marginInline: "0.06em",
+  opacity: 0.72,
 });
 export const copyCount = style([cardInk, {
   top: "4%",
@@ -234,8 +325,12 @@ const readout = {
 // At extreme zoom-out even the summary would cover the stats.
 const miniature = "(inline-size < 19PX) or (block-size < 27PX)";
 export const designations = style({
-  ...readout,
+  ...struckPlate,
   position: "absolute",
+  borderRadius: t.radius.pill,
+  lineHeight: 1.1,
+  fontFamily: t.font.face,
+  fontWeight: 700,
   left: "2%",
   bottom: "23%",
   display: "inline-flex",
@@ -255,7 +350,7 @@ export const counterRow = style({
   width: "96%",
   display: "grid",
   gridTemplateColumns: "minmax(0, 1fr)",
-  gap: "0.11em",
+  gap: "0.18em",
   pointerEvents: "none",
   fontSize: "clamp(8PX, min(15cqi, 16cqb), 16PX)",
   selectors: {
@@ -289,12 +384,18 @@ export const counterLine = style({
   },
   display: "flex",
   justifyContent: "center",
-  gap: "0.11em",
+  gap: "0.18em",
   minWidth: 0,
 });
 export const counterMark = style({
   pointerEvents: "auto",
-  ...readout,
+  ...struckPlate,
+  color: t.ink.primary,
+  fontFamily: t.font.face,
+  fontWeight: 800,
+  fontVariantNumeric: "lining-nums",
+  lineHeight: 1.1,
+  borderRadius: t.radius.pill,
   display: "inline-flex",
   boxSizing: "border-box",
   alignItems: "center",
@@ -304,10 +405,17 @@ export const counterMark = style({
   gap: "clamp(0.1em, 4cqi - 0.4PX, 0.23em)",
   paddingInline: "clamp(0.15em, 9cqi - 1.4PX, 0.42em)",
   whiteSpace: "nowrap",
-  textShadow: `0 1PX 2PX ${t.ink.inverse}`,
+  textShadow: `0 0.06em 0.08em ${keyline}`,
+  // The rim stays brass. The enamel and its numeral carry the direction.
   selectors: {
-    '&[data-tone="buffed"]': { color: t.status.liveInk },
-    '&[data-tone="reduced"]': { color: t.status.dangerInk },
+    '&[data-tone="buffed"]': {
+      vars: { [plateLit]: "#1f4a3c", [plateShade]: "#07140f" },
+      color: t.status.liveInk,
+    },
+    '&[data-tone="reduced"]': {
+      vars: { [plateLit]: "#54262a", [plateShade]: "#14090b" },
+      color: t.status.dangerInk,
+    },
   },
 });
 export const counterIcon = style({
@@ -322,9 +430,13 @@ export const counterCount = style({
   textBoxTrim: "trim-both",
   textBoxEdge: "cap alphabetic",
 });
+/** Measured from the font: signs center 0.25em up, numerals 0.3725em. */
+export const counterSign = style({
+  position: "relative",
+  top: "-0.1225em",
+});
 export const counterDelta = style([counterCount, {
   fontSize: "min(1em, 14cqi)",
-  fontVariantNumeric: "tabular-nums",
 }]);
 export const counterName = style({
   fontSize: "0.85em",
@@ -342,8 +454,10 @@ export const seatCrest = style({
   position: "absolute",
   left: 0,
   top: 0,
-  // Projection writes the transform directly on the WebGL frame.
+  // Projection writes the transform and size directly on the WebGL frame. The
+  // life total measures itself from that size, so it zooms with the seal.
   willChange: "transform",
+  containerType: "size",
   display: "inline-flex",
   flexDirection: "column",
   alignItems: "center",
@@ -372,7 +486,6 @@ export const seatCrestHitbox = style({
   borderRadius: "50%",
   pointerEvents: "auto",
   cursor: "pointer",
-  transition: "box-shadow 160ms ease",
   selectors: {
     [`${seatCrest}[data-inert="true"] &`]: {
       cursor: "default",
@@ -390,20 +503,18 @@ export const seatCrestLifeBadge = style({
   "@media": collapseSeatDetails,
   position: "absolute",
   left: "50%",
-  top: "92%",
-  transform: "translate(-50%, -50%)",
+  // Held by its lower edge, just inside the seal's outer rim. At any zoom it
+  // grows over the seal, never out onto the cards beside it.
+  bottom: "-9%",
+  transform: "translateX(-50%)",
   zIndex: 2,
   ...readout,
-  minWidth: "56%",
-  // The WebGL hitbox uses CSS pixels, independent of the shell's display density.
-  padding: "2PX 8PX",
+  minWidth: "52%",
+  padding: "0.12em 0.5em",
   textAlign: "center",
-  fontSize: `calc(${t.type.lg} / var(--sw-display-scale))`,
+  // The WebGL hitbox uses CSS pixels, independent of the shell's display density.
+  fontSize: `clamp(10PX, 25cqi, calc(${t.type.lg} / var(--sw-display-scale)))`,
   selectors: {
-    [`${seatCrest}[data-size="compact"] &`]: {
-      fontSize: `calc(${t.type.sm} / var(--sw-display-scale))`,
-      padding: "1PX 5PX",
-    },
     [`${seatCrest}[data-targetable="true"] &`]: { borderColor: t.ink.gold },
     [`${seatCrest}[data-targeted="true"] &`]: { borderColor: t.ink.goldBright },
   },

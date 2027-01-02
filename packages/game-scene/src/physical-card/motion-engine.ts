@@ -38,7 +38,7 @@ export interface CardMotionProfile {
 export const CARD_MOTION_PROFILES: Readonly<Record<CardMotionProfileKey, CardMotionProfile>> = {
   handLift: {
     key: "handLift",
-    durationMs: 165, // 140-190ms
+    durationMs: 370, // 340-400ms, an unhurried glide out of the fan
     stiffnessFactor: 6.2,
     arcHeight: 0,
     impactProgress: 0.9,
@@ -48,7 +48,7 @@ export const CARD_MOTION_PROFILES: Readonly<Record<CardMotionProfileKey, CardMot
   },
   handReturn: {
     key: "handReturn",
-    durationMs: 125, // 100-150ms
+    durationMs: 290, // 260-320ms
     stiffnessFactor: 6.4,
     arcHeight: 0,
     impactProgress: 0.92,

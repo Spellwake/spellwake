@@ -23,13 +23,12 @@ import { publicLineup, tableLineup } from "./table-lineup";
 import { mobilePlatform, standalone, webHost } from "../pwa/runtime";
 import { forgetTable, lastTable, rememberTable } from "../pwa/last-table";
 import { keepTableAwake } from "./screen-wake";
+import {
+  rememberedPlaytestReturn,
+  rememberPlaytestReturn,
+  sanitizePlaytestReturnPath,
+} from "./playtest-return";
 
-const SAFE_CUSTOM_CARD_RETURN_RE =
-  /^\/open-play\/custom-cards(\/[0-9a-f-]{36})?(\?card=[0-9a-f-]{36})?$/i;
-
-function sanitizePlaytestReturnPath(raw: string | null | undefined): string | null {
-  return raw && SAFE_CUSTOM_CARD_RETURN_RE.test(raw) ? raw : null;
-}
 
 export type PlaytestLaunchState = {
   customCardRevisionId?: string;
@@ -46,7 +45,12 @@ function ConnectedMatch(): ReactElement {
   const { gameId } = useParams();
   const [params] = useSearchParams();
   const returnEventId = params.get("event");
-  const safeReturnPath = sanitizePlaytestReturnPath(params.get("return"));
+  const linkedMatchId = params.get("match");
+  const linkedReturnPath = sanitizePlaytestReturnPath(params.get("return"));
+  const safeReturnPath = linkedReturnPath ?? rememberedPlaytestReturn(linkedMatchId);
+  useEffect(() => {
+    if (linkedMatchId && linkedReturnPath) rememberPlaytestReturn(linkedMatchId, linkedReturnPath);
+  }, [linkedMatchId, linkedReturnPath]);
   const isOpenPlay = params.get("mode") === "open";
   const leave = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: ["account-summary"] });
@@ -169,15 +173,40 @@ export function PlaytestMatchRoute(): ReactElement {
           customCardRevisionId: revisionId,
           ...(setPlugin ? { setPlugin } : {}),
         };
+        const concedeOrphanedPlaytest = async (gameId: string, contextId: string) => {
+          try {
+            const freshToken = await ownerBearer(services, owner);
+            const view = await services.api.gameView(freshToken, gameId, contextId);
+            if (view.status === "success") {
+              await services.api.gameCommand(freshToken, gameId, {
+                requestId: crypto.randomUUID(),
+                basis: view.data.basis,
+                action: { kind: "concede" },
+              });
+            }
+          } catch {
+            // Best-effort cleanup if the user left while the playtest table was launching.
+          }
+        };
         let res = await services.api.playtestCustomCard(token, input);
-        if (!mountedRef.current || launchedRef.current !== key) return;
+        if (!mountedRef.current || launchedRef.current !== key) {
+          if (res.status === "success") {
+            void concedeOrphanedPlaytest(res.data.gameId, res.data.contextId);
+          }
+          return;
+        }
         // The room may already be reserved when the bot grant or response is delayed.
         // Reopen the exact same receipt instead of creating a second room.
         if (res.status === "error" || (res.status === "fail" && res.data.bot)) {
           await new Promise(resolve => window.setTimeout(resolve, 1500));
           if (!mountedRef.current || launchedRef.current !== key) return;
           res = await services.api.playtestCustomCard(await ownerBearer(services, owner), input);
-          if (!mountedRef.current || launchedRef.current !== key) return;
+          if (!mountedRef.current || launchedRef.current !== key) {
+            if (res.status === "success") {
+              void concedeOrphanedPlaytest(res.data.gameId, res.data.contextId);
+            }
+            return;
+          }
         }
         if (res.status === "success") {
           carryLineup({
@@ -239,7 +268,6 @@ export function PlaytestMatchRoute(): ReactElement {
       subtitle={cardName}
       structure="bo1"
       onLeave={leave}
-      leaveLabel="Back"
     />
   );
 }

@@ -79,7 +79,7 @@ pub(super) fn translate_wire_payment(
     Ok(spellwake_engine::decision_session::NativePayment {
         payment: payment(value),
         restricted_mana: translate_restricted_mana(scope, value)?,
-        exile_cast_type: None,
+        exile_cast_type: value.exile_cast_type.map(native_card_type),
         graveyard_permission: value
             .graveyard_permission
             .as_ref()
@@ -141,6 +141,7 @@ fn plain_payment(value: &PlayerPayment) -> Result<ManaPayment, NativeBridgeError
         || value.exile_cast_type.is_some()
         || value.graveyard_permission.is_some()
         || value.alternative_cost_source.is_some()
+        || value.use_granted_flashback
     {
         return Err(NativeBridgeError::InvalidIntent);
     }
@@ -1201,6 +1202,7 @@ impl NativeScope<'_> {
                         || value.exile_cast_type.is_some()
                         || value.graveyard_permission.is_some()
                         || value.alternative_cost_source.is_some()
+                        || value.use_granted_flashback
                 }) {
                     GameCommand::CastWithResources {
                         spell: self.object(source)?,
@@ -1227,7 +1229,8 @@ impl NativeScope<'_> {
                     if !allocation.restricted_mana.is_empty()
                         || allocation.exile_cast_type.is_some()
                         || allocation.graveyard_permission.is_some()
-                        || allocation.alternative_cost_source.is_some() =>
+                        || allocation.alternative_cost_source.is_some()
+                        || allocation.use_granted_flashback =>
                 {
                     GameCommand::CastWithResources {
                         spell: self.object(source)?,
@@ -4344,6 +4347,28 @@ pub(crate) fn command_to_action(
             target: scope.target_handle(*target)?,
             payment: opt_pay(payment),
         },
+        GameCommand::ActivateGranted {
+            source,
+            effect,
+            target,
+            payment,
+        } => {
+            let sh = obj(*source)?;
+            let ah = scope.handle_of_granted_ability(*source, *effect)?;
+            match target {
+                Some(target) => PlayerAction::ActivateAbility {
+                    source: sh,
+                    ability: ah,
+                    target: scope.target_handle(*target)?,
+                    payment: opt_pay(payment),
+                },
+                None => PlayerAction::ActivateUntargetedAbility {
+                    source: sh,
+                    ability: ah,
+                    payment: opt_pay(payment),
+                },
+            }
+        }
         GameCommand::ActivatePermanentTargets {
             source,
             ability,
@@ -4426,11 +4451,20 @@ pub(crate) fn command_to_action(
             emblem,
             creature,
             payment,
-        } => PlayerAction::ActivateEmblem {
-            emblem_index: u32::try_from(emblem.sequence()).ok()?,
-            creature: obj(*creature)?,
-            payment: opt_pay(payment),
-        },
+        } => {
+            let actor = scope.seat(scope.viewer_seat_id()).ok()?;
+            let index = scope
+                .source
+                .execution()
+                .emblems()
+                .filter(|value| value.controller == actor)
+                .position(|value| value.id == *emblem)?;
+            PlayerAction::ActivateEmblem {
+                emblem_index: u32::try_from(index).ok()?,
+                creature: obj(*creature)?,
+                payment: opt_pay(payment),
+            }
+        }
         GameCommand::Cycle {
             source,
             ability,

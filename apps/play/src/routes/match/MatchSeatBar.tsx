@@ -232,7 +232,6 @@ function ResourceStrip({
                   data-bar-mana={seatId}
                   data-mana-symbol={symbol}
                   className={s.seatMicroChip}
-                  title={detail ? undefined : `${count} ${label}`}
                   aria-hidden={detail ? undefined : true}
                 >
                   {detail ? (
@@ -322,7 +321,6 @@ export function MatchSeatBar({
         className={s.overviewBtn}
         aria-label={overviewActive ? "Return to previous seat" : "View the whole table"}
         aria-description={cycle}
-        title={cycle}
         aria-pressed={overviewActive}
         {...seatPress({ kind: "overview" }, onToggleOverview)}
       >
@@ -434,12 +432,12 @@ export function MatchSeatBar({
                   </span>
 
                   {role ? (
-                    <span className={s.seatIdentity} title={`${name} · ${role}`}>
+                    <span className={s.seatIdentity}>
                       <span className={s.seatRole}>{role}</span>
                       <span className={s.roleName}>{name || "Player"}</span>
                     </span>
                   ) : (
-                    <span className={s.seatName} title={name || "Player"}>{name || "Player"}</span>
+                    <span className={s.seatName}>{name || "Player"}</span>
                   )}
 
                   <span className={s.seatLife}>

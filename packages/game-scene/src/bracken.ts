@@ -12,9 +12,11 @@ import {
   surface,
   companion,
   loadParts,
-  peak,
   gate,
+  smooth,
 } from "./companion";
+import { arc, bump, petActions, ring, slam } from "./pet-motion";
+const { duration, beats } = petActions.bracken;
 
 export const bracken = companion({
   name: "Bracken",
@@ -69,26 +71,47 @@ export const bracken = companion({
         const saddle = V(0, 0.46, -0.14);
         return {
           scene,
-          duration: 3.6,
+          duration,
           trigger: cast.launch,
           framing(age) {
             const sky = gate(age, 0.19, 1.31, 2.72, 3.58);
             return [3.84 + 1.19 * sky, 1.235 + 0.594 * sky];
           },
           draw(time, age) {
-            const gather = gate(age, 0.03, 0.66, 0.74, 1.06);
-            const flick = gate(age, 0.7, 1.01, 1.13, 1.71);
-            const follow = gate(age, 0.83, 1.38, 1.83, 2.85);
-            const settle = peak(age, 2.12, 0.23);
-            const breath = 0.022 * Math.sin(time * 2.49);
+            // Wind the wand back, crack it forward, and watch the star go up.
+            const gather =
+              smooth(0.03, beats.charged, age) - slam(age, 0.76, beats.flick);
+            const flick =
+              slam(age, 0.78, beats.flick) -
+              smooth(1.02, 1.64, age) +
+              0.3 * ring(age, beats.flick, 23, 6);
+            const follow = gate(age, 0.95, 1.5, 1.95, 2.95);
+            const settle = bump(age, beats.burst, 2, 2.5);
+            const cheer =
+              arc(age, 2.34, 2.56) + 0.7 * arc(age, 2.56, 2.75) + 0.35 * arc(age, 2.75, 2.9);
+            const calm = 1 - gate(age, 0, 0.3, 2.9, duration);
+            // Between clicks it peers about and tests its big claw.
+            const beat = time % 7.6;
+            const glance =
+              (gate(beat, 3.5, 3.95, 5.15, 5.65) -
+                0.7 * gate(beat, 5.5, 5.95, 6.7, 7.2)) * calm;
+            const snap =
+              (bump(beat, 1.55, 1.82, 1.9) + 0.8 * bump(beat, 1.94, 2.1, 2.17)) * calm;
+            const breath =
+              0.026 * Math.sin(time * 2.49) -
+              0.05 * gather +
+              0.026 * flick -
+              0.03 * settle +
+              0.04 * cheer;
             const roll =
               0.017 * Math.sin(time * 1.92) -
-              0.059 * gather +
-              0.051 * flick +
-              0.027 * settle;
+              0.075 * gather +
+              0.062 * flick +
+              0.032 * settle +
+              0.018 * glance;
             clock.value = time;
-            wake.value = 0.59 * gather + flick + 0.56 * settle;
-            const shell = shift(0, breath - 0.022 * gather, 0).multiply(
+            wake.value = Math.max(0, 0.59 * gather + flick + 0.56 * settle);
+            const shell = shift(0, breath, 0).multiply(
               pivot(
                 saddle,
                 rot(Z, roll).multiply(
@@ -104,10 +127,13 @@ export const bracken = companion({
             set(1, shell);
             set(7, shell);
             const look =
-              0.039 * Math.sin(time * 1.25) - 0.158 * gather - 0.096 * follow;
+              0.039 * Math.sin(time * 1.25) -
+              0.19 * gather -
+              0.13 * follow +
+              0.15 * glance;
             const head = shift(
               look * 0.27,
-              breath - 0.042 * gather + 0.064 * flick,
+              breath + 0.008 * gather + 0.05 * flick - 0.02 * settle,
               0.03 * follow,
             ).multiply(
               pivot(
@@ -116,8 +142,9 @@ export const bracken = companion({
                   rot(
                     X,
                     0.038 * Math.sin(time * 1.87) +
-                      0.051 * gather -
-                      0.149 * follow,
+                      0.015 * gather -
+                      0.18 * follow +
+                      0.09 * settle,
                   ),
                 ),
               ),
@@ -130,24 +157,24 @@ export const bracken = companion({
                 const sweep = rot(
                   Y,
                   0.039 * Math.sin(time * 1.73) -
-                    0.23 * gather +
-                    0.095 * flick +
-                    0.042 * follow,
+                    0.33 * gather +
+                    0.15 * flick +
+                    0.05 * follow,
                 )
                   .multiply(
                     rot(
                       X,
                       0.027 * Math.cos(time * 1.83) -
-                        0.201 * gather -
-                        0.099 * flick,
+                        0.3 * gather -
+                        0.17 * flick,
                     ),
                   )
                   .multiply(
                     rot(
                       Z,
                       0.028 * Math.sin(time * 1.63) +
-                        0.114 * gather -
-                        0.24 * flick,
+                        0.16 * gather -
+                        0.36 * flick,
                     ),
                   );
                 const arm = shift(0, breath, 0).multiply(pivot(joint, sweep));
@@ -158,12 +185,18 @@ export const bracken = companion({
                 cast.draw(arm, age);
               } else {
                 const yaw =
-                  0.062 + 0.06 * Math.sin(time * 1.75) + 0.139 * gather;
+                  0.062 +
+                  0.06 * Math.sin(time * 1.75) +
+                  0.17 * gather -
+                  0.06 * snap;
                 const arm = shift(0, breath, 0).multiply(
                   pivot(
                     joint,
                     rot(Y, yaw).multiply(
-                      rot(X, 0.04 * Math.cos(time * 2.29) - 0.151 * settle),
+                      rot(
+                        X,
+                        0.04 * Math.cos(time * 2.29) - 0.17 * settle - 0.06 * snap,
+                      ),
                     ),
                   ),
                 );
@@ -179,8 +212,9 @@ export const bracken = companion({
                           axis,
                           0.032 +
                             0.056 * Math.sin(time * 1.87) +
-                            0.106 * gather -
-                            0.103 * flick,
+                            0.14 * gather -
+                            0.12 * flick +
+                            0.17 * snap,
                         ),
                       ),
                     ),
