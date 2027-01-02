@@ -579,7 +579,7 @@ export const tick = style({
   background: t.ink.goldBright,
   color: t.ink.inverse,
 });
-globalStyle(`${tick} svg`, { width: "15px", height: "15px", strokeWidth: 2.8 });
+globalStyle(`${tick} svg`, { display: "block", width: "14px", height: "14px" });
 export const empty = style({
   flex: 1,
   display: "flex",

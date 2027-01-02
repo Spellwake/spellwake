@@ -2,12 +2,10 @@ import {
   useDeferredValue,
   useEffect,
   useMemo,
-  useRef,
   useState,
   type ReactElement,
   type RefObject,
 } from "react";
-import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
 import { formatCoinText } from "../../lib/coin-text";
 import { friendlyErrorMessage } from "../../lib/friendly-errors";
 import { useToastFeedback } from "../../lib/use-toast-feedback";
@@ -23,7 +21,6 @@ import {
 } from "@spellwake/ui";
 import {
   displayListingName,
-  listingName,
   marketplaceFeeCoins,
   readWhole,
   type ListableAsset,
@@ -31,6 +28,10 @@ import {
 } from "../../market/listing-sources";
 import { useScryfallCatalogSearch } from "../../market/scryfall-catalog-search";
 import { BidProductRow } from "./BidProductRow";
+import {
+  VirtualPickerList,
+  type VirtualPickerEntry,
+} from "./VirtualPickerList";
 import { useContentWarningBlurred } from "../cards/card-preview-policy";
 import { SetBadge } from "../../components/SetBadge";
 import {
@@ -44,7 +45,14 @@ import {
   formatQuantity,
   ListingArt,
 } from "./ListingDialogs";
-import { priceBand, productMatcher, productKey, suggestedOffer } from "./order-draft";
+import {
+  compareListingItems,
+  priceBand,
+  productGroupLabel,
+  productKey,
+  productMatcher,
+  suggestedOffer,
+} from "./order-draft";
 import * as s from "./market.css";
 
 /**
@@ -101,15 +109,6 @@ export function CreateListingDialog({
   const [query, setQuery] = useState("");
   const deferredQuery = useDeferredValue(query);
   const listKey = `${mode}|${deferredQuery}`;
-  const pickerListRef = useRef<HTMLDivElement>(null);
-  useScrollTopOnChange(pickerListRef, listKey);
-  const [pageState, setPageState] = useState<{
-    key: string;
-    sell: number;
-    buy: number;
-  }>({ key: listKey, sell: 32, buy: 32 });
-  const visibleSellCount = pageState.key === listKey ? pageState.sell : 32;
-  const visibleBuyCount = pageState.key === listKey ? pageState.buy : 32;
   const [chosenId, setChosenId] = useState<string | null>(null);
   const [quantity, setQuantity] = useState(1);
   const [unitPrice, setUnitPrice] = useState("");
@@ -122,7 +121,6 @@ export function CreateListingDialog({
     setMode("sell");
     setStage(canBuyOrder ? "intent" : "pick");
     setQuery("");
-    setPageState({ key: "sell|", sell: 32, buy: 32 });
     setChosenId(null);
     setQuantity(1);
     setUnitPrice("");
@@ -166,9 +164,7 @@ export function CreateListingDialog({
     () =>
       (assets ?? [])
         .filter((asset) => asset.available > 0)
-        .sort((a, b) =>
-          listingName(a.item).localeCompare(listingName(b.item)),
-        ),
+        .sort((a, b) => compareListingItems(a.item, b.item)),
     [assets],
   );
 
@@ -212,7 +208,7 @@ export function CreateListingDialog({
 
   const catalogSearch = useScryfallCatalogSearch(
     query,
-    open && !isHolding && mode === "buy",
+    open && !isHolding && (mode === "buy" || canBuyOrder),
   );
 
   const shownBuy = useMemo(() => {
@@ -220,29 +216,29 @@ export function CreateListingDialog({
       matchesItem(target.item),
     );
     const seenKeys = new Set<string>();
-    const combined: BuyOrderTarget[] = [];
+    const cards: BuyOrderTarget[] = [];
+    const packs: BuyOrderTarget[] = [];
     for (const target of localMatches) {
       const key = productKey(target);
       seenKeys.add(key);
-      combined.push(target);
+      if (target.item.kind === "card") cards.push(target);
+      else packs.push(target);
     }
     for (const target of catalogSearch.results) {
       const key = productKey(target);
       if (seenKeys.has(key)) continue;
       seenKeys.add(key);
-      combined.push(target);
+      if (target.item.kind === "card") cards.push(target);
+      else packs.push(target);
     }
-    return combined;
-  }, [buyTargets, catalogSearch.results, matchesItem]);
-
-  const visibleSell = useMemo(
-    () => shownSell.slice(0, visibleSellCount),
-    [shownSell, visibleSellCount],
-  );
-  const visibleBuy = useMemo(
-    () => shownBuy.slice(0, visibleBuyCount),
-    [shownBuy, visibleBuyCount],
-  );
+    cards.sort((a, b) => compareListingItems(a.item, b.item));
+    packs.sort((a, b) => compareListingItems(a.item, b.item));
+    // While more pages of catalog cards are still available to stream, keep
+    // sealed packs out of the end of the infinite card stream so scrolling
+    // triggers catalog pagination seamlessly instead of jumping.
+    const includePacks = !catalogSearch.loadMore || cards.length === 0;
+    return includePacks ? [...cards, ...packs] : cards;
+  }, [buyTargets, catalogSearch.results, catalogSearch.loadMore, matchesItem]);
 
   // Only the picker may fall back to another result. Never transfer entered
   // terms to a different asset when inventory or catalogue results refresh.
@@ -253,10 +249,10 @@ export function CreateListingDialog({
   const chosenSell = isHolding
     ? held.asset
     : shownStage === "pick"
-      ? visibleSell.find((asset) => asset.id === chosenId) ?? visibleSell[0]
+      ? shownSell.find((asset) => asset.id === chosenId) ?? shownSell[0]
       : selectedSell;
   const chosenBuy = shownStage === "pick"
-    ? visibleBuy.find((target) => target.assetId === chosenId) ?? visibleBuy[0]
+    ? shownBuy.find((target) => target.assetId === chosenId) ?? shownBuy[0]
     : selectedBuy;
 
   const effectiveMode = isHolding ? "sell" : mode;
@@ -329,11 +325,7 @@ export function CreateListingDialog({
   const enterPick = (nextMode: "sell" | "buy") => {
     setMode(nextMode);
     setQuery("");
-    setChosenId(
-      nextMode === "sell"
-        ? (listable[0]?.id ?? null)
-        : (buyTargets[0]?.assetId ?? null),
-    );
+    setChosenId(null);
     setQuantity(1);
     setUnitPrice("");
     setTouched(false);
@@ -514,126 +506,147 @@ export function CreateListingDialog({
               />
             </div>
 
-            <div
-              ref={pickerListRef}
-              className={s.splitPickerList}
-              role="listbox"
-              aria-label={
-                effectiveMode === "sell"
-                  ? "Listable items in your collection"
-                  : "Products available for buy orders"
-              }
-              onScroll={(event) => {
-                const el = event.currentTarget;
-                if (el.scrollHeight - el.scrollTop - el.clientHeight < 180) {
-                  if (effectiveMode === "sell") {
-                    if (visibleSellCount < shownSell.length) {
-                      setPageState((cur) => {
-                        const base = cur.key === listKey ? cur.sell : 32;
-                        return {
-                          key: listKey,
-                          sell: Math.min(shownSell.length, base + 32),
-                          buy: cur.key === listKey ? cur.buy : 32,
-                        };
-                      });
-                    }
-                  } else if (visibleBuyCount < shownBuy.length) {
-                    setPageState((cur) => {
-                      const base = cur.key === listKey ? cur.buy : 32;
-                      return {
-                        key: listKey,
-                        sell: cur.key === listKey ? cur.sell : 32,
-                        buy: Math.min(shownBuy.length, base + 32),
-                      };
-                    });
-                  } else if (catalogSearch.loadMore) {
-                    catalogSearch.loadMore();
-                  }
-                }
-              }}
-            >
-              {effectiveMode === "sell" ? (
-                assets === null ? (
+            {effectiveMode === "sell" ? (
+              assets === null ? (
+                <div
+                  className={s.splitPickerList}
+                  role="listbox"
+                  aria-label="Listable items in your collection"
+                >
                   <p className={s.pickerQuiet} role="status">
                     <span className={s.spinner} aria-hidden="true" />
                     Loading your collection…
                   </p>
-                ) : visibleSell.length > 0 ? (
-                  visibleSell.map((asset) => {
+                </div>
+              ) : (
+                <VirtualPickerList
+                  resetKey={listKey}
+                  ariaLabel="Listable items in your collection"
+                  entries={shownSell.flatMap<VirtualPickerEntry>((asset, index) => {
+                    const prevKind = index > 0 ? shownSell[index - 1]!.item.kind : null;
                     const selected = chosenSell?.id === asset.id;
                     const treatment =
                       asset.item.kind === "card"
                         ? formatDisplayTreatment(asset.item.finish)
                         : null;
-                    return (
-                      <button
-                        key={asset.id}
-                        type="button"
-                        role="option"
-                        aria-selected={selected}
-                        className={s.modalPickerRow}
-                        onClick={() => setChosenId(asset.id)}
-                        onDoubleClick={() => enterTerms(asset.id)}
-                      >
-                        <span className={s.modalPickerThumb} aria-hidden="true">
-                          <ListingArt item={asset.item} hideFinishTag />
-                        </span>
-                        <span className={s.myMarketRowBody}>
-                          <span className={s.myMarketRowTitleLine}>
-                            <span className={s.myMarketRowName}>
-                              {displayListingName(asset.item)}
+                    const itemEntry: VirtualPickerEntry = {
+                      kind: "item",
+                      key: asset.id,
+                      render: () => (
+                        <button
+                          type="button"
+                          role="option"
+                          aria-selected={selected}
+                          className={s.modalPickerRow}
+                          onClick={() => setChosenId(asset.id)}
+                          onDoubleClick={() => enterTerms(asset.id)}
+                        >
+                          <span className={s.modalPickerThumb} aria-hidden="true">
+                            <ListingArt item={asset.item} hideFinishTag />
+                          </span>
+                          <span className={s.myMarketRowBody}>
+                            <span className={s.myMarketRowTitleLine}>
+                              <span className={s.myMarketRowName}>
+                                {displayListingName(asset.item)}
+                              </span>
+                            </span>
+                            <span className={s.myMarketRowMeta}>
+                              <SetBadge
+                                setCode={asset.item.setCode}
+                                setName={asset.item.setName}
+                                variant="full"
+                                size="sm"
+                              />
+                              {treatment && <span>{` · ${treatment}`}</span>}
                             </span>
                           </span>
-                          <span className={s.myMarketRowMeta}>
-                            <SetBadge
-                              setCode={asset.item.setCode}
-                              setName={asset.item.setName}
-                              variant="full"
-                              size="sm"
-                            />
-                            {treatment && <span>{` · ${treatment}`}</span>}
+                          <span
+                            className={s.pickerQtyBadge}
+                            aria-label={formatQuantity(
+                              asset.item.kind,
+                              asset.available,
+                            )}
+                          >
+                            ×{asset.available}
                           </span>
-                        </span>
-                        <span
-                          className={s.pickerQtyBadge}
-                          aria-label={formatQuantity(
-                            asset.item.kind,
-                            asset.available,
-                          )}
-                        >
-                          ×{asset.available}
-                        </span>
-                      </button>
-                    );
-                  })
-                ) : (
+                        </button>
+                      ),
+                    };
+                    return asset.item.kind !== prevKind
+                      ? [
+                          {
+                            kind: "group",
+                            key: `sell-group-${asset.item.kind}`,
+                            label: productGroupLabel(asset.item.kind),
+                          },
+                          itemEntry,
+                        ]
+                      : [itemEntry];
+                  })}
+                  empty={
+                    <div className={s.myMarketEmpty}>
+                      <EmptyState
+                        title={
+                          needle && listable.length > 0
+                            ? "No matching items."
+                            : "No listable items in your collection."
+                        }
+                      />
+                    </div>
+                  }
+                />
+              )
+            ) : catalogSearch.state === "loading" &&
+              !shownBuy.some((target) => target.item.kind === "card") ? (
+              <div
+                className={s.splitPickerList}
+                role="listbox"
+                aria-label="Products available for buy orders"
+              >
+                <p className={s.pickerQuiet} role="status">
+                  <span className={s.spinner} aria-hidden="true" />
+                  Loading catalogue…
+                </p>
+              </div>
+            ) : (
+              <VirtualPickerList
+                resetKey={listKey}
+                ariaLabel="Products available for buy orders"
+                loadMore={catalogSearch.loadMore}
+                isLoadingMore={catalogSearch.isLoadingMore}
+                entries={shownBuy.flatMap<VirtualPickerEntry>((target, index) => {
+                  const prevKind = index > 0 ? shownBuy[index - 1]!.item.kind : null;
+                  const itemEntry: VirtualPickerEntry = {
+                    kind: "item",
+                    key: target.assetId,
+                    render: () => (
+                      <BidProductRow
+                        target={target}
+                        selected={chosenBuy?.assetId === target.assetId}
+                        compactArt
+                        onSelect={() => setChosenId(target.assetId)}
+                        onConfirm={() => enterTerms(target.assetId)}
+                      />
+                    ),
+                  };
+                  return target.item.kind !== prevKind
+                    ? [
+                        {
+                          kind: "group",
+                          key: `buy-group-${target.item.kind}`,
+                          label: productGroupLabel(target.item.kind),
+                        },
+                        itemEntry,
+                      ]
+                    : [itemEntry];
+                })}
+                empty={
                   <div className={s.myMarketEmpty}>
-                    <EmptyState
-                      title={
-                        needle && listable.length > 0
-                          ? "No matching items."
-                          : "No listable items in your collection."
-                      }
-                    />
+                    <EmptyState title="No matching products." />
                   </div>
-                )
-              ) : visibleBuy.length > 0 ? (
-                visibleBuy.map((target) => (
-                  <BidProductRow
-                    key={target.assetId}
-                    target={target}
-                    selected={chosenBuy?.assetId === target.assetId}
-                    compactArt
-                    onSelect={() => setChosenId(target.assetId)}
-                    onConfirm={() => enterTerms(target.assetId)}
-                  />
-                ))
-              ) : (
-                <div className={s.myMarketEmpty}>
-                  <EmptyState title="No matching products." />
-                </div>
-              )}
-            </div>
+                }
+              />
+            )}
 
             <div className={s.splitFooter}>
               <ActionButton
