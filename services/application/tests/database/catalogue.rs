@@ -90,19 +90,62 @@ async fn concurrent_constructed_registration_reuses_the_committed_successor() ->
         .query_one("SELECT pg_backend_pid()", &[])
         .await?
         .get(0);
+    let retry = connection().await?;
+    retry.batch_execute("SET ROLE service_role").await?;
+    let worker = Uuid::new_v4();
+    let lease = retry
+        .query_one(
+            "SELECT pg_backend_pid(), app.claim_dynamic_release_upload($1,$2)",
+            &[&successor, &worker],
+        )
+        .await?;
+    let retry_pid: i32 = lease.get(0);
+    assert!(lease.get::<_, bool>(1));
     let tx = first.transaction().await?;
     let evidence: String = tx
-        .query_one(REGISTER, &[&parent, &hash, &manifest])
+        .query_one(
+            "SELECT app.register_leased_dynamic_release('constructed',$1,$2,$3,$4,$4,$4,$4,$5)",
+            &[&successor, &worker, &parent, &hash, &manifest],
+        )
         .await?
         .get(0);
-    // Keep the first insert uncommitted until the second session is actually waiting.
+    // Simulate an HTTP timeout. The first probe misses the uncommitted
+    // completion, then renewal blocks behind it while a v110 upload waits too.
+    const PROBE: &str = "SELECT app.read_registered_dynamic_release_pin(
+        'constructed',$1,$2,$3,$4,$4,$4,$4,NULL,NULL)->>'pin'";
+    let args: &[&(dyn tokio_postgres::types::ToSql + Sync)] =
+        &[&successor, &evidence, &parent, &hash];
+    assert_eq!(
+        retry
+            .query_one(PROBE, args)
+            .await?
+            .get::<_, Option<String>>(0),
+        None
+    );
+    let renewal = tokio::spawn(async move {
+        let renewed = retry
+            .query_one(
+                "SELECT app.renew_dynamic_release_upload($1,$2)",
+                &[&successor, &worker],
+            )
+            .await;
+        (retry, renewed)
+    });
+    let legacy_hash = hash.clone();
     let waiting = tokio::spawn(async move {
         second
-            .query_one(REGISTER, &[&parent, &hash, &manifest])
+            .query_one(REGISTER, &[&parent, &legacy_hash, &manifest])
             .await
     });
     super::wait_for_database_lock(tx.client(), pid).await?;
+    super::wait_for_database_lock(tx.client(), retry_pid).await?;
     tx.commit().await?;
+    let (retry, renewed) = renewal.await?;
+    assert!(!renewed?.get::<_, bool>(0));
+    assert_eq!(
+        retry.query_one(PROBE, args).await?.get::<_, String>(0),
+        evidence
+    );
     assert_eq!(waiting.await??.get::<_, String>(0), evidence);
     let row = first
         .query_one(

@@ -32,15 +32,30 @@ struct Probe {
     busy: bool,
     conflict: bool,
     pin: Option<String>,
-    #[serde(default)]
     pending: bool,
 }
 
-/// One boot or reload owns its shutdown signal and any staged Commander cutover.
+impl ReleaseInputs<'_> {
+    fn key(&self, release: Uuid, pin: &str) -> Value {
+        json!({
+            "p_kind": if self.commander_format.is_some() { "commander" } else { "constructed" },
+            "p_release": release, "p_pin": pin, "p_parent": self.parent, "p_evidence": self.evidence,
+            "p_kernel": self.kernel, "p_rules": self.rules, "p_source": self.source,
+            "p_legality": self.legality, "p_format": self.commander_format,
+        })
+    }
+}
+
+enum Handoff {
+    Verify(Value),
+    Activate(Uuid),
+}
+
+/// One boot or reload owns the final check of its exact Commander generation.
 /// Dropping a failed preparation leaves the previous admission unchanged.
 pub struct ReleaseStartup {
     shutdown: watch::Receiver<bool>,
-    pending: std::cell::OnceCell<(BackendClient, Uuid, String)>,
+    commander: std::cell::OnceCell<(BackendClient, String, Handoff)>,
 }
 
 impl Default for ReleaseStartup {
@@ -53,7 +68,7 @@ impl ReleaseStartup {
     pub fn new(shutdown: watch::Receiver<bool>) -> Self {
         Self {
             shutdown,
-            pending: std::cell::OnceCell::new(),
+            commander: std::cell::OnceCell::new(),
         }
     }
 
@@ -66,15 +81,30 @@ impl ReleaseStartup {
         if self.cancelled() {
             return Err("startup_cancelled");
         }
-        if let Some((backend, release, pin)) = self.pending.get() {
-            let actual: String = DynamicBoot::new(backend, &self)
-                .rpc(
-                    "activate_dynamic_commander_release",
-                    &json!({"p_release":release,"p_pin":pin}),
-                )
-                .map_err(|_| "commander_activation_failed")?;
-            if actual != *pin {
-                return Err("commander_activation_mismatch");
+        if let Some((backend, pin, handoff)) = self.commander.get() {
+            let boot = DynamicBoot::new(backend, &self);
+            match handoff {
+                Handoff::Verify(key) => {
+                    // A warm release can be displaced while Constructed loads.
+                    // Never activate a candidate on the strength of a warm hit.
+                    let state: Probe = boot
+                        .rpc("read_registered_dynamic_release_pin", key)
+                        .map_err(|_| "commander_handoff_failed")?;
+                    if state.pending || state.conflict || state.pin.as_ref() != Some(pin) {
+                        return Err("commander_no_longer_admitted");
+                    }
+                }
+                Handoff::Activate(release) => {
+                    let actual: String = boot
+                        .rpc(
+                            "activate_dynamic_commander_release",
+                            &json!({"p_release":release,"p_pin":pin}),
+                        )
+                        .map_err(|_| "commander_activation_failed")?;
+                    if actual != *pin {
+                        return Err("commander_activation_mismatch");
+                    }
+                }
             }
         }
         Ok(())
@@ -137,10 +167,15 @@ impl<'a> DynamicBoot<'a> {
                 })?;
             match result {
                 Some((actual, pending)) if actual == pin => {
-                    if pending && inputs.commander_format.is_some() {
+                    if inputs.commander_format.is_some() {
+                        let handoff = if pending {
+                            Handoff::Activate(release)
+                        } else {
+                            Handoff::Verify(inputs.key(release, &pin))
+                        };
                         self.startup
-                            .pending
-                            .set((self.backend.clone(), release, pin))
+                            .commander
+                            .set((self.backend.clone(), pin, handoff))
                             .map_err(|_| "duplicate_commander_activation")?;
                     }
                     return Ok(verified);
@@ -167,47 +202,39 @@ impl<'a> DynamicBoot<'a> {
         manifest: &str,
     ) -> Result<Option<(String, bool)>, RpcDiagnosticError> {
         let name = "register_leased_dynamic_release";
-        let kind = if inputs.commander_format.is_some() {
-            "commander"
-        } else {
-            "constructed"
+        let key = inputs.key(release, pin);
+        let probe = || self.rpc::<Probe>("read_registered_dynamic_release_pin", &key);
+        let new_lease = || json!({"p_release":release, "p_worker":Uuid::new_v4()});
+        let acquire = |lease: &Value| -> Result<Option<Probe>, RpcDiagnosticError> {
+            let mut elected = false;
+            let mut poll_ms = 100;
+            loop {
+                let state = probe()?;
+                if state.pin.is_some() || state.conflict {
+                    return Ok(Some(state));
+                }
+                if elected {
+                    return Ok(None);
+                }
+                if !state.busy && self.rpc::<bool>("claim_dynamic_release_upload", lease)? {
+                    // A publisher may have committed between the miss and claim.
+                    elected = true;
+                    continue;
+                }
+                let remaining = self.deadline.saturating_duration_since(Instant::now());
+                self.pause(remaining.min(Duration::from_millis(poll_ms) + jitter(poll_ms)));
+                poll_ms = (poll_ms * 2).min(750);
+            }
         };
+        let mut lease = new_lease();
+        if let Some(state) = acquire(&lease)? {
+            return Ok(state.pin.map(|pin| (pin, state.pending)));
+        }
         let mut payload = json!({
             "p_parent": inputs.parent, "p_evidence": inputs.evidence,
             "p_kernel": inputs.kernel, "p_rules": inputs.rules, "p_source": inputs.source,
+            "p_release": release, "p_kind": key["p_kind"], "p_manifest": manifest,
         });
-        let mut key = payload.clone();
-        key["p_kind"] = json!(kind);
-        key["p_release"] = json!(release);
-        key["p_pin"] = json!(pin);
-        key["p_legality"] = json!(inputs.legality);
-        key["p_format"] = json!(inputs.commander_format);
-        let probe = || self.rpc::<Probe>("read_registered_dynamic_release_pin", &key);
-        let worker = Uuid::new_v4();
-        let lease = json!({"p_release":release, "p_worker":worker});
-        let mut elected = false;
-        let mut poll_ms = 100;
-        loop {
-            let state = probe()?;
-            if state.pin.is_some() || state.conflict {
-                return Ok(state.pin.map(|pin| (pin, state.pending)));
-            }
-            if elected {
-                break;
-            }
-            if !state.busy && self.rpc::<bool>("claim_dynamic_release_upload", &lease)? {
-                // A publisher may have committed between the miss and claim.
-                elected = true;
-                continue;
-            }
-            let remaining = self.deadline.saturating_duration_since(Instant::now());
-            self.pause(remaining.min(Duration::from_millis(poll_ms) + jitter(poll_ms)));
-            poll_ms = (poll_ms * 2).min(750);
-        }
-        payload["p_release"] = json!(release);
-        payload["p_worker"] = json!(worker);
-        payload["p_kind"] = json!(kind);
-        payload["p_manifest"] = json!(manifest);
         let mut first = true;
         retry(
             name,
@@ -220,13 +247,18 @@ impl<'a> DynamicBoot<'a> {
                     if state.pin.is_some() || state.conflict {
                         return Ok(state.pin.map(|pin| (pin, state.pending)));
                     }
-                    // Renew only our still-live ownership. Never reclaim a
-                    // lease or send a second body after another worker won.
+                    // Renewal can wait behind a commit which clears the owner.
+                    // Discard the old token and re-probe before any election.
+                    // A live peer keeps us polling until it finishes or expires.
                     if !self.rpc::<bool>("renew_dynamic_release_upload", &lease)? {
-                        return Err(RpcDiagnosticError::Configuration);
+                        lease = new_lease();
+                        if let Some(state) = acquire(&lease)? {
+                            return Ok(state.pin.map(|pin| (pin, state.pending)));
+                        }
                     }
                 }
                 self.check_shutdown()?;
+                payload["p_worker"] = lease["p_worker"].clone();
                 first = false;
                 let remaining = self.deadline.saturating_duration_since(Instant::now());
                 if remaining.is_zero() {
@@ -342,7 +374,10 @@ mod tests {
     const REGISTER: &str = "/rest/v1/rpc/register_leased_dynamic_release";
 
     fn probe(pin: Option<&str>, busy: bool) -> Step {
-        Step::json(READ, json!({"pin":pin,"busy":busy,"conflict":false}))
+        Step::json(
+            READ,
+            json!({"pin":pin,"busy":busy,"conflict":false,"pending":false}),
+        )
     }
 
     fn inputs() -> ReleaseInputs<'static> {
@@ -406,7 +441,10 @@ mod tests {
     #[test]
     fn occupied_id_rekeys_changed_card_and_verifies_the_new_pin() {
         let mock = Mock::new(vec![
-            Step::json(READ, json!({"pin":null,"busy":false,"conflict":true})),
+            Step::json(
+                READ,
+                json!({"pin":null,"busy":false,"conflict":true,"pending":false}),
+            ),
             probe(None, false),
             Step::json(CLAIM, json!(true)),
             probe(None, true),
@@ -432,9 +470,45 @@ mod tests {
     }
 
     #[test]
-    fn a_reclaimed_lease_stops_an_outstanding_retry_before_upload() {
+    fn failed_renewal_recovers_commit_or_waits_for_the_new_owner() {
+        for peer_busy in [false, true] {
+            let mut gateway = Step::json(REGISTER, json!({}));
+            gateway.status = 504;
+            let mut steps = vec![
+                probe(None, false),
+                Step::json(CLAIM, json!(true)),
+                probe(None, true),
+                gateway,
+                probe(None, true),
+                Step::json(RENEW, json!(false)),
+            ];
+            if peer_busy {
+                steps.push(probe(None, true));
+            }
+            steps.push(probe(Some("pin"), false));
+            let mock = Mock::new(steps);
+            let client = client(&mock);
+            let result = DynamicBoot::new(&client, &ReleaseStartup::default()).publish(
+                &inputs(),
+                Uuid::nil(),
+                "pin",
+                "large",
+            );
+            assert_eq!(result, Ok(Some(("pin".to_owned(), false))));
+            let calls = mock.finish();
+            let body = |n: usize| serde_json::from_slice::<Value>(&calls[n].2).unwrap();
+            assert_eq!(calls.iter().filter(|c| c.0 == REGISTER).count(), 1);
+            assert!(body(1)["p_worker"].is_string());
+            assert_eq!(body(1)["p_worker"], body(3)["p_worker"]);
+            assert_eq!(body(1), body(5));
+            assert_eq!(calls[6].0, READ);
+        }
+    }
+
+    #[test]
+    fn an_expired_peer_requires_a_fresh_claim_before_retry() {
         let mut gateway = Step::json(REGISTER, json!({}));
-        gateway.status = 502;
+        gateway.status = 504;
         let mock = Mock::new(vec![
             probe(None, false),
             Step::json(CLAIM, json!(true)),
@@ -442,19 +516,56 @@ mod tests {
             gateway,
             probe(None, true),
             Step::json(RENEW, json!(false)),
+            probe(None, true),
+            probe(None, false),
+            Step::json(CLAIM, json!(true)),
+            probe(None, true),
+            Step::json(REGISTER, json!("pin")),
         ]);
         let client = client(&mock);
-        assert!(
-            DynamicBoot::new(&client, &ReleaseStartup::default())
-                .publish(&inputs(), Uuid::nil(), "pin", "large")
-                .is_err()
+        let result = DynamicBoot::new(&client, &ReleaseStartup::default()).publish(
+            &inputs(),
+            Uuid::nil(),
+            "pin",
+            "large",
         );
+        assert_eq!(result, Ok(Some(("pin".to_owned(), false))));
         let calls = mock.finish();
         let body = |n: usize| serde_json::from_slice::<Value>(&calls[n].2).unwrap();
-        assert_eq!(calls.iter().filter(|c| c.0 == REGISTER).count(), 1);
-        assert!(body(1)["p_worker"].is_string());
-        assert_eq!(body(1)["p_worker"], body(3)["p_worker"]);
-        assert_eq!(body(1), body(5));
+        assert_ne!(body(3)["p_worker"], body(10)["p_worker"]);
+        assert_eq!(body(8)["p_worker"], body(10)["p_worker"]);
+    }
+
+    #[test]
+    fn warm_commander_must_still_be_admitted_at_handoff_without_reactivation() {
+        for (last, allowed) in [
+            (probe(Some("pin"), false), true),
+            (probe(None, false), false),
+            (probe(Some("different"), false), false),
+            (
+                Step::json(
+                    READ,
+                    json!({"busy":false,"conflict":false,"pin":"pin","pending":true}),
+                ),
+                false,
+            ),
+        ] {
+            let mock = Mock::new(vec![probe(Some("pin"), false), last]);
+            let client = client(&mock);
+            let startup = ReleaseStartup::default();
+            let mut commander = inputs();
+            commander.commander_format = Some(Uuid::from_u128(3));
+            DynamicBoot::new(&client, &startup)
+                .register(commander, Uuid::nil(), |_| {
+                    Ok(("manifest".into(), "pin".into(), ()))
+                })
+                .unwrap();
+            assert_eq!(startup.activate().is_ok(), allowed);
+            let calls = mock.finish();
+            assert_eq!(calls.len(), 2);
+            assert_eq!(calls[0].2, calls[1].2);
+            assert!(calls.iter().all(|call| call.0 == READ));
+        }
     }
 
     #[test]

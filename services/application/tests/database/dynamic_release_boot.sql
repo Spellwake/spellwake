@@ -29,6 +29,8 @@ DECLARE
   bad_candidate jsonb;
   bad_pin text;
   issue text;
+  grace_end timestamptz;
+  cutover_start timestamptz;
 BEGIN
   INSERT INTO app.qualified_release(id,release_ref,kernel_ref,rules_ref,program_manifest_ref,evidence_ref)
     VALUES(parent,parent::text,h,h,h,h);
@@ -201,11 +203,63 @@ BEGIN
   probe := app.read_registered_dynamic_release_pin('commander',second,changed,parent,h,h,h,h,legality,fmt);
   IF probe->>'pin' IS DISTINCT FROM changed OR NOT (probe->>'pending')::boolean
     THEN RAISE EXCEPTION 'peer cannot finish green startup'; END IF;
+  -- Green #1 finishes while Green #2 fails its remaining preparation.
+  -- Fly can still send Blue new matches throughout this window.
+  cutover_start := clock_timestamp();
   PERFORM app.activate_dynamic_commander_release(second,changed);
+  SELECT admitted_until INTO STRICT grace_end FROM app.dynamic_commander_input
+    WHERE release_id=successor AND NOT current_release;
+  IF grace_end IS NULL OR grace_end<cutover_start+interval '15 minutes'
+      OR grace_end>clock_timestamp()+interval '15 minutes'
+  THEN RAISE EXCEPTION 'invalid Blue grace window'; END IF;
+  BEGIN
+    PERFORM app.register_dynamic_constructed_release(parent,h,h,h,h,'{}');
+    RAISE EXCEPTION 'Green #2 unexpectedly ready';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM<>'Invalid dynamic release identity' THEN RAISE; END IF;
+  END;
+  INSERT INTO boot_admission VALUES(fmt,successor),(fmt,second);
+  probe := app.read_registered_dynamic_release_pin('commander',successor,pin,parent,h,h,h,h,legality,fmt);
+  IF probe->>'pin' IS DISTINCT FROM pin OR (probe->>'pending')::boolean
+    THEN RAISE EXCEPTION 'displaced warm Blue no longer admitted'; END IF;
+  -- Repeated activation or a late Blue response must not extend the grace
+  -- period, reactivate Blue, or change which vocabulary is current.
   PERFORM app.activate_dynamic_commander_release(second,changed);
-  INSERT INTO boot_admission VALUES(fmt,second);
+  PERFORM app.activate_dynamic_commander_release(successor,pin);
+  PERFORM app.register_dynamic_commander_release(parent,h,h,h,h,candidate::text);
+  IF NOT EXISTS (SELECT FROM app.dynamic_commander_input WHERE release_id=successor
+      AND NOT current_release AND admitted_until=grace_end)
+    OR NOT EXISTS (SELECT FROM app.dynamic_commander_input WHERE release_id=second
+      AND current_release AND admitted_until IS NULL)
+  THEN RAISE EXCEPTION 'cutover retried or reversed'; END IF;
+  BEGIN
+    bad_candidate := jsonb_set(candidate,'{releaseId}',to_jsonb(gen_random_uuid()));
+    bad_candidate := jsonb_set(bad_candidate,'{vocabulary}',
+      to_jsonb(replace(candidate->>'vocabulary','CR-20261201','CR-20251101')));
+    PERFORM app.register_dynamic_commander_release(parent,h,h,h,h,bad_candidate::text);
+    RAISE EXCEPTION 'overlap allowed a rules regression';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM<>'Commander rules regression' THEN RAISE; END IF;
+  END;
+  -- A warm Blue probe was valid above. Simulate expiry during Constructed
+  -- startup and verify both the final read and actual match admission close.
+  UPDATE app.dynamic_commander_input SET admitted_until=statement_timestamp()-interval '1 second'
+    WHERE release_id=successor;
   IF app.read_registered_dynamic_release_pin('commander',successor,pin,parent,h,h,h,h,legality,fmt)->>'pin'
-      IS NOT NULL THEN RAISE EXCEPTION 'inactive commander matched'; END IF;
+      IS NOT NULL THEN RAISE EXCEPTION 'expired commander matched'; END IF;
+  BEGIN
+    INSERT INTO boot_admission VALUES(fmt,successor);
+    RAISE EXCEPTION 'expired Blue admitted';
+  EXCEPTION WHEN serialization_failure THEN NULL;
+  END;
+  BEGIN
+    PERFORM app.activate_dynamic_commander_release(successor,pin);
+    RAISE EXCEPTION 'late cutover reactivated expired Blue';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM<>'Stale Commander activation' THEN RAISE; END IF;
+  END;
+  INSERT INTO boot_admission VALUES(fmt,second);
+  -- Only a full legacy registration may request a fresh, non-regressing cutover.
   PERFORM app.register_dynamic_commander_release(parent,h,h,h,h,candidate::text);
   IF NOT EXISTS (SELECT FROM app.dynamic_commander_input WHERE release_id=successor AND current_release)
     THEN RAISE EXCEPTION 'commander reactivation skipped'; END IF;

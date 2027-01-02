@@ -69,6 +69,29 @@ CREATE TRIGGER seal_standard_admission BEFORE UPDATE OR DELETE ON app.release_st
 CREATE TRIGGER seal_commander_admission BEFORE UPDATE OF release_id,parent,vocabulary OR DELETE
   ON app.dynamic_commander_input FOR EACH ROW EXECUTE FUNCTION app.reject_history_change();
 
+-- Fly continues routing to Blue until every Green machine passes health
+-- checks. Only a displaced current generation receives a bounded grace
+-- period. Staging, health probes and retries never extend that period.
+ALTER TABLE app.dynamic_commander_input ADD COLUMN admitted_until timestamptz;
+
+CREATE OR REPLACE FUNCTION app.guard_dynamic_commander_cutover() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $fn$
+BEGIN
+  IF NEW.accepted_release_id IS NULL OR
+     (TG_OP='UPDATE' AND OLD.accepted_release_id IS NOT DISTINCT FROM NEW.accepted_release_id)
+  THEN RETURN NEW; END IF;
+  PERFORM pg_advisory_xact_lock_shared(hashtextextended('commander-refresh:' || NEW.format_id::text,0));
+  -- Check wall time after the lock wait, even in a long running transaction.
+  IF EXISTS (SELECT FROM app.dynamic_commander_input WHERE
+      (parent=NEW.accepted_release_id AND current_release)
+      OR (release_id=NEW.accepted_release_id AND NOT current_release
+          AND (admitted_until IS NULL OR admitted_until<=clock_timestamp())))
+  THEN RAISE EXCEPTION USING ERRCODE='40001', MESSAGE='Commander release changed, retry admission';
+  END IF;
+  RETURN NEW;
+END
+$fn$;
+
 -- A legacy Constructed row has no parent column. Check the original Rust
 -- seed before sealing its fully validated dictionary to the claimed parent.
 CREATE FUNCTION app.legacy_dynamic_release_id(
@@ -111,7 +134,7 @@ CREATE FUNCTION app.read_registered_dynamic_release_pin(
         WHEN 'commander' THEN
           EXISTS (SELECT FROM app.format WHERE id=p_format AND key='commander') AND
           EXISTS (SELECT FROM app.dynamic_commander_input
-            WHERE release_id=q.id AND parent=p_parent AND (current_release OR
+            WHERE release_id=q.id AND parent=p_parent AND (current_release OR admitted_until>statement_timestamp() OR
               (b.pending AND b.predecessor IS NOT DISTINCT FROM
                 (SELECT release_id FROM app.dynamic_commander_input WHERE parent=p_parent AND current_release))))
           AND NOT EXISTS (SELECT FROM app.private_pilot_profile WHERE release_id IN (p_parent,q.id))
@@ -174,15 +197,22 @@ BEGIN
     WHERE b.release_id=p_release AND b.pin=p_pin AND b.commander_format=fmt;
   SELECT release_id INTO active FROM app.dynamic_commander_input
     WHERE parent=published.parent AND current_release;
-  IF active=p_release THEN RETURN p_pin; END IF;
-  IF NOT published.pending OR published.predecessor IS DISTINCT FROM active
-    OR EXISTS (SELECT FROM app.private_pilot_profile WHERE release_id IN (published.parent,p_release))
+  IF EXISTS (SELECT FROM app.private_pilot_profile WHERE release_id IN (published.parent,p_release))
     OR EXISTS (SELECT FROM app.commander_pilot_member WHERE release_id IN (published.parent,p_release))
+  THEN RAISE EXCEPTION 'Stale Commander activation'; END IF;
+  -- A delayed response or second Green may arrive after another cutover.
+  -- A still-admitted predecessor needs no change to the current generation.
+  IF active=p_release OR EXISTS (SELECT FROM app.dynamic_commander_input
+      WHERE release_id=p_release AND admitted_until>clock_timestamp())
+  THEN RETURN p_pin; END IF;
+  IF NOT published.pending OR published.predecessor IS DISTINCT FROM active
   THEN RAISE EXCEPTION 'Stale Commander activation'; END IF;
   -- Both vocabularies are immutable. The predecessor comparison above binds
   -- this cutover to the exact rules regression check performed at registration.
-  UPDATE app.dynamic_commander_input SET current_release=false WHERE release_id=active;
-  UPDATE app.dynamic_commander_input SET current_release=true WHERE release_id=p_release;
+  UPDATE app.dynamic_commander_input
+    SET current_release=false, admitted_until=clock_timestamp()+interval '15 minutes'
+    WHERE release_id=active AND current_release;
+  UPDATE app.dynamic_commander_input SET current_release=true, admitted_until=NULL WHERE release_id=p_release;
   UPDATE app.dynamic_release_boot SET pending=false, predecessor=NULL WHERE release_id=p_release;
   RETURN p_pin;
 END
@@ -386,7 +416,9 @@ BEGIN
   END IF;
 
   IF NOT existing THEN ANALYZE app.release_card_program (release_id); END IF;
-  staged := commander AND active IS DISTINCT FROM successor;
+  staged := commander AND active IS DISTINCT FROM successor
+    AND NOT EXISTS (SELECT FROM app.dynamic_commander_input
+      WHERE release_id=successor AND admitted_until>clock_timestamp());
   UPDATE app.dynamic_release_boot b
     SET parent=p_parent, pin=evidence, uploader=NULL, expires_at=NULL,
       legality=(candidate->>'legalityRevisionId')::uuid, commander_format=fmt,
