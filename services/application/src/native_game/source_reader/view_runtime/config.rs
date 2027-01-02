@@ -1,8 +1,8 @@
 //! Optional trusted startup configuration, never client request input.
 use super::*;
-use crate::native_game::CommanderRelease;
 use crate::native_game::MAX_NATIVE_ARTIFACT_BYTES;
 use crate::native_game::dynamic_boot::DynamicBoot;
+use crate::native_game::{CommanderRelease, ReleaseStartup};
 use std::{fs::File, io::Read, time::Duration};
 
 /// Safe startup failure retaining the underlying private source/IO cause.
@@ -54,13 +54,20 @@ fn read_file(path: &str, maximum: u64) -> Result<Vec<u8>, ConfigError> {
 impl NativeGameRuntime {
     pub(crate) fn from_env(base: &str, key: &str) -> Result<Option<Self>, ConfigError> {
         let mut release = CommanderRelease::from_env().map_err(|_| ConfigError::Invalid)?;
-        Self::from_env_with_release(base, key, release.as_mut(), None)
+        Self::from_env_with_release(
+            base,
+            key,
+            release.as_mut(),
+            None,
+            &ReleaseStartup::default(),
+        )
     }
     pub(crate) fn from_env_with_release(
         base: &str,
         key: &str,
         release: Option<&mut CommanderRelease>,
         admission: Option<&mut crate::native_game::AdmissionManifest>,
+        startup: &ReleaseStartup,
     ) -> Result<Option<Self>, ConfigError> {
         let pool = match std::env::var("SPELLWAKE_NATIVE_VIEWS_POOL") {
             Err(std::env::VarError::NotPresent) => return Ok(None),
@@ -76,6 +83,7 @@ impl NativeGameRuntime {
             required,
             release.filter(|_| dynamic),
             admission.filter(|_| dynamic),
+            startup,
         )
         .map(Some)
     }
@@ -87,7 +95,15 @@ impl NativeGameRuntime {
         key: &str,
         pool: &str,
     ) -> Result<Self, ConfigError> {
-        Self::from_values(base, key, pool, required, None, None)
+        Self::from_values(
+            base,
+            key,
+            pool,
+            required,
+            None,
+            None,
+            &ReleaseStartup::default(),
+        )
     }
     fn from_values(
         base: &str,
@@ -96,6 +112,7 @@ impl NativeGameRuntime {
         lookup: impl Fn(&str) -> Result<String, ConfigError>,
         release: Option<&mut CommanderRelease>,
         admission: Option<&mut crate::native_game::AdmissionManifest>,
+        startup: &ReleaseStartup,
     ) -> Result<Self, ConfigError> {
         let pool = match pool {
             spellwake_card_programs::CURRENT_KEYWORD_PROFILE => NativeProgramPool::KeywordGameplay,
@@ -134,10 +151,11 @@ impl NativeGameRuntime {
             })
             .map_err(ConfigError::Backend)?;
         if let Some(parent) = release.as_deref() {
-            let saved: BootRules = DynamicBoot::new(&backend)
-                .rpc(
-                    "dynamic_commander_input_for_boot",
-                    &serde_json::json!({"p_parent":parent.release_id}),
+            let saved: BootRules = DynamicBoot::new(&backend, startup)
+                .commander_input(
+                    parent.release_id,
+                    lookup("SPELLWAKE_ALLOW_COMMANDER_RELEASE_ROLLBACK")
+                        .is_ok_and(|value| value == "true"),
                 )
                 .map_err(|err| {
                     tracing::error!(
@@ -164,6 +182,9 @@ impl NativeGameRuntime {
                     );
                 })?;
         }
+        if startup.cancelled() {
+            return Err(ConfigError::Invalid);
+        }
         let programs = NativeProgramSource::from_bytes(pool, &metadata, snapshot, &vocabulary)
             .map_err(|err| {
                 tracing::error!(
@@ -173,8 +194,11 @@ impl NativeGameRuntime {
                 );
                 ConfigError::Initial(err)
             })?;
+        if startup.cancelled() {
+            return Err(ConfigError::Invalid);
+        }
         // Compiling the catalogue must not consume the release refresh deadline.
-        let boot = DynamicBoot::new(&backend);
+        let boot = DynamicBoot::new(&backend, startup);
         if let Some(release) = release {
             release.refresh_dynamic(&boot, &programs).map_err(|code| {
                 tracing::error!(code, "Commander release refresh rejected");
@@ -306,6 +330,7 @@ mod tests {
                 |name| fields.get(name).cloned().ok_or(ConfigError::Invalid),
                 None,
                 None,
+                &ReleaseStartup::default(),
             )
         };
         assert!(matches!(load("latest", &values), Err(ConfigError::Invalid)));

@@ -278,16 +278,12 @@ impl AdmissionManifest {
             .to_owned();
         let mut updated = Vec::with_capacity(self.cards.len());
         let mut seen = BTreeSet::new();
-        let mut programs_changed = false;
         for card in &self.cards {
             let oracle =
                 OracleId::try_from(card.oracle_id.to_string()).map_err(|_| "invalid_oracle")?;
             let refs = source
                 .card_source_refs(&oracle)
                 .map_err(|_| "constructed_program_loss")?;
-            if refs.program_ref != card.program {
-                programs_changed = true;
-            }
             seen.insert(card.oracle_id);
             updated.push(ApprovedCard {
                 oracle_id: card.oracle_id,
@@ -326,7 +322,7 @@ impl AdmissionManifest {
                 }
             }
             let addition_ids: Vec<Uuid> = program_by_id.keys().copied().collect();
-            for chunk in addition_ids.chunks(500) {
+            for chunk in addition_ids.chunks(crate::native_game::dynamic_boot::ADDITIONS_PAGE) {
                 let matches: std::collections::BTreeMap<Uuid, Addition> = backend
                     .rpc(
                         "dynamic_commander_additions",
@@ -345,7 +341,6 @@ impl AdmissionManifest {
                         (matches.get(id), program_by_id.remove(id))
                         && updated.len() < 50_000
                     {
-                        programs_changed = true;
                         updated.push(ApprovedCard {
                             oracle_id: *id,
                             definition_revision_id: binding.definition_revision_id,
@@ -369,39 +364,25 @@ impl AdmissionManifest {
             rules.as_str(),
             self.legality_revision_id,
         );
-        if !programs_changed && successor == parent {
-            return Ok(());
-        }
         self.cards = updated;
         self.release_id = successor;
-        let bytes = serde_json::to_vec(&self).map_err(|_| "invalid_manifest")?;
-        let pin = digest(&bytes);
-        let verified = Self::verified(&bytes, pin.as_str()).map_err(|_| "invalid_manifest")?;
-        let result: String = backend
-            .register(
-                "register_dynamic_constructed_release",
-                &json!({
-                    "p_parent": parent,
-                    "p_evidence": evidence,
-                    "p_kernel": kernel,
-                    "p_rules": rules,
-                    "p_source": source_id,
-                    "p_manifest": std::str::from_utf8(&bytes).map_err(|_| "invalid_manifest")?,
-                }),
-            )
-            .map_err(|err| {
-                tracing::error!(
-                    error = %err.safe_tag(),
-                    parent = %parent,
-                    successor = %successor,
-                    "register_dynamic_constructed_release RPC failed"
-                );
-                "constructed_registration_failed"
-            })?;
-        if result != pin.as_str() {
-            return Err("constructed_evidence_mismatch");
-        }
-        *self = verified;
+        let inputs = crate::native_game::dynamic_boot::ReleaseInputs {
+            parent,
+            evidence: &evidence,
+            kernel: &kernel,
+            rules: rules.as_str(),
+            source: source_id.as_str(),
+            legality: self.legality_revision_id,
+            commander_format: None,
+        };
+        *self = backend.register(inputs, self.release_id, |id| {
+            self.release_id = id;
+            let manifest = serde_json::to_string(&self).map_err(|_| "invalid_manifest")?;
+            let pin = digest(manifest.as_bytes());
+            let verified = Self::verified(manifest.as_bytes(), pin.as_str())
+                .map_err(|_| "invalid_manifest")?;
+            Ok((manifest, pin.as_str().to_owned(), verified))
+        })?;
         Ok(())
     }
 

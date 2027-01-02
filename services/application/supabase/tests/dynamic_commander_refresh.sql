@@ -1,5 +1,6 @@
 -- Run in a local database with a published dynamic Commander catalog.
 BEGIN;
+SET LOCAL plpgsql.check_asserts = on;
 -- Exercise the actual admission trigger without creating a match.
 CREATE TEMP TABLE commander_admission_probe(format_id uuid,accepted_release_id uuid) ON COMMIT DROP;
 CREATE TRIGGER admission_check BEFORE INSERT OR UPDATE OF accepted_release_id
@@ -11,6 +12,10 @@ DECLARE
   candidate text;
   source_id text := 'sha256:' || repeat('a', 64);
   approved text;
+  green uuid := gen_random_uuid();
+  worker uuid := gen_random_uuid();
+  green_pin text;
+  boot jsonb;
   n integer;
   proc regprocedure;
   runtime_role name;
@@ -22,6 +27,8 @@ BEGIN
   FOREACH proc IN ARRAY ARRAY[
     'app.dynamic_commander_additions(uuid[])'::regprocedure,
     'app.dynamic_commander_input_for_boot(uuid)'::regprocedure,
+    'app.read_dynamic_commander_boot(uuid)'::regprocedure,
+    'app.activate_dynamic_commander_release(uuid,text,uuid,uuid,boolean)'::regprocedure,
     'app.register_dynamic_commander_release(uuid,text,text,text,text,text)'::regprocedure
   ] LOOP
     ASSERT NOT has_function_privilege('anon',proc,'EXECUTE');
@@ -49,7 +56,8 @@ BEGIN
   FROM app.release_card_program cp JOIN app.card_definition_revision r ON cp.definition_revision_id=r.id
   JOIN app.card_definition d ON d.id=r.definition_id
   CROSS JOIN LATERAL (SELECT id,admission_qualification_ref FROM app.table_profile_revision
-      WHERE key='commander_ffa' AND engine_supported ORDER BY id LIMIT 1) profile
+      WHERE key='commander_ffa' AND engine_supported AND admission_qualification_ref IS NOT NULL
+      ORDER BY id LIMIT 1) profile
   JOIN LATERAL (SELECT id FROM app.printing WHERE definition_id=d.id ORDER BY id LIMIT 1) p ON true
   WHERE cp.release_id=parent.id GROUP BY profile.id,profile.admission_qualification_ref;
   ASSERT n>0;
@@ -69,10 +77,30 @@ BEGIN
   ASSERT app.dynamic_commander_input_for_boot(parent.id)->>'vocabulary' = candidate::jsonb->>'vocabulary';
   ASSERT approved = app.register_dynamic_commander_release(parent.id,parent.evidence_ref,parent.kernel_ref,
     parent.rules_ref,source_id,candidate);
-  UPDATE app.dynamic_commander_input SET current_release = false WHERE parent = parent.id AND release_id = successor;
+  -- Displace the original release through the actual promotion path.
+  boot := app.read_dynamic_commander_boot(parent.id);
+  ASSERT app.claim_dynamic_release_upload(green,worker);
+  green_pin := app.register_leased_dynamic_release('commander',green,worker,parent.id,
+    parent.evidence_ref,parent.kernel_ref,parent.rules_ref,source_id,
+    jsonb_set(candidate::jsonb,'{releaseId}',to_jsonb(green))::text);
+  PERFORM app.activate_dynamic_commander_release(green,green_pin,successor,
+    (boot#>>'{current,epoch}')::uuid,false);
+  boot := app.read_dynamic_commander_boot(parent.id);
+  ASSERT (boot#>>'{current,release}')::uuid = green;
+  BEGIN
+    PERFORM app.register_dynamic_commander_release(parent.id,parent.evidence_ref,parent.kernel_ref,
+      parent.rules_ref,source_id,candidate);
+    RAISE EXCEPTION 'legacy registration reversed a serving release';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM <> 'Legacy Commander cutover requires explicit activation' THEN RAISE; END IF;
+  END;
+  ASSERT app.read_dynamic_commander_boot(parent.id) = boot;
+  ASSERT approved = app.activate_dynamic_commander_release(successor,approved,green,
+    (boot#>>'{current,epoch}')::uuid,true);
+  ASSERT EXISTS (SELECT FROM app.dynamic_commander_input i WHERE i.parent=parent.id
+    AND i.release_id=successor AND i.current_release AND i.admitted_until IS NULL);
   ASSERT approved = app.register_dynamic_commander_release(parent.id,parent.evidence_ref,parent.kernel_ref,
     parent.rules_ref,source_id,candidate);
-  ASSERT EXISTS (SELECT FROM app.dynamic_commander_input WHERE parent = parent.id AND release_id = successor AND current_release);
   ASSERT n=(SELECT count(*) FROM app.release_card_program WHERE release_id=successor);
   BEGIN
     INSERT INTO commander_admission_probe VALUES ((candidate::jsonb->>'formatId')::uuid,parent.id);

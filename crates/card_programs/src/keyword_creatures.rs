@@ -125,6 +125,11 @@ pub const KEYWORD_CREATURE_REGISTRY_VERSION: u32 = 12;
 const MATERIALIZED_CARDS_SHA256: &str =
     "c5fc3cf09c408e0ca5085daa64a23f9790f96bf1a85ebd9fb481d6ff3fefa305";
 
+struct DynamicChunk {
+    bindings: BTreeMap<OracleId, BoundProgram>,
+    cards: Vec<CardCoverage>,
+}
+
 impl Registry {
     /// Compile the fixed-cost, fixed-stat keyword-only creature faces and report an
     /// admission result for every required Oracle identity in the pinned snapshot.
@@ -186,12 +191,79 @@ impl Registry {
         inventory: &Inventory,
         vocabulary: &CreatureTypeVocabulary,
     ) -> Result<Self, RegistryError> {
+        // A full live catalogue can take longer to compile than all startup
+        // RPCs combined. Keep small selections serial and bound the number
+        // of simultaneous compiler stacks even on large hosts.
+        let workers = std::thread::available_parallelism()
+            .map_or(1, usize::from)
+            .min(4)
+            .min(inventory.cards.len().div_ceil(8_000).max(1));
+        Self::compile_dynamic_inventory(inventory, vocabulary, workers)
+    }
+
+    pub(crate) fn compile_dynamic_inventory(
+        inventory: &Inventory,
+        vocabulary: &CreatureTypeVocabulary,
+        workers: usize,
+    ) -> Result<Self, RegistryError> {
+        let len = inventory.cards.len();
+        let chunk = len.div_ceil(workers);
+        let compile = |range| Self::compile_dynamic_range(inventory, vocabulary, range);
+        let DynamicChunk { bindings, cards } = std::thread::scope(|scope| {
+            let mut handles = Vec::new();
+            let mut end = len;
+            // Start from the end so a refused spawn leaves one contiguous
+            // prefix for this thread. Keep the same stack as API startup.
+            while end > chunk {
+                let range = end - chunk..end;
+                let Ok(handle) = std::thread::Builder::new()
+                    .stack_size(64 * 1024 * 1024)
+                    .spawn_scoped(scope, move || compile(range))
+                else {
+                    break;
+                };
+                handles.push(handle);
+                end -= chunk;
+            }
+            let mut result = compile(0..end)?;
+            // Merge in source order, preserving coverage order and the last
+            // successful binding for a repeated Oracle ID.
+            for handle in handles.into_iter().rev() {
+                let mut part = handle
+                    .join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic))?;
+                result.cards.append(&mut part.cards);
+                result.bindings.append(&mut part.bindings);
+            }
+            Ok::<_, RegistryError>(result)
+        })?;
+        let coverage = Coverage {
+            source_sha256: inventory.compressed_sha256.clone(),
+            source_records: inventory.cards.len(),
+            required_records: cards.len(),
+            required_partial_bindings: bindings.len(),
+            required_without_binding: cards.len().saturating_sub(bindings.len()),
+            fully_qualified_cards: 0,
+            behavior_evidence: "not-evaluated-by-registry",
+            registry_version: 19,
+            creature_vocabulary_id: vocabulary.id(),
+            cards,
+        };
+        Ok(Self { bindings, coverage })
+    }
+
+    fn compile_dynamic_range(
+        inventory: &Inventory,
+        vocabulary: &CreatureTypeVocabulary,
+        range: std::ops::Range<usize>,
+    ) -> Result<DynamicChunk, RegistryError> {
         let mut nonland_names = None;
         let mut bindings = BTreeMap::new();
-        let mut cards = Vec::with_capacity(inventory.cards.len());
+        let mut cards = Vec::with_capacity(range.len());
         // Every row selected by the dynamic profile contributes to required_records,
         // including non-deck cards and blocked programs. Format legality stays on the input.
-        for (index, card) in inventory.cards.iter().enumerate() {
+        for index in range {
+            let card = &inventory.cards[index];
             if !inventory.is_engine_supported_at(index) {
                 continue;
             }
@@ -245,20 +317,9 @@ impl Registry {
                 behavior_evidence: "not-evaluated-by-registry",
             });
         }
-        let coverage = Coverage {
-            source_sha256: inventory.compressed_sha256.clone(),
-            source_records: inventory.cards.len(),
-            required_records: cards.len(),
-            required_partial_bindings: bindings.len(),
-            required_without_binding: cards.len().saturating_sub(bindings.len()),
-            fully_qualified_cards: 0,
-            behavior_evidence: "not-evaluated-by-registry",
-            registry_version: 19,
-            creature_vocabulary_id: vocabulary.id(),
-            cards,
-        };
-        Ok(Self { bindings, coverage })
+        Ok(DynamicChunk { bindings, cards })
     }
+
     /// Compile the fourth profile, retaining its original registry keys and source admissions.
     /// # Errors
     /// Rejects foreign catalogue data, vocabulary or invalid native definitions.
