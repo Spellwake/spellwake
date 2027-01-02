@@ -289,3 +289,155 @@ async fn owner_page_versions_follow_remote_holds_catalogue_and_quest_visibility(
     }
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires isolated migrated Postgres"]
+async fn lobby_projections_follow_visibility_seats_handles_and_lending() -> TestResult {
+    let c = connection().await?;
+    let reader = connection().await?;
+    let f = super::admission_integrity::fixture(&c, "open", true, 0).await?;
+    let (borrower, sub) = account(&c).await?;
+    let (viewer, outsider) = account(&c).await?;
+    let event: Uuid = c.query_one(
+        "INSERT INTO app.event(origin,host_account_id,title,play_mode,card_source,tournament_structure,
+         table_profile_revision_id,target_seats,min_seats,state,format_id,visibility,created_at)
+         SELECT 'player',$1,'Visibility','open','constructed','single_match',$2,2,2,'lobby',format_id,'invite_only',clock_timestamp()
+         FROM app.match WHERE id=$3 RETURNING id",&[&f.actor,&f.profile,&f.match_id]).await?.get(0);
+    let directory = "SELECT app.read_my_directory_projection('open','lobby',100,true)";
+    let detail = "SELECT app.read_my_event_projection($1,true)";
+    let contains = |response: &Value| {
+        response["data"]["projection"]["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["id"] == json!(event))
+    };
+    set_auth_claims(&reader, sub).await?;
+    let hidden: Value = reader.query_one(directory, &[]).await?.get(0);
+    assert!(!contains(&hidden));
+    let denied: Value = reader.query_one(detail, &[&event]).await?.get(0);
+    assert_eq!(denied["status"], "fail");
+    let seat: Uuid = c
+        .query_one(
+            "INSERT INTO app.event_participant(event_id,account_id,controller_kind,seat_index)
+        VALUES($1,$2,'human',0) RETURNING id",
+            &[&event, &borrower],
+        )
+        .await?
+        .get(0);
+    let joined: Value = reader.query_one(directory, &[]).await?.get(0);
+    assert!(contains(&joined));
+    assert_eq!(joined["data"]["shared"], false);
+    let initial: Value = reader.query_one(detail, &[&event]).await?.get(0);
+    assert_eq!(initial["data"]["projection"]["lent"], json!([]));
+    c.execute("INSERT INTO app.event_lent_deck(event_id,host_account_id,participant_id,deck_id,deck_revision_id)
+       SELECT $1,$2,$3,deck_id,id FROM app.deck_revision WHERE id=$4",&[&event,&f.actor,&seat,&f.revision]).await?;
+    let loan: Value = reader.query_one(detail, &[&event]).await?.get(0);
+    assert_ne!(loan["data"]["version"], initial["data"]["version"]);
+    assert_eq!(
+        loan["data"]["projection"]["lent"][0]["deck_revision_id"],
+        json!(f.revision)
+    );
+    c.execute(
+        "UPDATE app.deck SET name='Renamed loan' WHERE current_revision_id=$1",
+        &[&f.revision],
+    )
+    .await?;
+    let renamed: Value = reader.query_one(detail, &[&event]).await?.get(0);
+    assert_ne!(renamed["data"]["version"], loan["data"]["version"]);
+    assert_eq!(
+        renamed["data"]["projection"]["lent"][0]["deck"]["name"],
+        "Renamed loan"
+    );
+    c.execute(
+        "UPDATE app.event_participant SET dropped=true,active_commitment=false WHERE id=$1",
+        &[&seat],
+    )
+    .await?;
+    let dropped: Value = reader.query_one(detail, &[&event]).await?.get(0);
+    assert_eq!(dropped["data"]["projection"]["lent"], json!([]));
+    set_auth_claims(&reader, outsider).await?;
+    let outside: Value = reader.query_one(directory, &[]).await?.get(0);
+    assert!(!contains(&outside));
+    c.execute(
+        "UPDATE app.event SET visibility='open' WHERE id=$1",
+        &[&event],
+    )
+    .await?;
+    let public: Value = reader.query_one(directory, &[]).await?.get(0);
+    assert!(contains(&public));
+    assert_eq!(public["data"]["shared"], true);
+    let public_detail: Value = reader.query_one(detail, &[&event]).await?.get(0);
+    let handle = format!("test_{}", &Uuid::new_v4().simple().to_string()[..16]);
+    c.execute(
+        "UPDATE app.account SET username=$2 WHERE id=$1",
+        &[&f.actor, &handle],
+    )
+    .await?;
+    let updated: Value = reader.query_one(detail, &[&event]).await?.get(0);
+    assert_ne!(updated["data"]["version"], public_detail["data"]["version"]);
+    assert_eq!(
+        updated["data"]["projection"]["handles"]["hostUsername"],
+        handle
+    );
+    c.execute(
+        "UPDATE app.event SET visibility='friends_only' WHERE id=$1",
+        &[&event],
+    )
+    .await?;
+    assert!(!contains(&reader.query_one(directory, &[]).await?.get(0)));
+    c.execute("INSERT INTO app.friendship(account_low_id,account_high_id,requested_by_id,state,accepted_at)
+        VALUES(least($1::uuid,$2::uuid),greatest($1,$2),$1,'accepted',now())",&[&viewer,&f.actor]).await?;
+    let friends: Value = reader.query_one(directory, &[]).await?.get(0);
+    assert!(contains(&friends));
+    assert_eq!(friends["data"]["shared"], false);
+    c.execute(
+        "UPDATE app.friendship SET state='removed',accepted_at=NULL WHERE requested_by_id=$1",
+        &[&viewer],
+    )
+    .await?;
+    assert!(!contains(&reader.query_one(directory, &[]).await?.get(0)));
+    assert_eq!(public_detail["data"]["projection"]["lent"], json!([]));
+    c.execute(
+        "UPDATE app.event SET visibility='invite_only' WHERE id=$1",
+        &[&event],
+    )
+    .await?;
+    let revoked: Value = reader.query_one(detail, &[&event]).await?.get(0);
+    assert_eq!(revoked["status"], "fail");
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires isolated migrated Postgres"]
+async fn projection_writers_skip_busy_shards_in_opposite_owner_order() -> TestResult {
+    let first = connection().await?;
+    let second = connection().await?;
+    let a = Uuid::new_v4();
+    let b = Uuid::new_v4();
+    let bump = "SELECT app.bump_read_generation('participation',$1)";
+    for owner in [a, b] {
+        first.query_one(bump, &[&owner]).await?;
+    }
+    for c in [&first, &second] {
+        c.batch_execute("BEGIN; SET LOCAL lock_timeout='1s'")
+            .await?;
+    }
+    first.query_one(bump, &[&a]).await?;
+    second.query_one(bump, &[&b]).await?;
+    first.query_one(bump, &[&b]).await?;
+    second.query_one(bump, &[&a]).await?;
+    second.batch_execute("COMMIT").await?;
+    first.batch_execute("COMMIT").await?;
+    for owner in [a, b] {
+        let sum: i64 = first
+            .query_one(
+                "SELECT sum(generation)::bigint FROM app.read_generation WHERE owner_id=$1",
+                &[&owner],
+            )
+            .await?
+            .get(0);
+        assert_eq!(sum, 3);
+    }
+    Ok(())
+}

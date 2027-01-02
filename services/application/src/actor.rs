@@ -367,6 +367,14 @@ pub(crate) enum OwnerPage {
     },
 }
 
+#[derive(Clone)]
+pub(crate) struct LobbyProjection {
+    pub actor: RequestActor,
+    pub version: String,
+    pub shared: bool,
+    pub projection: Value,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ProjectionVersion {
@@ -554,6 +562,48 @@ impl ActorClient {
         }
         Ok(result)
     }
+    pub(crate) fn lobby_projection(
+        &self,
+        bearer: &str,
+        rpc: &str,
+        args: &Value,
+    ) -> Result<ApiResponse<LobbyProjection>, ActorError> {
+        let claims = parse_claims(bearer, &self.issuer)?;
+        let mut data = match self.authenticated_rpc(bearer, rpc, args)? {
+            ApiResponse::Success { data } => data,
+            ApiResponse::Fail { data }
+                if data.get("session").is_some_and(|v| v == "unauthorized") =>
+            {
+                return Err(ActorError::Unauthorized);
+            }
+            ApiResponse::Fail { data } => return Ok(ApiResponse::Fail { data }),
+            ApiResponse::Error { .. } => return Err(ActorError::Unavailable),
+        };
+        let fields = data.as_object_mut().ok_or(ActorError::Unavailable)?;
+        let session: SessionWire =
+            serde_json::from_value(fields.remove("session").ok_or(ActorError::Unavailable)?)
+                .map_err(|_| ActorError::Unavailable)?;
+        let actor = session.into_actor(claims)?;
+        let version = fields
+            .get("version")
+            .and_then(Value::as_str)
+            .filter(|v| v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit()))
+            .ok_or(ActorError::Unavailable)?
+            .to_owned();
+        let shared = fields
+            .get("shared")
+            .and_then(Value::as_bool)
+            .ok_or(ActorError::Unavailable)?;
+        Ok(ApiResponse::Success {
+            data: LobbyProjection {
+                actor,
+                version,
+                shared,
+                projection: fields.remove("projection").ok_or(ActorError::Unavailable)?,
+            },
+        })
+    }
+
     /// Validate the original bearer against live session authority, including
     /// revocations on other machines. The caller must bypass caching for pending deletion.
     pub(crate) fn projection_version(

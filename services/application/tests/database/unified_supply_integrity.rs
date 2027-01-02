@@ -169,6 +169,19 @@ async fn sealed_supply_and_owned_openings_require_the_same_complete_collation() 
         &[&id,&buyer],
     ).await?.get(0);
 
+    set_auth_claims(&c, subject).await?;
+    let cached: Value = c
+        .query_one("SELECT app.read_my_supply_shop($1)", &[&code])
+        .await?
+        .get(0);
+    let legacy: Value = c
+        .query_one("SELECT app.read_set_supply_shop($1)", &[&code])
+        .await?
+        .get(0);
+    assert_eq!(cached, legacy);
+    assert_eq!(cached["data"]["pools"][0]["products"][0]["id"], json!(id));
+    c.batch_execute("RESET ROLE").await?;
+
     // A rare variant loses a sheet after purchase. Even an unrelated qualified
     // recipe must not let a stale cart or an opening through.
     super::pricing::product(&c, true).await?;

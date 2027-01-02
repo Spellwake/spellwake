@@ -8,7 +8,7 @@ use crate::actor::RequestActor;
 use base64::Engine as _;
 use sha2::{Digest, Sha256};
 
-fn relay_rpc_value(
+pub(super) fn relay_rpc_value(
     result: Result<ApiResponse<Value>, ActorError>,
     not_found_keys: &[&str],
     success_status: StatusCode,
@@ -158,94 +158,7 @@ pub(super) async fn set_supply_shop(
         Ok(v) => v,
         Err(e) => return actor_error(e),
     };
-    let read_cache = state.read_cache.clone();
-    state
-        .blocking(move |config| {
-            let cacheable = query
-                .set_code
-                .as_deref()
-                .map(str::trim)
-                .is_none_or(str::is_empty)
-                && read_cache.is_enabled();
-            if cacheable {
-                let stale_fallback = match read_cache.lookup_supply_shop() {
-                    shared_read_cache::SupplyShopLookup::Fresh(cached) => {
-                        if let Err(resp) = read_cache.verify_active_caller(config, &token) {
-                            return resp;
-                        }
-                        return (StatusCode::OK, Json(ApiResponse::Success { data: cached }))
-                            .into_response();
-                    }
-                    shared_read_cache::SupplyShopLookup::Stale(stale) => Some(stale),
-                    shared_read_cache::SupplyShopLookup::Miss => None,
-                };
-                let fill_lock = read_cache.supply_shop_fill_lock();
-                // Stale-while-revalidate: if another request is already refreshing the shop,
-                // serve the stale copy immediately instead of piling callers behind the lock.
-                let _fill_guard = match fill_lock.try_lock() {
-                    Ok(guard) => Some(guard),
-                    Err(std::sync::TryLockError::WouldBlock) => {
-                        if let Some(stale) = stale_fallback {
-                            if let Err(resp) = read_cache.verify_active_caller(config, &token) {
-                                return resp;
-                            }
-                            return (StatusCode::OK, Json(ApiResponse::Success { data: stale }))
-                                .into_response();
-                        }
-                        fill_lock.lock().ok()
-                    }
-                    Err(std::sync::TryLockError::Poisoned(err)) => Some(err.into_inner()),
-                };
-                if let shared_read_cache::SupplyShopLookup::Fresh(cached) =
-                    read_cache.lookup_supply_shop()
-                {
-                    if let Err(resp) = read_cache.verify_active_caller(config, &token) {
-                        return resp;
-                    }
-                    return (StatusCode::OK, Json(ApiResponse::Success { data: cached }))
-                        .into_response();
-                }
-                let result = config.actor().and_then(|c| {
-                    c.authenticated_rpc_bounded(
-                        &token,
-                        "read_set_supply_shop",
-                        &json!({
-                            "p_set_code": query.set_code,
-                        }),
-                        4 * 1024 * 1024,
-                    )
-                });
-                if let Ok(ApiResponse::Success { data }) = &result {
-                    read_cache.put_supply_shop(data.clone());
-                } else if let Some(stale) = stale_fallback
-                    && matches!(
-                        result,
-                        Ok(ApiResponse::Error { .. })
-                            | Err(ActorError::Unavailable | ActorError::UnavailableCause { .. })
-                    )
-                    && read_cache.verify_active_caller(config, &token).is_ok()
-                {
-                    return (StatusCode::OK, Json(ApiResponse::Success { data: stale }))
-                        .into_response();
-                }
-                return relay_rpc_value(result, &[], StatusCode::OK);
-            }
-            relay_rpc_value(
-                config.actor().and_then(|c| {
-                    c.authenticated_rpc_bounded(
-                        &token,
-                        "read_set_supply_shop",
-                        &json!({
-                            "p_set_code": query.set_code,
-                        }),
-                        4 * 1024 * 1024,
-                    )
-                }),
-                &[],
-                StatusCode::OK,
-            )
-        })
-        .await
+    state.shop_read(token, query.set_code).await
 }
 
 #[derive(Deserialize)]

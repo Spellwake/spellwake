@@ -2,7 +2,7 @@
 //! Every cache hit still enforces a recently verified active caller session;
 //! invalid, expired, or unregistered tokens are never served cached payloads.
 use super::*;
-use crate::actor::{OwnerPage, OwnerRead};
+use crate::actor::{LobbyProjection, OwnerPage, OwnerRead};
 use crate::catalogue::{CardSummary, PrintingSummary};
 use axum::body::Bytes;
 use sha2::{Digest, Sha256};
@@ -31,6 +31,7 @@ type FillLocks = HashMap<(Uuid, String), std::sync::Weak<tokio::sync::Mutex<()>>
 type PendingChecks<K, V> =
     Arc<Mutex<HashMap<K, std::sync::Weak<tokio::sync::OnceCell<Result<V, ActorError>>>>>>;
 type OwnerChecks = PendingChecks<([u8; 32], OwnerRead), Option<(RequestActor, String)>>;
+type LobbyChecks = PendingChecks<([u8; 32], [u8; 32]), ApiResponse<LobbyProjection>>;
 type EventChanges = tokio::sync::broadcast::Receiver<EventChange>;
 
 const PLAYER_SUMMARY_TTL: Duration = Duration::from_secs(20);
@@ -226,31 +227,221 @@ impl ApiState {
             .unwrap_or_else(|()| unavailable())
     }
 
-    /// Resolve cold bearers under the lobby budget, releasing the database
-    /// slot before waiting for another caller's fill.
-    pub(super) async fn lobby_account(&self, token: &str) -> Result<Option<Uuid>, ActorError> {
+    pub(super) async fn shop_read(&self, token: String, code: Option<String>) -> Response {
         let cache = self.read_cache.clone();
-        let account = cache.cached_account_id(token);
-        if !cache.is_enabled() || account.is_some() {
-            return Ok(account);
+        let key = code
+            .as_deref()
+            .unwrap_or("")
+            .trim_matches(' ')
+            .to_ascii_uppercase();
+        let mut guard = None;
+        let mut stale = None;
+        let mut generation = 0;
+        let mut checked = None;
+        if cache.enabled {
+            let actor = match self.live_caller(&token).await {
+                Ok(a) if a.state() == ActorState::Active && a.account().is_some() => a,
+                Ok(_) => return fail(StatusCode::CONFLICT, "account", "unavailable"),
+                Err(e) => return actor_error(e),
+            };
+            let lookup = || {
+                let shop = cache.supply_shop.lock().ok()?;
+                let entry = shop.entries.get(&key)?;
+                (entry.fresh_until > Instant::now()).then(|| entry.value.clone())
+            };
+            if let Some(hit) = lookup() {
+                return catalogue_response(hit);
+            }
+            let Ok(fill) = cache
+                .acquire_fill(Uuid::nil(), &format!("shop:{key}"))
+                .await
+            else {
+                return unavailable();
+            };
+            guard = Some(fill);
+            if let Err(e) = actor.ensure_unexpired() {
+                return actor_error(e);
+            }
+            if let Some(hit) = lookup() {
+                return catalogue_response(hit);
+            }
+            if let Ok(shop) = cache.supply_shop.lock() {
+                generation = shop.generation;
+                stale = shop
+                    .entries
+                    .get(&key)
+                    .filter(|entry| entry.stale_until > Instant::now())
+                    .map(|entry| entry.value.clone());
+            }
+            checked = Some(actor);
+        }
+        let Ok(permit) = cache.acquire_lobby_read_permit().await else {
+            return unavailable();
+        };
+        self.blocking_lobby(permit, move |config| {
+            let _guard = guard;
+            let result = config.actor().and_then(|c| {
+                c.authenticated_rpc_bounded(
+                    &token,
+                    "read_my_supply_shop",
+                    &json!({"p_set_code":code}),
+                    4 * 1024 * 1024,
+                )
+            });
+            if let Some(actor) = checked {
+                if let Err(e) = actor.ensure_unexpired() {
+                    return actor_error(e);
+                }
+                if let Ok(ApiResponse::Success { data }) = &result
+                    && let Ok(value) = serde_json::to_vec(&ApiResponse::Success { data })
+                {
+                    let value = Bytes::from(value);
+                    if let Ok(mut shop) = cache.supply_shop.lock()
+                        && shop.generation == generation
+                    {
+                        if shop.entries.len() >= 16 && !shop.entries.contains_key(&key) {
+                            shop.entries.retain(|k, _| k.is_empty());
+                        }
+                        let now = Instant::now();
+                        shop.entries.insert(
+                            key,
+                            SupplyShopEntry {
+                                fresh_until: now + SUPPLY_SHOP_FRESH_TTL,
+                                stale_until: now + SUPPLY_SHOP_STALE_TTL,
+                                value: value.clone(),
+                            },
+                        );
+                    }
+                    return catalogue_response(value);
+                }
+                if let Some(value) = stale
+                    && matches!(
+                        result,
+                        Ok(ApiResponse::Error { .. })
+                            | Err(ActorError::Unavailable | ActorError::UnavailableCause { .. })
+                    )
+                    && cache
+                        .supply_shop
+                        .lock()
+                        .is_ok_and(|shop| shop.generation == generation)
+                {
+                    return catalogue_response(value);
+                }
+            }
+            feature_routes::relay_rpc_value(result, &[], StatusCode::OK)
+        })
+        .await
+    }
+
+    pub(super) async fn live_caller(&self, token: &str) -> Result<RequestActor, ActorError> {
+        self.batched_check(
+            self.read_cache.catalogue_checks.clone(),
+            Sha256::digest(token.as_bytes()).into(),
+            token,
+            |config, bearer| {
+                config
+                    .actor_with_timeout(INTERACTIVE_TIMEOUT)?
+                    .resolve(bearer)
+            },
+        )
+        .await
+    }
+
+    pub(super) async fn lobby_check(
+        &self,
+        token: &str,
+        rpc: &'static str,
+        args: Value,
+    ) -> Result<ApiResponse<LobbyProjection>, ActorError> {
+        let key = (
+            Sha256::digest(token.as_bytes()).into(),
+            Sha256::digest(format!("{rpc}:{args}").as_bytes()).into(),
+        );
+        self.batched_check(
+            self.read_cache.lobby_checks.clone(),
+            key,
+            token,
+            move |config, bearer| {
+                config
+                    .actor_with_timeout(INTERACTIVE_TIMEOUT)?
+                    .lobby_projection(bearer, rpc, &args)
+            },
+        )
+        .await
+    }
+
+    async fn directory_read(
+        &self,
+        token: String,
+        read: LobbyRead,
+        mut args: Value,
+    ) -> Result<ApiResponse<Value>, ActorError> {
+        const RPC: &str = "read_my_directory_projection";
+        let checked = match self.lobby_check(&token, RPC, args.clone()).await? {
+            ApiResponse::Success { data } => data,
+            ApiResponse::Fail { data } => return Ok(ApiResponse::Fail { data }),
+            ApiResponse::Error { .. } => return Err(ActorError::Unavailable),
+        };
+        let viewer = checked.actor.account().ok_or(ActorError::Unauthorized)?;
+        let cache = self.read_cache.clone();
+        let scope = if checked.shared { Uuid::nil() } else { viewer };
+        let mut key = read.key(scope);
+        key.1.push_str(&format!(":{}", checked.version));
+        let mut fill = None;
+        if checked.actor.state() == ActorState::Active {
+            let hit = || cache.get_account_json(key.0, &key.1);
+            let mut cached = hit();
+            if cached.is_none() {
+                fill = Some(
+                    cache
+                        .acquire_event_fill(key.0, &key.1)
+                        .await
+                        .map_err(|()| ActorError::Unavailable)?,
+                );
+                cached = hit();
+            }
+            checked.actor.ensure_unexpired()?;
+            if let Some(data) = cached {
+                return Ok(ApiResponse::Success { data });
+            }
         }
         let permit = cache
             .acquire_lobby_read_permit()
             .await
             .map_err(|()| ActorError::Unavailable)?;
-        let token = token.to_owned();
-        let actor = self
-            .blocking_lobby_value(permit, move |config| {
-                cache.resolve_actor_result(config, &token)
-            })
-            .await
-            .map_err(|()| ActorError::Unavailable)??;
-        actor.ensure_unexpired()?;
-        Ok(if actor.state() == ActorState::Active {
-            actor.account()
-        } else {
-            None
+        args["p_fill"] = json!(true);
+        self.blocking_lobby_value(permit, move |config| {
+            let mut observed = match config.actor()?.lobby_projection(&token, RPC, &args)? {
+                ApiResponse::Success { data } => data,
+                ApiResponse::Fail { data } => return Ok(ApiResponse::Fail { data }),
+                ApiResponse::Error { .. } => return Err(ActorError::Unavailable),
+            };
+            if observed.actor.account() != Some(viewer) {
+                return Err(ActorError::Unauthorized);
+            }
+            let data = observed.projection.take();
+            let events = data["events"].as_array().ok_or(ActorError::Unavailable)?;
+            if let Some(fill) = fill
+                && observed.actor.state() == ActorState::Active
+                && observed.shared == checked.shared
+                && observed.version == checked.version
+                && (!checked.shared
+                    || events.iter().all(|e| {
+                        e["visibility"] == "open"
+                            && e["is_member"] != true
+                            && e["is_host"] != true
+                            && e["has_friend_in_lobby"] != true
+                            && e["participants_preview"]
+                                .as_array()
+                                .is_some_and(|rows| rows.iter().all(|p| p["is_self"] != true))
+                    }))
+            {
+                read.store(&cache, fill, scope, &data);
+            }
+            Ok(ApiResponse::Success { data })
         })
+        .await
+        .map_err(|()| ActorError::Unavailable)?
     }
 
     /// Validate each caller before looking up or populating a public page.
@@ -270,19 +461,7 @@ impl ApiState {
         let cache = self.read_cache.clone();
         let mut guard = None;
         if cache.is_enabled() {
-            let actor = match self
-                .batched_check(
-                    cache.catalogue_checks.clone(),
-                    Sha256::digest(token.as_bytes()).into(),
-                    &token,
-                    |config, bearer| {
-                        config
-                            .actor_with_timeout(INTERACTIVE_TIMEOUT)?
-                            .resolve(bearer)
-                    },
-                )
-                .await
-            {
+            let actor = match self.live_caller(&token).await {
                 Ok(actor) => actor,
                 Err(e) => return actor_error(e),
             };
@@ -494,15 +673,32 @@ impl ApiState {
         read: LobbyRead,
     ) -> Result<ApiResponse<Value>, ActorError> {
         let cache = self.read_cache.clone();
-        let fill = if let Some(viewer) = self.lobby_account(&token).await? {
+        if cache.is_enabled()
+            && let LobbyRead::Directory {
+                play_mode,
+                state,
+                limit,
+            } = &read
+        {
+            let args = json!({"p_play_mode":play_mode,"p_state":state.as_deref().unwrap_or("lobby"),"p_limit":limit,"p_fill":false});
+            return self.directory_read(token, read, args).await;
+        }
+        let caller = if cache.is_enabled() {
+            Some(self.live_caller(&token).await?)
+        } else {
+            None
+        };
+        let fill = if let Some(actor) = caller
+            && actor.state() == ActorState::Active
+            && let Some(viewer) = actor.account()
+        {
             let key = read.key(viewer);
             if let Some(data) = read.cached(&cache, viewer, &key) {
                 return Ok(ApiResponse::Success { data });
             }
             let fill = cache.acquire_event_fill(key.0, &key.1).await;
-            if cache.cached_account_id(&token) == Some(viewer)
-                && let Some(data) = read.cached(&cache, viewer, &key)
-            {
+            actor.ensure_unexpired()?;
+            if let Some(data) = read.cached(&cache, viewer, &key) {
                 return Ok(ApiResponse::Success { data });
             }
             Some((viewer, fill.map_err(|()| ActorError::Unavailable)?))
@@ -517,7 +713,6 @@ impl ApiState {
             let result = read.fetch(config, &token);
             if let Some((viewer, fill)) = fill
                 && let Ok(ApiResponse::Success { data }) = &result
-                && cache.cached_account_id(&token) == Some(viewer)
             {
                 read.store(&cache, fill, viewer, data);
             }
@@ -575,13 +770,29 @@ impl EventChange {
             // affected event was absent from this viewer's previous page.
             return matches!(
                 self,
-                Self::Directory | Self::Key(_) | Self::Running | Self::Sweep { .. }
+                Self::Directory
+                    | Self::Key(_)
+                    | Self::Running
+                    | Self::Sweep { .. }
+                    | Self::Player(_)
             );
         }
         let event = &view["event"];
         match self {
-            Self::Directory | Self::Player(_) | Self::Ranks => false,
-            Self::Key(target) => target.as_ref() == key,
+            Self::Player(id) => {
+                let id = id.to_string();
+                event["host_account_id"] == id
+                    || view["participants"]
+                        .as_array()
+                        .is_some_and(|rows| rows.iter().any(|row| row["account_id"] == id))
+            }
+            Self::Directory | Self::Ranks => false,
+            Self::Key(target) => {
+                target.as_ref() == key
+                    || key
+                        .strip_prefix(target.as_ref())
+                        .is_some_and(|s| s.starts_with(':'))
+            }
             // The reaction RPC identifies the message, not its event.
             Self::Message(message) => {
                 let id = message.to_string();
@@ -634,13 +845,13 @@ type PrintingSummaryCache = Arc<Mutex<lru::LruCache<Uuid, (Instant, PrintingSumm
 struct SupplyShopEntry {
     fresh_until: Instant,
     stale_until: Instant,
-    value: Value,
+    value: Bytes,
 }
 
-pub(super) enum SupplyShopLookup {
-    Fresh(Value),
-    Stale(Value),
-    Miss,
+#[derive(Default)]
+struct SupplyShopCache {
+    generation: u64,
+    entries: HashMap<String, SupplyShopEntry>,
 }
 
 struct CrucibleManifestEntry {
@@ -660,8 +871,7 @@ pub(super) struct SharedReadCache {
     enabled: bool,
     pub(super) sessions: session_flights::SessionFlights,
     verified_tokens: Option<crate::actor::VerifiedActorCache>,
-    supply_shop: Arc<Mutex<Option<SupplyShopEntry>>>,
-    supply_shop_fill: Arc<Mutex<()>>,
+    supply_shop: Arc<Mutex<SupplyShopCache>>,
     crucible_manifest: Arc<Mutex<Option<CrucibleManifestEntry>>>,
     crucible_manifest_fill: Arc<Mutex<()>>,
     metadata_printings: JsonItemCache,
@@ -674,6 +884,7 @@ pub(super) struct SharedReadCache {
     player_summaries: AccountJsonCache,
     fills: Arc<Mutex<FillLocks>>,
     pending_proofs: OwnerChecks,
+    lobby_checks: LobbyChecks,
     catalogue_checks: PendingChecks<[u8; 32], RequestActor>,
     event_changes: tokio::sync::broadcast::Sender<EventChange>,
     pub(super) lobby_read_permits: Arc<tokio::sync::Semaphore>,
@@ -713,8 +924,7 @@ impl SharedReadCache {
             } else {
                 None
             },
-            supply_shop: Arc::new(Mutex::new(None)),
-            supply_shop_fill: Arc::new(Mutex::new(())),
+            supply_shop: Default::default(),
             crucible_manifest: Arc::new(Mutex::new(None)),
             crucible_manifest_fill: Arc::new(Mutex::new(())),
             metadata_printings: Arc::new(Mutex::new(lru::LruCache::new(item_cap))),
@@ -733,6 +943,7 @@ impl SharedReadCache {
             event_changes: EVENT_CHANGES.clone(),
             fills: Default::default(),
             pending_proofs: Default::default(),
+            lobby_checks: Default::default(),
             catalogue_checks: Default::default(),
             lobby_read_permits,
             match_presentations: Arc::new(Mutex::new(lru::LruCache::new(presentation_cap))),
@@ -853,50 +1064,12 @@ impl SharedReadCache {
         self.verify_active_caller_account(config, token).map(|_| ())
     }
 
-    pub(super) fn lookup_supply_shop(&self) -> SupplyShopLookup {
-        if !self.enabled {
-            return SupplyShopLookup::Miss;
-        }
-        let now = Instant::now();
-        let Ok(mut guard) = self.supply_shop.lock() else {
-            return SupplyShopLookup::Miss;
-        };
-        match guard.as_ref() {
-            Some(entry) if entry.fresh_until > now => SupplyShopLookup::Fresh(entry.value.clone()),
-            Some(entry) if entry.stale_until > now => SupplyShopLookup::Stale(entry.value.clone()),
-            Some(_) => {
-                *guard = None;
-                SupplyShopLookup::Miss
-            }
-            None => SupplyShopLookup::Miss,
-        }
-    }
-
-    pub(super) fn put_supply_shop(&self, value: Value) {
-        if !self.enabled {
-            return;
-        }
-        let now = Instant::now();
-        if let Ok(mut guard) = self.supply_shop.lock() {
-            *guard = Some(SupplyShopEntry {
-                fresh_until: now + SUPPLY_SHOP_FRESH_TTL,
-                stale_until: now + SUPPLY_SHOP_STALE_TTL,
-                value,
-            });
-        }
-    }
-
     pub(super) fn invalidate_supply_shop(&self) {
         if let Ok(mut guard) = self.supply_shop.lock() {
-            *guard = None;
+            guard.generation = guard.generation.wrapping_add(1);
+            guard.entries.clear();
         }
-        if let Ok(mut guard) = self.crucible_manifest.lock() {
-            *guard = None;
-        }
-    }
-
-    pub(super) fn supply_shop_fill_lock(&self) -> Arc<Mutex<()>> {
-        Arc::clone(&self.supply_shop_fill)
+        self.invalidate_crucible_manifest();
     }
 
     pub(super) fn lookup_crucible_manifest(&self) -> CrucibleManifestLookup {
@@ -1068,7 +1241,8 @@ impl SharedReadCache {
         }
     }
 
-    pub(super) fn get_account_json_any(&self, account_id: Uuid, key: &str) -> Option<Value> {
+    #[cfg(test)]
+    fn get_account_json_any(&self, account_id: Uuid, key: &str) -> Option<Value> {
         match self.lookup_account_json(account_id, key) {
             AccountJsonLookup::Fresh(value) | AccountJsonLookup::Stale(value) => Some(value),
             AccountJsonLookup::Miss => None,
@@ -1135,6 +1309,7 @@ impl SharedReadCache {
         // the overload fallback, even when every lobby slot is occupied.
         let stale_until = if [
             "events:",
+            "event:",
             "summary:",
             "account:",
             "decks:",
@@ -1305,10 +1480,8 @@ impl SharedReadCache {
             return;
         }
         let now = Instant::now();
-        if let Ok(mut guard) = self.supply_shop.lock()
-            && guard.as_ref().is_some_and(|entry| entry.stale_until <= now)
-        {
-            *guard = None;
+        if let Ok(mut guard) = self.supply_shop.lock() {
+            guard.entries.retain(|_, entry| entry.stale_until > now);
         }
         if let Ok(mut guard) = self.crucible_manifest.lock()
             && guard.as_ref().is_some_and(|entry| entry.stale_until <= now)
@@ -1346,9 +1519,7 @@ impl SharedReadCache {
         if !self.enabled {
             return;
         }
-        if let Ok(mut guard) = self.supply_shop.lock() {
-            *guard = None;
-        }
+        self.invalidate_supply_shop();
         if let Ok(mut guard) = self.crucible_manifest.lock() {
             *guard = None;
         }
@@ -1541,6 +1712,7 @@ mod tests {
             .unwrap();
         let keys = [
             "events:open:lobby:50",
+            "event:detail:v1",
             "summary:public",
             "account:v1",
             "decks:None:50:v1",

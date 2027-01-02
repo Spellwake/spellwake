@@ -455,43 +455,43 @@ pub(super) async fn detail(
         Ok(v) => v,
         Err(e) => return actor_error(e),
     };
-    let cache_key = event_detail_cache_key(event_id);
+    const RPC: &str = "read_my_event_projection";
     let cache = state.read_cache.clone();
-    let account = match state.lobby_account(&token).await {
-        Ok(account) => account,
-        Err(error) => return actor_error(error),
-    };
-    let fill = if let Some(account) = account {
-        if let Some(cached) = cache.get_account_json(account, &cache_key) {
-            return success(cached);
-        }
-        let fill = cache.acquire_event_fill(account, &cache_key).await;
-        // Recheck both the verified bearer and the result after queueing.
-        if cache.cached_account_id(&token) == Some(account)
-            && let Some(cached) = cache.get_account_json(account, &cache_key)
+    let mut fill = None;
+    if cache.is_enabled() {
+        let checked = match state
+            .lobby_check(&token, RPC, json!({"p_event_id":event_id,"p_fill":false}))
+            .await
         {
-            return success(cached);
-        }
-        let Ok(fill) = fill else {
-            return unavailable();
-        };
-        Some(fill)
-    } else {
-        None
-    };
-    // Detail fans out into up to three concurrent PostgREST reads per wave. Queue
-    // before entering spawn_blocking and hold capacity through caller cancellation.
-    let lobby_permit = match cache.acquire_event_detail_permit().await {
-        Ok(permit) => permit,
-        Err(()) => {
-            if let Some(account_id) = cache.cached_account_id(&token)
-                && let Some(cached) = cache.get_account_json_any(account_id, &cache_key)
-            {
-                return (StatusCode::OK, Json(ApiResponse::Success { data: cached }))
-                    .into_response();
+            Ok(ApiResponse::Success { data }) if !data.shared => data,
+            Ok(ApiResponse::Fail { data }) => {
+                return relay_event_rpc(Ok(ApiResponse::Fail { data }), &["event"], StatusCode::OK);
             }
-            return unavailable();
+            Err(e) => return actor_error(e),
+            _ => return unavailable(),
+        };
+        if checked.actor.state() == ActorState::Active
+            && let Some(account) = checked.actor.account()
+        {
+            let key = format!("{}:{}", event_detail_cache_key(event_id), checked.version);
+            let mut hit = cache.get_account_json(account, &key);
+            if hit.is_none() {
+                let Ok(guard) = cache.acquire_event_fill(account, &key).await else {
+                    return unavailable();
+                };
+                hit = cache.get_account_json(account, &key);
+                fill = Some((guard, account, checked.version));
+            }
+            if let Err(e) = checked.actor.ensure_unexpired() {
+                return actor_error(e);
+            }
+            if let Some(data) = hit {
+                return success(data);
+            }
         }
+    }
+    let Ok(lobby_permit) = cache.acquire_event_detail_permit().await else {
+        return unavailable();
     };
     state
         .blocking_lobby(lobby_permit, move |config| {
@@ -499,24 +499,6 @@ pub(super) async fn detail(
                 Ok(c) => c.with_lobby_pins(config.commander_admission.as_deref(), config.admission.as_deref()),
                 Err(e) => return actor_error(e),
             };
-            let actor = match cache.resolve_actor(config, &token) {
-                Ok(a) => a,
-                Err(response) => return response,
-            };
-            let cached_account = if cache.is_enabled() && actor.state() == ActorState::Active {
-                actor.account().and_then(|account_id| {
-                    actor.ensure_unexpired().ok()?;
-                    Some(account_id)
-                })
-            } else {
-                None
-            };
-            if let Some(account_id) = cached_account
-                && let Some(cached) = cache.get_account_json(account_id, &cache_key)
-            {
-                return (StatusCode::OK, Json(ApiResponse::Success { data: cached }))
-                    .into_response();
-            }
             // Wave 1 (3 concurrent reads == EVENT_DETAIL_PEAK): participant handles,
             // event + embedded prizes/messages, and all participants (dropped rows are
             // filtered in Rust for lobby state to avoid a sequential second round-trip).
@@ -534,11 +516,7 @@ pub(super) async fn detail(
             );
             let (handle_res, events_res, participants_res) = std::thread::scope(|s| {
                 let h = s.spawn(|| {
-                    client.authenticated_rpc(
-                        &token,
-                        "read_event_participant_handles",
-                        &json!({ "p_event_id": event_id }),
-                    )
+                    client.lobby_projection(&token, RPC, &json!({"p_event_id": event_id, "p_fill": true}))
                 });
                 let e = s.spawn(|| client.authenticated_table_get(&token, &event_url));
                 let p = client.authenticated_table_get(&token, &participants_url);
@@ -548,10 +526,20 @@ pub(super) async fn detail(
                     p,
                 )
             });
-            let handle_resp = match handle_res {
-                Ok(v) => v,
+            let observed = match handle_res {
+                Ok(ApiResponse::Success { data }) if !data.shared => data,
+                Ok(ApiResponse::Fail { data }) => {
+                    return relay_event_rpc(Ok(ApiResponse::Fail { data }), &["event"], StatusCode::OK);
+                }
                 Err(e) => return actor_error(e),
+                _ => return unavailable(),
             };
+            let actor = observed.actor;
+            let handle_data = &observed.projection["handles"];
+            let lent_decks = &observed.projection["lent"];
+            if !handle_data["participants"].is_object() || !lent_decks.is_array() {
+                return unavailable();
+            }
             let events = match events_res {
                 Ok(v) => v,
                 Err(e) => return actor_error(e),
@@ -648,33 +636,8 @@ pub(super) async fn detail(
             if is_lobby && let Some(rows) = participants.as_array_mut() {
                 rows.retain(|row| row.get("dropped").and_then(Value::as_bool) != Some(true));
             }
-            // Deck lending is only permitted for Open Play Constructed events
-            // (enforced by app.set_event_lent_decks); skip the extra DB round-trip otherwise.
-            let can_lend_decks = event_row.get("play_mode").and_then(Value::as_str) == Some("open")
-                && event_row.get("card_source").and_then(Value::as_str) == Some("constructed");
-            let lent_decks_res = if can_lend_decks {
-                match client.authenticated_rpc(
-                    &token,
-                    "read_event_lent_decks_for_event",
-                    &json!({ "p_event_id": event_id }),
-                ) {
-                    Ok(ApiResponse::Success { data })
-                        if data.get("items").is_some_and(|v| v.is_array()) =>
-                    {
-                        Ok(data.get("items").cloned().unwrap_or_else(|| json!([])))
-                    }
-                    _ => client.authenticated_table_get(
-                        &token,
-                        &format!(
-                            "/rest/v1/event_lent_deck?event_id=eq.{event_id}&select=id,participant_id,deck_id,deck_revision_id,deck:deck_id(name)"
-                        ),
-                    ),
-                }
-            } else {
-                Ok(json!([]))
-            };
-            // Enrich host & participant display handles while preserving blind-pod privacy.
-            if let ApiResponse::Success { data: handle_data } = handle_resp {
+            // Both enrichments carry the same viewer, roster and loan snapshot.
+            {
                 for key in ["card_pool_revision_id", "card_pool_name"] {
                     if let Some(value) = handle_data.get(key).filter(|v| v.is_string()) {
                         event_row[key] = value.clone();
@@ -764,10 +727,6 @@ pub(super) async fn detail(
                     }
                 }
             }
-            let lent_decks = match lent_decks_res {
-                Ok(v) => v,
-                Err(e) => return actor_error(e),
-            };
             // Do not spawn three idle threads for a lobby poll. Once the table
             // starts, finish the previous pair before issuing this group of three.
             let (match_rows_res, pairings_res, pod_seats_res) = if is_lobby {
@@ -889,7 +848,14 @@ pub(super) async fn detail(
                 "podSeats": pod_seats,
                 "myDeck": my_deck,
             });
-            if let (Some(account_id), Some(fill)) = (cached_account, fill) {
+            if let Err(e) = actor.ensure_unexpired() {
+                return actor_error(e);
+            }
+            if let Some((fill, account_id, version)) = fill
+                && actor.account() == Some(account_id)
+                && actor.state() == ActorState::Active
+                && observed.version == version
+            {
                 cache.put_event_detail(fill, account_id, payload.clone(), event_detail_ttl(&payload));
             }
             success(payload)
@@ -1516,7 +1482,7 @@ pub(super) async fn start(
                 }
                 Err(error) => {
                     tracing::warn!(%event_id, ?error, "single match launch failed");
-                    fail(StatusCode::CONFLICT, "event", error.message())
+                    error.response()
                 }
             }
         })
@@ -1554,6 +1520,7 @@ enum Launch {
 enum LaunchError {
     Unavailable,
     Deck,
+    Cards,
     NoBotDeck,
     Quota,
     BasicQuota,
@@ -1562,8 +1529,37 @@ enum LaunchError {
 }
 
 impl LaunchError {
+    fn response(&self) -> Response {
+        if matches!(self, Self::Unavailable | Self::Opening) {
+            return unavailable_response();
+        }
+        fail(StatusCode::CONFLICT, "event", self.message())
+    }
+
+    fn rejection(data: &std::collections::BTreeMap<String, String>) -> Self {
+        if data
+            .get("cards")
+            .is_some_and(|v| v == "unsupported or not legal in accepted revision")
+        {
+            Self::Cards
+        } else if data.contains_key("aiQuota") {
+            Self::Quota
+        } else if data.contains_key("basicAiQuota") {
+            Self::BasicQuota
+        } else if data.contains_key("match") {
+            Self::ActiveMatch
+        } else if data.contains_key("deck") || data.contains_key("collection") {
+            Self::Deck
+        } else {
+            Self::Unavailable
+        }
+    }
+
     fn message(&self) -> &'static str {
         match self {
+            Self::Cards => {
+                "A selected deck contains unsupported cards or cards that are illegal in this format. Update the deck and try again."
+            }
             Self::Deck => "A selected deck couldn't be admitted to this table.",
             Self::NoBotDeck => "No eligible bot deck is available for this table.",
             Self::Quota => "Daily Advanced Bot limit reached.",
@@ -1730,6 +1726,7 @@ fn provision_event_room_with_ai_wake(
             ApiResponse::Fail { data } if data.contains_key("botDeck") => {
                 return Err(LaunchError::NoBotDeck);
             }
+            ApiResponse::Fail { data } => return Err(LaunchError::rejection(&data)),
             _ => return Err(LaunchError::Unavailable),
         };
         if !matches!(room, EventRoom::Preparing) {
@@ -2026,20 +2023,8 @@ fn reserve_event_match(
             already_finalized,
             pending_starter: already_finalized && data.pending_starter,
         }),
-        ApiResponse::Fail { data } if data.contains_key("aiQuota") => Err(LaunchError::Quota),
-        ApiResponse::Fail { data } if data.contains_key("basicAiQuota") => {
-            Err(LaunchError::BasicQuota)
-        }
-        ApiResponse::Fail { data } if data.contains_key("match") => Err(LaunchError::ActiveMatch),
-        ApiResponse::Fail { data }
-            if data.contains_key("deck") || data.contains_key("collection") =>
-        {
-            Err(LaunchError::Deck)
-        }
-        other => {
-            tracing::warn!(%room_id, ?other, "room reservation rejected");
-            Err(LaunchError::Unavailable)
-        }
+        ApiResponse::Fail { data } => Err(LaunchError::rejection(&data)),
+        ApiResponse::Error { .. } => Err(LaunchError::Unavailable),
     }
 }
 
@@ -2814,6 +2799,28 @@ mod phantom_action_tests {
             json!({ "itemIds": [a], "basics": {}, "burnItemId": c })
         ));
         assert!(!valid(json!({ "itemIds": vec![a; 257], "basics": {} })));
+    }
+
+    #[test]
+    fn admission_errors_distinguish_legality_from_unavailability() {
+        let cards = LaunchError::rejection(
+            &[(
+                "cards".into(),
+                "unsupported or not legal in accepted revision".into(),
+            )]
+            .into(),
+        );
+        assert_eq!(cards, LaunchError::Cards);
+        assert!(cards.message().contains("unsupported cards"));
+        assert_eq!(cards.response().status(), StatusCode::CONFLICT);
+        assert_eq!(LaunchError::Deck.response().status(), StatusCode::CONFLICT);
+        for failure in [
+            LaunchError::Unavailable,
+            LaunchError::Opening,
+            LaunchError::rejection(&[("cards".into(), "provider timeout".into())].into()),
+        ] {
+            assert_eq!(failure.response().status(), StatusCode::SERVICE_UNAVAILABLE);
+        }
     }
 
     #[test]
