@@ -151,12 +151,18 @@ test("Pets equip independently and never substitute for a revoked pet", () => {
     { ...wick, id: "e0000007-0007-4000-8000-000000000001", name: "Bracken" },
     { ...wick, id: "e0000007-0008-4000-8000-000000000001", name: "Opal" },
     { ...wick, id: "e0000007-0009-4000-8000-000000000001", name: "Vesper" },
+    { ...wick, id: "e0000007-000a-4000-8000-000000000001", name: "Tock" },
+    { ...wick, id: "e0000007-000b-4000-8000-000000000001", name: "Ouro" },
+    { ...wick, id: "e0000007-000c-4000-8000-000000000001", name: "Blot" },
   ];
   expect(batch.map((pet) => petForId(pet.id)?.action)).toEqual([
     "Draw in Hollow’s disk",
     "Have Bracken cast a spell",
     "Make Opal wobble",
     "Turn Vesper into stardust",
+    "Wind Tock until he rings",
+    "Make Ouro spin on his edge",
+    "Have Blot write a rune",
   ]);
   const pets = [wick, cinder, rattle, gilt, thistle, ...batch];
   const owned = [...items, ...pets];

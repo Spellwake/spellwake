@@ -134,6 +134,9 @@ export type MatchSampleId =
   | "pet-bracken"
   | "pet-opal"
   | "pet-vesper"
+  | "pet-tock"
+  | "pet-ouro"
+  | "pet-blot"
   | "match-draw"
   | "no-result"
   | "victory"
@@ -172,6 +175,9 @@ export const MATCH_SAMPLE_URLS: Record<MatchSampleId, string> = {
   "pet-bracken": effectsRoot + "pet-bracken.wav",
   "pet-opal": effectsRoot + "pet-opal.wav",
   "pet-vesper": effectsRoot + "pet-vesper.wav",
+  "pet-tock": effectsRoot + "pet-tock.wav",
+  "pet-ouro": effectsRoot + "pet-ouro.wav",
+  "pet-blot": effectsRoot + "pet-blot.wav",
   slide: drawWavUrl,
   ability: spellCastUrl,
   shuffle: shuffleWavUrl,
@@ -202,6 +208,9 @@ const SAMPLE_GAIN: Partial<Record<MatchSampleId, number>> = {
   "pet-bracken": 0.2,
   "pet-opal": 0.193,
   "pet-vesper": 0.157,
+  "pet-tock": 0.18,
+  "pet-ouro": 0.417,
+  "pet-blot": 0.205,
   slide: 0.6,
   ability: 0.52,
   shuffle: 0.56,
@@ -230,6 +239,9 @@ const PET_SAMPLE_BY_ID: Readonly<Record<string, MatchSampleId>> = {
   "e0000007-0007-4000-8000-000000000001": "pet-bracken",
   "e0000007-0008-4000-8000-000000000001": "pet-opal",
   "e0000007-0009-4000-8000-000000000001": "pet-vesper",
+  "e0000007-000a-4000-8000-000000000001": "pet-tock",
+  "e0000007-000b-4000-8000-000000000001": "pet-ouro",
+  "e0000007-000c-4000-8000-000000000001": "pet-blot",
   wick: "pet-wick",
   cinder: "pet-cinder",
   rattle: "pet-rattle",
@@ -239,6 +251,9 @@ const PET_SAMPLE_BY_ID: Readonly<Record<string, MatchSampleId>> = {
   bracken: "pet-bracken",
   opal: "pet-opal",
   vesper: "pet-vesper",
+  tock: "pet-tock",
+  ouro: "pet-ouro",
+  blot: "pet-blot",
 };
 
 /** The swish file peaks this long after it starts, so it rushes into contact. */

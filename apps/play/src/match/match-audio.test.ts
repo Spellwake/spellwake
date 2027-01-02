@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { playerMovementReasonSchema, type PlayerMovementReason } from "@spellwake/application-contracts";
 import {
   DEPARTURE_ACCENT, departureSchedule, strikeSchedule,
-  MovementLifecycleBus, MovementLifecycleFxCoordinator, type MovementLifecycleMetadata,
+  MovementLifecycleBus, MovementLifecycleFxCoordinator, petForId, type MovementLifecycleMetadata,
 } from "@spellwake/game-scene";
 import {
   createMatchAudioEngine,
@@ -186,6 +186,21 @@ describe("matchCueVoices", () => {
     expect(voices[0]!.delay).toBe(0.2);
     const [tap] = matchCueVoices({ kind: "tap" }, fixed);
     expect(voices[0]!.gain).toBeLessThan(tap!.gain);
+  });
+
+  test("every pet plays its own sound once, at the pitch and length of its animation", () => {
+    const names = [
+      "wick", "cinder", "rattle", "gilt", "thistle", "hollow", "bracken", "opal", "vesper", "tock", "ouro", "blot",
+    ];
+    names.forEach((name, i) => {
+      const petId = `e0000007-${(i + 1).toString(16).padStart(4, "0")}-4000-8000-000000000001`;
+      expect(petForId(petId)).toBeDefined();
+      const voices = matchCueVoices({ kind: "pet-react", petId });
+      expect(voices.map((v) => [v.sample as string, v.rate, v.delay])).toEqual([[`pet-${name}`, 1, 0]]);
+      expect(MATCH_SAMPLE_URLS[voices[0]!.sample]).toEndWith(`/effects/match/pet-${name}.wav`);
+      // Trimmed to sit under the cards, never played at full level.
+      expect(voices[0]!.gain).toBeLessThan(0.5);
+    });
   });
 
   test("departures play real foley takes, never placeholders", () => {

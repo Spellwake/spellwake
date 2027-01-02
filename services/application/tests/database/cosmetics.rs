@@ -437,6 +437,9 @@ async fn pets_require_paid_grants_and_refunds_clear_profile_and_deck() -> TestRe
         ("store-pet-bracken", 649),
         ("store-pet-opal", 799),
         ("store-pet-vesper", 749),
+        ("store-pet-tock", 899),
+        ("store-pet-ouro", 949),
+        ("store-pet-blot", 849),
     ] {
         verify_pet_entitlement(asset, cents).await?;
     }

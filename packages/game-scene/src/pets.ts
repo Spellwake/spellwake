@@ -152,6 +152,45 @@ const pets: PetSpec[] = [
       return vesper.load(base);
     },
   },
+  {
+    id: "e0000007-000a-4000-8000-000000000001",
+    table: { scale: 1.15, yaw: 0.36, turn: 0.32, heel: 0.7 },
+    action: "Wind Tock until he rings",
+    async subject(base, trigger, preview) {
+      const { tock } = await import("./tock");
+      return tock.subject(base, trigger, preview);
+    },
+    async load(base) {
+      const { tock } = await import("./tock");
+      return tock.load(base);
+    },
+  },
+  {
+    id: "e0000007-000b-4000-8000-000000000001",
+    table: { scale: 1.1, yaw: 0.3, turn: 0.32, heel: 1.1 },
+    action: "Make Ouro spin on his edge",
+    async subject(base, trigger, preview) {
+      const { ouro } = await import("./ouro");
+      return ouro.subject(base, trigger, preview);
+    },
+    async load(base) {
+      const { ouro } = await import("./ouro");
+      return ouro.load(base);
+    },
+  },
+  {
+    id: "e0000007-000c-4000-8000-000000000001",
+    table: { scale: 1.12, yaw: 0.26, turn: 0.28, heel: 0.9 },
+    action: "Have Blot write a rune",
+    async subject(base, trigger, preview) {
+      const { blot } = await import("./blot");
+      return blot.subject(base, trigger, preview);
+    },
+    async load(base) {
+      const { blot } = await import("./blot");
+      return blot.load(base);
+    },
+  },
 ];
 
 export function petForId(id: string | undefined) {

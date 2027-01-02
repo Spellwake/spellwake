@@ -13,7 +13,7 @@
     "SPELLWAKE_SUPABASE_SECRET_KEY",
     "Approved runtime cosmetic assets (Spellwake/spellwake-assets)"
   ],
-  "notes": "Account and deck appearance, entitlement and reversal checks include Wick, Cinder, Rattle, Gilt, Thistle, Hollow, Bracken, Opal and Vesper. All nine approved pet bakes are pinned in apps/play/release-assets.json.",
+  "notes": "Account and deck appearance, entitlement and reversal checks include Wick, Cinder, Rattle, Gilt, Thistle, Hollow, Bracken, Opal, Vesper, Tock, Ouro and Blot. The nine approved pet bakes are pinned in apps/play/release-assets.json. Tock, Ouro and Blot are modelled in code and ship only their sounds.",
   "subdomains": [
     {
       "slug": "card-backs",
@@ -90,9 +90,15 @@
         "services/application/supabase/migrations/20261214231500_bracken_pet_listing.sql",
         "packages/game-scene/src/opal.ts",
         "packages/game-scene/src/vesper.ts",
+        "packages/game-scene/src/pet-forms.ts",
+        "packages/game-scene/src/tock.ts",
+        "packages/game-scene/src/ouro.ts",
+        "packages/game-scene/src/blot.ts",
+        "packages/game-scene/src/blot-script.ts",
         "services/application/supabase/migrations/20261211000900_gilt_store_listing.sql",
         "services/application/supabase/migrations/20261211001000_thistle_store_listing.sql",
         "services/application/supabase/migrations/20261212000100_four_pet_store_listings.sql",
+        "services/application/supabase/migrations/20270102130000_three_new_pet_store_listings.sql",
         "packages/game-scene/src/pet-bakes.ts",
         "services/application/supabase/migrations/20261211000800_rattle_and_pet_prices.sql",
         "packages/game-scene/src/wick.ts"
