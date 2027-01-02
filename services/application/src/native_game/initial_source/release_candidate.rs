@@ -40,6 +40,19 @@ pub(super) struct DeckCounts {
     main: u32,
     sideboard: u32,
 }
+// A changed digest means the stored snapshot and the running compiler
+// disagree, even if the compiler also reports an unsupported card.
+pub(super) fn custom_card_support(
+    compiled_digest: &str,
+    stored_digest: &str,
+    playable: bool,
+) -> Result<Result<(), DeckFailure>, NativeInitialError> {
+    if compiled_digest != stored_digest {
+        return Err(NativeInitialError::RulesDigestMismatch);
+    }
+    Ok(playable.then_some(()).ok_or(DeckFailure::UnsupportedCard))
+}
+
 fn strip_oracle_prefix(raw: &str) -> &str {
     raw.strip_prefix("scryfall:oracle:").unwrap_or(raw)
 }
@@ -444,8 +457,12 @@ impl NativeProgramSource {
                 },
                 &self.vocabulary,
             );
-            if !compiled.report.stage2_playable || compiled.report.rules_sha256 != ce.rules_sha256 {
-                return Ok(Err(DeckFailure::UnsupportedCard));
+            if let Err(rule) = custom_card_support(
+                &compiled.report.rules_sha256,
+                &ce.rules_sha256,
+                compiled.report.stage2_playable,
+            )? {
+                return Ok(Err(rule));
             }
             let Some(quantity) = ce.quantity.integer().to_u32().filter(|n| *n > 0) else {
                 return Ok(Err(DeckFailure::InvalidQuantity));

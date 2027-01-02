@@ -812,7 +812,7 @@ impl NativeLifecycleSupervisor {
             Self::reserve_pairing(backend, item, plan, |_, observation| {
                 runtime
                     .prepare_commander_event_start(manifest, observation)
-                    .ok_or_else(|| {
+                    .map_err(|_| {
                         LaunchFailure::rejected("prepare_commander_event_start", "rejected")
                     })
             })?
