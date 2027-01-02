@@ -7,7 +7,7 @@ use uuid::Uuid;
 type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
 
 // The current application schema table count (verified alongside whole_access.rs).
-const APPLICATION_TABLE_COUNT: i64 = 221;
+const APPLICATION_TABLE_COUNT: i64 = 224;
 const APPLICATION_VIEW_COUNT: i64 = 12;
 
 #[tokio::test]
@@ -1416,6 +1416,9 @@ mod between_deadline_recovery_integrity;
 
 #[path = "database/handoff_integrity.rs"]
 mod handoff_integrity;
+
+#[path = "database/scaled_reads.rs"]
+mod scaled_reads;
 
 #[path = "database/whole_access.rs"]
 mod whole_access;

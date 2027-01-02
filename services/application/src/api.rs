@@ -69,6 +69,8 @@ mod onboarding_routes;
 mod opening_choice_routes;
 mod patreon_routes;
 mod prediction_routes;
+mod presence_batch;
+pub use presence_batch::PresenceBatch;
 mod profile_routes;
 mod progression_routes;
 mod quest_reroll_routes;
@@ -121,6 +123,7 @@ pub struct ApiConfig {
     ai_runtime: Option<Arc<crate::ai_runtime::AiRuntimeService>>,
     moderation: Option<crate::username_moderation::JevModerationConfig>,
     moderation_alerts: bool,
+    presence: Option<PresenceBatch>,
     read_cache_enabled: bool,
     verified_actors: Option<crate::actor::VerifiedActorCache>,
 }
@@ -235,6 +238,7 @@ impl ApiConfig {
             ai_runtime: None,
             moderation: None,
             moderation_alerts: true,
+            presence: None,
             read_cache_enabled: false,
             verified_actors: None,
         })
@@ -871,6 +875,24 @@ impl SealedStillCache {
 #[derive(Clone)]
 struct ApiState {
     config: Arc<ApiConfig>,
+    read_cache: shared_read_cache::SharedReadCache,
+    resources: RouterResources,
+}
+
+impl std::ops::Deref for ApiState {
+    type Target = RouterResources;
+    fn deref(&self) -> &Self::Target {
+        &self.resources
+    }
+}
+
+/// Process-scoped capacity and shutdown state survive live catalogue replacement.
+#[derive(Clone)]
+pub struct RouterResources {
+    presence: Option<PresenceBatch>,
+    verified_actors: Option<crate::actor::VerifiedActorCache>,
+    sessions: session_flights::SessionFlights,
+    lobby: Arc<Semaphore>,
     permits: Arc<Semaphore>,
     max_requests: usize,
     stream_permits: Arc<Semaphore>,
@@ -879,7 +901,6 @@ struct ApiState {
     chat_limiter: TableChatLimiter,
     match_presence: match_presence::MatchPresenceTracker,
     sealed_stills: SealedStillCache,
-    read_cache: shared_read_cache::SharedReadCache,
     shutdown: tokio::sync::watch::Receiver<bool>,
 }
 impl ApiState {
@@ -888,8 +909,10 @@ impl ApiState {
         Self::new_with_shutdown(config, rx)
     }
     fn new_with_shutdown(config: ApiConfig, shutdown: tokio::sync::watch::Receiver<bool>) -> Self {
-        let read_cache_enabled = config.read_cache_enabled;
-        let verified_actors = config.verified_actors.clone();
+        let read_cache = shared_read_cache::SharedReadCache::new(
+            config.read_cache_enabled,
+            config.verified_actors.clone(),
+        );
         let max_requests = configured_limit(
             "SPELLWAKE_API_MAX_CONCURRENT_REQUESTS",
             MAX_CONCURRENT_REQUESTS,
@@ -899,8 +922,11 @@ impl ApiState {
             "SPELLWAKE_API_MAX_CONCURRENT_STREAMS",
             DEFAULT_MAX_CONCURRENT_STREAMS,
         );
-        Self {
-            config: Arc::new(config),
+        let resources = RouterResources {
+            presence: config.presence.clone(),
+            verified_actors: config.verified_actors.clone(),
+            sessions: read_cache.sessions.clone(),
+            lobby: read_cache.lobby_read_permits.clone(),
             permits: Arc::new(Semaphore::new(max_requests)),
             max_requests,
             stream_permits: Arc::new(Semaphore::new(max_streams)),
@@ -912,11 +938,12 @@ impl ApiState {
             chat_limiter: TableChatLimiter::new(),
             match_presence: match_presence::MatchPresenceTracker::new(),
             sealed_stills: SealedStillCache::new(256),
-            read_cache: shared_read_cache::SharedReadCache::new(
-                read_cache_enabled,
-                verified_actors,
-            ),
             shutdown,
+        };
+        Self {
+            config: Arc::new(config),
+            read_cache,
+            resources,
         }
     }
     fn overload_watchdog(&self) -> crate::overload_monitor::OverloadWatchdog {
@@ -1030,10 +1057,39 @@ pub fn router_with_watchdog(
 pub fn router_with_watchdog_and_shutdown(
     config: ApiConfig,
     shutdown: tokio::sync::watch::Receiver<bool>,
-) -> (Router, crate::overload_monitor::OverloadWatchdog) {
+) -> (
+    Router,
+    crate::overload_monitor::OverloadWatchdog,
+    RouterResources,
+) {
     let state = ApiState::new_with_shutdown(config, shutdown);
     let watchdog = state.overload_watchdog();
-    (router_with_state(state), watchdog)
+    let resources = state.resources.clone();
+    (router_with_state(state), watchdog, resources)
+}
+
+impl RouterResources {
+    fn state(&self, mut config: ApiConfig) -> ApiState {
+        config.presence.clone_from(&self.presence);
+        config.verified_actors.clone_from(&self.verified_actors);
+        // Catalogue projections must be cold on a new release.
+        let read_cache = shared_read_cache::SharedReadCache::with_admission(
+            config.read_cache_enabled,
+            config.verified_actors.clone(),
+            self.sessions.clone(),
+            self.lobby.clone(),
+        );
+        ApiState {
+            config: Arc::new(config),
+            resources: self.clone(),
+            read_cache,
+        }
+    }
+
+    /// Build the next generation without resetting admission or stream tracking.
+    pub fn reload(&self, config: ApiConfig) -> Router {
+        router_with_state(self.state(config))
+    }
 }
 fn router_with_state(state: ApiState) -> Router {
     let cors = CorsLayer::new()
@@ -1307,6 +1363,7 @@ fn router_with_state(state: ApiState) -> Router {
         )
         .route("/v1/catalogue/resolve", post(catalogue_routes::resolve))
         .route("/v1/inventory", get(inventory))
+        .route("/v1/collection", get(inventory))
         .route("/v1/packs/products", get(economy_routes::pack_products))
         .route(
             "/v1/packs/products/{recipe}/quote",
@@ -2326,19 +2383,14 @@ async fn inventory(State(state): State<ApiState>, request: Request) -> Response 
         return fail(StatusCode::BAD_REQUEST, "query", "invalid");
     }
     state
-        .blocking(move |config| {
-            match config
-                .actor()
-                .and_then(|client| client.inventory(&token, query.after, limit))
-            {
-                Ok(ApiResponse::Success { data }) => success(data),
-                Ok(ApiResponse::Fail { .. }) => {
-                    fail(StatusCode::CONFLICT, "account", "unavailable")
-                }
-                _result @ Ok(_) => unavailable(),
-                Err(e) => actor_error(e),
-            }
-        })
+        .owner_read(
+            token,
+            crate::actor::OwnerRead::Page {
+                kind: crate::actor::OwnerPage::Inventory,
+                after: query.after,
+                limit,
+            },
+        )
         .await
 }
 
@@ -2401,24 +2453,27 @@ async fn store_page(state: ApiState, request: Request, is_purchase: bool) -> Res
     if !(1..=100).contains(&limit) || query.after.is_some_and(|id| id.is_nil()) {
         return fail(StatusCode::BAD_REQUEST, "query", "invalid");
     }
+    if !is_purchase {
+        return state
+            .owner_read(
+                token,
+                crate::actor::OwnerRead::Page {
+                    kind: crate::actor::OwnerPage::Cosmetics,
+                    after: query.after,
+                    limit,
+                },
+            )
+            .await;
+    }
     state
         .blocking(move |config| {
-            let actor = match config.actor() {
-                Ok(value) => value,
-                Err(error) => return actor_error(error),
-            };
-            if is_purchase {
-                match actor.purchases(&token, query.after, limit) {
-                    Ok(ApiResponse::Success { data }) => success(data),
-                    Err(error) => actor_error(error),
-                    _ => unavailable(),
-                }
-            } else {
-                match actor.cosmetic_catalogue(&token, query.after, limit) {
-                    Ok(ApiResponse::Success { data }) => success(data),
-                    Err(error) => actor_error(error),
-                    _ => unavailable(),
-                }
+            match config
+                .actor()
+                .and_then(|actor| actor.purchases(&token, query.after, limit))
+            {
+                Ok(ApiResponse::Success { data }) => success(data),
+                Err(error) => actor_error(error),
+                _ => unavailable(),
             }
         })
         .await

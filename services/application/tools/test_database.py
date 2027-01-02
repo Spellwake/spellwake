@@ -27,6 +27,9 @@ SHARED_STATE_TESTS = (
     'native_foundation::presentation::bot_random_cosmetics_cover_all_store_kinds_and_exclude_patreon_and_unpriced',
     'native_foundation::presentation::presentation_pool_ai_uses_sponsor_entitlements_not_the_viewing_human',
     'native_foundation::presentation::presentation_keeps_original_match_across_authenticated_mode_format_and_cosmetic_edits',
+    # Reconciliation owns a global checkpoint and pins rules across several
+    # transactions. Concurrent catalogue publications must not reset its cursor.
+    'zero_upkeep_automation::ai_system_pool_enforces_hidden_rls_and_prunes_illegal_and_overpointed_decks',
     'zero_upkeep_automation::v6_five_slot_supply_ballot_and_quarterly_sweep_execute_cleanly',
     'zero_upkeep_automation::weekly_limited_calendar_assigns_distinct_sets_per_slot',
 )
