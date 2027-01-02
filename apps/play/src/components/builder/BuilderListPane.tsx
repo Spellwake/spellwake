@@ -766,50 +766,65 @@ export function BuilderListPane<T extends BuilderListItem>({
                           {String(group.count)}
                         </span>
                       </button>
-                      {isOpen &&
-                        (view === "cards" ? (
-                          <div className={s.cardStack}>
-                            {group.entries.map((entry) => {
-                              const isSelected = selectedEntryId === entry.id;
-                              const isCurveMatch =
-                                activeCurveBucket !== null &&
-                                entryCurveBucketIndex(entry) ===
-                                  activeCurveBucket;
-                              const isCurveDim =
-                                activeCurveBucket !== null && !isCurveMatch;
-                              return (
-                                <MemoStackCard
-                                  key={entry.id}
-                                  entry={entry}
-                                  isSelected={isSelected}
-                                  isCurveMatch={isCurveMatch}
-                                  isCurveDim={isCurveDim}
-                                  handlersRef={handlersRef}
-                                />
-                              );
-                            })}
-                          </div>
-                        ) : (
-                          group.entries.map((entry) => {
-                            const isSelected = selectedEntryId === entry.id;
-                            const isCurveMatch =
-                              activeCurveBucket !== null &&
-                              entryCurveBucketIndex(entry) ===
-                                activeCurveBucket;
-                            const isCurveDim =
-                              activeCurveBucket !== null && !isCurveMatch;
-                            return (
-                              <MemoListRow
-                                key={entry.id}
-                                entry={entry}
-                                isSelected={isSelected}
-                                isCurveMatch={isCurveMatch}
-                                isCurveDim={isCurveDim}
-                                handlersRef={handlersRef}
-                              />
-                            );
-                          })
-                        ))}
+                      <AnimatePresence initial={false}>
+                        {isOpen && (
+                          <motion.div
+                            key="group-body"
+                            initial={{ height: 0, opacity: 0, overflow: "hidden" }}
+                            animate={{
+                              height: "auto",
+                              opacity: 1,
+                              transitionEnd: { overflow: "visible" },
+                            }}
+                            exit={{ height: 0, opacity: 0, overflow: "hidden" }}
+                            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                          >
+                            {view === "cards" ? (
+                              <div className={s.cardStack}>
+                                {group.entries.map((entry) => {
+                                  const isSelected = selectedEntryId === entry.id;
+                                  const isCurveMatch =
+                                    activeCurveBucket !== null &&
+                                    entryCurveBucketIndex(entry) ===
+                                      activeCurveBucket;
+                                  const isCurveDim =
+                                    activeCurveBucket !== null && !isCurveMatch;
+                                  return (
+                                    <MemoStackCard
+                                      key={entry.id}
+                                      entry={entry}
+                                      isSelected={isSelected}
+                                      isCurveMatch={isCurveMatch}
+                                      isCurveDim={isCurveDim}
+                                      handlersRef={handlersRef}
+                                    />
+                                  );
+                                })}
+                              </div>
+                            ) : (
+                              group.entries.map((entry) => {
+                                const isSelected = selectedEntryId === entry.id;
+                                const isCurveMatch =
+                                  activeCurveBucket !== null &&
+                                  entryCurveBucketIndex(entry) ===
+                                    activeCurveBucket;
+                                const isCurveDim =
+                                  activeCurveBucket !== null && !isCurveMatch;
+                                return (
+                                  <MemoListRow
+                                    key={entry.id}
+                                    entry={entry}
+                                    isSelected={isSelected}
+                                    isCurveMatch={isCurveMatch}
+                                    isCurveDim={isCurveDim}
+                                    handlersRef={handlersRef}
+                                  />
+                                );
+                              })
+                            )}
+                          </motion.div>
+                        )}
+                      </AnimatePresence>
                     </div>
                   );
                 })}

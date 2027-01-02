@@ -1,13 +1,12 @@
 import {
   useMemo,
-  useRef,
   useState,
   type ReactElement,
   type ReactNode,
   type RefObject,
 } from "react";
+import { formatCoinText } from "../../lib/coin-text";
 import { friendlyErrorMessage } from "../../lib/friendly-errors";
-import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
 import { ChevronLeft } from "@spellwake/ui/icons";
 import {
   ActionButton,
@@ -24,13 +23,19 @@ import {
   type ListingItem,
 } from "../../market/listing-sources";
 import { BidProductRow } from "./BidProductRow";
+import {
+  VirtualPickerList,
+  type VirtualPickerEntry,
+} from "./VirtualPickerList";
 import { SetBadge } from "../../components/SetBadge";
 import { COIN, SplitShowcase } from "./ListingDialogs";
 import {
   type BuyOrderTarget,
+  compareListingItems,
   formatDisplayTreatment,
   initialBidPrice,
   priceBand,
+  productGroupLabel,
   productMatcher,
   suggestedOffer,
 } from "./order-draft";
@@ -156,8 +161,6 @@ function BidDraft({
   );
   const fromPicker = !initial;
   const [query, setQuery] = useState("");
-  const pickerListRef = useRef<HTMLDivElement>(null);
-  useScrollTopOnChange(pickerListRef, query);
   const [selection, setSelection] = useState(initial);
   const chosenId = selection?.assetId;
   const [quantity, setQuantity] = useState(1);
@@ -172,7 +175,9 @@ function BidDraft({
 
   const shown = useMemo(() => {
     const matches = productMatcher(query);
-    return targets.filter((target) => matches(target.item));
+    return targets
+      .filter((target) => matches(target.item))
+      .sort((a, b) => compareListingItems(a.item, b.item));
   }, [targets, query]);
   const current = targets.find((target) => target.assetId === chosenId);
   const chosen =
@@ -238,7 +243,9 @@ function BidDraft({
         onClose();
       } else {
         toast.error(
-          friendlyErrorMessage(result.message, "Couldn’t place bid."),
+          formatCoinText(
+            friendlyErrorMessage(result.message, "Couldn’t place bid."),
+          ),
         );
       }
     } finally {
@@ -278,28 +285,40 @@ function BidDraft({
               />
             </div>
 
-            <div
-              ref={pickerListRef}
-              className={s.splitPickerList}
-              role="listbox"
-              aria-label="Available market assets"
-            >
-              {shown.length > 0 ? (
-                shown.map((target) => (
-                  <BidProductRow
-                    key={target.assetId}
-                    target={target}
-                    selected={chosen?.assetId === target.assetId}
-                    onSelect={() => setSelection(target)}
-                    onConfirm={() => enterTerms(target)}
-                  />
-                ))
-              ) : (
+            <VirtualPickerList
+              resetKey={query}
+              ariaLabel="Available market assets"
+              entries={shown.flatMap<VirtualPickerEntry>((target, index) => {
+                const prevKind = index > 0 ? shown[index - 1]!.item.kind : null;
+                const itemEntry: VirtualPickerEntry = {
+                  kind: "item",
+                  key: target.assetId,
+                  render: () => (
+                    <BidProductRow
+                      target={target}
+                      selected={chosen?.assetId === target.assetId}
+                      onSelect={() => setSelection(target)}
+                      onConfirm={() => enterTerms(target)}
+                    />
+                  ),
+                };
+                return target.item.kind !== prevKind
+                  ? [
+                      {
+                        kind: "group",
+                        key: `bid-group-${target.item.kind}`,
+                        label: productGroupLabel(target.item.kind),
+                      },
+                      itemEntry,
+                    ]
+                  : [itemEntry];
+              })}
+              empty={
                 <div className={s.myMarketEmpty}>
                   <EmptyState title="No matching items." />
                 </div>
-              )}
-            </div>
+              }
+            />
 
             <div className={s.splitFooter}>
               <ActionButton

@@ -2986,12 +2986,33 @@ export function buildDice3DAssembly(
     : null;
   const badge =
     spec.cage && ![5, 17].includes(id)
-      ? track.mat(
-          new THREE.MeshStandardMaterial({
-            ...maps("badges"),
-            alphaTest: 0.45,
-          }),
-        )
+      ? (() => {
+          const m = track.mat(
+            new THREE.MeshStandardMaterial({
+              ...maps("badges"),
+              alphaTest: 0.45,
+            }),
+          );
+          // Baked badge ORM encodes gold digits/rings as full mirror metal (B=1, G~0.08),
+          // which reflects dark studio walls and turns unreadable at non-key angles.
+          // Give the gold numerals satin sheen + self-lit inlay luminance over matte dark enamel.
+          m.customProgramCacheKey = () => `cage-badge-inlay-${id}`;
+          m.onBeforeCompile = (shader) => {
+            shader.fragmentShader = shader.fragmentShader.replace(
+              "#include <lights_physical_fragment>",
+              `float goldMask=smoothstep(.22,.72,metalnessFactor);
+   float rubyMask=(1.-goldMask)*smoothstep(.22,.55,diffuseColor.r-diffuseColor.b);
+   float enamelMask=(1.-goldMask)*(1.-rubyMask);
+   diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*.36,enamelMask);
+   diffuseColor.rgb=mix(diffuseColor.rgb,mix(diffuseColor.rgb,vec3(1.,.95,.80),.46),goldMask);
+   metalnessFactor=mix(.08,.36,goldMask);
+   roughnessFactor=mix(.78,.30,goldMask);
+   totalEmissiveRadiance+=diffuseColor.rgb*goldMask*.48+vec3(.24,.02,.04)*rubyMask;
+   #include <lights_physical_fragment>`,
+            );
+          };
+          return m;
+        })()
       : undefined;
   function die(n: DieSides, r: number) {
     const group = new THREE.Group();
@@ -3547,7 +3568,9 @@ function createFinish(index: number, moves: ((t: number) => void)[]) {
    float border=0.;
    for(int i=0;i<6;i++){
     float theta=float(i)*1.0472;
-    border=max(border,texture2D(roughnessMap,vRoughnessMapUv+pix*vec2(cos(theta),sin(theta))*2.6).r);
+    vec2 dir=vec2(cos(theta),sin(theta));
+    border=max(border,texture2D(roughnessMap,vRoughnessMapUv+pix*dir*2.6).r);
+    ${id === 4 || id === 7 ? "border=max(border,texture2D(roughnessMap,vRoughnessMapUv+pix*dir*5.6).r*.82);" : ""}
    }
    float shade=smoothstep(.11,.65,border)*(1.-accent);
    ${coin ? "preserve=max(preserve,smoothstep(.741,.778,length(p.xz)));" : ""}
@@ -3572,8 +3595,8 @@ function createFinish(index: number, moves: ((t: number) => void)[]) {
        : ""
    }
    ${coin ? `stone=mix(diffuseColor.rgb,stone,${[5, 6, 16, 17].includes(id) ? ".15" : ".48"});inner*=${id === 15 ? ".89" : ".56"};` : ""}
-   roughnessFactor=mix(${coin ? ".245" : ".16"}+roughnessFactor*.24,roughnessFactor,preserve);
-   metalnessFactor=mix(${coin ? ".48" : ".12"},metalnessFactor,preserve);
+   roughnessFactor=mix(${coin ? ".245" : ".16"}+roughnessFactor*.24,${id === 4 ? "max(roughnessFactor,.32)" : id === 7 ? "max(roughnessFactor,.26)" : "roughnessFactor"},preserve);
+   metalnessFactor=mix(${coin ? ".48" : ".12"},${id === 4 ? "metalnessFactor*.38" : "metalnessFactor"},preserve);
    #if KIND==12
     roughnessFactor=mix(.175,roughnessFactor,preserve);
     metalnessFactor=mix(.025,metalnessFactor,preserve);
@@ -3581,11 +3604,12 @@ function createFinish(index: number, moves: ((t: number) => void)[]) {
     roughnessFactor=mix(.145,roughnessFactor,preserve);
    #endif
    vec3 ink=diffuseColor.rgb;
-   stone*=1.-shade*.85;
-   inner*=1.-shade*.96;
+   ${id === 4 ? "ink=mix(ink,vec3(1.,.95,.76),accent*.56);" : id === 7 ? "ink=mix(ink,vec3(1.,.93,.72),accent*.64);" : ""}
+   stone*=1.-shade*${id === 7 ? ".95" : ".85"};
+   inner*=1.-shade*${id === 4 ? ".98" : ".96"};
    diffuseColor.rgb=mix(stone,ink,preserve);
-   totalEmissiveRadiance=inner*(1.-preserve)+stone*(1.-preserve)*${id === 7 ? ".74" : id === 12 ? ".062" : id === 11 || id === 13 ? ".14" : ".045"}+
-      ink*accent*${[8, 12].includes(id) ? ".0" : ".19"};
+   totalEmissiveRadiance=inner*(1.-preserve)+stone*(1.-preserve)*${id === 7 ? ".52" : id === 12 ? ".062" : id === 11 || id === 13 ? ".14" : ".045"}+
+      ink*accent*${[8, 12].includes(id) ? ".0" : id === 7 ? ".82" : id === 4 ? ".58" : ".19"};
    #include <lights_physical_fragment>`,
         );
     };
@@ -3647,7 +3671,7 @@ function createFinish(index: number, moves: ((t: number) => void)[]) {
     const gem = chrono
       ? jewel(white ? 0x7639dd : 0x043970, white ? 0x8628ff : 0x0784dd)
       : jewel(crimson ? 0xb60734 : 0xe61332, 0xcf0128);
-    const dark = mat(chrono ? 0x091d33 : 0x280c11, 0.54, 0.27);
+    const dark = mat(chrono ? 0x091d33 : 0x16070a, 0.16, 0.68);
     owned.push(metal, edge, bright, gem, dark);
     const batches = new Map<THREE.Material, THREE.BufferGeometry[]>();
     const add = (geo: THREE.BufferGeometry, m: THREE.Material) => {
@@ -3795,9 +3819,20 @@ function createFinish(index: number, moves: ((t: number) => void)[]) {
       }
       const center = mid
         .clone()
-        .addScaledVector(up, holo ? 0 : -0.068 * f)
-        .addScaledVector(normal, holo ? 0.062 : 0.023);
-      const radius = (n === 12 ? 0.153 : n === 10 ? 0.137 : 0.142) * f;
+        .addScaledVector(up, holo ? 0 : -0.042 * f)
+        .addScaledVector(normal, holo ? 0.062 : 0.024);
+      const radius =
+        (holo
+          ? n === 12
+            ? 0.153
+            : n === 10
+              ? 0.137
+              : 0.142
+          : n === 12
+            ? 0.194
+            : n === 10
+              ? 0.172
+              : 0.184) * f;
       if (!holo) {
         const plate = new THREE.CylinderGeometry(
           radius,
@@ -3823,7 +3858,7 @@ function createFinish(index: number, moves: ((t: number) => void)[]) {
           .slice(0, 2);
         for (const anchor of anchors) post(anchor, center, 0.012 * f, metal);
       }
-      const size = radius * (holo ? 4.1 : 2.62);
+      const size = radius * (holo ? 4.1 : 2.64);
       const geo = new THREE.PlaneGeometry(size, size);
       geo.applyMatrix4(
         new THREE.Matrix4()
@@ -4020,16 +4055,16 @@ function createFinish(index: number, moves: ((t: number) => void)[]) {
           fill: "#fff",
           stroke: null,
           strokeW: 0,
-          scale: 0.99,
+          scale: 1.08,
           accentFill: "#fff",
         });
       else {
         pen.fillStyle = "white";
         pen.textAlign = "center";
         pen.textBaseline = "middle";
-        pen.font = "700 " + (n >= 10 ? 60 : 66) + "px Georgia, serif";
+        pen.font = "700 " + (n >= 10 ? 68 : 78) + "px Georgia, serif";
         pen.fillText(String(n), x, y + 2);
-        if (n === 6 || n === 9) pen.fillRect(x - 13, y + 34, 26, 4);
+        if (n === 6 || n === 9) pen.fillRect(x - 15, y + 36, 30, 4.5);
       }
       pen.restore();
     }
@@ -4050,27 +4085,31 @@ function createFinish(index: number, moves: ((t: number) => void)[]) {
       fragmentShader: `uniform sampler2D marks;uniform float clockT;uniform vec3 hue;
  varying vec2 st; varying float front;
  void main(){
-  float angle=smoothstep(.18,.58,front);
+  float angle=smoothstep(.04,.32,front);
   if(angle<.01)discard;
   vec2 pix=vec2(1./1280.,1./1600.);
   vec2 local=fract(st*vec2(4.,5.))-.5;
+  float dist=length(local);
+  float lens=smoothstep(.39,.33,dist);
+  float ring=smoothstep(.020,.0,abs(dist-.358));
   float body=texture2D(marks,st).a;
   float rim=body,halo=body;
-  for(int i=0;i<10;i++){
-   float a=float(i)*.6283185;
+  for(int i=0;i<12;i++){
+   float a=float(i)*.5235988;
    vec2 dir=pix*vec2(cos(a),sin(a));
-   rim=max(rim,texture2D(marks,st+dir*4.1).a);
-   halo+=texture2D(marks,st+dir*10.).a+texture2D(marks,st+dir*21.).a*.55;
+   rim=max(rim,texture2D(marks,st+dir*6.0).a);
+   halo+=texture2D(marks,st+dir*11.).a+texture2D(marks,st+dir*20.).a*.45;
   }
   float beam=pow(max(0.,cos(local.y*10.-clockT*2.7)),11.);
-  float grid=.87+.13*sin(local.y*233.+clockT*4.);
-  float soft=exp(-dot(local,local)*15.);
-  float pulse=.76+.24*sin(clockT*2.2+st.x*28.);
-  float bloom=clamp(.064*halo+.5*soft,0.,1.)*pulse;
-  vec3 glow=mix(vec3(.014,.021,.06),hue,bloom);
-  vec3 c=mix(glow,vec3(.006,.008,.035),rim);
-  c=mix(c,(mix(hue,vec3(1.),.73)+beam*.41)*grid,body);
-  float alpha=max(.98*rim,max(body,soft*(.48+.12*beam)+.17*bloom));
+  float grid=.94+.06*sin(local.y*233.+clockT*4.);
+  float pulse=.91+.09*sin(clockT*2.2+st.x*28.);
+  float bloom=clamp(.052*halo,0.,1.)*pulse;
+  vec3 c=mix(vec3(.012,.016,.048),hue*.45,bloom*.35);
+  c+=hue*ring*(.68+.18*beam)*pulse;
+  c=mix(c,vec3(.004,.006,.022),rim);
+  vec3 digitCol=(mix(hue,vec3(1.),.88)+beam*.22)*grid;
+  c=mix(c,digitCol,body);
+  float alpha=max(body,max(.96*rim,max(lens*.86,ring*.78+.14*bloom)));
   gl_FragColor=vec4(c,alpha*angle);
   #include <colorspace_fragment>
  }`,

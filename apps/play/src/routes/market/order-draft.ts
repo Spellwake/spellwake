@@ -7,6 +7,36 @@ export type BuyOrderTarget = {
   thumbUrl?: string | null;
 };
 
+const PRODUCT_GROUP_RANK: Readonly<Record<ListingItem["kind"], number>> = {
+  card: 0,
+  pack: 1,
+};
+
+export function productGroupLabel(kind: ListingItem["kind"]): string {
+  return kind === "card" ? "Single cards" : "Sealed products";
+}
+
+/**
+ * Sort marketplace picker entries grouped by product type first
+ * (Single cards, then Sealed products), then alphabetically A–Z.
+ */
+export function compareListingItems(a: ListingItem, b: ListingItem): number {
+  const groupDiff = PRODUCT_GROUP_RANK[a.kind] - PRODUCT_GROUP_RANK[b.kind];
+  if (groupDiff !== 0) return groupDiff;
+  const nameDiff = listingName(a).localeCompare(listingName(b), undefined, {
+    sensitivity: "base",
+  });
+  if (nameDiff !== 0) return nameDiff;
+  const setDiff = a.setName.localeCompare(b.setName, undefined, {
+    sensitivity: "base",
+  });
+  if (setDiff !== 0) return setDiff;
+  if (a.kind === "card" && b.kind === "card") {
+    return a.finish.localeCompare(b.finish, undefined, { sensitivity: "base" });
+  }
+  return 0;
+}
+
 export function productKey({ item, assetId }: BuyOrderTarget): string {
   if (item.kind === "pack") return assetId;
   return [
