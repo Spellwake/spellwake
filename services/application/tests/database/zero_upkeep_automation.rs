@@ -506,6 +506,17 @@ async fn ai_system_pool_enforces_hidden_rls_and_prunes_illegal_and_overpointed_d
     );
     c.batch_execute("RESET ROLE").await?;
 
+    // Reproduce the unrelated committed bot from the unified event suite.
+    // Its UUID may sort before, between or after the five decks below.
+    let unrelated_format: Uuid = c
+        .query_one(
+            "INSERT INTO app.format(key,name) VALUES($1,'Unrelated event') RETURNING id",
+            &[&format!("ev-fmt-{}", Uuid::new_v4().simple())],
+        )
+        .await?
+        .get(0);
+    super::event_lifecycle_integrity::seed_event_pool(&c, unrelated_format).await?;
+
     // Seed formats, cosmetics, set, cards, legality revisions, and 5 system_pool decks.
     let std_fmt: Uuid = c
         .query_one(
@@ -650,8 +661,8 @@ async fn ai_system_pool_enforces_hidden_rls_and_prunes_illegal_and_overpointed_d
             vec![(pointed_def, pointed_pr, 2)],
         ),
     ];
-    // The first two pages must exercise decks that are legal again after
-    // Stage 2 is re-enabled, independent of randomly generated UUID order.
+    // The first two fixture decks are legal again after Stage 2 is re-enabled.
+    // Other formats may occupy intervening pages.
     let mut ids: Vec<_> = specs.iter().map(|_| Uuid::new_v4()).collect();
     ids.sort_unstable();
     for ((name, fmt_key, fmt_id, seed_rev, cards), &deck_id) in specs.iter().zip(&ids) {
@@ -742,6 +753,31 @@ async fn ai_system_pool_enforces_hidden_rls_and_prunes_illegal_and_overpointed_d
     bounded_pool_publication(&c, &ids, &defs, rev_cl, std_fmt).await
 }
 
+const RECONCILE_PAGE: &str = "SELECT app.reconcile_ai_system_pool_legality_page(NULL,$1,$2)";
+
+/// Check every full page against the global keyset. A final short (possibly
+/// empty) page is required to clear the durable checkpoint.
+async fn assert_pool_pages(
+    c: &tokio_postgres::Client,
+    mut after: Option<Uuid>,
+    expected: &[Uuid],
+    limit: i32,
+    finish: bool,
+) -> TestResult {
+    let pages = expected.chunks_exact(usize::try_from(limit)?);
+    assert!(finish || pages.remainder().is_empty());
+    for batch in pages {
+        let part: Value = c.query_one(RECONCILE_PAGE, &[&after, &limit]).await?.get(0);
+        after = batch.last().copied();
+        assert_eq!(part.get("nextCursor"), Some(&json!(after)));
+    }
+    if finish {
+        let done: Value = c.query_one(RECONCILE_PAGE, &[&after, &limit]).await?.get(0);
+        assert_eq!(done.get("nextCursor"), Some(&Value::Null));
+    }
+    Ok(())
+}
+
 async fn bounded_pool_publication(
     c: &tokio_postgres::Client,
     ids: &[Uuid],
@@ -764,21 +800,34 @@ async fn bounded_pool_publication(
         &[&defs],
     )
     .await?;
-    let page = "SELECT app.reconcile_ai_system_pool_legality_page(NULL,$1,$2)";
+    // The production cursor walks all formats, including decks retained for
+    // re-evaluation. Only the status assertions below are fixture-scoped.
+    let mut order: Vec<Uuid> = peer
+        .query_one(
+            "SELECT array_agg(deck_id ORDER BY deck_id) FROM app.ai_system_pool_entry
+         WHERE active OR (legality_revision_id IS NOT NULL AND deactivation_reason
+            IN ('stage2_card_disabled','legality_revision_pruned'))",
+            &[],
+        )
+        .await?
+        .get(0);
+    assert!(order.len() > ids.len());
+    let first = order.binary_search(&ids[0]).unwrap();
+    let second = order.binary_search(&ids[1]).unwrap();
+    let predecessor = order[second - 1];
     let active = "SELECT coalesce(array_agg(deck_id ORDER BY deck_id),'{}'::uuid[]) FROM app.ai_system_pool_entry WHERE active AND deck_id=ANY($1)";
     let checkpoint = "SELECT last_deck FROM app.ai_pool_reconcile_checkpoint";
     c.batch_execute("SET statement_timeout='2s'; SET ROLE service_role")
         .await?;
 
-    // A lock outside the first page cannot prevent that page publishing.
+    // A lock on the second fixture deck cannot block any earlier page.
     peer.batch_execute("BEGIN").await?;
     peer.query_one(
         "SELECT deck_id FROM app.ai_system_pool_entry WHERE deck_id=$1 FOR UPDATE",
         &[&ids[1]],
     )
     .await?;
-    let first: Value = c.query_one(page, &[&None::<Uuid>, &1_i32]).await?.get(0);
-    assert_eq!(first["nextCursor"], json!(ids[0]));
+    assert_pool_pages(c, None, &order[..second], 1, false).await?;
     assert_eq!(
         peer.query_one(active, &[&ids])
             .await?
@@ -786,7 +835,7 @@ async fn bounded_pool_publication(
         ids[1..2]
     );
     assert_eq!(
-        c.query_one(page, &[&ids[0], &1_i32])
+        c.query_one(RECONCILE_PAGE, &[&predecessor, &1_i32])
             .await
             .unwrap_err()
             .code(),
@@ -795,7 +844,7 @@ async fn bounded_pool_publication(
     peer.batch_execute("ROLLBACK").await?;
     assert_eq!(
         peer.query_one(checkpoint, &[]).await?.get::<_, Uuid>(0),
-        ids[0]
+        predecessor
     );
     assert_eq!(
         peer.query_one("SELECT count(*) FROM app.ai_pool_reconcile_stage", &[])
@@ -832,8 +881,7 @@ async fn bounded_pool_publication(
         version
     );
     // Lose the client cursor. The server resumes after the committed page.
-    let resumed: Value = c.query_one(page, &[&None::<Uuid>, &1_i32]).await?.get(0);
-    assert_eq!(resumed["nextCursor"], json!(ids[1]));
+    assert_pool_pages(c, None, &ids[1..2], 1, false).await?;
     assert_eq!(
         peer.query_one(active, &[&ids])
             .await?
@@ -860,29 +908,20 @@ async fn bounded_pool_publication(
     )
     .await?;
     assert_eq!(
-        c.query_one(page, &[&ids[1], &1_i32])
+        c.query_one(RECONCILE_PAGE, &[&ids[1], &1_i32])
             .await
             .unwrap_err()
             .code(),
         Some(&SqlState::T_R_SERIALIZATION_FAILURE)
     );
-    let restarted: Value = c.query_one(page, &[&None::<Uuid>, &1_i32]).await?.get(0);
-    assert_eq!(restarted["nextCursor"], json!(ids[0]));
+    assert_pool_pages(c, None, &order[..=first], 1, false).await?;
     assert_eq!(
         peer.query_one(active, &[&ids])
             .await?
             .get::<_, Vec<Uuid>>(0),
         ids[..1]
     );
-    let mut cursor = Some(ids[0]);
-    for _ in 0..ids.len() {
-        let part: Value = c.query_one(page, &[&cursor, &1_i32]).await?.get(0);
-        cursor = serde_json::from_value(part["nextCursor"].clone())?;
-        if cursor.is_none() {
-            break;
-        }
-    }
-    assert!(cursor.is_none());
+    assert_pool_pages(c, Some(ids[0]), &order[first + 1..], 1, true).await?;
     assert!(peer.query_opt(checkpoint, &[]).await?.is_none());
     assert_eq!(
         peer.query_one("SELECT count(*) FROM app.ai_pool_reconcile_stage", &[])
@@ -927,8 +966,9 @@ async fn bounded_pool_publication(
         &[&defs[0], &defs[1], &defs[2], &std_fmt, &new_rev],
     )
     .await?;
-    let done: Value = c.query_one(page, &[&None::<Uuid>, &32_i32]).await?.get(0);
-    assert_eq!(done["nextCursor"], Value::Null);
+    order.remove(second); // Operator-disabled decks are no longer eligible.
+    assert_pool_pages(c, None, &order, 32, true).await?;
+    assert!(peer.query_opt(checkpoint, &[]).await?.is_none());
     assert_eq!(
         peer.query_one(active, &[&ids])
             .await?
