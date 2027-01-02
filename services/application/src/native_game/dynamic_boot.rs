@@ -34,6 +34,17 @@ struct Generation {
 }
 
 #[derive(serde::Deserialize)]
+struct CommanderInput<T> {
+    rules: T,
+    current: Option<Generation>,
+}
+
+struct BootIntent {
+    current: Option<Generation>,
+    allow_rollback: bool,
+}
+
+#[derive(serde::Deserialize)]
 struct Probe {
     current: Option<Generation>,
     busy: bool,
@@ -62,7 +73,7 @@ enum Handoff {
 /// Dropping a failed preparation leaves the previous admission unchanged.
 pub struct ReleaseStartup {
     shutdown: watch::Receiver<bool>,
-    observed: std::cell::OnceCell<Option<Generation>>,
+    intent: std::cell::OnceCell<BootIntent>,
     commander: std::cell::OnceCell<(BackendClient, String, Handoff)>,
 }
 
@@ -76,7 +87,7 @@ impl ReleaseStartup {
     pub fn new(shutdown: watch::Receiver<bool>) -> Self {
         Self {
             shutdown,
-            observed: std::cell::OnceCell::new(),
+            intent: std::cell::OnceCell::new(),
             commander: std::cell::OnceCell::new(),
         }
     }
@@ -91,7 +102,8 @@ impl ReleaseStartup {
             return Err("startup_cancelled");
         }
         if let Some((backend, pin, handoff)) = self.commander.get() {
-            let observed = *self.observed.get().ok_or("missing_commander_generation")?;
+            let intent = self.intent.get().ok_or("missing_commander_generation")?;
+            let observed = intent.current;
             let boot = DynamicBoot::new(backend, &self);
             match handoff {
                 Handoff::Verify(key) => {
@@ -114,7 +126,8 @@ impl ReleaseStartup {
                             "activate_dynamic_commander_release",
                             &json!({"p_release":release,"p_pin":pin,
                                 "p_expected_predecessor":observed.map(|g| g.release),
-                                "p_expected_epoch":observed.and_then(|g| g.epoch)}),
+                                "p_expected_epoch":observed.and_then(|g| g.epoch),
+                                "p_allow_rollback":intent.allow_rollback}),
                         )
                         .map_err(|_| "commander_activation_failed")?;
                     if actual != *pin {
@@ -140,6 +153,25 @@ impl<'a> DynamicBoot<'a> {
             backend,
             deadline: Instant::now() + BOOT_BUDGET,
         }
+    }
+
+    // Bind the deployment decision to the same snapshot as the vocabulary,
+    // before fetching rules or compiling. Pin probes can never replace it.
+    pub(super) fn commander_input<T: DeserializeOwned>(
+        &self,
+        parent: Uuid,
+        allow_rollback: bool,
+    ) -> Result<T, RpcDiagnosticError> {
+        let input: CommanderInput<T> =
+            self.rpc("read_dynamic_commander_boot", &json!({"p_parent":parent}))?;
+        self.startup
+            .intent
+            .set(BootIntent {
+                current: input.current,
+                allow_rollback,
+            })
+            .map_err(|_| RpcDiagnosticError::Configuration)?;
+        Ok(input.rules)
     }
 
     fn check_shutdown(&self) -> Result<(), RpcDiagnosticError> {
@@ -170,6 +202,15 @@ impl<'a> DynamicBoot<'a> {
         initial: Uuid,
         mut prepare: impl FnMut(Uuid) -> Result<(String, String, T), &'static str>,
     ) -> Result<T, &'static str> {
+        let intent = inputs
+            .commander_format
+            .map(|_| {
+                self.startup
+                    .intent
+                    .get()
+                    .ok_or("missing_commander_generation")
+            })
+            .transpose()?;
         let mut release = initial;
         loop {
             self.check_shutdown().map_err(|_| "startup_cancelled")?;
@@ -183,16 +224,13 @@ impl<'a> DynamicBoot<'a> {
                 })?;
             match result {
                 Some((actual, pending)) if actual == pin => {
-                    if inputs.commander_format.is_some() {
-                        // Grace admits an existing server temporarily. A fresh
-                        // boot of that binary needs a persistent rollback.
-                        let observed = self.startup.observed.get().copied().flatten();
-                        let handoff = if !pending && observed.is_some_and(|g| g.release == release)
-                        {
-                            Handoff::Verify(inputs.key(release, &pin))
-                        } else {
-                            Handoff::Activate(release)
-                        };
+                    if let Some(intent) = intent {
+                        let handoff =
+                            if !pending && intent.current.is_some_and(|g| g.release == release) {
+                                Handoff::Verify(inputs.key(release, &pin))
+                            } else {
+                                Handoff::Activate(release)
+                            };
                         self.startup
                             .commander
                             .set((self.backend.clone(), pin, handoff))
@@ -223,15 +261,7 @@ impl<'a> DynamicBoot<'a> {
     ) -> Result<Option<(String, bool)>, RpcDiagnosticError> {
         let name = "register_leased_dynamic_release";
         let key = inputs.key(release, pin);
-        let probe = || {
-            let state = self.rpc::<Probe>("read_registered_dynamic_release_pin", &key)?;
-            if inputs.commander_format.is_some() {
-                // Never replace the first observation on a polling retry,
-                // lease takeover, lost reply or content-derived re-key.
-                self.startup.observed.get_or_init(|| state.current);
-            }
-            Ok::<_, RpcDiagnosticError>(state)
-        };
+        let probe = || self.rpc::<Probe>("read_registered_dynamic_release_pin", &key);
         let new_lease = || json!({"p_release":release, "p_worker":Uuid::new_v4()});
         let acquire = |lease: &Value| -> Result<Option<Probe>, RpcDiagnosticError> {
             let mut elected = false;
@@ -572,13 +602,46 @@ mod tests {
         )
     }
 
+    fn vocabulary(current: Value) -> Step {
+        Step::json(
+            "/rest/v1/rpc/read_dynamic_commander_boot",
+            json!({"rules":{"active":false,"vocabulary":"saved"},"current":current}),
+        )
+    }
+
     #[test]
-    fn fresh_rollback_uses_the_first_observed_generation_even_after_waiting() {
+    fn promotion_during_compilation_cannot_turn_a_warm_boot_into_rollback() {
+        let blue = Uuid::new_v4();
+        let green = Uuid::new_v4();
+        let epoch = Uuid::new_v4();
+        for allow in [false, true] {
+            let mock = Mock::new(vec![
+                vocabulary(json!({"release":blue,"epoch":Uuid::new_v4()})),
+                // Green wins after the vocabulary read and before the first pin probe.
+                commander_probe(green, epoch, Some("pin"), false),
+                commander_probe(green, epoch, Some("pin"), false),
+            ]);
+            let client = client(&mock);
+            let startup = ReleaseStartup::default();
+            let boot = DynamicBoot::new(&client, &startup);
+            let mut inputs = inputs();
+            inputs.commander_format = Some(Uuid::from_u128(3));
+            let rules: Value = boot.commander_input(inputs.parent, allow).unwrap();
+            assert_eq!(rules["vocabulary"], "saved");
+            boot.register(inputs, blue, |_| Ok(("manifest".into(), "pin".into(), ())))
+                .unwrap();
+            assert_eq!(startup.activate(), Err("commander_no_longer_admitted"));
+            assert!(mock.finish()[1..].iter().all(|call| call.0 == READ));
+        }
+    }
+
+    #[test]
+    fn rollback_requires_explicit_intent_and_keeps_the_precompile_epoch() {
         let green = Uuid::new_v4();
         let epoch = Uuid::new_v4();
         let blue = Uuid::new_v4();
-        for wait in [false, true] {
-            let mut steps = Vec::new();
+        for (allow, wait) in [(false, false), (true, false), (true, true)] {
+            let mut steps = vec![vocabulary(json!({"release":green,"epoch":epoch}))];
             if wait {
                 steps.push(commander_probe(green, epoch, None, true));
             }
@@ -592,7 +655,7 @@ mod tests {
                 "/rest/v1/rpc/activate_dynamic_commander_release",
                 json!("pin"),
             );
-            if wait {
+            if wait || !allow {
                 activation.status = 400;
             }
             steps.push(activation);
@@ -601,15 +664,17 @@ mod tests {
             let startup = ReleaseStartup::default();
             let mut inputs = inputs();
             inputs.commander_format = Some(Uuid::from_u128(3));
-            DynamicBoot::new(&client, &startup)
-                .register(inputs, blue, |_| Ok(("manifest".into(), "pin".into(), ())))
+            let boot = DynamicBoot::new(&client, &startup);
+            boot.commander_input::<Value>(inputs.parent, allow).unwrap();
+            boot.register(inputs, blue, |_| Ok(("manifest".into(), "pin".into(), ())))
                 .unwrap();
-            assert_eq!(startup.activate().is_ok(), !wait);
+            assert_eq!(startup.activate().is_ok(), allow && !wait);
             let calls = mock.finish();
             let body: Value = serde_json::from_slice(&calls.last().unwrap().2).unwrap();
             assert_eq!(body["p_release"], json!(blue));
             assert_eq!(body["p_expected_predecessor"], json!(green));
             assert_eq!(body["p_expected_epoch"], json!(epoch));
+            assert_eq!(body["p_allow_rollback"], allow);
         }
     }
 
@@ -639,31 +704,40 @@ mod tests {
                 false,
             ),
         ] {
-            let mock = Mock::new(vec![commander_probe(blue, epoch, Some("pin"), false), last]);
+            let mock = Mock::new(vec![
+                vocabulary(json!({"release":blue,"epoch":epoch})),
+                commander_probe(blue, epoch, Some("pin"), false),
+                last,
+            ]);
             let client = client(&mock);
             let startup = ReleaseStartup::default();
             let mut commander = inputs();
             commander.commander_format = Some(Uuid::from_u128(3));
-            DynamicBoot::new(&client, &startup)
-                .register(commander, Uuid::nil(), |_| {
-                    Ok(("manifest".into(), "pin".into(), ()))
-                })
+            let boot = DynamicBoot::new(&client, &startup);
+            boot.commander_input::<Value>(commander.parent, false)
                 .unwrap();
+            boot.register(commander, Uuid::nil(), |_| {
+                Ok(("manifest".into(), "pin".into(), ()))
+            })
+            .unwrap();
             assert_eq!(startup.activate().is_ok(), allowed);
             let calls = mock.finish();
-            assert_eq!(calls.len(), 2);
-            assert_eq!(calls[0].2, calls[1].2);
-            assert!(calls.iter().all(|call| call.0 == READ));
+            assert_eq!(calls.len(), 3);
+            assert_eq!(calls[1].2, calls[2].2);
+            assert!(calls[1..].iter().all(|call| call.0 == READ));
         }
     }
 
     #[test]
     fn failed_green_preparation_drops_staged_cutover_without_activating() {
         for ready in [false, true] {
-            let mut steps = vec![Step::json(
-                READ,
-                json!({"pin":"pin","busy":false,"conflict":false,"pending":true}),
-            )];
+            let mut steps = vec![
+                vocabulary(Value::Null),
+                Step::json(
+                    READ,
+                    json!({"pin":"pin","busy":false,"conflict":false,"pending":true}),
+                ),
+            ];
             if ready {
                 steps.push(Step::json(
                     "/rest/v1/rpc/activate_dynamic_commander_release",
@@ -676,14 +750,16 @@ mod tests {
             let startup = ReleaseStartup::new(rx);
             let mut commander = inputs();
             commander.commander_format = Some(Uuid::from_u128(3));
-            DynamicBoot::new(&client, &startup)
-                .register(commander, Uuid::nil(), |_| {
-                    Ok(("manifest".into(), "pin".into(), ()))
-                })
+            let boot = DynamicBoot::new(&client, &startup);
+            boot.commander_input::<Value>(commander.parent, false)
                 .unwrap();
+            boot.register(commander, Uuid::nil(), |_| {
+                Ok(("manifest".into(), "pin".into(), ()))
+            })
+            .unwrap();
             stop.send(!ready).unwrap();
             assert_eq!(startup.activate().is_ok(), ready);
-            assert_eq!(mock.finish().len(), if ready { 2 } else { 1 });
+            assert_eq!(mock.finish().len(), if ready { 3 } else { 2 });
         }
     }
 

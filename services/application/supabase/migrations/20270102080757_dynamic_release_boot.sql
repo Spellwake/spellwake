@@ -69,6 +69,19 @@ $fn$;
 REVOKE ALL ON FUNCTION app.legacy_dynamic_release_id(text,uuid,text,text,text,text,uuid)
   FROM PUBLIC, anon, authenticated, service_role, supabase_auth_admin;
 
+-- Keep the strict v110 response unchanged. Both STABLE reads use the same
+-- statement snapshot, before the application compiles either dictionary.
+CREATE OR REPLACE FUNCTION app.read_dynamic_commander_boot(p_parent uuid)
+RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $fn$
+  SELECT jsonb_build_object(
+    'rules', app.dynamic_commander_input_for_boot(p_parent),
+    'current', (SELECT jsonb_build_object('release',release_id,'epoch',activation_epoch)
+                FROM app.dynamic_commander_input WHERE parent=p_parent AND current_release));
+$fn$;
+REVOKE ALL ON FUNCTION app.read_dynamic_commander_boot(uuid)
+  FROM PUBLIC,anon,authenticated,supabase_auth_admin;
+GRANT EXECUTE ON FUNCTION app.read_dynamic_commander_boot(uuid) TO service_role;
+
 -- A pre-migration release has no completion proof. Its first upload validates
 -- every stored binding and admission in the same transaction that seals it.
 CREATE OR REPLACE FUNCTION app.read_registered_dynamic_release_pin(
@@ -159,7 +172,8 @@ REVOKE ALL ON FUNCTION app.check_commander_transition(jsonb,jsonb)
 -- Compare the first observed predecessor and promotion epoch under the
 -- refresh lock. The epoch distinguishes G -> B -> G from the original G.
 CREATE OR REPLACE FUNCTION app.activate_dynamic_commander_release(
-  p_release uuid, p_pin text, p_expected_predecessor uuid, p_expected_epoch uuid
+  p_release uuid, p_pin text, p_expected_predecessor uuid, p_expected_epoch uuid,
+  p_allow_rollback boolean DEFAULT false
 ) RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $fn$
 DECLARE
   fmt uuid;
@@ -190,6 +204,10 @@ BEGIN
   IF NOT ((published.pending AND published.predecessor IS NOT DISTINCT FROM active)
           OR (grace_end IS NOT NULL AND grace_end>clock_timestamp()))
   THEN RAISE EXCEPTION 'Stale Commander activation'; END IF;
+  -- Revalidating an expired dictionary can stage it again. Only the very
+  -- first promotion is automatic, even after a full upload or lease takeover.
+  IF NOT published.first_promotion AND p_allow_rollback IS NOT TRUE
+  THEN RAISE EXCEPTION 'Commander rollback requires explicit intent'; END IF;
   SELECT vocabulary::jsonb INTO previous FROM app.dynamic_commander_input WHERE release_id=active;
   PERFORM app.check_commander_transition(previous,next_vocab);
   UPDATE app.dynamic_commander_input
@@ -199,7 +217,8 @@ BEGIN
   UPDATE app.dynamic_commander_input
     SET current_release=true, admitted_until=NULL, activation_epoch=gen_random_uuid()
     WHERE release_id=p_release;
-  UPDATE app.dynamic_release_boot SET pending=false, predecessor=NULL WHERE release_id=p_release;
+  UPDATE app.dynamic_release_boot SET pending=false, first_promotion=false, predecessor=NULL
+    WHERE release_id=p_release;
   RETURN p_pin;
 END
 $fn$;
@@ -262,12 +281,10 @@ BEGIN
     receipt := app.read_registered_dynamic_release_pin(p_kind,successor,evidence,p_parent,
         p_evidence,p_kernel,p_rules,p_source,recorded_legality,fmt);
     IF receipt->>'pin'=evidence THEN
-      -- Legacy callers register and activate in a single locked transaction.
-      -- A grace hit is a rollback request, never a reason to leave Blue expiring.
-      IF commander AND p_worker IS NULL AND (receipt#>>'{current,release}')::uuid IS DISTINCT FROM successor THEN
-        RETURN app.activate_dynamic_commander_release(successor,evidence,
-          (receipt#>>'{current,release}')::uuid,(receipt#>>'{current,epoch}')::uuid);
-      END IF;
+      -- v110 carries neither a boot generation nor rollback authorization.
+      -- It can reuse the serving release, never replace it on a restart.
+      IF commander AND p_worker IS NULL AND (receipt#>>'{current,release}')::uuid IS DISTINCT FROM successor
+      THEN RAISE EXCEPTION 'Legacy Commander cutover requires explicit activation'; END IF;
       RETURN evidence;
     END IF;
   END IF;
@@ -295,6 +312,8 @@ BEGIN
     SELECT release_id, activation_epoch, vocabulary::jsonb INTO active, active_epoch, previous
       FROM app.dynamic_commander_input WHERE parent=p_parent AND current_release;
     PERFORM app.check_commander_transition(previous,vocab);
+    IF p_worker IS NULL AND active IS NOT NULL AND active<>successor
+    THEN RAISE EXCEPTION 'Legacy Commander cutover requires explicit activation'; END IF;
   ELSIF candidate->>'schema' IS DISTINCT FROM 'spellwake-accepted-constructed-v2'
     OR jsonb_typeof(candidate->'cards') IS DISTINCT FROM 'array'
   THEN RAISE EXCEPTION 'Invalid Constructed manifest schema'; END IF;
@@ -407,12 +426,13 @@ BEGIN
     SET parent=p_parent, pin=evidence, uploader=NULL, expires_at=NULL,
       legality=(candidate->>'legalityRevisionId')::uuid, commander_format=fmt,
       program_count=verified_cards, admission_digest=admission, pending=staged,
+      first_promotion=staged AND (NOT existing OR b.first_promotion),
       predecessor=CASE WHEN staged THEN active END
     WHERE b.release_id=successor AND (b.pin IS NULL OR (b.parent=p_parent AND b.pin=evidence
       AND b.admission_digest=admission AND b.program_count=verified_cards));
   IF NOT FOUND THEN RAISE EXCEPTION 'Dynamic release binding mismatch'; END IF;
   IF staged AND p_worker IS NULL THEN
-    RETURN app.activate_dynamic_commander_release(successor,evidence,active,active_epoch);
+    RETURN app.activate_dynamic_commander_release(successor,evidence,active,active_epoch,false);
   END IF;
   RETURN evidence;
 END
@@ -430,8 +450,13 @@ BEGIN
 END
 $fn$;
 
--- v110 always uploads on a miss in its local configuration. It does not know
--- about leases or the activation handshake, so its RPCs still activate inline.
+-- Only first-time v110 bootstrap activates inline. Before restoring a v110
+-- image, read the serving generation with read_dynamic_commander_boot. Verify
+-- the exact target pin with read_registered_dynamic_release_pin. On a miss,
+-- claim and register its original manifest via register_leased_dynamic_release.
+-- Call activate_dynamic_commander_release with the target ID, verified pin,
+-- observed predecessor and epoch, and true. Confirm the target is current
+-- before restarting v110. A stale generation or rules regression must abort.
 CREATE OR REPLACE FUNCTION app.register_dynamic_constructed_release(
   p_parent uuid, p_evidence text, p_kernel text, p_rules text, p_source text, p_manifest text
 ) RETURNS text LANGUAGE sql SECURITY DEFINER SET search_path = '' SET statement_timeout = '120s' AS $fn$
@@ -447,12 +472,12 @@ $fn$;
 REVOKE ALL ON FUNCTION app.read_registered_dynamic_release_pin(text,uuid,text,uuid,text,text,text,text,uuid,uuid),
   app.claim_dynamic_release_upload(uuid,uuid), app.renew_dynamic_release_upload(uuid,uuid),
   app.register_leased_dynamic_release(text,uuid,uuid,uuid,text,text,text,text,text),
-  app.activate_dynamic_commander_release(uuid,text,uuid,uuid)
+  app.activate_dynamic_commander_release(uuid,text,uuid,uuid,boolean)
   FROM PUBLIC,anon,authenticated,supabase_auth_admin;
 GRANT EXECUTE ON FUNCTION app.read_registered_dynamic_release_pin(text,uuid,text,uuid,text,text,text,text,uuid,uuid),
   app.claim_dynamic_release_upload(uuid,uuid), app.renew_dynamic_release_upload(uuid,uuid),
   app.register_leased_dynamic_release(text,uuid,uuid,uuid,text,text,text,text,text),
-  app.activate_dynamic_commander_release(uuid,text,uuid,uuid)
+  app.activate_dynamic_commander_release(uuid,text,uuid,uuid,boolean)
   TO service_role;
 
 NOTIFY pgrst, 'reload schema';

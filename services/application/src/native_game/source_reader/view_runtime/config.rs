@@ -152,9 +152,10 @@ impl NativeGameRuntime {
             .map_err(ConfigError::Backend)?;
         if let Some(parent) = release.as_deref() {
             let saved: BootRules = DynamicBoot::new(&backend, startup)
-                .rpc(
-                    "dynamic_commander_input_for_boot",
-                    &serde_json::json!({"p_parent":parent.release_id}),
+                .commander_input(
+                    parent.release_id,
+                    lookup("SPELLWAKE_ALLOW_COMMANDER_RELEASE_ROLLBACK")
+                        .is_ok_and(|value| value == "true"),
                 )
                 .map_err(|err| {
                     tracing::error!(

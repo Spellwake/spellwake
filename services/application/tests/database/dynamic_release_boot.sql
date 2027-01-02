@@ -33,7 +33,8 @@ DECLARE
   blue_epoch uuid;
   green_epoch uuid;
   restored_epoch uuid;
-  legacy boolean;
+  boot jsonb;
+  upgrade uuid := gen_random_uuid();
   cutover_start timestamptz;
 BEGIN
   INSERT INTO app.qualified_release(id,release_ref,kernel_ref,rules_ref,program_manifest_ref,evidence_ref)
@@ -207,8 +208,13 @@ BEGIN
   probe := app.read_registered_dynamic_release_pin('commander',second,changed,parent,h,h,h,h,legality,fmt);
   IF probe->>'pin' IS DISTINCT FROM changed OR NOT (probe->>'pending')::boolean
     THEN RAISE EXCEPTION 'peer cannot finish green startup'; END IF;
-  blue_epoch := (probe#>>'{current,epoch}')::uuid;
-  IF (probe#>>'{current,release}')::uuid IS DISTINCT FROM successor OR blue_epoch IS NULL
+  -- Blue starts compiling with this vocabulary and generation. Its first
+  -- pin probe will run only after Green promotes below.
+  boot := app.read_dynamic_commander_boot(parent);
+  blue_epoch := (boot#>>'{current,epoch}')::uuid;
+  IF boot->'rules' IS DISTINCT FROM app.dynamic_commander_input_for_boot(parent)
+      OR boot#>>'{rules,vocabulary}' IS DISTINCT FROM candidate->>'vocabulary'
+      OR (boot#>>'{current,release}')::uuid IS DISTINCT FROM successor OR blue_epoch IS NULL
     THEN RAISE EXCEPTION 'missing Blue generation'; END IF;
   -- Green #1 finishes while Green #2 fails its remaining preparation.
   -- Fly can still send Blue new matches throughout this window.
@@ -235,15 +241,30 @@ BEGIN
   -- Repeating the cutover or completing an old Blue boot cannot extend grace.
   PERFORM app.activate_dynamic_commander_release(second,changed,successor,blue_epoch);
   BEGIN
-    PERFORM app.activate_dynamic_commander_release(successor,pin,successor,blue_epoch);
+    PERFORM app.activate_dynamic_commander_release(successor,pin,
+      (boot#>>'{current,release}')::uuid,blue_epoch,true);
     RAISE EXCEPTION 'stale Blue worker reversed Green';
   EXCEPTION WHEN raise_exception THEN
     IF SQLERRM<>'Stale Commander activation' THEN RAISE; END IF;
   END;
+  -- Even a fresh autoscale boot that observed Green cannot roll back by
+  -- default. A v110 restart carries no intent or predecessor at all.
+  BEGIN
+    PERFORM app.activate_dynamic_commander_release(successor,pin,second,green_epoch);
+    RAISE EXCEPTION 'ordinary Blue wake reversed Green';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM<>'Commander rollback requires explicit intent' THEN RAISE; END IF;
+  END;
+  BEGIN
+    PERFORM app.register_dynamic_commander_release(parent,h,h,h,h,candidate::text);
+    RAISE EXCEPTION 'legacy restart reversed Green';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM<>'Legacy Commander cutover requires explicit activation' THEN RAISE; END IF;
+  END;
   IF NOT EXISTS (SELECT FROM app.dynamic_commander_input WHERE release_id=successor
       AND NOT current_release AND admitted_until=grace_end)
     OR NOT EXISTS (SELECT FROM app.dynamic_commander_input WHERE release_id=second
-      AND current_release AND admitted_until IS NULL)
+      AND current_release AND admitted_until IS NULL AND activation_epoch=green_epoch)
   THEN RAISE EXCEPTION 'cutover retried or reversed'; END IF;
   BEGIN
     bad_candidate := jsonb_set(candidate,'{releaseId}',to_jsonb(gen_random_uuid()));
@@ -254,89 +275,103 @@ BEGIN
   EXCEPTION WHEN raise_exception THEN
     IF SQLERRM<>'Commander rules regression' THEN RAISE; END IF;
   END;
-  -- Roll back inside grace via a fresh v111 boot, then repeat via v110.
-  FOREACH legacy IN ARRAY ARRAY[false,true] LOOP
-    IF legacy THEN
-      -- Re-register expired Green, then replay an old G -> B request. Even
-      -- with the same predecessor UUID the original epoch is no longer valid.
-      PERFORM app.register_dynamic_commander_release(parent,h,h,h,h,
-        jsonb_set(candidate,'{releaseId}',to_jsonb(second))::text);
-      BEGIN
-        PERFORM app.activate_dynamic_commander_release(successor,pin,second,green_epoch);
-        RAISE EXCEPTION 'old Green epoch accepted';
-      EXCEPTION WHEN raise_exception THEN
-        IF SQLERRM<>'Stale Commander activation' THEN RAISE; END IF;
-      END;
-      IF NOT EXISTS (SELECT FROM app.dynamic_commander_input WHERE release_id=successor
-          AND NOT current_release AND admitted_until>clock_timestamp())
-        THEN RAISE EXCEPTION 'legacy rollback outside Blue grace'; END IF;
-      PERFORM app.register_dynamic_commander_release(parent,h,h,h,h,candidate::text);
-    ELSE
-      PERFORM app.activate_dynamic_commander_release(successor,pin,second,green_epoch);
-    END IF;
-    SELECT activation_epoch INTO STRICT restored_epoch FROM app.dynamic_commander_input
-      WHERE release_id=successor AND current_release AND admitted_until IS NULL;
-    SELECT admitted_until INTO STRICT grace_end FROM app.dynamic_commander_input
-      WHERE release_id=second AND NOT current_release;
-    IF restored_epoch IS NULL OR restored_epoch=blue_epoch OR grace_end IS NULL
-        OR grace_end<=clock_timestamp() OR grace_end>clock_timestamp()+interval '15 minutes'
-      THEN RAISE EXCEPTION 'invalid rollback generation'; END IF;
-    INSERT INTO boot_admission VALUES(fmt,successor),(fmt,second);
-    IF legacy THEN
-      PERFORM app.register_dynamic_commander_release(parent,h,h,h,h,candidate::text);
-    ELSE
-      PERFORM app.activate_dynamic_commander_release(successor,pin,second,green_epoch);
-    END IF;
-    BEGIN
-      PERFORM app.activate_dynamic_commander_release(second,changed,successor,blue_epoch);
-      RAISE EXCEPTION 'old Blue epoch accepted';
-    EXCEPTION WHEN raise_exception THEN
-      IF SQLERRM<>'Stale Commander activation' THEN RAISE; END IF;
-    END;
-    IF NOT EXISTS (SELECT FROM app.dynamic_commander_input WHERE release_id=second
-        AND NOT current_release AND admitted_until=grace_end)
-      THEN RAISE EXCEPTION 'retry changed Green grace'; END IF;
-    -- Move past retirement without waiting fifteen minutes.
-    UPDATE app.dynamic_commander_input SET admitted_until=statement_timestamp()-interval '1 second'
-      WHERE release_id=second AND NOT current_release;
-    IF app.read_registered_dynamic_release_pin('commander',second,changed,parent,h,h,h,h,legality,fmt)->>'pin'
-        IS NOT NULL THEN RAISE EXCEPTION 'expired Green matched'; END IF;
-    BEGIN
-      INSERT INTO boot_admission VALUES(fmt,second);
-      RAISE EXCEPTION 'expired Green admitted';
-    EXCEPTION WHEN serialization_failure THEN NULL;
-    END;
-    BEGIN
-      PERFORM app.activate_dynamic_commander_release(second,changed,successor,restored_epoch);
-      RAISE EXCEPTION 'expired Green reactivated';
-    EXCEPTION WHEN raise_exception THEN
-      IF SQLERRM<>'Stale Commander activation' THEN RAISE; END IF;
-    END;
-    INSERT INTO boot_admission VALUES(fmt,successor);
-    IF NOT EXISTS (SELECT FROM app.dynamic_commander_input WHERE release_id=successor
-        AND current_release AND admitted_until IS NULL AND activation_epoch=restored_epoch)
-      THEN RAISE EXCEPTION 'rollback failed to persist'; END IF;
-  END LOOP;
+  -- Explicit deployment intent with the correct boot snapshot restores
+  -- persistent Blue admission. Only then may the legacy binary restart.
+  PERFORM app.activate_dynamic_commander_release(successor,pin,second,green_epoch,true);
+  SELECT activation_epoch INTO STRICT restored_epoch FROM app.dynamic_commander_input
+    WHERE release_id=successor AND current_release AND admitted_until IS NULL;
+  SELECT admitted_until INTO STRICT grace_end FROM app.dynamic_commander_input
+    WHERE release_id=second AND NOT current_release;
+  IF restored_epoch IS NULL OR restored_epoch=blue_epoch OR grace_end IS NULL
+      OR grace_end<=clock_timestamp() OR grace_end>clock_timestamp()+interval '15 minutes'
+    THEN RAISE EXCEPTION 'invalid rollback generation'; END IF;
+  INSERT INTO boot_admission VALUES(fmt,successor),(fmt,second);
+  PERFORM app.register_dynamic_commander_release(parent,h,h,h,h,candidate::text);
+  PERFORM app.activate_dynamic_commander_release(successor,pin,second,green_epoch,true);
+  BEGIN
+    PERFORM app.activate_dynamic_commander_release(second,changed,successor,blue_epoch,true);
+    RAISE EXCEPTION 'old Blue epoch accepted';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM<>'Stale Commander activation' THEN RAISE; END IF;
+  END;
+  IF NOT EXISTS (SELECT FROM app.dynamic_commander_input WHERE release_id=second
+      AND NOT current_release AND admitted_until=grace_end)
+    THEN RAISE EXCEPTION 'retry changed Green grace'; END IF;
+  UPDATE app.dynamic_commander_input SET admitted_until=statement_timestamp()-interval '1 second'
+    WHERE release_id=second AND NOT current_release;
+  IF app.read_registered_dynamic_release_pin('commander',second,changed,parent,h,h,h,h,legality,fmt)->>'pin'
+      IS NOT NULL THEN RAISE EXCEPTION 'expired Green matched'; END IF;
+  BEGIN
+    INSERT INTO boot_admission VALUES(fmt,second);
+    RAISE EXCEPTION 'expired Green admitted';
+  EXCEPTION WHEN serialization_failure THEN NULL;
+  END;
+  BEGIN
+    PERFORM app.activate_dynamic_commander_release(second,changed,successor,restored_epoch,true);
+    RAISE EXCEPTION 'expired Green reactivated without validation';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM<>'Stale Commander activation' THEN RAISE; END IF;
+  END;
+  INSERT INTO boot_admission VALUES(fmt,successor);
+  IF NOT EXISTS (SELECT FROM app.dynamic_commander_input WHERE release_id=successor
+      AND current_release AND admitted_until IS NULL AND activation_epoch=restored_epoch)
+    THEN RAISE EXCEPTION 'rollback failed to persist'; END IF;
 
-  -- A still-admitted release cannot undo a rules upgrade via either protocol.
-  bad_candidate := jsonb_set(candidate,'{releaseId}',to_jsonb(gen_random_uuid()));
+  -- A miss after expiry must not turn an old generation into a new release.
+  bad_candidate := jsonb_set(candidate,'{releaseId}',to_jsonb(second));
+  BEGIN
+    PERFORM app.register_dynamic_commander_release(parent,h,h,h,h,bad_candidate::text);
+    RAISE EXCEPTION 'legacy full upload reversed Blue';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM<>'Legacy Commander cutover requires explicit activation' THEN RAISE; END IF;
+  END;
+  IF NOT app.claim_dynamic_release_upload(second,worker) THEN RAISE EXCEPTION 'restage lease failed'; END IF;
+  PERFORM app.register_leased_dynamic_release('commander',second,worker,parent,h,h,h,h,bad_candidate::text);
+  BEGIN
+    PERFORM app.activate_dynamic_commander_release(second,changed,successor,restored_epoch,false);
+    RAISE EXCEPTION 'full upload bypassed rollback intent';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM<>'Commander rollback requires explicit intent' THEN RAISE; END IF;
+  END;
+  PERFORM app.activate_dynamic_commander_release(second,changed,successor,restored_epoch,true);
+  BEGIN
+    PERFORM app.activate_dynamic_commander_release(successor,pin,second,green_epoch,true);
+    RAISE EXCEPTION 'old Green epoch accepted';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM<>'Stale Commander activation' THEN RAISE; END IF;
+  END;
+
+  -- A displaced pre-migration dictionary has neither a receipt nor an epoch.
+  -- Full validation is required, but cannot make it a first promotion.
+  boot := app.read_dynamic_commander_boot(parent);
+  BEGIN
+    DELETE FROM app.dynamic_release_boot WHERE release_id=successor;
+    UPDATE app.dynamic_commander_input SET activation_epoch=NULL, admitted_until=NULL
+      WHERE release_id=successor AND NOT current_release;
+    IF NOT app.claim_dynamic_release_upload(successor,worker) THEN RAISE EXCEPTION 'legacy lease failed'; END IF;
+    PERFORM app.register_leased_dynamic_release('commander',successor,worker,parent,h,h,h,h,candidate::text);
+    PERFORM app.activate_dynamic_commander_release(successor,pin,second,(boot#>>'{current,epoch}')::uuid,false);
+    RAISE EXCEPTION 'unsealed dictionary bypassed rollback intent';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM<>'Commander rollback requires explicit intent' THEN RAISE; END IF;
+  END;
+
+  -- A brand-new rules upgrade needs no rollback intent. Even explicit
+  -- rollback authorization cannot undo its vocabulary guarantees.
+  boot := app.read_dynamic_commander_boot(parent);
+  bad_candidate := jsonb_set(candidate,'{releaseId}',to_jsonb(upgrade));
   bad_candidate := jsonb_set(bad_candidate,'{vocabulary}',
     to_jsonb(replace(candidate->>'vocabulary','CR-20261201','CR-20261202')));
-  PERFORM app.register_dynamic_commander_release(parent,h,h,h,h,bad_candidate::text);
-  probe := app.read_registered_dynamic_release_pin('commander',successor,pin,parent,h,h,h,h,legality,fmt);
-  FOREACH legacy IN ARRAY ARRAY[false,true] LOOP
-    BEGIN
-      IF legacy THEN
-        PERFORM app.register_dynamic_commander_release(parent,h,h,h,h,candidate::text);
-      ELSE
-        PERFORM app.activate_dynamic_commander_release(successor,pin,
-          (probe#>>'{current,release}')::uuid,(probe#>>'{current,epoch}')::uuid);
-      END IF;
-      RAISE EXCEPTION 'rollback allowed a rules regression';
-    EXCEPTION WHEN raise_exception THEN
-      IF SQLERRM<>'Commander rules regression' THEN RAISE; END IF;
-    END;
-  END LOOP;
+  IF NOT app.claim_dynamic_release_upload(upgrade,worker) THEN RAISE EXCEPTION 'upgrade lease failed'; END IF;
+  bad_pin := app.register_leased_dynamic_release('commander',upgrade,worker,parent,h,h,h,h,bad_candidate::text);
+  PERFORM app.activate_dynamic_commander_release(upgrade,bad_pin,second,(boot#>>'{current,epoch}')::uuid,false);
+  boot := app.read_dynamic_commander_boot(parent);
+  BEGIN
+    PERFORM app.activate_dynamic_commander_release(successor,pin,upgrade,(boot#>>'{current,epoch}')::uuid,true);
+    RAISE EXCEPTION 'explicit rollback allowed a rules regression';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM<>'Commander rules regression' THEN RAISE; END IF;
+  END;
 
   INSERT INTO app.card_definition_revision(definition_id,revision_ref,rules_text_ref)
     VALUES(card,gen_random_uuid()::text,'fixture');

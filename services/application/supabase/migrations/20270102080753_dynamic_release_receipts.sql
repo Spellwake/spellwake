@@ -16,6 +16,9 @@ CREATE TABLE app.dynamic_release_boot (
   program_count integer CHECK (program_count BETWEEN 1 AND 50000),
   admission_digest bytea CHECK (octet_length(admission_digest)=32),
   pending boolean NOT NULL DEFAULT false,
+  -- Only a new, staged Commander dictionary can be promoted without
+  -- rollback intent. Existing v110 dictionaries were already active.
+  first_promotion boolean NOT NULL DEFAULT false,
   predecessor uuid,
   CHECK ((pin IS NULL) = (program_count IS NULL)),
   CHECK ((pin IS NULL) = (admission_digest IS NULL)),
