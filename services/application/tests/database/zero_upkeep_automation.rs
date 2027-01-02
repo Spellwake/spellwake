@@ -756,7 +756,7 @@ async fn ai_system_pool_enforces_hidden_rls_and_prunes_illegal_and_overpointed_d
 const RECONCILE_PAGE: &str = "SELECT app.reconcile_ai_system_pool_legality_page(NULL,$1,$2)";
 
 /// Check every full page against the global keyset. A final short (possibly
-/// empty) page is required to clear the durable checkpoint.
+/// empty) page is required to mark the durable checkpoint complete.
 async fn assert_pool_pages(
     c: &tokio_postgres::Client,
     mut after: Option<Uuid>,
@@ -773,8 +773,17 @@ async fn assert_pool_pages(
     }
     if finish {
         let done: Value = c.query_one(RECONCILE_PAGE, &[&after, &limit]).await?.get(0);
-        assert_eq!(done.get("nextCursor"), Some(&Value::Null));
+        assert_eq!(done, json!({"nextCursor":null}));
     }
+    Ok(())
+}
+
+async fn assert_pool_skipped(c: &tokio_postgres::Client) -> TestResult {
+    let result: Value = c
+        .query_one(RECONCILE_PAGE, &[&None::<Uuid>, &32_i32])
+        .await?
+        .get(0);
+    assert_eq!(result, json!({"nextCursor":null,"skipped":true}));
     Ok(())
 }
 
@@ -922,7 +931,12 @@ async fn bounded_pool_publication(
         ids[..1]
     );
     assert_pool_pages(c, Some(ids[0]), &order[first + 1..], 1, true).await?;
-    assert!(peer.query_opt(checkpoint, &[]).await?.is_none());
+    assert_eq!(
+        peer.query_one(checkpoint, &[])
+            .await?
+            .get::<_, Option<Uuid>>(0),
+        None
+    );
     assert_eq!(
         peer.query_one("SELECT count(*) FROM app.ai_pool_reconcile_stage", &[])
             .await?
@@ -949,9 +963,75 @@ async fn bounded_pool_publication(
         2
     );
 
+    // The unchanged path cannot even take AccessShare on any deck data.
+    // A stale explicit cursor is still an error after the final page.
+    peer.batch_execute(
+        "BEGIN; LOCK app.ai_system_pool_entry,app.deck,app.deck_entry,
+        app.ai_pool_reconcile_stage IN ACCESS EXCLUSIVE MODE",
+    )
+    .await?;
+    assert_pool_skipped(c).await?;
+    peer.batch_execute("ROLLBACK").await?;
+    assert_eq!(
+        c.query_one(RECONCILE_PAGE, &[&ids[0], &1_i32])
+            .await
+            .unwrap_err()
+            .code(),
+        Some(&SqlState::T_R_SERIALIZATION_FAILURE)
+    );
+
+    // Change only the selected manifest, then only the points publication. Each must
+    // revisit the whole keyset, including previously disqualified entries.
+    let changed = format!(
+        "sha256:{}{}",
+        Uuid::new_v4().simple(),
+        Uuid::new_v4().simple()
+    );
+    c.query_one("SELECT app.publish_commander_bracket_manifest($1,'{LegalCard}','{}','{}','[]',0,clock_timestamp(),clock_timestamp())",&[&changed]).await?;
+    assert_pool_pages(c, None, &order, 2, true).await?;
+    assert_pool_skipped(c).await?;
+    let cheaper: Uuid = peer
+        .query_one(
+            "INSERT INTO app.legality_revision(source_ref,effective_at,imported_at)
+         VALUES('fixture:cheaper',clock_timestamp(),clock_timestamp()) RETURNING id",
+            &[],
+        )
+        .await?
+        .get(0);
+    peer.execute(
+        "INSERT INTO app.format_card_points(format_id,legality_revision_id,definition_id,points)
+         SELECT format_id,$1,definition_id,5 FROM app.format_card_points
+         WHERE legality_revision_id=$2 AND definition_id=$3",
+        &[&cheaper, &rev_cl, &defs[3]],
+    )
+    .await?;
+    assert_pool_pages(c, None, &order, 2, true).await?;
+    assert_pool_skipped(c).await?;
+    for (revision, eligible) in [(cheaper, true), (rev_cl, false)] {
+        peer.execute(
+            "INSERT INTO app.canlander_points_sync_run(source_url,content_digest,entry_count,status,legality_revision_id)
+             VALUES('fixture:points',$1,20,'published',$2)",
+            &[&format!("sha256:{}{}",revision.simple(),revision.simple()),&revision],
+        ).await?;
+        assert_pool_pages(c, None, &order, 2, true).await?;
+        assert_eq!(
+            peer.query_one(
+                "SELECT active FROM app.ai_system_pool_entry WHERE deck_id=$1",
+                &[&ids[4]]
+            )
+            .await?
+            .get::<_, bool>(0),
+            eligible
+        );
+        assert_pool_skipped(c).await?;
+    }
+
     // A later publication legalizes the banned Standard card. Reconsider
     // previously pruned entries, but never override another disable reason.
     peer.execute("UPDATE app.ai_system_pool_entry SET active=false,deactivation_reason='operator_disabled' WHERE deck_id=$1",&[&ids[1]]).await?;
+    order.remove(second); // Operator-disabled decks are no longer eligible.
+    assert_pool_pages(c, None, &order, 2, true).await?;
+    assert_pool_skipped(c).await?;
     let new_rev: Uuid = peer
         .query_one(
             "INSERT INTO app.legality_revision(source_ref,effective_at,imported_at)
@@ -966,9 +1046,13 @@ async fn bounded_pool_publication(
         &[&defs[0], &defs[1], &defs[2], &std_fmt, &new_rev],
     )
     .await?;
-    order.remove(second); // Operator-disabled decks are no longer eligible.
     assert_pool_pages(c, None, &order, 32, true).await?;
-    assert!(peer.query_opt(checkpoint, &[]).await?.is_none());
+    assert_eq!(
+        peer.query_one(checkpoint, &[])
+            .await?
+            .get::<_, Option<Uuid>>(0),
+        None
+    );
     assert_eq!(
         peer.query_one(active, &[&ids])
             .await?
@@ -976,6 +1060,120 @@ async fn bounded_pool_publication(
         vec![ids[0], ids[2]]
     );
     assert_eq!(peer.query_one("SELECT legality_revision_id FROM app.ai_system_pool_entry WHERE deck_id=$1 AND deactivation_reason IS NULL",&[&ids[2]]).await?.get::<_,Uuid>(0),new_rev);
+    assert_pool_skipped(c).await?;
+    // A pool-only change invalidates completion. A second edit behind the
+    // committed cursor invalidates continuation, even with unchanged rules.
+    peer.execute(
+        "UPDATE app.ai_system_pool_entry SET tier='starter' WHERE deck_id=$1",
+        &[&ids[0]],
+    )
+    .await?;
+    assert_pool_pages(c, None, &order[..=first], 1, false).await?;
+    peer.execute(
+        "UPDATE app.ai_system_pool_entry SET tier='competitive' WHERE deck_id=$1",
+        &[&ids[0]],
+    )
+    .await?;
+    assert_eq!(
+        c.query_one(RECONCILE_PAGE, &[&ids[0], &1_i32])
+            .await
+            .unwrap_err()
+            .code(),
+        Some(&SqlState::T_R_SERIALIZATION_FAILURE)
+    );
+    assert_pool_pages(c, None, &order, 2, true).await?;
+    assert_pool_skipped(c).await?;
+
+    // Publish a new sealed list with two restricted copies. A prior approval
+    // must not survive a deck edit that leaves the pool row untouched.
+    let revision = Uuid::new_v4();
+    peer.batch_execute("BEGIN").await?;
+    peer.execute(
+        "INSERT INTO app.deck_revision(id,deck_id,revision_number,created_at)
+        VALUES($1,$2,2,clock_timestamp())",
+        &[&revision, &ids[0]],
+    )
+    .await?;
+    peer.execute(
+        "INSERT INTO app.deck_entry(revision_id,definition_id,section,quantity)
+        VALUES($1,$2,'main',2)",
+        &[&revision, &defs[2]],
+    )
+    .await?;
+    peer.execute(
+        "UPDATE app.deck_revision SET sealed_at=clock_timestamp() WHERE id=$1",
+        &[&revision],
+    )
+    .await?;
+    peer.execute(
+        "UPDATE app.deck SET current_revision_id=$1 WHERE id=$2",
+        &[&revision, &ids[0]],
+    )
+    .await?;
+    peer.batch_execute("COMMIT").await?;
+    assert_pool_pages(c, None, &order, 2, true).await?;
+    assert_eq!(
+        peer.query_one(active, &[&ids])
+            .await?
+            .get::<_, Vec<Uuid>>(0),
+        vec![ids[2]]
+    );
+    assert_pool_skipped(c).await?;
+
+    // Removing and reinserting an operator-disabled member changes the pool
+    // version but never grants eligibility. Contended shards must not block.
+    peer.execute(
+        "CREATE TEMP TABLE saved_member AS SELECT * FROM app.ai_system_pool_entry WHERE deck_id=$1",
+        &[&ids[1]],
+    )
+    .await?;
+    let writer = connection().await?;
+    writer
+        .batch_execute("BEGIN; SELECT id FROM app.read_generation WHERE scope='ai_pool' FOR UPDATE")
+        .await?;
+    peer.batch_execute("SET lock_timeout='500ms'").await?;
+    assert_eq!(
+        peer.execute(
+            "DELETE FROM app.ai_system_pool_entry WHERE deck_id=$1",
+            &[&ids[1]]
+        )
+        .await?,
+        1
+    );
+    writer.batch_execute("ROLLBACK").await?;
+    assert_pool_pages(c, None, &order, 2, true).await?;
+    assert_pool_skipped(c).await?;
+    peer.batch_execute("INSERT INTO app.ai_system_pool_entry SELECT * FROM saved_member")
+        .await?;
+    assert_pool_pages(c, None, &order, 2, true).await?;
+    assert_pool_skipped(c).await?;
+    assert_eq!(
+        peer.query_one(active, &[&ids])
+            .await?
+            .get::<_, Vec<Uuid>>(0),
+        vec![ids[2]]
+    );
+    // The cleanup exception to sealed-entry immutability also invalidates
+    // completion without any pointer or membership update.
+    peer.batch_execute("BEGIN; SET LOCAL spellwake.deleting_unreferenced_deck='on'")
+        .await?;
+    assert_eq!(
+        peer.execute(
+            "DELETE FROM app.deck_entry WHERE revision_id=$1",
+            &[&revision]
+        )
+        .await?,
+        1
+    );
+    peer.batch_execute("COMMIT").await?;
+    assert_pool_pages(c, None, &order, 2, true).await?;
+    assert_pool_skipped(c).await?;
+
+    // The empty set has a durable completion too.
+    peer.batch_execute("DELETE FROM app.ai_system_pool_entry")
+        .await?;
+    assert_pool_pages(c, None, &[], 32, true).await?;
+    assert_pool_skipped(c).await?;
     c.batch_execute("RESET ROLE; RESET statement_timeout")
         .await?;
     Ok(())

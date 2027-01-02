@@ -50,6 +50,52 @@ async fn versions(client: &Client) -> Result<(Value, Value), tokio_postgres::Err
 
 #[tokio::test]
 #[ignore = "requires isolated migrated Postgres"]
+async fn summary_access_tracks_remote_deletion_and_both_reads_reject_revoked_sessions() -> TestResult
+{
+    let admin = connection().await?;
+    let caller = connection().await?;
+    let (viewer, subject) = account(&admin).await?;
+    let (player, owner) = account(&admin).await?;
+    super::set_auth_claims(&caller, subject).await?;
+    let check = "SELECT app.read_player_summary_access($1)";
+    let access: Value = caller.query_one(check, &[&player]).await?.get(0);
+    assert_eq!(access["data"]["session"]["accountId"], json!(viewer));
+    assert_eq!(access["data"]["shared"], true);
+    assert!(access["data"]["projection"].is_null());
+    let session: Uuid = serde_json::from_value(access["data"]["session"]["sessionId"].clone())?;
+    admin.execute("UPDATE app.account SET state='deletion_pending',deletion_requested_at=statement_timestamp() WHERE id=$1", &[&player]).await?;
+    for sql in [check, "SELECT app.read_player_public_summary($1)"] {
+        let denied: Value = caller.query_one(sql, &[&player]).await?.get(0);
+        assert_eq!(
+            denied,
+            json!({"status":"fail","data":{"player":"unavailable"}})
+        );
+    }
+    super::set_auth_claims(&caller, owner).await?;
+    let own: Value = caller.query_one(check, &[&player]).await?.get(0);
+    assert_eq!(own["data"]["session"]["accountId"], json!(player));
+    assert_eq!(own["data"]["shared"], false);
+    super::set_auth_claims(&caller, subject).await?;
+    admin
+        .execute("DELETE FROM auth.sessions WHERE id=$1", &[&session])
+        .await?;
+    let row = caller
+        .query_one(
+            "SELECT app.read_player_summary_access($1),app.read_my_formats(NULL,50)",
+            &[&player],
+        )
+        .await?;
+    for i in 0..2 {
+        assert_eq!(
+            row.get::<_, Value>(i),
+            json!({"status":"fail","data":{"session":"unauthorized"}})
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires isolated migrated Postgres"]
 async fn deck_projection_version_follows_private_format_grant_revocation() -> TestResult {
     let client = connection().await?;
     let f = super::admission_integrity::fixture(&client, "collection", true, 0).await?;
@@ -68,7 +114,31 @@ async fn deck_projection_version_follows_private_format_grant_revocation() -> Te
             &[&f.release, &f.actor],
         )
         .await?;
+    let format: Uuid = client
+        .query_one(
+            "SELECT format_id FROM app.match WHERE id=$1",
+            &[&f.match_id],
+        )
+        .await?
+        .get(0);
+    let previous = Uuid::from_u128(format.as_u128() - 1);
+    let formats = "SELECT (app.read_my_formats($1,1)->'data'->'items') @> jsonb_build_array(jsonb_build_object('id',$2::uuid))";
     super::set_auth_claims(&client, owner).await?;
+    assert!(
+        client
+            .query_one(formats, &[&previous, &format])
+            .await?
+            .get::<_, bool>(0)
+    );
+    let stranger = connection().await?;
+    let (_, subject) = account(&stranger).await?;
+    super::set_auth_claims(&stranger, subject).await?;
+    assert!(
+        !stranger
+            .query_one(formats, &[&previous, &format])
+            .await?
+            .get::<_, bool>(0)
+    );
     let read = "SELECT app.read_my_versioned_projection(true,NULL,10)";
     let visible: Value = client.query_one(read, &[]).await?.get(0);
     assert_eq!(
@@ -87,6 +157,12 @@ async fn deck_projection_version_follows_private_format_grant_revocation() -> Te
             )
             .await?,
         1
+    );
+    assert!(
+        !client
+            .query_one(formats, &[&previous, &format])
+            .await?
+            .get::<_, bool>(0)
     );
     let hidden = versions(&client).await?.1;
     assert_ne!(hidden, visible["data"]["version"]);
