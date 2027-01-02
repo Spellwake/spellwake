@@ -4,6 +4,7 @@
 use super::*;
 use crate::actor::{LobbyProjection, OwnerPage, OwnerRead};
 use crate::catalogue::{CardSummary, PrintingSummary};
+use crate::decks::reads::FormatPage;
 use axum::body::Bytes;
 use sha2::{Digest, Sha256};
 use std::num::NonZeroUsize;
@@ -31,6 +32,7 @@ type FillLocks = HashMap<(Uuid, String), std::sync::Weak<tokio::sync::Mutex<()>>
 type PendingChecks<K, V> =
     Arc<Mutex<HashMap<K, std::sync::Weak<tokio::sync::OnceCell<Result<V, ActorError>>>>>>;
 type OwnerChecks = PendingChecks<([u8; 32], OwnerRead), Option<(RequestActor, String)>>;
+type FormatChecks = PendingChecks<([u8; 32], Option<Uuid>, usize), ApiResponse<FormatPage>>;
 type LobbyChecks = PendingChecks<([u8; 32], [u8; 32]), ApiResponse<LobbyProjection>>;
 type EventChanges = tokio::sync::broadcast::Receiver<EventChange>;
 
@@ -364,6 +366,21 @@ impl ApiState {
         .await
     }
 
+    pub(super) async fn format_page(
+        &self,
+        token: &str,
+        after: Option<Uuid>,
+        limit: usize,
+    ) -> Result<ApiResponse<FormatPage>, ActorError> {
+        self.batched_check(
+            self.read_cache.format_checks.clone(),
+            (Sha256::digest(token.as_bytes()).into(), after, limit),
+            token,
+            move |config, bearer| config.actor()?.formats(bearer, after, limit),
+        )
+        .await
+    }
+
     pub(super) async fn lobby_check(
         &self,
         token: &str,
@@ -690,31 +707,49 @@ impl ApiState {
         read: LobbyRead,
     ) -> Result<ApiResponse<Value>, ActorError> {
         let cache = self.read_cache.clone();
-        if cache.is_enabled()
-            && let LobbyRead::Directory {
-                play_mode,
-                state,
-                limit,
-            } = &read
-        {
-            let args = json!({"p_play_mode":play_mode,"p_state":state.as_deref().unwrap_or("lobby"),"p_limit":limit,"p_fill":false});
-            return self.directory_read(token, read, args).await;
-        }
-        let caller = if cache.is_enabled() {
-            Some(self.live_caller(&token).await?)
+        let checked = if cache.is_enabled() {
+            match &read {
+                LobbyRead::Directory {
+                    play_mode,
+                    state,
+                    limit,
+                } => {
+                    let args = json!({"p_play_mode":play_mode,"p_state":state.as_deref().unwrap_or("lobby"),"p_limit":limit,"p_fill":false});
+                    return self.directory_read(token, read, args).await;
+                }
+                LobbyRead::PlayerSummary(player) => {
+                    // Validate both identities in one snapshot before consulting
+                    // the local cache, including after a remote deletion.
+                    match self
+                        .lobby_check(
+                            &token,
+                            "read_player_summary_access",
+                            json!({"p_player":player}),
+                        )
+                        .await?
+                    {
+                        ApiResponse::Success { data } => Some(data),
+                        ApiResponse::Fail { data } => return Ok(ApiResponse::Fail { data }),
+                        ApiResponse::Error { .. } => return Err(ActorError::Unavailable),
+                    }
+                }
+            }
         } else {
             None
         };
-        let fill = if let Some(actor) = caller
-            && actor.state() == ActorState::Active
-            && let Some(viewer) = actor.account()
+        let fill = if let Some(checked) = checked
+            && checked.shared
+            && checked.actor.state() == ActorState::Active
+            && let Some(viewer) = checked.actor.account()
         {
-            let key = read.key(viewer);
+            let mut key = read.key(viewer);
+            key.1.push_str(&format!(":{}", checked.version));
+            checked.actor.ensure_unexpired()?;
             if let Some(data) = read.cached(&cache, viewer, &key) {
                 return Ok(ApiResponse::Success { data });
             }
             let fill = cache.acquire_event_fill(key.0, &key.1).await;
-            actor.ensure_unexpired()?;
+            checked.actor.ensure_unexpired()?;
             if let Some(data) = read.cached(&cache, viewer, &key) {
                 return Ok(ApiResponse::Success { data });
             }
@@ -903,6 +938,7 @@ pub(super) struct SharedReadCache {
     fills: Arc<Mutex<FillLocks>>,
     pending_proofs: OwnerChecks,
     lobby_checks: LobbyChecks,
+    format_checks: FormatChecks,
     catalogue_checks: PendingChecks<[u8; 32], RequestActor>,
     event_changes: tokio::sync::broadcast::Sender<EventChange>,
     pub(super) lobby_read_permits: Arc<tokio::sync::Semaphore>,
@@ -962,6 +998,7 @@ impl SharedReadCache {
             fills: Default::default(),
             pending_proofs: Default::default(),
             lobby_checks: Default::default(),
+            format_checks: Default::default(),
             catalogue_checks: Default::default(),
             lobby_read_permits,
             match_presentations: Arc::new(Mutex::new(lru::LruCache::new(presentation_cap))),
