@@ -240,7 +240,7 @@ pub(super) async fn resolve(State(state): State<ApiState>, request: Request) -> 
                 Some(actor)
             }
             Ok(_) => None,
-            Err(e) => return actor_error(e),
+            Err(e) => return session_error(e),
         }
     } else {
         None

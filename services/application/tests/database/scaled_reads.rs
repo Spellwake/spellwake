@@ -667,20 +667,21 @@ async fn rich_legalities_follow_remote_format_hiding_and_pilot_grants() -> TestR
         .await?;
     let read = "SELECT app.read_current_session()->'data'->'publicFormats',
         app.read_card_metadata(ARRAY[$1::uuid],ARRAY[$2::uuid])->'data',
-        app.search_cards_rich(NULL,NULL,NULL,$3,NULL,10,false)->'data'->'items',
+        app.search_cards_rich(NULL,NULL,NULL,$3,NULL,10,false)->'data',
         app.search_cards_rich(NULL,$4,NULL,$3,NULL,10,false)->'data'->'items'";
     for (stage, visible) in [
         ("public", true),
         ("hidden", false),
         ("pilot", true),
         ("revoked", false),
+        ("restored", true),
     ] {
         match stage {
-            "hidden" => {
+            "hidden" | "restored" => {
                 admin
                     .execute(
-                        "UPDATE app.private_pilot_profile SET hide_format=true WHERE profile_id=$1",
-                        &[&f.profile],
+                        "UPDATE app.private_pilot_profile SET hide_format=$2 WHERE profile_id=$1",
+                        &[&f.profile, &!visible],
                     )
                     .await?;
             }
@@ -706,7 +707,11 @@ async fn rich_legalities_follow_remote_format_hiding_and_pilot_grants() -> TestR
             );
         }
         let metadata: Value = row.get(1);
-        let items: Value = row.get(2);
+        let search: Value = row.get(2);
+        for fill in [&metadata, &search] {
+            assert_eq!(fill.get("publicFormats"), Some(&scope), "{stage}");
+        }
+        let items = &search["items"];
         let filtered: Value = row.get(3);
         for card in [
             &metadata["printings"][0],

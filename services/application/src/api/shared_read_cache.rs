@@ -32,7 +32,7 @@ type JsonItemCache = Arc<Mutex<lru::LruCache<Uuid, (Instant, MetadataEntry)>>>;
 
 pub(super) enum CataloguePolicy<T> {
     Public(fn(&T) -> bool),
-    ByFormat(fn(&T, &[String]) -> bool),
+    ByFormat(fn(&mut T, Option<&[String]>) -> bool),
 }
 type SharedJsonCache = Arc<Mutex<lru::LruCache<String, (Instant, Value)>>>;
 type AccountJsonCache = Arc<Mutex<lru::LruCache<(Uuid, String), AccountEntry>>>;
@@ -494,7 +494,7 @@ impl ApiState {
         if cache.is_enabled() {
             let actor = match self.live_caller(&token).await {
                 Ok(actor) => actor,
-                Err(e) => return actor_error(e),
+                Err(e) => return session_error(e),
             };
             match actor.state() {
                 // A pilot grant or an older database has no public scope.
@@ -532,15 +532,14 @@ impl ApiState {
             return unavailable();
         };
         self.blocking_lobby(permit, move |config| {
-            let result = config.actor().and_then(|client| fetch(client, &token));
-            if guard.is_some()
-                && let Ok(ApiResponse::Success { data }) = &result
+            let mut result = config.actor().and_then(|client| fetch(client, &token));
+            if let Ok(ApiResponse::Success { data }) = &mut result
+                // Strip the fill-only scope even for caller-only responses.
                 && match policy {
                     CataloguePolicy::Public(public) => public(data),
-                    CataloguePolicy::ByFormat(public) => {
-                        formats.as_deref().is_some_and(|keys| public(data, keys))
-                    }
+                    CataloguePolicy::ByFormat(public) => public(data, formats.as_deref()),
                 }
+                && guard.is_some()
                 && let Ok(encoded) = serde_json::to_vec(&ApiResponse::Success { data })
             {
                 let page = Bytes::from(encoded);

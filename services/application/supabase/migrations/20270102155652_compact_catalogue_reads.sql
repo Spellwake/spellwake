@@ -17,6 +17,22 @@ $function$;
 REVOKE ALL ON FUNCTION app.catalogue_visible_formats()
   FROM PUBLIC, anon, authenticated, service_role, supabase_auth_admin;
 
+-- Read the scope inside each stable RPC's own snapshot. Sparse legalities
+-- cannot tell the cache whether a missing format was hidden during the fill.
+CREATE FUNCTION app.catalogue_visibility_fields() RETURNS jsonb
+LANGUAGE sql STABLE SET search_path = '' AS $function$
+  SELECT CASE WHEN nullif(current_setting('request.headers',true),'')::jsonb
+                     ->>'x-catalogue-visibility' = '1'
+    THEN jsonb_build_object('publicFormats', (
+      SELECT CASE WHEN bool_or(v.restricted) THEN NULL ELSE
+        coalesce(jsonb_agg(v.key ORDER BY v.key), '[]'::jsonb) END
+      FROM app.catalogue_visible_formats() v
+    ))
+    ELSE '{}'::jsonb END
+$function$;
+REVOKE ALL ON FUNCTION app.catalogue_visibility_fields()
+  FROM PUBLIC, anon, authenticated, service_role, supabase_auth_admin;
+
 CREATE OR REPLACE FUNCTION app.read_current_session() RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $$
 DECLARE context jsonb; player app.account; state text;
@@ -37,13 +53,8 @@ BEGIN
  END IF;
  -- Only upgraded live checks opt in. A missing scope (including an older
  -- database) always means a caller-only read. Never expose a hidden key.
- IF state = 'active' AND nullif(current_setting('request.headers',true),'')::jsonb
-      ->>'x-catalogue-visibility' = '1' THEN
-   context := context || jsonb_build_object('publicFormats', (
-     SELECT CASE WHEN bool_or(v.restricted) THEN NULL ELSE
-       coalesce(jsonb_agg(v.key ORDER BY v.key), '[]'::jsonb) END
-     FROM app.catalogue_visible_formats() v
-   ));
+ IF state = 'active' THEN
+   context := context || app.catalogue_visibility_fields();
  END IF;
  RETURN jsonb_build_object('status','success','data',context||jsonb_build_object('state',state,'accountId',player.id));
 END $$;
@@ -204,7 +215,7 @@ BEGIN
     'data', jsonb_build_object(
       'printings', printings_out,
       'definitions', definitions_out
-    )
+    ) || app.catalogue_visibility_fields()
   );
 END $function$;
 
@@ -640,7 +651,7 @@ BEGIN
 
   RETURN jsonb_build_object(
     'status', 'success',
-    'data', jsonb_build_object('items', items, 'nextCursor', cursor_id)
+    'data', jsonb_build_object('items', items, 'nextCursor', cursor_id) || app.catalogue_visibility_fields()
   );
 END $function$;
 

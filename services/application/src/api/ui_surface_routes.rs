@@ -105,7 +105,7 @@ pub(super) async fn card_metadata(State(state): State<ApiState>, request: Reques
     if read_cache.is_enabled() {
         let actor = match state.live_caller(&token).await {
             Ok(actor) => actor,
-            Err(e) => return actor_error(e),
+            Err(e) => return session_error(e),
         };
         if actor.state() == ActorState::Active
             && actor.account().is_some()
@@ -191,8 +191,11 @@ pub(super) async fn card_metadata(State(state): State<ApiState>, request: Reques
                 }
                 // A custom or unreviewed item must neither enter the cache nor
                 // disable caching for the rest of a mixed deck.
-                read_cache.put_metadata_printings(&public_metadata(&new_printings, &formats));
-                read_cache.put_metadata_definitions(&public_metadata(&new_definitions, &formats));
+                if data.get("publicFormats") == Some(&json!(&*formats)) {
+                    read_cache.put_metadata_printings(&public_metadata(&new_printings, &formats));
+                    read_cache
+                        .put_metadata_definitions(&public_metadata(&new_definitions, &formats));
+                }
                 printing_hits.extend(new_printings);
                 definition_hits.extend(new_definitions);
                 let response = metadata_response(printing_hits, definition_hits);
@@ -201,22 +204,30 @@ pub(super) async fn card_metadata(State(state): State<ApiState>, request: Reques
                     Err(error) => actor_error(error),
                 };
             }
-            relay_rpc(
-                config.actor().and_then(|c| {
-                    c.authenticated_rpc(
-                        &token,
-                        "read_card_metadata",
-                        &json!({
-                            "p_printing_ids": input.printing_ids,
-                            "p_definition_ids": input.definition_ids,
-                        }),
-                    )
-                }),
-                &[],
-                StatusCode::OK,
-            )
+            relay_catalogue_rpc(config.actor().and_then(|c| {
+                c.authenticated_rpc(
+                    &token,
+                    "read_card_metadata",
+                    &json!({
+                        "p_printing_ids": input.printing_ids,
+                        "p_definition_ids": input.definition_ids,
+                    }),
+                )
+            }))
         })
         .await
+}
+
+// Caller-scoped reads bypass cache admission. Keep the database's internal
+// visibility witness out of the public response on those paths too.
+fn relay_catalogue_rpc(mut result: Result<ApiResponse<Value>, ActorError>) -> Response {
+    if let Ok(ApiResponse::Success {
+        data: Value::Object(fields),
+    }) = &mut result
+    {
+        fields.remove("publicFormats");
+    }
+    relay_rpc(result, &[], StatusCode::OK)
 }
 
 fn metadata_response(
@@ -309,13 +320,9 @@ pub(super) async fn search_cards_rich(State(state): State<ApiState>, request: Re
         };
         return state
             .blocking_lobby(permit, move |config| {
-                relay_rpc(
-                    config.actor().and_then(|client| {
-                        client.authenticated_rpc(&token, "search_cards_rich", &args)
-                    }),
-                    &[],
-                    StatusCode::OK,
-                )
+                relay_catalogue_rpc(config.actor().and_then(|client| {
+                    client.authenticated_rpc(&token, "search_cards_rich", &args)
+                }))
             })
             .await;
     }
@@ -334,10 +341,17 @@ pub(super) async fn search_cards_rich(State(state): State<ApiState>, request: Re
 // Unlike the typed catalogue pages, this RPC returns arbitrary JSON. Only
 // share reviewed public fields from card_printing_rich_json. Unknown fields
 // still reach the original caller, but never enter the shared cache.
-fn public_rich_page(page: &Value, formats: &[String]) -> bool {
-    let Some(fields) = page.as_object() else {
+fn public_rich_page(page: &mut Value, formats: Option<&[String]>) -> bool {
+    let Some(fields) = page.as_object_mut() else {
         return false;
     };
+    let observed = fields.remove("publicFormats");
+    let Some(formats) = formats else {
+        return false;
+    };
+    if observed != Some(json!(formats)) {
+        return false;
+    }
     fields.len() == 2
         && fields
             .get("nextCursor")
