@@ -355,12 +355,23 @@ BEGIN
   -- requested page. Fail on contention instead of waiting with other locks.
   SELECT array_agg(page.deck_id ORDER BY page.deck_id) INTO decks FROM (
     SELECT e.deck_id FROM app.ai_system_pool_entry e JOIN app.deck d ON d.id=e.deck_id
-    WHERE e.active AND (checkpoint IS NULL OR e.deck_id>checkpoint)
+    -- The two reconciliation reasons are durable eligibility markers.
+    -- Include them after a restart and on later runs, never manual disables.
+    WHERE (e.active OR (e.legality_revision_id IS NOT NULL AND
+           e.deactivation_reason IN ('stage2_card_disabled','legality_revision_pruned')))
+      AND (checkpoint IS NULL OR e.deck_id>checkpoint)
     ORDER BY e.deck_id LIMIT p_limit FOR UPDATE OF e NOWAIT FOR SHARE OF d NOWAIT
   ) page;
   IF decks IS NOT NULL THEN
     INSERT INTO app.ai_pool_reconcile_stage
       SELECT e.* FROM app.ai_system_pool_entry e WHERE e.deck_id=ANY(decks);
+    -- Reconsider a disabled deck only in the private page. The existing
+    -- checks operate on active candidates and stamp a revision only after
+    -- validating the format. Clear the old stamp so missing/empty rules
+    -- cannot accidentally reactivate a deck using its previous approval.
+    UPDATE app.ai_pool_reconcile_stage
+      SET active=true,stage2_verified=true,deactivation_reason=NULL,legality_revision_id=NULL
+      WHERE deck_id=ANY(decks) AND NOT active;
     PERFORM app.reconcile_ai_pool_page(p_commander_legality,decks);
     UPDATE app.ai_system_pool_entry e
       SET active=s.active,stage2_verified=s.stage2_verified,deactivation_reason=s.deactivation_reason,
@@ -368,8 +379,9 @@ BEGIN
           game_changer_count=s.game_changer_count,commander_bracket=s.commander_bracket,
           tier=s.tier,updated_at=s.updated_at
       FROM app.ai_pool_reconcile_stage s
-      WHERE e.deck_id=s.deck_id AND s.deck_id=ANY(decks) AND
-        (e.active,e.stage2_verified,e.deactivation_reason,e.legality_revision_id,e.points_total,
+      WHERE e.deck_id=s.deck_id AND s.deck_id=ANY(decks)
+        AND (e.active OR (s.active AND s.legality_revision_id IS NOT NULL))
+        AND (e.active,e.stage2_verified,e.deactivation_reason,e.legality_revision_id,e.points_total,
          e.game_changer_count,e.commander_bracket,e.tier) IS DISTINCT FROM
         (s.active,s.stage2_verified,s.deactivation_reason,s.legality_revision_id,s.points_total,
          s.game_changer_count,s.commander_bracket,s.tier);

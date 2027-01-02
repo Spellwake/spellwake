@@ -622,6 +622,13 @@ async fn ai_system_pool_enforces_hidden_rls_and_prunes_illegal_and_overpointed_d
             vec![(legal_def, legal_pr, 4), (restricted_def, restricted_pr, 1)],
         ),
         (
+            "cl_legal_6pt",
+            "canadian-highlander",
+            canlander_fmt,
+            rev_cl,
+            vec![(legal_def, legal_pr, 1), (pointed_def, pointed_pr, 1)],
+        ),
+        (
             "std_banned",
             "standard",
             std_fmt,
@@ -636,13 +643,6 @@ async fn ai_system_pool_enforces_hidden_rls_and_prunes_illegal_and_overpointed_d
             vec![(restricted_def, restricted_pr, 2)],
         ),
         (
-            "cl_legal_6pt",
-            "canadian-highlander",
-            canlander_fmt,
-            rev_cl,
-            vec![(legal_def, legal_pr, 1), (pointed_def, pointed_pr, 1)],
-        ),
-        (
             "cl_over_12pt",
             "canadian-highlander",
             canlander_fmt,
@@ -650,9 +650,11 @@ async fn ai_system_pool_enforces_hidden_rls_and_prunes_illegal_and_overpointed_d
             vec![(pointed_def, pointed_pr, 2)],
         ),
     ];
-    let mut entry_ids = Vec::new();
-    for (name, fmt_key, fmt_id, seed_rev, cards) in specs {
-        let deck_id = Uuid::new_v4();
+    // The first two pages must exercise decks that are legal again after
+    // Stage 2 is re-enabled, independent of randomly generated UUID order.
+    let mut ids: Vec<_> = specs.iter().map(|_| Uuid::new_v4()).collect();
+    ids.sort_unstable();
+    for ((name, fmt_key, fmt_id, seed_rev, cards), &deck_id) in specs.iter().zip(&ids) {
         let deck_rev = Uuid::new_v4();
         c.batch_execute("BEGIN").await?;
         c.execute(
@@ -688,7 +690,6 @@ async fn ai_system_pool_enforces_hidden_rls_and_prunes_illegal_and_overpointed_d
         )
         .await?;
         c.batch_execute("COMMIT").await?;
-        entry_ids.push((*name, deck_id));
     }
 
     c.batch_execute("SET ROLE service_role").await?;
@@ -724,14 +725,11 @@ async fn ai_system_pool_enforces_hidden_rls_and_prunes_illegal_and_overpointed_d
     assert_eq!(pruned_cl, 1, "must prune cl_over_12pt (2x 6pt > 10)");
     c.batch_execute("RESET ROLE").await?;
 
-    let expected_active = [
-        ("std_legal", true),
-        ("std_banned", false),
-        ("std_over_restricted", false),
-        ("cl_legal_6pt", true),
-        ("cl_over_12pt", false),
-    ];
-    for ((name, deck_id), (_, want_active)) in entry_ids.iter().zip(expected_active.iter()) {
+    for (((name, ..), deck_id), expected) in specs
+        .iter()
+        .zip(&ids)
+        .zip([true, true, false, false, false])
+    {
         let actual: bool = c
             .query_one(
                 "SELECT active FROM app.ai_system_pool_entry WHERE deck_id=$1",
@@ -739,12 +737,9 @@ async fn ai_system_pool_enforces_hidden_rls_and_prunes_illegal_and_overpointed_d
             )
             .await?
             .get(0);
-        assert_eq!(actual, *want_active, "unexpected active state for {name}");
+        assert_eq!(actual, expected, "unexpected active state for {name}");
     }
-    let mut ids: Vec<_> = entry_ids.iter().map(|(_, id)| *id).collect();
-    ids.sort_unstable();
-    c.execute("UPDATE app.ai_system_pool_entry SET active=true,deactivation_reason=NULL WHERE deck_id=ANY($1)",&[&ids]).await?;
-    bounded_pool_publication(&c, &ids, &defs, rev_cl).await
+    bounded_pool_publication(&c, &ids, &defs, rev_cl, std_fmt).await
 }
 
 async fn bounded_pool_publication(
@@ -752,6 +747,7 @@ async fn bounded_pool_publication(
     ids: &[Uuid],
     defs: &[Uuid],
     rev_cl: Uuid,
+    std_fmt: Uuid,
 ) -> TestResult {
     let peer = connection().await?;
     let digest = format!(
@@ -769,7 +765,7 @@ async fn bounded_pool_publication(
     )
     .await?;
     let page = "SELECT app.reconcile_ai_system_pool_legality_page(NULL,$1,$2)";
-    let active = "SELECT array_agg(deck_id ORDER BY deck_id) FROM app.ai_system_pool_entry WHERE active AND deck_id=ANY($1)";
+    let active = "SELECT coalesce(array_agg(deck_id ORDER BY deck_id),'{}'::uuid[]) FROM app.ai_system_pool_entry WHERE active AND deck_id=ANY($1)";
     let checkpoint = "SELECT last_deck FROM app.ai_pool_reconcile_checkpoint";
     c.batch_execute("SET statement_timeout='2s'; SET ROLE service_role")
         .await?;
@@ -787,7 +783,7 @@ async fn bounded_pool_publication(
         peer.query_one(active, &[&ids])
             .await?
             .get::<_, Vec<Uuid>>(0),
-        ids[1..]
+        ids[1..2]
     );
     assert_eq!(
         c.query_one(page, &[&ids[0], &1_i32])
@@ -842,11 +838,22 @@ async fn bounded_pool_publication(
         peer.query_one(active, &[&ids])
             .await?
             .get::<_, Vec<Uuid>>(0),
-        ids[2..]
+        Vec::<Uuid>::new()
     );
 
-    // An actual rule change rejects continuation and a fresh call starts
-    // again at the first active deck, even if it precedes the old cursor.
+    // Both previously legal decks are now inactive. A new generation must
+    // reconsider them without a manual pool edit, including before the cursor.
+    assert_eq!(
+        peer.query_one(
+            "SELECT count(*) FROM app.ai_system_pool_entry
+        WHERE deck_id=ANY($1) AND NOT active AND NOT stage2_verified
+          AND deactivation_reason='stage2_card_disabled'",
+            &[&&ids[..2]]
+        )
+        .await?
+        .get::<_, i64>(0),
+        2
+    );
     peer.execute(
         "UPDATE app.card_definition SET stage2_playable=true WHERE id=ANY($1)",
         &[&defs],
@@ -859,9 +866,14 @@ async fn bounded_pool_publication(
             .code(),
         Some(&SqlState::T_R_SERIALIZATION_FAILURE)
     );
-    peer.execute("UPDATE app.ai_system_pool_entry SET active=true,stage2_verified=true,deactivation_reason=NULL WHERE deck_id=ANY($1)",&[&ids]).await?;
     let restarted: Value = c.query_one(page, &[&None::<Uuid>, &1_i32]).await?.get(0);
     assert_eq!(restarted["nextCursor"], json!(ids[0]));
+    assert_eq!(
+        peer.query_one(active, &[&ids])
+            .await?
+            .get::<_, Vec<Uuid>>(0),
+        ids[..1]
+    );
     let mut cursor = Some(ids[0]);
     for _ in 0..ids.len() {
         let part: Value = c.query_one(page, &[&cursor, &1_i32]).await?.get(0);
@@ -878,6 +890,52 @@ async fn bounded_pool_publication(
             .get::<_, i64>(0),
         0
     );
+    // Only the two valid decks return. Bans, restricted copies and the
+    // Canadian Highlander point cap still apply to recovery candidates.
+    assert_eq!(
+        peer.query_one(active, &[&ids])
+            .await?
+            .get::<_, Vec<Uuid>>(0),
+        ids[..2]
+    );
+    assert_eq!(
+        peer.query_one(
+            "SELECT count(*) FROM app.ai_system_pool_entry
+        WHERE deck_id=ANY($1) AND stage2_verified AND deactivation_reason IS NULL
+          AND legality_revision_id IS NOT NULL",
+            &[&&ids[..2]]
+        )
+        .await?
+        .get::<_, i64>(0),
+        2
+    );
+
+    // A later publication legalizes the banned Standard card. Reconsider
+    // previously pruned entries, but never override another disable reason.
+    peer.execute("UPDATE app.ai_system_pool_entry SET active=false,deactivation_reason='operator_disabled' WHERE deck_id=$1",&[&ids[1]]).await?;
+    let new_rev: Uuid = peer
+        .query_one(
+            "INSERT INTO app.legality_revision(source_ref,effective_at,imported_at)
+        VALUES('fixture:unban',clock_timestamp(),clock_timestamp()) RETURNING id",
+            &[],
+        )
+        .await?
+        .get(0);
+    peer.execute(
+        "INSERT INTO app.card_legality(definition_id,format_id,legality_revision_id,status)
+        VALUES($1,$4,$5,'legal'),($2,$4,$5,'legal'),($3,$4,$5,'restricted')",
+        &[&defs[0], &defs[1], &defs[2], &std_fmt, &new_rev],
+    )
+    .await?;
+    let done: Value = c.query_one(page, &[&None::<Uuid>, &32_i32]).await?.get(0);
+    assert_eq!(done["nextCursor"], Value::Null);
+    assert_eq!(
+        peer.query_one(active, &[&ids])
+            .await?
+            .get::<_, Vec<Uuid>>(0),
+        vec![ids[0], ids[2]]
+    );
+    assert_eq!(peer.query_one("SELECT legality_revision_id FROM app.ai_system_pool_entry WHERE deck_id=$1 AND deactivation_reason IS NULL",&[&ids[2]]).await?.get::<_,Uuid>(0),new_rev);
     c.batch_execute("RESET ROLE; RESET statement_timeout")
         .await?;
     Ok(())
