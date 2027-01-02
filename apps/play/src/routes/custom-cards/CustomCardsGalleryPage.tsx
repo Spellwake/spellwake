@@ -811,8 +811,10 @@ export function CustomCardsGalleryPage({
     })),
   ];
 
-  const handleImport = async (payload: ImportedStudioCardPayload) => {
-    setImportOpen(false);
+  const handleImport = async (
+    payload: ImportedStudioCardPayload,
+    onProgress?: (title: string, detail?: string) => void,
+  ): Promise<{ ok: true } | { ok: false; message: string }> => {
     let importFaces = payload.faces.map((f) => ({
       name: f.name || "Imported Card",
       manaCost: f.manaCost,
@@ -847,8 +849,8 @@ export function CustomCardsGalleryPage({
     let preferIncomingPluginMerge = false;
 
     // Auto-standardize imported cards that have rules issues before saving.
-    let autoStandardizedNote: string | null = null;
     try {
+      onProgress?.("Checking rules…", "Validating imported card text");
       const initialCompile = await source.compile({
         layout: payload.layout,
         rarity: payload.rarity,
@@ -856,7 +858,7 @@ export function CustomCardsGalleryPage({
         ...(activePlugin ? { setPlugin: activePlugin } : {}),
       });
       if (initialCompile && !initialCompile.stage2Playable) {
-        toast.info("Imported card has rules issues — auto-standardizing…");
+        onProgress?.("Standardizing rules…", "Updating card phrasing for live play");
         const stdRes = await source.standardize({
           layout: payload.layout,
           rarity: payload.rarity,
@@ -878,9 +880,6 @@ export function CustomCardsGalleryPage({
               stdRes.data.suggestedSetPlugin,
               { preferIncoming: true },
             );
-            autoStandardizedNote =
-              stdRes.data.pluginSummary ??
-              "Auto-updated set Rules Engine Plugin for imported card.";
           }
           if (stdRes.data.changed && stdRes.data.faces.length === importFaces.length) {
             importFaces = stdRes.data.faces.map((f, idx) => ({
@@ -889,8 +888,6 @@ export function CustomCardsGalleryPage({
               colorIndicator:
                 f.colorIndicator ?? importFaces[idx]!.colorIndicator,
             }));
-            autoStandardizedNote =
-              autoStandardizedNote ?? "Auto-standardized imported card phrasing.";
           }
         }
       }
@@ -898,6 +895,7 @@ export function CustomCardsGalleryPage({
       // Never block import if auto-standardize is unavailable.
     }
 
+    onProgress?.("Saving card…", "Opening in card builder");
     const { printing: importedPrinting, createdSet } = hydrateImportedPrintingAndSet({
       cardId: "imported",
       imported: payload,
@@ -961,9 +959,7 @@ export function CustomCardsGalleryPage({
         ...prev,
         [res.cardId]: [{ ...importedPrinting, id: res.cardId + "-default" }],
       }));
-      if (autoStandardizedNote) {
-        toast.success(autoStandardizedNote);
-      }
+      setImportOpen(false);
       void navigate(`/open-play/custom-cards/${res.cardId}`, {
         state: {
           importedCard: {
@@ -978,9 +974,9 @@ export function CustomCardsGalleryPage({
           revisionId: res.revisionId,
         },
       });
-    } else {
-      toast.error(res.message);
+      return { ok: true };
     }
+    return { ok: false, message: res.message };
   };
 
   const handleDuplicate = async (card: VaultCard) => {
@@ -1610,7 +1606,7 @@ export function CustomCardsGalleryPage({
       <ImportCardModal
         open={importOpen}
         onClose={() => setImportOpen(false)}
-        onImport={(payload) => void handleImport(payload)}
+        onImport={handleImport}
         onRunVisionOcr={source.importVision}
       />
     </section>

@@ -326,7 +326,6 @@ export function LibraryTop({
           { id: "top", label: "Keep on top" },
           { id: "other", label: surveil ? "Put in graveyard" : "Put on bottom" },
         ]}
-        onUndo={undo}
         selected={[keep ? "top" : "other"]}
         onChoose={(id) => {
           if ((id === "top") !== keep)

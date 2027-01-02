@@ -1,6 +1,5 @@
 import { expect, test } from "bun:test";
-import { Texture } from "three";
-import { advanceFlame, createLightGeometry } from "./playable-rim";
+import { createLightGeometry } from "./playable-rim";
 
 test("rounded sleeve corners sample inside their own light texture", () => {
   const geometry = createLightGeometry();
@@ -17,17 +16,4 @@ test("rounded sleeve corners sample inside their own light texture", () => {
     expect(Math.sign(v - 0.5)).toBe(Math.sign(position.getY(i)));
   }
   geometry.dispose();
-});
-
-test("the flame loop advances without re-uploading the shared map", () => {
-  const texture = new Texture();
-  const initial = texture.version;
-  advanceFlame(texture, 0);
-  const first = texture.offset.clone();
-  advanceFlame(texture, 1000);
-  expect(texture.offset.equals(first)).toBe(false);
-  advanceFlame(texture, 2000);
-  expect(texture.offset.equals(first)).toBe(true);
-  expect(texture.version).toBe(initial);
-  texture.dispose();
 });

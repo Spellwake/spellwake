@@ -116,7 +116,7 @@ export type LivePhysicalStackState = {
   scrollOffset: number;
   /** True in compact portrait folded-pill mode (3D stack cards tuck hidden until expanded). */
   folded: boolean;
-  /** Currently hovered stack item handle (elevates & tilts the actual 3D stack actor). */
+  /** Currently hovered stack item handle (lifts the actual 3D stack actor in place). */
   hoveredStackHandle: string | null;
   /** Currently selected/reading stack item handle. */
   selectedStackHandle: string | null;
@@ -131,6 +131,9 @@ export const PHYSICAL_CASTING_Z_OFFSET = 0.09;
 export const PHYSICAL_STACK_HOVER_Z_OFFSET = 0.17;
 export const PHYSICAL_STACK_INSPECT_Z_OFFSET = 0.3;
 
+/** A hovered stack card rises just off its slot, like a hovered permanent. */
+export const PHYSICAL_STACK_HOVER_SCALE = 1.07;
+
 export type PhysicalStackSlotPose = {
   index: number;
   stackHandle: string;
@@ -144,12 +147,9 @@ export type PhysicalStackSlotPose = {
   stageHeight: number;
   /** Bounded Foreground Z offset in world units. */
   depthZOffset: number;
-  /** Subtle 3D hover tilt (radians) around Y and X when hovered. */
-  hoverYawRad: number;
-  hoverPitchRad: number;
   /** Monotonic layering rank (higher renders in front). */
   depthOrder: number;
-  /** True when this stack actor is currently hovered (elevated/enlarged in place). */
+  /** True when this stack actor is currently hovered (lifted in place). */
   raised: boolean;
   /** True when this stack actor is lifted into Foreground inspection (slot reserved). */
   reserved: boolean;
@@ -188,10 +188,9 @@ export function clampPhysicalStackScroll(
  *
  * - Items stack vertically with exposed title strips (`titleStepPx`) so older
  *   items remain directly clickable and targetable.
- * - Hovering any 3D stack actor elevates it forward (`+0.17`), scales it up
- *   for readability, shifts it cleanly leftward into open stage space so even
- *   buried spells are fully readable without any HTML hover `<img>`, and tilts
- *   it gently toward the camera.
+ * - Hovering any 3D stack actor brings it in front of its siblings (`+0.17`)
+ *   with a slight enlargement over its own slot, so even a buried spell shows
+ *   its whole face without leaving the column. Inspection is what enlarges it.
  * - Inspecting a stack actor marks its slot `reserved: true` while lifting
  *   that exact 3D actor to `+0.30` and tucking sibling stack items slightly back.
  */
@@ -247,36 +246,24 @@ export function computePhysicalStackLayout(
       (visibleCount > 1
         ? (windowPos / span) * (PHYSICAL_STACK_Z_MAX - PHYSICAL_STACK_Z_MIN)
         : (PHYSICAL_STACK_Z_MAX - PHYSICAL_STACK_Z_MIN) * 0.5);
-    let hoverYawRad = 0;
-    let hoverPitchRad = 0;
 
     if (hasInspection && !reserved) {
       depthZOffset -= 0.14;
     }
 
     if (raised) {
-      // Physically lift and enlarge the actual 3D stack actor in place,
-      // nudging slightly inward toward the table center when covered or near the
-      // right viewport edge so the entire card face is crisply readable.
-      const isCovered = i < visibleEnd - 1;
-      const hoverScale = Math.min(
-        1.48,
-        Math.max(1.22, Math.min((vw * 0.28) / Math.max(1, state.cardWidthPx), (vh * 0.44) / Math.max(1, state.cardHeightPx))),
-      );
-      stageWidth = state.cardWidthPx * hoverScale;
-      stageHeight = state.cardHeightPx * hoverScale;
-      const inwardShift = isCovered ? stageWidth * 0.34 : stageWidth * 0.12;
+      stageWidth = state.cardWidthPx * PHYSICAL_STACK_HOVER_SCALE;
+      stageHeight = state.cardHeightPx * PHYSICAL_STACK_HOVER_SCALE;
+      // Grow over the same center, moving only to stay on the stage.
       stageCenterX = Math.max(
         stageWidth / 2 + 12,
-        Math.min(vw - stageWidth / 2 - 12, restCenterX - inwardShift),
+        Math.min(vw - stageWidth / 2 - 12, restCenterX),
       );
       stageCenterY = Math.max(
         stageHeight / 2 + 12,
         Math.min(vh - stageHeight / 2 - 12, restCenterY),
       );
       depthZOffset = PHYSICAL_STACK_HOVER_Z_OFFSET;
-      hoverYawRad = -0.075;
-      hoverPitchRad = 0.03;
     }
 
     const pose: PhysicalStackSlotPose = {
@@ -287,8 +274,6 @@ export function computePhysicalStackLayout(
       stageWidth,
       stageHeight,
       depthZOffset,
-      hoverYawRad,
-      hoverPitchRad,
       depthOrder: reserved ? count + 10 : raised ? count + 5 : i + 1,
       raised,
       reserved,

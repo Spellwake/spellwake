@@ -11,6 +11,7 @@ import { useCardSearch, useDeckLabels } from "../../data/catalogue";
 import { nameChoices, offeredNameChoices, type NameFilter } from "../../match/decision-display";
 import { promptCardNameReady, promptCardNameReply } from "../../match/decision-drafts";
 import { DecisionWorkspace, DecisionStage } from "./DecisionStage";
+import { UNFILTERED_CHOICES } from "./choice-filter";
 import { ColorChoices, type Domain, type Shared } from "./DecisionCard";
 import * as s from "./match.css";
 import * as p from "./prompt-choice.css";
@@ -277,7 +278,7 @@ export function DecisionOptions({
     : (subjectCardFace ??
       (decision.subjectLabel ? { name: decision.subjectLabel, src: subjectFace } : null));
   const chosen = options.find((option) => option.handle === choice);
-  const searchList = !!query || domain.options.length > 12;
+  const searchList = !!query || domain.options.length > UNFILTERED_CHOICES;
   const colors =
     !searchList &&
     options.length >= 2 &&

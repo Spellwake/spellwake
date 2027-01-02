@@ -122,5 +122,40 @@ describe("mana-allocation thin UI helpers backed by engine /decision-probe", () 
         ],
       },
     });
+
+    // Fixed mandatory color row (min === max === 1) must count against remainingTotal
+    // so flexible rows cannot over-allocate and deadlock confirmation.
+    const mixedOffer: Offer = {
+      action: {
+        kind: "activate-mana-with-payment",
+        source: "filter",
+        ability: "ab",
+        payment: {
+          spend: [
+            { color: "white", amount: "1" },
+            { color: "blue", amount: "1" },
+          ],
+        },
+      },
+      manaInputs: [
+        { color: "white", minimum: "1", maximum: "1", unrestricted: "1", restricted: [] },
+        { color: "blue", minimum: "0", maximum: "2", unrestricted: "2", restricted: [] },
+        { color: "red", minimum: "0", maximum: "2", unrestricted: "2", restricted: [] },
+      ],
+    };
+    const mixedStep = manaPaymentStep(mixedOffer, [], "1")!;
+    expect(mixedStep.color).toBe("blue");
+    expect(mixedStep.max).toBe(1n);
+    expect(mixedStep.valid).toBe(true);
+    expect(mixedStep.complete).toBe(true);
+    expect(mixedStep.command).toMatchObject({
+      kind: "activate-mana-with-payment",
+      payment: {
+        spend: [
+          { color: "white", amount: "1" },
+          { color: "blue", amount: "1" },
+        ],
+      },
+    });
   });
 });

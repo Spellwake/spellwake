@@ -180,6 +180,14 @@ describe("matchCueVoices", () => {
     expect(manual.map(v => v.delay)).toEqual([0.1, 0.5, 1.35]);
   });
 
+  test("a pet answers a tap softly, under the cards", () => {
+    const voices = matchCueVoices({ kind: "pet-react", delay: 0.2 }, fixed);
+    expect(voices.map(v => v.sample)).toEqual(["tap", "ability"]);
+    expect(voices[0]!.delay).toBe(0.2);
+    const [tap] = matchCueVoices({ kind: "tap" }, fixed);
+    expect(voices[0]!.gain).toBeLessThan(tap!.gain);
+  });
+
   test("departures play real foley takes, never placeholders", () => {
     for (const id of ["rip-1", "rip-2", "burn-1", "burn-2", "bounce", "tuck"] as const) {
       expect(MATCH_SAMPLE_URLS[id]).toMatch(/card-(rip|burn|bounce|tuck)/);

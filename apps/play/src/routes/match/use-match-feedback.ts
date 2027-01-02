@@ -1,4 +1,4 @@
-import { useEffect, useRef, type RefObject } from "react";
+import { useCallback, useEffect, useRef, type RefObject } from "react";
 import type { PlayerSnapshot } from "@spellwake/application-contracts";
 import type {
   LiveMatchSceneHandle,
@@ -13,6 +13,7 @@ import {
   createMatchAudioEngine,
   lifecycleCueToMatchSoundCue,
   type MatchAudioEngine,
+  type MatchSoundCue,
 } from "../../match/match-audio";
 import {
   diffMatchFeedback,
@@ -66,6 +67,9 @@ function resolveTargetPoint(
  * Only non-movement match state transitions (`turn-start`, `life-gain`,
  * non-combat `damage-hit`, `dice-roll`, `game-end`, and triggering physical
  * 3D `combat-strikes`) are derived from `diffMatchFeedback`.
+ *
+ * Returns a player for touches that never reach the game, such as a table die.
+ * It shares this engine, so its volume, mute and cooldowns match everything else.
  */
 export function useMatchFeedback({
   snapshot,
@@ -76,7 +80,7 @@ export function useMatchFeedback({
   audible = true,
   volume,
   outcome = null,
-}: MatchFeedbackOptions): void {
+}: MatchFeedbackOptions): (cue: MatchSoundCue) => void {
   const audioRef = useRef<MatchAudioEngine | null>(null);
   const cursorRef = useRef<MatchEventCursor | null>(null);
   const intensityRef = useRef<MatchMusicIntensity | null>(null);
@@ -265,4 +269,8 @@ export function useMatchFeedback({
       }
     }
   }, [snapshot, movementFrame, mountedScene, sceneRef, active, audible, volume, outcome]);
+
+  return useCallback((cue: MatchSoundCue) => {
+    if (audibleRef.current && volumeRef.current > 0) audioRef.current?.play(cue);
+  }, []);
 }

@@ -1,4 +1,4 @@
-import { style } from "@vanilla-extract/css";
+import { globalStyle, style } from "@vanilla-extract/css";
 import { controlTokens as t, dividerBottomUnlessLast } from "@spellwake/ui/tokens";
 import { glassEdge, navigationGlass } from "../../components/shell/glass.css";
 
@@ -113,9 +113,10 @@ export const chatQuiet = style({
 export const settingsShell = style({
   selectors: {
     "&&&": {
-      width: "600px",
+      width: "640px",
       maxWidth: "calc(100vw - 28px)",
-      height: "min(580px, calc(100dvh - 36PX))",
+      // Tall enough for the whole Game tab, and the same for every tab.
+      height: "min(640px, calc(100dvh - 36PX))",
     },
     '&&&[data-presentation="drawer"]': {
       maxWidth: "100%",
@@ -128,36 +129,79 @@ export const settings = style({
     "&&": {
       boxSizing: "border-box",
       height: "100%",
-      gap: "14px",
-      paddingInline: "clamp(12px, 5vw, 32px)",
+      gap: 0,
+      paddingInline: "clamp(14px, 5vw, 30px)",
+      paddingBottom: 0,
     },
   },
 });
-export const settingControl = style({ width: "49%", flexShrink: 0, minWidth: 0 });
+// The tabs sit under the dialog's own title, so they step down from its size.
+export const settingsTabs = style({ marginTop: "4px", flexShrink: 0 });
+globalStyle(`${settingsTabs} [role="tab"]`, { fontSize: t.type.lg });
+globalStyle(`${settingsTabs} [role="tab"]:hover:not([aria-selected="true"])`, {
+  color: t.ink.ivoryHover,
+});
+export const settingControl = style({ width: "52%", flexShrink: 0, minWidth: 0 });
+export const volumeControl = style({
+  display: "flex",
+  alignItems: "center",
+  gap: "16px",
+  width: "62%",
+  flexShrink: 0,
+  minWidth: 0,
+});
+// The shared slider names a plain colour as its fill image, which browsers drop.
+// Draw it here so the level reads at a glance.
+for (const track of ["::-webkit-slider-runnable-track", "::-moz-range-track"]) {
+  globalStyle(`${volumeControl} input[type="range"]${track}`, {
+    backgroundImage: `linear-gradient(${t.preference.fill}, ${t.preference.fill})`,
+  });
+}
+export const volumeValue = style({
+  width: "3ch",
+  flexShrink: 0,
+  textAlign: "right",
+  color: t.ink.secondary,
+  font: `500 ${t.type.md}/1 ${t.font.face}`,
+  fontVariantNumeric: "tabular-nums",
+});
 export const settingGroup = style({
   flex: 1,
   minHeight: 0,
+  display: "flex",
+  flexDirection: "column",
+  gap: "20px",
   overflowY: "auto",
   overscrollBehavior: "contain",
   scrollbarWidth: "thin",
-  paddingInline: "4px",
+  scrollbarColor: `${t.chrome.scrollbar} transparent`,
+  // The scrollbar and focus rings need room outside the wells.
+  marginInline: "-12px",
+  padding: "20px 12px 28px",
 });
-export const controlsSectionHeading = style({
-  margin: "14px 6px 6px",
-  font: `600 ${t.type.sm}/1.3 ${t.font.face}`,
-  color: t.ink.secondary,
-  selectors: {
-    "&:first-child": {
-      marginTop: "2px",
-    },
-  },
+globalStyle(`${settingGroup} > *`, { flexShrink: 0 });
+export const settingSection = style({
+  display: "flex",
+  flexDirection: "column",
+  gap: "10px",
+  minWidth: 0,
+});
+export const settingHeading = style({
+  margin: 0,
+  paddingInline: "4px",
+  font: `500 ${t.type.lg}/1.25 ${t.font.display}`,
+  letterSpacing: "-0.005em",
+  color: t.ink.primary,
 });
 export const cameraHint = style({
-  margin: "4px 6px",
-  font: `400 ${t.type.sm}/1.25 ${t.font.face}`,
+  margin: "-5px 4px 0",
+  font: `400 ${t.type.sm}/1.3 ${t.font.face}`,
   color: t.ink.muted,
 });
-export const controlsDeviceBar = style({ margin: "2px 6px 10px" });
+/** Its rows carry their own inset, so the folding body adds only the remainder. */
+export const advancedBody = style({
+  selectors: { "&&&": { padding: "0 12px" } },
+});
 export const controllerStatusValue = style({
   font: `500 ${t.type.xs}/1.25 ${t.font.face}`,
   color: t.ink.primary,
@@ -179,8 +223,9 @@ export const keybindRow = style([
     alignItems: "center",
     justifyContent: "space-between",
     gap: "12px",
-    minHeight: "48px",
-    padding: "6px 6px",
+    minHeight: "54px",
+    transition: "background-color 120ms ease",
+    selectors: { "&:hover": { backgroundColor: t.chrome.hover } },
   },
 ]);
 export const keybindActions = style({
@@ -258,7 +303,6 @@ export const keybindReset = style({
 export const controlsFooter = style({
   display: "flex",
   justifyContent: "flex-end",
-  padding: "12px 6px 4px",
 });
 export const controlsResetAll = style({
   appearance: "none",

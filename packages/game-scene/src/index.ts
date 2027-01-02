@@ -10,7 +10,10 @@ export {
   type SceneMetrics,
 } from "./graphics";
 export { tableInk } from "./table-ink";
+export { projectedFacePoint, type ProjectedCorners } from "./projected-face";
 export { usesFlame } from "./playable-rim";
+export type { TableDiceRoll } from "./seat-dice";
+export type { TablePetInteraction } from "./seat-pets";
 
 export {
   dirnameUrl,

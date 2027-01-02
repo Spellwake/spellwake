@@ -122,6 +122,7 @@ import {
   customSetsAtom,
   deleteBakedCardsForCard,
   formatCustomCardDiagnostic,
+  formatStandardizeFailure,
   hydrateImportedPrintingAndSet,
   isFlippableTwoFaceLayout,
   processCustomSetSymbolImage,
@@ -744,10 +745,7 @@ export function CustomCardBuilderPage({
       }
       const { data } = res;
       if (data.status === "failed") {
-        toast.error(
-          data.failureReason ??
-            "Could not standardize phrasing into a playable card.",
-        );
+        toast.error(formatStandardizeFailure(data.failureReason));
         return;
       }
       if (data.suggestedSetPlugin) {
@@ -797,7 +795,7 @@ export function CustomCardBuilderPage({
         }
         toast.success(
           data.pluginSummary ??
-            "Updated set Rules Engine Plugin — card is now playable.",
+            "Updated set Rules Engine Plugin. Card is now playable.",
         );
         return;
       }

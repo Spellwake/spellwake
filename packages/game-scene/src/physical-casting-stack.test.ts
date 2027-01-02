@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import * as THREE from "three";
 import {
   PHYSICAL_CASTING_Z_OFFSET,
+  PHYSICAL_STACK_HOVER_SCALE,
   PHYSICAL_STACK_HOVER_Z_OFFSET,
   PHYSICAL_STACK_INSPECT_Z_OFFSET,
   PHYSICAL_STACK_Z_MAX,
@@ -195,7 +196,12 @@ describe("physical-casting-stack layout, continuity & 50-cycle soak", () => {
     expect(buried.raised).toBe(true);
     expect(buried.depthZOffset).toBe(PHYSICAL_STACK_HOVER_Z_OFFSET);
     expect(buried.depthZOffset).toBeGreaterThan(front.depthZOffset);
-    expect(buried.stageWidth).toBeGreaterThan(front.stageWidth);
+    // It lifts over its own slot instead of jutting out of the column.
+    expect(buried.stageWidth).toBeCloseTo(front.stageWidth * PHYSICAL_STACK_HOVER_SCALE);
+    expect(buried.stageCenterX).toBe(front.stageCenterX);
+    expect(buried.stageCenterY).toBe(
+      computePhysicalStackLayout(makeStackState(4), viewport).slotsByHandle.get("stack-1")!.stageCenterY,
+    );
     expect(buried.stageCenterX - buried.stageWidth / 2).toBeGreaterThanOrEqual(12);
     expect(buried.stageCenterX + buried.stageWidth / 2).toBeLessThanOrEqual(viewport.width - 12);
 

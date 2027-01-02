@@ -24,7 +24,6 @@ function SpectatorConnectingScreen({
       title="Spectating"
       statusLabel={label}
       onLeave={onBack}
-      leaveLabel="Back"
     />
   );
 }
@@ -108,7 +107,6 @@ function AuthorizedConnectedSpectator({
           title={source.formatName}
           statusLabel="Preparing table"
           onLeave={() => void navigate("/open-play/tables")}
-          leaveLabel="Back"
         />
       }
     >

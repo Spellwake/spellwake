@@ -1,13 +1,19 @@
 import { Clock, Snowflake, type LucideIcon } from "lucide-react";
 import { Droplet, Fire, Ghost, Ring, Seedling, Swords, type IconComponent } from "@spellwake/ui/icons";
 import { cardIcons, counterIcons, keywordIcons } from "@spellwake/card-renderer/card-icons";
-import { CardIcon, LoyaltyBadge } from "../../components/CardIcon";
+import { CardIcon, DefenseBadge, LoyaltyBadge } from "../../components/CardIcon";
 import type { PlayerObject } from "@spellwake/application-contracts";
 import { battlefieldCounters, battlefieldStats } from "../../match/battlefield-stats";
 import * as detail from "./card-overlays.css";
 import * as s from "./match-table.css";
 
 type Counter = ReturnType<typeof battlefieldCounters>["marks"][number];
+
+/** The font sets signs for lowercase, well below the middle of a numeral. */
+export function Signed({ text }: { text: string }) {
+  const sign = /^[+−×-]/.exec(text)?.[0];
+  return sign ? <><span className={s.counterSign}>{sign}</span>{text.slice(1)}</> : <>{text}</>;
+}
 
 export function Designations({ card }: { card: PlayerObject }) {
   return (
@@ -32,9 +38,8 @@ function counterSymbol(name: string) {
 }
 
 function CounterMark({ mark, labeled = false }: { mark: Counter; labeled?: boolean }) {
-  if (mark.name === "loyalty" && cardIcons && /^\d{1,2}$/.test(mark.count)) {
-    return <LoyaltyBadge value={mark.count} />;
-  }
+  if (mark.name === "loyalty") return <LoyaltyBadge value={mark.count} />;
+  if (mark.name === "defense") return <DefenseBadge value={mark.count} />;
   const symbol = counterSymbol(mark.name);
   const Icon = otherIcons.get(mark.name);
   const keyword = (symbol || Icon) && keywords.has(mark.name);
@@ -43,18 +48,18 @@ function CounterMark({ mark, labeled = false }: { mark: Counter; labeled?: boole
     <span className={s.counterMark} data-tone={mark.tone} data-counter={mark.name}>
       {mark.delta && (
         <span className={s.counterDelta}>
-          {mark.count !== "1" && <span>{mark.count}× </span>}
+          {mark.count !== "1" && <span>{mark.count}<span className={s.counterSign}>×</span> </span>}
           <span className={s.statPair}>
-            <span data-tone={mark.delta.power.tone}>{mark.delta.power.value}</span>
+            <span data-tone={mark.delta.power.tone}><Signed text={mark.delta.power.value} /></span>
             <span className={s.statSlash}>/</span>
-            <span data-tone={mark.delta.toughness.tone}>{mark.delta.toughness.value}</span>
+            <span data-tone={mark.delta.toughness.tone}><Signed text={mark.delta.toughness.value} /></span>
           </span>
         </span>
       )}
-      {symbol && <CardIcon name={symbol} className={s.counterIcon} />}
+      {symbol && <CardIcon name={symbol} className={s.counterIcon} sculpted />}
       {Icon && <Icon className={s.counterIcon} strokeWidth={2.6} />}
       {!mark.delta && (!keyword || mark.count !== "1") && (
-        <span className={s.counterCount}>{signed ? mark.text : mark.count}</span>
+        <span className={s.counterCount}>{signed ? <Signed text={mark.text} /> : mark.count}</span>
       )}
       {!labeled && !mark.delta && !symbol && !Icon && !signed && <span className={s.counterName}>{mark.name}</span>}
     </span>
@@ -116,43 +121,87 @@ export function CardCounters({ marks }: { marks: readonly Counter[] }) {
 
 type Stats = NonNullable<ReturnType<typeof battlefieldStats>>;
 
-export function StatPair({ stats }: { stats: Stats }) {
+/** The printed P/T box, struck from the same brass as the loyalty and defense stamps. */
+export function StatBadge({ stats }: { stats: Omit<Stats, "description"> }) {
   return (
-    <span className={s.statPair}>
-      <span data-tone={stats.powerTone}>{stats.power}</span>
-      <span className={s.statSlash}>/</span>
-      <span data-tone={stats.toughnessTone}>{stats.toughness}</span>
+    <span className={s.statBadge}>
+      <span className={s.statPair}>
+        <span data-tone={stats.powerTone}>{stats.power}</span>
+        <span className={s.statSlash}>/</span>
+        <span data-tone={stats.toughnessTone}>{stats.toughness}</span>
+      </span>
     </span>
   );
 }
 
-/** The card face shows the printed values. Explain only live changes, with
- * the complete list even for a card collapsed to a dot on the table. */
-export function cardDetails(
+const isProtector = (fact: string) => fact.startsWith("Protected by ");
+
+/** Loyalty or Defense, for the foot of the panel. Both belong to the face in
+ * play, so turning the card over to read its other side hides them. */
+export function inspectedValue(
   object: PlayerObject,
   onBattlefield: boolean,
-  bakedPt?: { bakedPower: string | null; bakedToughness: string | null } | null,
+  facts: readonly string[] = [],
+  flipped = false,
+) {
+  const { value, valueName } = battlefieldCounters(object);
+  if (!valueName || flipped ||
+      !(onBattlefield || object.counters.some(c => c.name === valueName))) return null;
+  return {
+    name: valueName,
+    value: value ?? "0",
+    // The protector explains who the Defense belongs to, so it sits under that label.
+    note: valueName === "defense" ? facts.find(isProtector) : undefined,
+  };
+}
+
+/** Closes the inspection panel, where the printed card keeps the same numbers. */
+export function StatReading({ stats, value }: {
+  stats: Omit<Stats, "description"> | null;
+  value: ReturnType<typeof inspectedValue>;
+}) {
+  if (!stats && !value) return null;
+  return (
+    <dl className={detail.statReading}>
+      {stats && (
+        <div className={detail.reading}>
+          <dt className={detail.readingLabel}>Power / Toughness</dt>
+          <dd className={detail.readingValue}><StatBadge stats={stats} /></dd>
+        </div>
+      )}
+      {value && (
+        <div className={detail.reading}>
+          <dt className={detail.readingLabel}>
+            {value.name === "loyalty" ? "Loyalty" : "Defense"}
+            {value.note && <span className={detail.readingNote}>{value.note}</span>}
+          </dt>
+          <dd className={detail.readingValue}>
+            {value.name === "loyalty" ? <LoyaltyBadge value={value.value} /> : <DefenseBadge value={value.value} />}
+          </dd>
+        </div>
+      )}
+    </dl>
+  );
+}
+
+/** The card face shows the printed values. Explain only live changes, with
+ * the complete list even for a card collapsed to a dot on the table. Live power,
+ * toughness, loyalty and defense are separate because they close the panel. */
+export function cardDetails(
+  object: PlayerObject,
   facts: readonly string[] = [],
 ) {
-  const stats = onBattlefield ? battlefieldStats(object, bakedPt) : null;
-  const { value, valueName, marks } = battlefieldCounters(object);
-  const showValue = valueName && (onBattlefield || object.counters.some(c => c.name === valueName));
-  if (!stats && !showValue && !marks.length && !facts.length) return null;
+  const { valueName, marks } = battlefieldCounters(object);
+  // The protector only ever reads beside Defense.
+  const notes = valueName === "defense" ? facts.filter(fact => !isProtector(fact)) : facts;
+  if (!marks.length && !notes.length) return null;
 
   return (
     <section className={detail.cardDetails} aria-label="Card details">
-      {facts.length > 0 && <div className={detail.inspectFacts}>{facts.join(" · ")}</div>}
-      {stats && (
-        <div className={detail.reading}>
-          Power / toughness
-          <strong><StatPair stats={stats} /></strong>
-        </div>
-      )}
-      {showValue && (
-        <div className={detail.reading}>
-          {valueName === "loyalty" ? "Loyalty" : "Defense"}
-          <strong>{valueName === "loyalty" && value !== null ? <LoyaltyBadge value={value} /> : value}</strong>
-        </div>
+      {notes.length > 0 && (
+        <ul className={detail.noteList}>
+          {notes.map(note => <li className={detail.note} key={note}>{note}</li>)}
+        </ul>
       )}
       {marks.length > 0 && (
         <div className={detail.legend}>
@@ -160,11 +209,11 @@ export function cardDetails(
           <ul className={detail.legendList}>
             {marks.map(mark => (
               <li className={detail.legendItem} key={mark.name}>
-                <span aria-hidden="true"><CounterMark mark={mark} labeled /></span>
                 <span className={detail.legendName}>
                   {mark.delta ? <><span className={s.srOnly}>{mark.count} {mark.name} </span>
-                    {mark.count === "1" ? "counter" : "counters"}</> : mark.name}
+                    {mark.count === "1" ? "Counter" : "Counters"}</> : mark.name}
                 </span>
+                <span className={detail.legendMark} aria-hidden="true"><CounterMark mark={mark} labeled /></span>
                 {!mark.delta && <span className={s.srOnly}> {mark.count} {mark.count === "1" ? "counter" : "counters"}</span>}
               </li>
             ))}

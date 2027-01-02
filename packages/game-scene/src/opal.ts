@@ -13,7 +13,10 @@ import {
   petLights,
   loadParts,
   companion,
+  smooth,
 } from "./companion";
+import { arc, petActions, ring } from "./pet-motion";
+const { duration, beats } = petActions.opal;
 export const opal = companion({
   name: "Opal",
   azimuth: 0.524,
@@ -196,7 +199,7 @@ export const opal = companion({
         ];
         return {
           scene,
-          duration: 3.46,
+          duration,
           framing: (a) => [
             3.48 + 0.43 * gate(a, 0, 0.16, 1.3, 2.4),
             0.897 + 0.041 * gate(a, 0, 0.2, 1.77, 2.54),
@@ -207,7 +210,7 @@ export const opal = companion({
             bubble.dispose();
           },
           draw(t, a) {
-            const flaring = a > -0.25 && a < 3.46;
+            const flaring = a > -0.25 && a < duration;
             lastDrawT = t;
             if (
               flaring ||
@@ -218,14 +221,24 @@ export const opal = companion({
             }
             lastDrawFlaring = flaring;
             const b = Math.max(0, a);
-            const wave = (t0: number, omega: number, damp: number) => {
-              const q = Math.max(0, b - t0);
-              return Math.sin(q * omega) * Math.exp(-q * damp);
-            };
+            const quiet = 1 - smooth(1.5, duration, b);
+            const wave = (t0: number, omega: number, damp: number) =>
+              ring(b, t0, omega, damp) * quiet;
+            // Poke, squash, and spring clear of the mat. The body lengthens in the
+            // air and the landing pushes the next squash deeper.
+            const hop = 0.2 * arc(a, beats.leap, beats.land);
+            // Now and then a bubble lets go and the whole cube shivers.
+            const shiver = ring(t % 9.1, 6.2, 11.5, 2.6);
             const squeeze =
-              -0.337 * wave(0, 13.4, 2.37) + 0.019 * Math.sin(t * 2.37);
+              -0.337 * wave(0, 13.4, 2.37) -
+              0.13 * wave(beats.land, 13.4, 3.1) +
+              0.024 * Math.sin(t * 2.37) -
+              0.045 * shiver;
             const sway =
-              0.048 * Math.sin(t * 1.89) + 0.362 * wave(0.093, 10.53, 1.92);
+              0.056 * Math.sin(t * 1.89) +
+              0.362 * wave(0.093, 10.53, 1.92) +
+              0.06 * ring(t % 9.1, 6.25, 9.4, 2.2);
+            set(16, shift(0, hop, 0));
             const pulse = gate(a, 0.01, 0.19, 0.576, 1.84);
             uniforms.squeeze.value = squeeze;
             uniforms.sway.value = sway;
@@ -289,8 +302,9 @@ export const opal = companion({
                   0,
                 ).scale(V(1, 1 + 0.84 * squeeze, 1)),
               );
-            contact(0, 0, 1.57 - squeeze, 1.57 - squeeze, 0.98);
-            light(0, 0, 1.94 - squeeze, 1.94 - squeeze, 0.14 + 0.14 * pulse);
+            const wide = 1.57 - squeeze - 0.9 * hop;
+            contact(0, 0, wide, wide, 0.98 - 2.2 * hop);
+            light(0, 0, wide + 0.37, wide + 0.37, 0.14 + 0.14 * pulse);
           },
         };
       },
