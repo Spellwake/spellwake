@@ -75,6 +75,8 @@ export type MatchSoundCue =
       contact?: number;
       settle?: number;
     }
+  /** A tabletop pet stirring under a tap. */
+  | { kind: "pet-react"; petId?: string; delay?: number }
   | { kind: "game-end"; outcome: MatchOutcomeSound; delay?: number };
 
 /**
@@ -123,6 +125,15 @@ export type MatchSampleId =
   | "life-gain"
   | "turn-start"
   | `${"dice" | "coin"}-${"release" | "contact" | "settle"}`
+  | "pet-wick"
+  | "pet-cinder"
+  | "pet-rattle"
+  | "pet-gilt"
+  | "pet-thistle"
+  | "pet-hollow"
+  | "pet-bracken"
+  | "pet-opal"
+  | "pet-vesper"
   | "match-draw"
   | "no-result"
   | "victory"
@@ -152,6 +163,15 @@ export const MATCH_SAMPLE_URLS: Record<MatchSampleId, string> = {
   "coin-release": effectsRoot + "coin-release.wav",
   "coin-contact": effectsRoot + "coin-contact.wav",
   "coin-settle": effectsRoot + "coin-settle.wav",
+  "pet-wick": effectsRoot + "pet-wick.wav",
+  "pet-cinder": effectsRoot + "pet-cinder.wav",
+  "pet-rattle": effectsRoot + "pet-rattle.wav",
+  "pet-gilt": effectsRoot + "pet-gilt.wav",
+  "pet-thistle": effectsRoot + "pet-thistle.wav",
+  "pet-hollow": effectsRoot + "pet-hollow.wav",
+  "pet-bracken": effectsRoot + "pet-bracken.wav",
+  "pet-opal": effectsRoot + "pet-opal.wav",
+  "pet-vesper": effectsRoot + "pet-vesper.wav",
   slide: drawWavUrl,
   ability: spellCastUrl,
   shuffle: shuffleWavUrl,
@@ -170,8 +190,18 @@ export const MATCH_SAMPLE_URLS: Record<MatchSampleId, string> = {
   "damage-hit": damageHitUrl,
 };
 
-// The match WAVs are pre-mixed. Only the legacy foley needs per-sample trim.
+// The match WAVs are pre-mixed. Only the legacy foley and tuned replacements need per-sample trim.
 const SAMPLE_GAIN: Partial<Record<MatchSampleId, number>> = {
+  "stack-resolve": 0.118,
+  "pet-wick": 0.176,
+  "pet-cinder": 0.141,
+  "pet-rattle": 0.342,
+  "pet-gilt": 0.358,
+  "pet-thistle": 0.268,
+  "pet-hollow": 0.156,
+  "pet-bracken": 0.2,
+  "pet-opal": 0.193,
+  "pet-vesper": 0.157,
   slide: 0.6,
   ability: 0.52,
   shuffle: 0.56,
@@ -188,6 +218,27 @@ const SAMPLE_GAIN: Partial<Record<MatchSampleId, number>> = {
   "burn-2": 0.52,
   tuck: 0.54,
   "damage-hit": 0.6,
+};
+
+const PET_SAMPLE_BY_ID: Readonly<Record<string, MatchSampleId>> = {
+  "e0000007-0001-4000-8000-000000000001": "pet-wick",
+  "e0000007-0002-4000-8000-000000000001": "pet-cinder",
+  "e0000007-0003-4000-8000-000000000001": "pet-rattle",
+  "e0000007-0004-4000-8000-000000000001": "pet-gilt",
+  "e0000007-0005-4000-8000-000000000001": "pet-thistle",
+  "e0000007-0006-4000-8000-000000000001": "pet-hollow",
+  "e0000007-0007-4000-8000-000000000001": "pet-bracken",
+  "e0000007-0008-4000-8000-000000000001": "pet-opal",
+  "e0000007-0009-4000-8000-000000000001": "pet-vesper",
+  wick: "pet-wick",
+  cinder: "pet-cinder",
+  rattle: "pet-rattle",
+  gilt: "pet-gilt",
+  thistle: "pet-thistle",
+  hollow: "pet-hollow",
+  bracken: "pet-bracken",
+  opal: "pet-opal",
+  vesper: "pet-vesper",
 };
 
 /** The swish file peaks this long after it starts, so it rushes into contact. */
@@ -238,6 +289,7 @@ const COOLDOWN_MS: Partial<Record<MatchSoundCue["kind"], number>> = {
   "inspect-return": 130,
   "dice-roll": 220,
   "coin-flip": 180,
+  "pet-react": 320,
 };
 
 /**
@@ -544,6 +596,15 @@ export function matchCueVoices(cue: MatchSoundCue, rand: () => number = Math.ran
         voice(`${piece}-settle`, 1, 1, delay + settle),
       ];
     }
+    case "pet-react": {
+      const petSample = cue.petId ? PET_SAMPLE_BY_ID[cue.petId] : undefined;
+      if (petSample) {
+        // Play at exact 1.0 rate so multi-second beats stay locked to pet-motion.ts.
+        return [voice(petSample, 1, 1)];
+      }
+      // Fallback for unknown pets: a light touch, then a small bright stir.
+      return [voice("tap", 0.3, 1.24), voice("ability", 0.5, 1.24 * jitter(0.05), delay + 0.05)];
+    }
     case "game-end":
       return [voice(cue.outcome === "draw" ? "match-draw" : cue.outcome)];
     case "card-destroy":
@@ -771,7 +832,7 @@ export function createMatchAudioEngine(): MatchAudioEngine {
           lastScheduled.set(cue.kind, scheduledAt);
         }
         // Give uncached first-time one-shots (e.g. Audio slider tick, opening roll) enough time to decode.
-        const maxLate = cue.kind === "tap" || cue.kind === "dice-roll" || cue.kind === "coin-flip" || cue.kind === "game-end" ? 0.45 : 0.05;
+        const maxLate = cue.kind === "tap" || cue.kind === "dice-roll" || cue.kind === "coin-flip" || cue.kind === "pet-react" || cue.kind === "game-end" ? 0.45 : 0.05;
         for (const voice of voices) schedule(audioCtx, bus, voice, maxLate);
 
         const triggerDuck = (factor: number, holdMs: number, releaseSec: number, delaySec = 0) => {

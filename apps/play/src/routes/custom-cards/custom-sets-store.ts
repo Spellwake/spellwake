@@ -193,12 +193,30 @@ export function formatCustomCardDiagnostic(diag: {
   const raw = diag.message.trim();
   const clause = diag.clauseText?.trim() || null;
 
-  if (diag.code === "unsupported-subtype") {
+  if (diag.code === "unsupported-subtype" || diag.code === "requires-other-subtype") {
     const match = /Subtype '([^']+)'/.exec(raw);
     return {
       summary: match
         ? `Unsupported subtype "${match[1]}" for this card type.`
         : "Unsupported subtype for this card type.",
+      clause: null,
+    };
+  }
+  if (diag.code === "requires-other-mana-cost") {
+    return {
+      summary: "Add a valid mana cost (for example, {2}{W}).",
+      clause: null,
+    };
+  }
+  if (diag.code === "requires-other-power-toughness") {
+    return {
+      summary: "Creatures need valid power and toughness values.",
+      clause: null,
+    };
+  }
+  if (diag.code === "outside-ordinary-creature-type") {
+    return {
+      summary: "Enter a valid card type line (for example, Creature — Wizard).",
       clause: null,
     };
   }
@@ -230,6 +248,25 @@ export function formatCustomCardDiagnostic(diag: {
     .replace(/\s{2,}/g, " ")
     .trim();
   return { summary: sanitized || "Card isn't playable yet.", clause };
+}
+
+/**
+ * Formats an AI standardization failure reason cleanly for card authors,
+ * removing internal compiler/plugin implementation details.
+ */
+export function formatStandardizeFailure(reason?: string | null): string {
+  const fallback =
+    "Could not translate this card's text into playable Magic rules.";
+  if (!reason) return fallback;
+  const cleaned = reason
+    .replace(/\s*\(?(?:Set\s+plugin|custom\s+compiler|compiler|Layers?\s+1[–-]3)[^)]*\)?\.?/gi, "")
+    .replace(/\bSpellwake'?s?\s+/gi, "")
+    .replace(/\bSpellwake\b/gi, "")
+    .replace(/[;:]\s*$/, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+  if (!cleaned) return fallback;
+  return cleaned.endsWith(".") ? cleaned : `${cleaned}.`;
 }
 
 /**

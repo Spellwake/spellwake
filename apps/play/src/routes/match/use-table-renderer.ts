@@ -16,7 +16,8 @@ import * as s from "./match-table.css";
 
 type Events = Pick<
   LiveMatchSceneOptions,
-  "onLoadProgress" | "onProject" | "onMetrics" | "onPlaymatsReady"
+  | "onLoadProgress" | "onProject" | "onMetrics" | "onPlaymatsReady"
+  | "onDiceRoll" | "onPetInteract"
 >;
 export type TableRenderer = {
   canvas: HTMLCanvasElement;
@@ -80,6 +81,8 @@ export function useTableRenderer(
             },
             onLoadProgress: (progress) => listeners.onLoadProgress?.(progress),
             onMetrics: (metrics) => listeners.onMetrics?.(metrics),
+            onDiceRoll: (roll) => listeners.onDiceRoll?.(roll),
+            onPetInteract: (pet) => listeners.onPetInteract?.(pet),
             signal: controller.signal,
           });
           const handle = scene;

@@ -341,17 +341,28 @@ export function manaPaymentStep(
     (sum, row) => sum + BigInt(row.amount),
     0n,
   );
+  const fixedTotal = rows.reduce(
+    (sum, r) =>
+      BigInt(r.maximum) === BigInt(r.minimum) ? sum + BigInt(r.minimum) : sum,
+    0n,
+  );
   const activeRows = rows.filter((r) => BigInt(r.maximum) > BigInt(r.minimum));
   const stepIndex = prior.length;
   const row = activeRows[stepIndex] ?? rows[stepIndex];
   if (!row) return null;
 
   const usedSoFar = prior.reduce((sum, v) => sum + BigInt(v), 0n);
-  const remainingTotal = total > usedSoFar ? total - usedSoFar : 0n;
+  const futureFlexMin = activeRows
+    .slice(stepIndex + 1)
+    .reduce((sum, r) => sum + BigInt(r.minimum), 0n);
+  const remainingTotal =
+    total > fixedTotal + usedSoFar ? total - fixedTotal - usedSoFar : 0n;
+  const maxForRow =
+    remainingTotal > futureFlexMin ? remainingTotal - futureFlexMin : 0n;
   const probeRow = probe?.inputs.find((r) => r.color === row.color);
   const min = BigInt(probeRow?.minimum ?? row.minimum);
   const rawMax = BigInt(probeRow?.maximum ?? row.maximum);
-  const max = rawMax < remainingTotal ? rawMax : remainingTotal;
+  const max = rawMax < maxForRow ? rawMax : maxForRow;
   if (min > max) return null;
 
   const edit = draft ?? String(min);

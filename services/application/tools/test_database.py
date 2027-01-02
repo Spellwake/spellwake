@@ -36,6 +36,7 @@ SHARED_STATE_TESTS = (
 
 # These cases assert database lock schedules with short observation deadlines.
 LOCK_SCHEDULE_TESTS = (
+    'prediction_resolution::maintenance::sweep_leaves_future_samples_unlocked_and_settles_due_markets',
     'catalogue::dynamic_boot_migrations_do_not_invert_v110_writer_locks',
     'scaled_reads::online_read_ddl_releases_each_table_before_waiting_on_writers',
     'catalogue_publication::publication_and_dynamic_definition_sync_do_not_wait_on_each_others_generation',

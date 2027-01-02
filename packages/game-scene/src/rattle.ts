@@ -1,7 +1,8 @@
 import * as T from "three";
 import type { Model3DSubject } from "@spellwake/stage-3d";
 import { contactTexture, petGeometry, readPetPart } from "./pet-bakes";
-const duration = 3.35;
+import { arc, bump, petActions } from "./pet-motion";
+const { duration, beats } = petActions.rattle;
 const V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z),
   M = () => new T.Matrix4();
 const clamp = (f: number, a = 0, b = 1) => Math.min(b, Math.max(a, f));
@@ -204,6 +205,21 @@ function rig(shared: Awaited<ReturnType<typeof resources>>, tabletop: boolean) {
       Math.exp(-((t - c) ** 2) / (w * w)),
     rng = (i: number) => (((Math.sin(i * 347.21) * 4129.7) % 1) + 1) % 1;
   const shift = (q: T.Vector3) => M().makeTranslation(...q.toArray());
+  function lowest(m: T.Matrix4, samples: number[], stride = 1) {
+    const e = m.elements;
+    let low = Infinity;
+    for (let i = 0; i < samples.length; i += stride) {
+      const j = samples[i]!;
+      low = Math.min(
+        low,
+        position.getX(j) * e[1]! +
+          position.getY(j) * e[5]! +
+          position.getZ(j) * e[9]! +
+          e[13]!,
+      );
+    }
+    return low;
+  }
 
   dust.onBeforeRender = (renderer) => {
     height.value =
@@ -230,15 +246,17 @@ function rig(shared: Awaited<ReturnType<typeof resources>>, tabletop: boolean) {
       0.054 * Math.sin(2.47 * time) -
       0.16 * high +
       0.094 * bell(phase, 2.3, 0.16) +
-      0.217 * bell(t, 0.116, 0.082);
+      0.24 * bump(t, 0, beats.wince, 0.26);
     const laugh =
       bell(phase, 5.06, 0.12) * 0.24 +
       bell(phase, 5.33, 0.105) * 0.144 +
       bell(phase, 5.59, 0.105) * 0.083;
     const lift =
-      0.012 * Math.sin(2.64 * time) +
-      0.092 * bell(t, 0.236, 0.092) -
-      0.057 * bell(t, 0.12, 0.084);
+      // Breathe upward from rest so the cloak never sinks into the mat.
+      0.013 * (1 + Math.sin(2.64 * time)) +
+      0.1 * bump(t, 0.13, beats.letGo, 0.42) -
+      0.06 * bump(t, 0, beats.wince, 0.23) -
+      0.055 * bump(t, 2.8, 2.92, 3.16);
     const hunched = shift(V(0.016 * Math.sin(time * 2), lift, 0));
     const look = pivot(
       neck,
@@ -263,19 +281,17 @@ function rig(shared: Awaited<ReturnType<typeof resources>>, tabletop: boolean) {
       0.172 * bell(t, 2.91, 0.081) -
       0.057 * bell(t, 3.046, 0.071);
     const G = head.clone().addScaledVector(up, 0.115);
-    const free = clamp((t - 0.242) / 0.532);
+    const free = clamp((t - beats.letGo) / (beats.skullDrop - beats.letGo));
     const drift = 1 - (1 - clamp((t - 0.21) / 1.338)) ** 1.64;
     const back = smooth(2.09, 2.54, t);
     let x = 1.287 * drift * (1 - back) + 0.031 * bell(t, 1.92, 0.091);
     const land = Math.max(0, 1.512 * (1 - free * free));
-    const kick = (c: number, w: number, h: number) =>
-      h * Math.max(0, 1 - ((t - c) / w) ** 2);
     const midY =
       0.583 +
       land +
       0.065 * bell(t, 0.288, 0.104) +
-      kick(0.906, 0.132, 0.219) +
-      kick(1.108, 0.07, 0.06);
+      0.235 * arc(t, beats.skullDrop, beats.skullHop) +
+      0.07 * arc(t, beats.skullHop, beats.skullRest);
     const pos = V(
       x,
       midY + (2.032 - midY) * back + 0.261 * bell(t, 2.695, 0.113),
@@ -299,7 +315,6 @@ function rig(shared: Awaited<ReturnType<typeof resources>>, tabletop: boolean) {
     const skull = shift(center)
       .multiply(M().makeRotationFromQuaternion(q))
       .multiply(shift(G.clone().negate()));
-    shadowCenter.value.copy(center);
     fall.value = down;
     light.position
       .copy(head)
@@ -315,12 +330,27 @@ function rig(shared: Awaited<ReturnType<typeof resources>>, tabletop: boolean) {
             X,
             0.058 +
               laugh +
-              0.44 * bell(t, 0.446, 0.207) +
+              0.44 * bump(t, 0.13, 0.446, 0.82) +
+              // Teeth chatter as the head drops back onto the neck.
+              0.13 * Math.abs(Math.sin(34 * t)) * bump(t, 2.84, 2.94, 3.3) +
               0.214 * bell(t, 1.87, 0.097) +
               0.278 * bell(t, 2.62, 0.23),
           ),
         ),
       );
+    // An uneven skull rides over its own brow and jaw as it rolls.
+    if (t > 0.5 && t < 2.5) {
+      const low = Math.min(
+        lowest(skull, shared.pieces[1]!.samples, 3),
+        lowest(jaw, shared.pieces[2]!.samples, 3),
+      );
+      const rolling = smooth(1.2, 1.36, t) * (1 - smooth(1.98, 2.14, t));
+      const rise = Math.max(0.006 - low, (0.006 - low) * rolling);
+      skull.elements[13]! += rise;
+      jaw.elements[13]! += rise;
+      center.y += rise;
+    }
+    shadowCenter.value.copy(center);
     for (let id = 1; id <= 22; id++) {
       const { center: p, samples, size } = shared.pieces[id]!;
       let a = M();
@@ -392,19 +422,13 @@ function rig(shared: Awaited<ReturnType<typeof resources>>, tabletop: boolean) {
       }
       // Clamp each tumbling piece to the floor at its lowest transformed vertex.
       if (id >= 3 && t >= 0 && t < duration) {
-        const e = a.elements;
-        let low = Infinity;
-        for (const j of samples)
-          low = Math.min(
-            low,
-            position.getX(j) * e[1] +
-              position.getY(j) * e[5] +
-              position.getZ(j) * e[9] +
-              e[13],
-          );
+        const low = lowest(a, samples);
         const ground =
           id >= 11 ? smooth(0.591, 0.872, t) * (1 - smooth(2.04, 2.28, t)) : 0;
-        e[13] += Math.max(0.004 - low, (0.007 - low) * ground);
+        a.elements[13]! +=
+          Math.max(0.004 - low, (0.007 - low) * ground) *
+          smooth(0, 0.1, t) *
+          (1 - smooth(3.1, duration, t));
       }
       pose.value[id]!.copy(a);
     }

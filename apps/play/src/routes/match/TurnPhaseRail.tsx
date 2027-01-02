@@ -1,4 +1,7 @@
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
+import { AnimatePresence, motion, useIsPresent } from "motion/react";
+import { useAllowsControlMotion } from "@spellwake/ui";
+import { controlMotion } from "@spellwake/ui/motion";
 import {
   Burst,
   CardsBlankOne,
@@ -49,9 +52,45 @@ export function TurnSummary({ turn, priority }: { turn: PlayerTurn | null; prior
     <Icon size={25} aria-hidden />
     <div><span className={watch.title}>{turn ? "Turn " + turn.number : "Opening"}</span>
       {turn && <span className={watch.meta}>{active?.label ?? PHASE_MAP[turn.phase].label}</span>}
-      {priority && <span className={watch.meta} title={priority}><span>{priority}</span></span>}
+      {priority && <span className={watch.meta}><span>{priority}</span></span>}
     </div>
   </div>;
+}
+
+function SwapFace({ className, waiting, turn = 0, children }: {
+  className: string;
+  waiting: boolean;
+  turn?: number;
+  children: ReactNode;
+}) {
+  const present = useIsPresent();
+  const animate = useAllowsControlMotion();
+  const timing = (duration: number, delay = 0) =>
+    animate ? { duration, delay, ease: controlMotion.ease } : { duration: 0 };
+  return (
+    <motion.span
+      className={className}
+      data-waiting={waiting || undefined}
+      // Only the arriving face names the control.
+      aria-hidden={!present || undefined}
+      initial={{ opacity: 0, rotate: -turn, scale: turn ? 0.7 : 1 }}
+      // The old face clears first, so two labels are never read over each other.
+      animate={{ opacity: 1, rotate: 0, scale: 1, transition: timing(controlMotion.settle, 0.07) }}
+      exit={{ opacity: 0, rotate: turn, scale: turn ? 0.7 : 1, transition: timing(0.1) }}
+    >
+      {children}
+    </motion.span>
+  );
+}
+
+/** Crosses a control's label or icon in place. The button itself stays mounted,
+ * so it keeps focus and a click can never land on a departing action. */
+function Swap({ id, ...face }: { id: string } & Parameters<typeof SwapFace>[0]) {
+  return (
+    <AnimatePresence initial={false}>
+      <SwapFace key={id} {...face} />
+    </AnimatePresence>
+  );
 }
 
 export interface TurnPhaseRailProps {
@@ -81,7 +120,7 @@ export interface TurnPhaseRailProps {
   skipDisabled?: boolean;
   skipShortcut?: string;
   /** Toggle smart yield through turn. */
-  onToggleSkip?: () => void;
+  onToggleSkip?: (() => void) | undefined;
   /** True when viewer is eliminated and observing the table. */
   watching?: boolean;
   /** Optional direct exit handler shown when the viewer is watching after elimination. */
@@ -124,8 +163,17 @@ export function TurnPhaseRail({
   const skipLabel = skipActive ? "Cancel pass through turn" : "Pass through turn";
   const skipHint = skipShortcut ? `${skipLabel} (${skipShortcut})` : skipLabel;
   const { action, side } = railActions({ primary, secondary, skip });
-  const SideIcon = skip ? SkipForward : Undo2;
+  const SideIcon = side && !skip ? Undo2 : SkipForward;
   const message = primary?.cancelOnly ? status : waitingLabel;
+  const leaving = watching && !!onLeave;
+  const main = watching
+    ? { label: onLeave ? "Leave table" : "Watching", waiting: false }
+    : action
+      ? { label: action.label, waiting: false }
+      : message
+        ? { label: message, waiting: true }
+        : null;
+  const yields = !watching && !side && !!onToggleSkip;
 
   return (
     <section
@@ -176,63 +224,36 @@ export function TurnPhaseRail({
         )}
 
         <div className={s.actionRow}>
-          {watching ? (
+          {main && (
             <button
               type="button"
               className={s.primaryActionBtn}
-              disabled={!onLeave}
-              onClick={onLeave}
+              data-waiting={main.waiting || undefined}
+              role={main.waiting ? "status" : undefined}
+              disabled={main.waiting || (watching ? !leaving : action?.disabled || action?.pending)}
+              aria-busy={(!watching && action?.pending) || undefined}
+              onClick={watching ? onLeave : action?.onActivate}
             >
-              {onLeave ? "Leave table" : "Watching"}
+              <Swap id={main.label} className={s.actionLabel} waiting={main.waiting}>
+                {main.label}
+              </Swap>
             </button>
-          ) : action ? (
-            <button
-              type="button"
-              className={s.primaryActionBtn}
-              disabled={action.disabled || action.pending}
-              aria-busy={action.pending || undefined}
-              onClick={action.onActivate}
-            >
-              {action.label}
-            </button>
-          ) : message ? (
-            <button
-              type="button"
-              className={s.primaryActionBtn}
-              data-waiting="true"
-              disabled
-              role="status"
-            >
-              {message}
-            </button>
-          ) : null}
+          )}
 
-          {!watching && side ? (
+          {!watching && (side || yields) && (
             <button
               type="button"
               className={s.skipBtn}
-              disabled={side.disabled || side.pending}
-              aria-label={side.label}
-              title={side.label}
-              onClick={side.onActivate}
+              disabled={side ? side.disabled || side.pending : !skipActive && skipDisabled}
+              aria-label={side ? side.label : skipHint}
+              aria-pressed={side ? undefined : skipActive}
+              onClick={side ? side.onActivate : onToggleSkip}
             >
-              <SideIcon size={20} aria-hidden="true" />
+              <Swap id={side && !skip ? "back" : "skip"} className={s.sideIcon} waiting={false} turn={40}>
+                <SideIcon size={20} aria-hidden="true" />
+              </Swap>
+              <span className={s.skipTooltip} aria-hidden="true">{side ? side.label : skipHint}</span>
             </button>
-          ) : (
-            !watching &&
-            onToggleSkip && (
-              <button
-                type="button"
-                className={s.skipBtn}
-                disabled={!skipActive && skipDisabled}
-                aria-label={skipHint}
-                aria-pressed={skipActive}
-                title={skipHint}
-                onClick={onToggleSkip}
-              >
-                <SkipForward size={19} aria-hidden="true" />
-              </button>
-            )
           )}
         </div>
       </div>

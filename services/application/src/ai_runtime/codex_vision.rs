@@ -170,6 +170,7 @@ Rules:\n\
 - Choose the closest layout from: normal, transform, modal_dfc, adventure, omen, split, room, aftermath, flip, planeswalker, saga, class, case, mutate, prototype, leveler, station, token, emblem, meld, dungeon, plane, phenomenon, scheme, conspiracy.\n\
 - Choose rarity from: common, uncommon, rare, mythic.\n\
 - Provide artCropBox with normalized [0.0, 1.0] coordinates (x, y, width, height) tightly enclosing the illustration frame inside the card image, or null if no artwork box is visible.\n\
+- If the image does NOT show a Magic card (for example, standalone artwork, a photo, or an image with no readable card frame or text), leave name, typeLine, and oracleText empty.\n\
 - If any text is blurry, cut off, or ambiguous, still give your best transcription and add a short note in warnings.\n\
 - Return ONLY JSON matching the output schema.";
 
@@ -2537,6 +2538,31 @@ pub fn parse_vision_extracted_card(
         )
     {
         card.layout = "transform".to_owned();
+    }
+
+    let has_any_card_content = card.faces.iter().any(|face| {
+        let name = face.name.trim();
+        let has_name = !name.is_empty() && !name.eq_ignore_ascii_case("untitled card");
+        let has_type = !face.type_line.trim().is_empty();
+        let has_rules = !face.oracle_text.trim().is_empty();
+        let has_cost = face
+            .mana_cost
+            .as_deref()
+            .is_some_and(|s| !s.trim().is_empty());
+        let has_stat = [
+            face.power.as_deref(),
+            face.toughness.as_deref(),
+            face.loyalty.as_deref(),
+            face.defense.as_deref(),
+        ]
+        .into_iter()
+        .any(|s| s.is_some_and(|v| !v.trim().is_empty()));
+        has_name || has_type || has_rules || has_cost || has_stat
+    });
+    if !has_any_card_content {
+        return Err(VisionImportError::MalformedOutput(
+            "no Magic card detected in image",
+        ));
     }
 
     for face in &mut card.faces {

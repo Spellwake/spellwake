@@ -6,6 +6,9 @@ DECLARE
   run record;
   occurrence app.collection_scheduled_occurrence;
   source app.deck;
+  pack uuid;
+  pack_code text := 'Q' || upper(left(md5(gen_random_uuid()::text), 5));
+  printing uuid;
   ev uuid;
   subject uuid;
   actor uuid;
@@ -29,6 +32,18 @@ BEGIN
   SELECT d.* INTO STRICT source FROM app.deck d
   WHERE d.current_revision_id = (result->>'deckRevisionId')::uuid;
   SELECT id INTO STRICT coin FROM app.asset_definition WHERE currency_key = 'coin';
+  -- Give the phantom flight a complete draft mix even on a sparse catalogue.
+  SELECT printing_id INTO STRICT printing FROM app.deck_entry
+    WHERE revision_id=source.current_revision_id AND printing_id IS NOT NULL LIMIT 1;
+  INSERT INTO app.sealed_product(sku_key,set_code,title,product_line,physical_model_kind,
+    pack_count,card_count,is_container,msrp_usd_cents,base_price_coins,pack_equivalent_units,recipe_json)
+  VALUES ('fixture-'||lower(pack_code),pack_code,'Draft fixture','play_booster','booster_pack',
+    1,14,false,500,1000,1,'[{"kind":"fixed_set"}]') RETURNING id INTO pack;
+  PERFORM app.upsert_sealed_product_collation(jsonb_build_object(
+    'sealedProductId',pack,
+    'boosterConfig','{"boosterKey":"play","variants":[{"weight":1,"slots":[{"sheetKey":"common","count":14}]}]}'::jsonb,
+    'sheets',jsonb_build_array(jsonb_build_object('sheetKey','common','totalWeight',1,'allowDuplicates',true,
+      'entries',jsonb_build_array(jsonb_build_object('printingId',printing,'weight',1))))));
   FOR run IN SELECT * FROM (VALUES
     ('holes', 8, 2, 2, 'running'),
     ('alone', 1, 1, 3, 'running'),
@@ -42,11 +57,12 @@ BEGIN
     inventories := '{}';
     INSERT INTO app.collection_scheduled_occurrence(
       idempotency_key, event_kind, title, format_key, starts_at,
-      entry_coins, burn_coins, min_players, max_players, trophy_title
+      entry_coins, burn_coins, min_players, max_players, trophy_title, set_code
     ) VALUES (
       'deadline:' || gen_random_uuid(), CASE WHEN run.label = 'limited' THEN 'friday_night_draft' ELSE 'weekly_swiss' END,
       'Deadline fixture', CASE WHEN run.label = 'limited' THEN 'draft' ELSE 'standard' END,
-      clock_timestamp() - interval '1 minute', 50, 10, 4, 8, 'Deadline fixture'
+      clock_timestamp() - interval '1 minute', 50, 10, 4, 8, 'Deadline fixture',
+      CASE WHEN run.label = 'limited' THEN pack_code END
     ) RETURNING * INTO occurrence;
     PERFORM app.sweep_collection_event_lifecycle(0);
     SELECT unified_event_id INTO STRICT ev FROM app.collection_scheduled_occurrence
@@ -82,10 +98,14 @@ BEGIN
         UPDATE app.deck_revision SET sealed_at = now() WHERE id = revision;
         UPDATE app.deck SET current_revision_id = revision WHERE id = deck_id;
       END IF;
-      result := app.join_event_lobby(ev, NULL, revision);
+      result := app.join_event_lobby(ev);
       IF result->>'status' IS DISTINCT FROM 'success' THEN RAISE EXCEPTION 'Join failed %',result; END IF;
+      IF revision IS NOT NULL THEN
+        result := app.select_event_deck(ev, revision);
+        IF result->>'status' IS DISTINCT FROM 'success' THEN RAISE EXCEPTION 'Deck selection failed %',result; END IF;
+      END IF;
       holds := array_append(holds, (SELECT entry_hold_id FROM app.event_participant WHERE event_id = ev AND account_id = actor));
-      IF n > run.entrants - run.ready AND run.label <> 'limited' THEN
+      IF n > run.entrants - run.ready THEN
         result := app.set_event_ready(ev,true);
         IF result->>'status' IS DISTINCT FROM 'success' THEN RAISE EXCEPTION 'Ready failed %',result; END IF;
       END IF;
@@ -108,11 +128,11 @@ BEGIN
       IF result->>'status' IS DISTINCT FROM 'fail' OR app.trigger_event_countdown(ev,true)->>'status' IS DISTINCT FROM 'fail'
         THEN RAISE EXCEPTION 'Late change altered the scheduled roster %',result; END IF;
     END IF;
-    IF run.label IN ('alone','empty') THEN
-      PERFORM app.sweep_collection_event_lifecycle(0);
-    ELSE
-      PERFORM app.read_event_participant_handles(ev);
-    END IF;
+    -- Reading handles cannot settle a lobby. The lifecycle worker owns the deadline.
+    PERFORM app.read_event_participant_handles(ev);
+    IF NOT EXISTS (SELECT FROM app.event WHERE id = ev AND state = 'lobby')
+      THEN RAISE EXCEPTION 'Read changed scheduled lobby %',run.label; END IF;
+    PERFORM app.sweep_collection_event_lifecycle(0);
     IF NOT EXISTS (SELECT FROM app.event WHERE id = ev AND state = run.expected)
       THEN RAISE EXCEPTION 'Wrong state for %: %',run.label,(SELECT state FROM app.event WHERE id = ev); END IF;
     PERFORM app.sweep_collection_event_lifecycle(0);

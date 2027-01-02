@@ -1,7 +1,8 @@
 import * as T from "three";
 import type { Model3DSubject } from "@spellwake/stage-3d";
 import { contactTexture, petGeometry, readPetPart } from "./pet-bakes";
-const duration = 3.35;
+import { arc, bump, petActions, ring, slam } from "./pet-motion";
+const { duration, beats } = petActions.gilt;
 const V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z),
   M = () => new T.Matrix4();
 const clamp = (f: number, a = 0, b = 1) => Math.min(b, Math.max(a, f));
@@ -178,8 +179,6 @@ function rig(shared: Awaited<ReturnType<typeof resources>>, tabletop: boolean) {
     Y = V(0, 1, 0),
     Z = V(0, 0, 1);
   const shift = (x = 0, y = 0, z = 0) => M().makeTranslation(x, y, z);
-  const bell = (t: number, c: number, w: number) =>
-    Math.exp(-((t - c) ** 2) / (w * w));
   const hinge = V(0, 1.074, -0.804);
   function draw(time: number, t: number) {
     // Keep the idle peep and lick out of the snap, then settle back into the loop.
@@ -187,25 +186,30 @@ function rig(shared: Awaited<ReturnType<typeof resources>>, tabletop: boolean) {
     const peep = smooth(1.01, 1.68, phase) - smooth(2.28, 2.72, phase);
     const lick = smooth(4.04, 4.76, phase) - smooth(6.37, 6.99, phase);
     const taste = smooth(4.73, 5.32, phase) - smooth(5.97, 6.53, phase);
-    const waking = t >= 0 ? 1 - smooth(0, 0.132, t) + smooth(2.53, 3.33, t) : 1;
-    const open = smooth(0.074, 0.404, t) - smooth(0.872, 1.011, t);
+    const waking = t >= 0 ? 1 - smooth(0, 0.132, t) + smooth(2.05, duration, t) : 1;
+    // The lid gathers speed until the jaws meet, so the chomp lands on one frame.
+    const open = smooth(0.1, 0.36, t) - slam(t, 0.85, beats.chomp);
     const steal = smooth(0.255, 0.552, t) - smooth(0.655, 0.934, t);
-    const impact = Math.max(0, t - 1.011),
-      recoil = Math.sin(impact * 36) * Math.exp(-impact * 10);
+    const recoil = ring(t, beats.chomp, 36, 10);
+    // A pleased shimmy once the coin is safely down.
+    const shimmy = Math.sin((t - 2.08) * 27) * bump(t, 2.08, 2.26, 2.56);
     const squish =
-      -0.075 * bell(t, 0.105, 0.082) +
-      0.045 * bell(t, 0.343, 0.096) -
-      0.087 * bell(t, 1.038, 0.063) +
+      -0.098 * bump(t, 0, beats.crouch, 0.21) +
+      0.062 * bump(t, 0.15, 0.27, 0.43) -
+      0.055 * bump(t, 0.42, 0.49, 0.66) -
+      0.1 * bump(t, beats.chomp, 1.05, 1.2) +
       0.068 * recoil;
-    const bounce =
-      0.084 * bell(t, 0.463, 0.152) + 0.044 * bell(t, 1.145, 0.056);
+    const hop =
+      0.115 * arc(t, 0.16, 0.43) + 0.05 * arc(t, beats.chomp + 0.04, 1.2);
+    // Rock on a bottom corner. The far edge lifts and nothing dips into the mat.
+    const tilt = -0.017 * open + 0.042 * recoil + 0.026 * shimmy;
     const body = shift(
-      0.019 * Math.sin(impact * 32) * Math.exp(-impact * 6),
-      bounce,
+      0.019 * ring(t, beats.chomp, 32, 6),
+      hop + 1.27 * Math.abs(Math.sin(tilt)),
       0,
     )
       .multiply(rot(Y, 0.024 * peep * waking + 0.055 * open + 0.085 * recoil))
-      .multiply(rot(Z, -0.017 * open + 0.042 * recoil))
+      .multiply(rot(Z, tilt))
       .multiply(
         M().makeScale(1 - squish * 0.49, 1 + squish, 1 - squish * 0.49),
       );
@@ -213,13 +217,18 @@ function rig(shared: Awaited<ReturnType<typeof resources>>, tabletop: boolean) {
       0.0008 + 0.135 * peep + (0.389 + 0.018 * Math.sin(time * 5)) * lick;
     const angle =
       idle * waking +
-      (0.671 + 0.146 * bell(t, 0.408, 0.089)) * open +
+      (0.671 + 0.17 * bump(t, 0.28, beats.gape, 0.58)) * open +
       0.073 * Math.abs(recoil);
     const lid = body.clone().multiply(pivot(hinge, rot(X, -angle)));
     const swing =
-      0.783 * smooth(0.02, 0.38, angle) +
-      0.09 * bell(t, 0.39, 0.077) +
-      0.31 * recoil;
+      // The clasp trails the lid and claps down just after it.
+      0.783 *
+        Math.max(
+          smooth(0.02, 0.38, idle * waking),
+          smooth(0.13, 0.4, t) - slam(t, 0.93, 1.062),
+        ) +
+      0.09 * bump(t, 0.3, 0.41, 0.56) +
+      0.2 * Math.abs(ring(t, 1.062, 30, 11));
     const catchPlate = lid
       .clone()
       .multiply(pivot(V(0, 1.162, 0.887), rot(X, -swing)));
@@ -238,16 +247,28 @@ function rig(shared: Awaited<ReturnType<typeof resources>>, tabletop: boolean) {
     // The tongue collects the front coin, which spins and lands in its original spot.
     const coin = V(0.36, 0.043, 1.573),
       pick = smooth(0.542, 0.676, t) - smooth(1.027, 1.615, t);
-    const flip = clamp((t - 0.547) / 1.093);
+    const flip = clamp((t - beats.lick) / (beats.coin - beats.lick));
+    // It hops, then rolls round its rim faster and flatter until it lies still.
+    const rim =
+      0.25 * smooth(beats.coin, 1.73, t) * (1 - smooth(1.7, beats.coinRest, t));
+    const roll = 18 * Math.max(0, t - beats.coin) ** 1.5 * 2.1;
     const coinPose = shift(
       -0.112 * pick,
       1.02 * pick +
         Math.sin(flip * Math.PI) * 0.843 +
-        0.106 * bell(t, 1.728, 0.048),
+        0.11 * arc(t, beats.coin, beats.coinHop) +
+        0.02 * arc(t, beats.coinHop, 1.87) +
+        0.17 * Math.sin(rim),
       0.16 * pick - 0.357 * Math.sin(flip * Math.PI),
     )
       .multiply(pivot(coin, rot(X, flip * Math.PI * 4)))
-      .multiply(pivot(coin, rot(Z, flip * Math.PI * 2)));
+      .multiply(pivot(coin, rot(Z, flip * Math.PI * 2)))
+      .multiply(
+        pivot(
+          coin,
+          rot(Y, roll).multiply(rot(X, rim)).multiply(rot(Y, -roll)),
+        ),
+      );
     reach.value = 0.835 * taste * waking + steal;
     scoop.value = smooth(0.379, 0.536, t) - smooth(0.541, 0.661, t);
     tempo.value = time;
@@ -260,12 +281,12 @@ function rig(shared: Awaited<ReturnType<typeof resources>>, tabletop: boolean) {
       .multiply(
         pivot(
           V(1.28, 0.705, 0),
-          rot(Z, 0.44 * open + 0.71 * recoil + 0.032 * peep * waking),
+          rot(Z, 0.44 * open + 0.71 * recoil + 0.2 * shimmy + 0.032 * peep * waking),
         ),
       );
     const farHandle = body
       .clone()
-      .multiply(pivot(V(-1.28, 0.705, 0), rot(Z, -0.26 * open - 0.6 * recoil)));
+      .multiply(pivot(V(-1.28, 0.705, 0), rot(Z, -0.26 * open - 0.6 * recoil + 0.2 * shimmy)));
 
     teethShown.value = teeth;
     // Pose IDs match the approved mesh. Coin stack and body stay separate during the lunge.

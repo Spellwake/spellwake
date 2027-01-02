@@ -781,7 +781,7 @@ globalStyle(`${manaCostContent} p.is-editor-empty:first-child::before`, {
   opacity: 0.65,
   pointerEvents: "none",
   height: 0,
-  display: "inline-block",
+  float: "left",
 });
 
 export const manaCostAddBtn = style({
