@@ -66,7 +66,10 @@ async fn supervisor_lease_elects_one_of_five_and_fences_the_expired_worker() -> 
     for invalid in [
         ("unknown", *worker),
         ("clocks:owner", *worker),
-        ("ai_binding", Uuid::nil()),
+        ("ai_binding", *worker),
+        ("ai_limited", *worker),
+        ("ai_fallback", *worker),
+        ("ai_binding_normal", Uuid::nil()),
     ] {
         assert_eq!(
             c.query_one(claim, &[&invalid.0, &invalid.1])
@@ -87,7 +90,13 @@ async fn supervisor_lease_secondary_loops_cannot_renew_stalled_primaries() -> Te
     let a = Uuid::new_v4();
     let b = Uuid::new_v4();
     let claim = "SELECT app.claim_supervisor_lease($1,$2)";
-    for (primary, secondary) in [("lifecycle", "scheduled"), ("ai_binding", "ai_limited")] {
+    for (primary, secondary) in [
+        ("lifecycle", "scheduled"),
+        ("ai_binding_normal", "ai_limited_normal"),
+        ("ai_limited_normal", "ai_binding_normal"),
+        ("ai_limited_advanced", "ai_binding_advanced"),
+        ("ai_binding_advanced", "ai_discovery"),
+    ] {
         tx.execute(
             "DELETE FROM app.supervisor_lease WHERE domain IN ($1, $2)",
             &[&primary, &secondary],
@@ -124,11 +133,50 @@ async fn supervisor_lease_secondary_loops_cannot_renew_stalled_primaries() -> Te
                 .get::<_, bool>(0)
         );
     }
-    assert!(
-        !tx.query_one(claim, &[&"ai_fallback", &a])
-            .await?
-            .get::<_, bool>(0)
-    );
+    tx.rollback().await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires isolated migrated Postgres"]
+async fn supervisor_lease_complementary_tiers_can_poll_and_recover_independently() -> TestResult {
+    let mut c = connection().await?;
+    let tx = c.transaction().await?;
+    tx.execute(
+        "DELETE FROM app.supervisor_lease WHERE domain LIKE 'ai_%'",
+        &[],
+    )
+    .await?;
+    tx.batch_execute("SET LOCAL ROLE service_role").await?;
+    let normal = Uuid::new_v4();
+    let advanced = Uuid::new_v4();
+    let claim = "SELECT app.claim_supervisor_lease($1,$2)";
+    for (tier, worker, peer) in [("normal", normal, advanced), ("advanced", advanced, normal)] {
+        let cleanup = format!("ai_cleanup_{tier}");
+        // An outstanding cleanup claim must never block a capable worker.
+        assert!(
+            tx.query_one(claim, &[&cleanup, &peer])
+                .await?
+                .get::<_, bool>(0)
+        );
+        for domain in [format!("ai_binding_{tier}"), format!("ai_limited_{tier}")] {
+            assert!(
+                tx.query_one(claim, &[&domain, &worker])
+                    .await?
+                    .get::<_, bool>(0)
+            );
+            assert!(
+                !tx.query_one(claim, &[&domain, &peer])
+                    .await?
+                    .get::<_, bool>(0)
+            );
+        }
+        assert!(
+            !tx.query_one(claim, &[&cleanup, &peer])
+                .await?
+                .get::<_, bool>(0)
+        );
+    }
     tx.rollback().await?;
     Ok(())
 }

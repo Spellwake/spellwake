@@ -44,13 +44,6 @@ impl SupervisorLease {
         })
     }
 
-    /// Observe a grant without extending it on behalf of another polling loop.
-    pub(crate) fn held(&self) -> bool {
-        self.decision
-            .lock()
-            .is_ok_and(|cached| matches!(*cached, Some((until, true)) if Instant::now() < until))
-    }
-
     fn check(&self, now: impl Fn() -> Instant, claim: impl FnOnce() -> Result<bool, ()>) -> bool {
         let Ok(mut cached) = self.decision.lock() else {
             return false;
@@ -79,7 +72,9 @@ mod tests {
     #[test]
     fn five_replicas_cache_wins_and_losses_and_fail_closed_on_renewal() {
         let start = Instant::now();
-        let replicas: Vec<_> = (0..5).map(|_| SupervisorLease::new("ai_binding")).collect();
+        let replicas: Vec<_> = (0..5)
+            .map(|_| SupervisorLease::new("ai_binding_normal"))
+            .collect();
         for (index, lease) in replicas.iter().enumerate() {
             assert_eq!(lease.check(|| start, || Ok(index == 0)), index == 0);
         }

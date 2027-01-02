@@ -125,10 +125,14 @@ enum PollCapacity {
 
 impl PollCapacity {
     fn of(provider: &dyn AiDecisionProvider) -> Self {
-        match (
+        Self::from_tiers(
             provider.ready_for_tier(AiTier::Normal),
             provider.ready_for_tier(AiTier::Advanced),
-        ) {
+        )
+    }
+
+    fn from_tiers(normal: bool, advanced: bool) -> Self {
+        match (normal, advanced) {
             (true, true) => Self::Both,
             (true, false) => Self::One(AiTier::Normal),
             (false, true) => Self::One(AiTier::Advanced),
@@ -141,42 +145,43 @@ impl PollCapacity {
     }
 }
 
+struct TierLeases {
+    normal: SupervisorLease,
+    advanced: SupervisorLease,
+}
+
+impl TierLeases {
+    fn new(normal: &'static str, advanced: &'static str) -> Self {
+        Self {
+            normal: SupervisorLease::new(normal),
+            advanced: SupervisorLease::new(advanced),
+        }
+    }
+
+    // An unavailable tier must yield immediately, even with a cached grant.
+    fn claim(&self, eligible: PollCapacity, backend: &BackendClient) -> PollCapacity {
+        PollCapacity::from_tiers(
+            eligible.supports(AiTier::Normal) && self.normal.allows(backend),
+            eligible.supports(AiTier::Advanced) && self.advanced.allows(backend),
+        )
+    }
+}
+
 struct AiPollLeases {
     discovery: SupervisorLease,
-    fallback: SupervisorLease,
-    limited: SupervisorLease,
-    next_stop_probe: Mutex<Option<Instant>>,
+    binding: TierLeases,
+    cleanup: TierLeases,
+    limited: TierLeases,
 }
 
 impl AiPollLeases {
     fn new() -> Self {
         Self {
-            discovery: SupervisorLease::new("ai_binding"),
-            fallback: SupervisorLease::new("ai_fallback"),
-            limited: SupervisorLease::new("ai_limited"),
-            next_stop_probe: Mutex::default(),
+            discovery: SupervisorLease::new("ai_discovery"),
+            binding: TierLeases::new("ai_binding_normal", "ai_binding_advanced"),
+            cleanup: TierLeases::new("ai_cleanup_normal", "ai_cleanup_advanced"),
+            limited: TierLeases::new("ai_limited_normal", "ai_limited_advanced"),
         }
-    }
-
-    fn bindings(&self, capacity: PollCapacity, backend: &BackendClient) -> bool {
-        if capacity == PollCapacity::Both {
-            return self.discovery.allows(backend);
-        }
-        // Fully unavailable workers can still drain stops. Space their probes
-        // beyond expiry plus the follower retry window so they cannot keep
-        // renewing the fallback ahead of a peer with one working tier.
-        if capacity == PollCapacity::Neither {
-            let Ok(mut next) = self.next_stop_probe.lock() else {
-                return false;
-            };
-            let now = Instant::now();
-            if next.is_some_and(|at| now < at) {
-                return false;
-            }
-            *next = Some(now + Duration::from_secs(60));
-        }
-        // SQL rejects this claim while a fully capable binding leader exists.
-        self.fallback.allows(backend)
     }
 
     fn poll_limited(
@@ -186,18 +191,11 @@ impl AiPollLeases {
         lifecycle: &AiLifecycleClient,
         shutdown: &watch::Receiver<bool>,
     ) -> LimitedPoll {
-        let capacity = PollCapacity::of(provider);
-        let allowed = match capacity {
-            PollCapacity::Both => self.limited.allows(backend),
-            // Only the binding loop renews the fallback. A degraded worker
-            // never takes the primary Limited lease away from a healthy peer.
-            PollCapacity::One(_) => self.fallback.held(),
-            PollCapacity::Neither => false,
-        };
-        if !allowed {
+        let granted = self.limited.claim(PollCapacity::of(provider), backend);
+        if granted == PollCapacity::Neither {
             return LimitedPoll::Idle;
         }
-        AiRuntimeService::reconcile_limited_and_sideboard(provider, lifecycle, shutdown, capacity)
+        AiRuntimeService::reconcile_limited_and_sideboard(provider, lifecycle, shutdown, granted)
     }
 }
 
@@ -493,8 +491,21 @@ impl AiRuntimeService {
             return false;
         };
         let capacity = PollCapacity::of(self.provider.as_ref());
-        let poll_bindings = self.polls.bindings(capacity, &backend);
-        let primary = poll_bindings && capacity == PollCapacity::Both;
+        let binding = self.polls.binding.claim(capacity, &backend);
+        // Existing match grants and stop acknowledgements need no model. A
+        // cleanup grant is subordinate only to its own tier's binding worker.
+        let cleanup = self.polls.cleanup.claim(
+            PollCapacity::from_tiers(
+                !capacity.supports(AiTier::Normal),
+                !capacity.supports(AiTier::Advanced),
+            ),
+            &backend,
+        );
+        // Global active-game discovery and the all-tier availability heartbeat
+        // are independent of which machines won the two binding elections.
+        let primary = capacity == PollCapacity::Both && self.polls.discovery.allows(&backend);
+        let poll_bindings =
+            primary || binding != PollCapacity::Neither || cleanup != PollCapacity::Neither;
         let lifecycle = AiLifecycleClient::new(backend.clone(), self.config.runner_label.clone());
         let mut had_work = false;
 
@@ -505,7 +516,10 @@ impl AiRuntimeService {
         };
         if let Ok(items) = &mut bindings {
             items.retain(|item| {
-                item.has_pending_stops || item.can_provision(self.provider.as_ref())
+                (binding.supports(item.ai_tier)
+                    && (item.has_pending_stops || item.can_provision(self.provider.as_ref())))
+                    || (cleanup.supports(item.ai_tier)
+                        && (item.has_pending_stops || item.match_seat_id.is_some()))
             });
         }
         let discovered = bindings.is_ok();
@@ -530,6 +544,7 @@ impl AiRuntimeService {
                                     item,
                                     registry_ref,
                                     self.provider.as_ref(),
+                                    binding.supports(item.ai_tier),
                                 ) {
                                     tracing::warn!(
                                         binding = %item.id,
@@ -550,9 +565,12 @@ impl AiRuntimeService {
                     if *shutdown.borrow() {
                         return had_work;
                     }
-                    if let Err(err) =
-                        lifecycle.reconcile_binding(item, &self.registry, self.provider.as_ref())
-                    {
+                    if let Err(err) = lifecycle.reconcile_binding(
+                        item,
+                        &self.registry,
+                        self.provider.as_ref(),
+                        binding.supports(item.ai_tier),
+                    ) {
                         tracing::warn!(binding = %item.id, error = %err, "AI binding reconcile failed");
                     }
                 }
@@ -2443,7 +2461,7 @@ mod tests {
     }
 
     #[test]
-    fn degraded_binding_leader_progresses_only_the_available_limited_tier() {
+    fn normal_limited_work_progresses_without_a_binding_grant_during_advanced_cooldown() {
         use crate::ai_runtime::provider::{
             AiProviderKind, HybridTierProvider, StaticScriptedProvider,
         };
@@ -2508,7 +2526,6 @@ mod tests {
         let leases = AiPollLeases::new();
         let lifecycle = AiLifecycleClient::new(backend.clone(), "test".into());
         let shutdown = watch::channel(false).1;
-        assert!(leases.bindings(capacity, &backend));
         assert_eq!(
             leases.poll_limited(&provider, &backend, &lifecycle, &shutdown),
             LimitedPoll::Progressed
@@ -2520,19 +2537,80 @@ mod tests {
         let requests = mock.finish();
         assert_eq!(requests.len(), 7);
         let claim: serde_json::Value = serde_json::from_slice(&requests[0].2).unwrap();
-        assert_eq!(claim["p_domain"], "ai_fallback");
+        assert_eq!(claim["p_domain"], "ai_limited_normal");
+    }
+
+    fn poll_backend(mock: &Mock) -> BackendClient {
+        BackendClient::new(
+            BackendConfig::new(&mock.base, "sb_secret_test_only").unwrap(),
+            "ai-poll-test",
+            Duration::from_secs(2),
+        )
+        .unwrap()
+    }
+
+    fn claimed_domains(mock: Mock) -> Vec<String> {
+        mock.finish()
+            .iter()
+            .filter_map(|request| {
+                let body: serde_json::Value = serde_json::from_slice(&request.2).unwrap();
+                body["p_domain"].as_str().map(str::to_owned)
+            })
+            .collect()
     }
 
     #[test]
-    fn healthy_peer_keeps_primary_limited_lease_and_offline_worker_yields_fallback() {
-        use crate::ai_runtime::provider::StaticScriptedProvider;
-        let healthy = StaticScriptedProvider::new(vec![], json!({"keepDeck":true}).to_string());
+    fn stalled_limited_loop_can_fail_over_while_binding_keeps_its_grant() {
+        let claim = "/rest/v1/rpc/claim_supervisor_lease";
+        let mock = Mock::new(vec![
+            Step::json(claim, json!(true)),
+            Step::json(claim, json!(true)),
+            Step::json(claim, json!(false)),
+            // The peer can take the expired Limited lease without the binding lease.
+            Step::json(claim, json!(true)),
+        ]);
+        let backend = poll_backend(&mock);
+        let primary = AiPollLeases::new();
+        let peer = AiPollLeases::new();
+        let normal = PollCapacity::of(&Exhausted);
+        assert_eq!(primary.binding.claim(normal, &backend), normal);
+        assert_eq!(primary.limited.claim(normal, &backend), normal);
+        assert_eq!(peer.binding.claim(normal, &backend), PollCapacity::Neither);
+        assert_eq!(peer.limited.claim(normal, &backend), normal);
+        assert_eq!(primary.binding.claim(normal, &backend), normal);
+        assert_eq!(
+            claimed_domains(mock),
+            [
+                "ai_binding_normal",
+                "ai_limited_normal",
+                "ai_binding_normal",
+                "ai_limited_normal"
+            ]
+        );
+    }
+
+    #[test]
+    fn complementary_workers_claim_their_own_binding_and_limited_tiers() {
+        use crate::ai_runtime::provider::{
+            AiProviderKind, HybridTierProvider, StaticScriptedProvider,
+        };
+        let advanced = HybridTierProvider::new(
+            AiProviderKind::ChatGpt,
+            Arc::new(Offline),
+            AiProviderKind::Antigravity,
+            Arc::new(StaticScriptedProvider::new(
+                vec![],
+                json!({"keepDeck":true}).to_string(),
+            )),
+            AiTierCatalog::default(),
+        );
         let id = Uuid::new_v4();
         let empty = json!({"status":"success","data":{"items":[]}});
         let claim = "/rest/v1/rpc/claim_supervisor_lease";
         let mock = Mock::new(vec![
             Step::json(claim, json!(true)),
-            Step::json(claim, json!(false)),
+            Step::json(claim, json!(true)),
+            Step::json(claim, json!(true)),
             Step::json(claim, json!(true)),
             Step::json("/rest/v1/rpc/read_native_ai_draft_work", empty.clone()),
             Step::json("/rest/v1/rpc/read_native_ai_deckbuild_work", empty),
@@ -2548,46 +2626,69 @@ mod tests {
                 "/rest/v1/rpc/submit_native_ai_between_game_reply",
                 json!({"status":"success"}),
             ),
-            Step::json(claim, json!(true)),
         ]);
-        let backend = BackendClient::new(
-            BackendConfig::new(&mock.base, "sb_secret_test_only").unwrap(),
-            "ai-poll-test",
-            Duration::from_secs(2),
-        )
-        .unwrap();
+        let backend = poll_backend(&mock);
         let lifecycle = AiLifecycleClient::new(backend.clone(), "test".into());
-        let primary = AiPollLeases::new();
-        assert!(primary.bindings(PollCapacity::of(&healthy), &backend));
-        let fallback = AiPollLeases::new();
-        assert!(!fallback.bindings(PollCapacity::of(&Exhausted), &backend));
-        assert_eq!(
-            fallback.poll_limited(&Exhausted, &backend, &lifecycle, &watch::channel(false).1),
-            LimitedPoll::Idle
-        );
+        let a = AiPollLeases::new();
+        let b = AiPollLeases::new();
+        let normal = PollCapacity::of(&Exhausted);
+        let other = PollCapacity::of(&advanced);
+        assert_eq!(normal, PollCapacity::One(AiTier::Normal));
+        assert_eq!(other, PollCapacity::One(AiTier::Advanced));
+        assert_eq!(a.binding.claim(normal, &backend), normal);
+        assert_eq!(b.binding.claim(other, &backend), other);
+        assert_eq!(a.limited.claim(normal, &backend), normal);
         let shutdown = watch::channel(false).1;
         assert_eq!(
-            primary.poll_limited(&healthy, &backend, &lifecycle, &shutdown),
+            b.poll_limited(&advanced, &backend, &lifecycle, &shutdown),
             LimitedPoll::Progressed
         );
         assert_eq!(
-            primary.poll_limited(&Offline, &backend, &lifecycle, &shutdown),
+            b.poll_limited(&Offline, &backend, &lifecycle, &shutdown),
             LimitedPoll::Idle
         );
-        let offline = AiPollLeases::new();
-        assert!(offline.bindings(PollCapacity::Neither, &backend));
-        assert!(!offline.bindings(PollCapacity::Neither, &backend));
-        let domains: Vec<_> = mock
-            .finish()
-            .iter()
-            .filter_map(|request| {
-                let body: serde_json::Value = serde_json::from_slice(&request.2).unwrap();
-                body["p_domain"].as_str().map(str::to_owned)
-            })
-            .collect();
         assert_eq!(
-            domains,
-            ["ai_binding", "ai_fallback", "ai_limited", "ai_fallback"]
+            claimed_domains(mock),
+            [
+                "ai_binding_normal",
+                "ai_binding_advanced",
+                "ai_limited_normal",
+                "ai_limited_advanced"
+            ]
+        );
+    }
+
+    #[test]
+    fn fully_capable_worker_processes_only_the_tier_it_won() {
+        let claim = "/rest/v1/rpc/claim_supervisor_lease";
+        let mock = Mock::new(vec![
+            Step::json(claim, json!(false)),
+            Step::json(claim, json!(true)),
+            Step::json(claim, json!(true)),
+            Step::json(claim, json!(false)),
+        ]);
+        let backend = poll_backend(&mock);
+        let polls = AiPollLeases::new();
+        assert_eq!(
+            polls.binding.claim(PollCapacity::Both, &backend),
+            PollCapacity::One(AiTier::Advanced)
+        );
+        assert_eq!(
+            polls.limited.claim(PollCapacity::Both, &backend),
+            PollCapacity::One(AiTier::Normal)
+        );
+        assert_eq!(
+            polls.limited.claim(PollCapacity::Neither, &backend),
+            PollCapacity::Neither
+        );
+        assert_eq!(
+            claimed_domains(mock),
+            [
+                "ai_binding_normal",
+                "ai_binding_advanced",
+                "ai_limited_normal",
+                "ai_limited_advanced"
+            ]
         );
     }
 

@@ -19,14 +19,18 @@ DECLARE
 BEGIN
   IF p_worker IS NULL OR p_worker = '00000000-0000-0000-0000-000000000000'
      OR p_domain IS NULL OR p_domain NOT IN (
-       'lifecycle', 'scheduled', 'matchmaking', 'ai_binding', 'ai_limited', 'ai_fallback'
+       'lifecycle', 'scheduled', 'matchmaking', 'ai_discovery',
+       'ai_binding_normal', 'ai_binding_advanced', 'ai_limited_normal', 'ai_limited_advanced',
+       'ai_cleanup_normal', 'ai_cleanup_advanced'
      ) THEN
     RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'invalid supervisor claim';
   END IF;
 
-  -- Only run degraded binding cleanup if no fully capable worker is polling.
-  IF p_domain = 'ai_fallback' AND EXISTS (
-    SELECT FROM app.supervisor_lease WHERE domain = 'ai_binding' AND expires_at > checked_at
+  -- During an outage, cleanup may drain stops and deliver existing grants.
+  -- It never prevents a healthy binding worker from claiming its own tier.
+  IF p_domain IN ('ai_cleanup_normal', 'ai_cleanup_advanced') AND EXISTS (
+    SELECT FROM app.supervisor_lease
+    WHERE domain = replace(p_domain, 'ai_cleanup_', 'ai_binding_') AND expires_at > checked_at
   ) THEN
     RETURN false;
   END IF;

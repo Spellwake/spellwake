@@ -310,11 +310,15 @@ impl AiLifecycleClient {
         item: &AiBindingWorkItem,
         registry: &AiControllerRegistry,
         provider: &dyn AiDecisionProvider,
+        allow_new_seat: bool,
     ) -> Result<(), BackendError> {
         if item.has_pending_stops {
             self.drain_stops(item.id, registry)?;
         }
-        if item.desired_state != "running" || !item.can_provision(provider) {
+        if item.desired_state != "running"
+            || (!allow_new_seat && item.match_seat_id.is_none())
+            || !item.can_provision(provider)
+        {
             return Ok(());
         }
 
