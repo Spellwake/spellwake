@@ -169,6 +169,44 @@ async fn sealed_supply_and_owned_openings_require_the_same_complete_collation() 
         &[&id,&buyer],
     ).await?.get(0);
 
+    set_auth_claims(&c, subject).await?;
+    let cached: Value = c
+        .query_one("SELECT app.read_my_supply_shop($1)", &[&code])
+        .await?
+        .get(0);
+    let legacy: Value = c
+        .query_one("SELECT app.read_set_supply_shop($1)", &[&code])
+        .await?
+        .get(0);
+    assert_eq!(cached, legacy);
+    assert_eq!(cached["data"]["pools"][0]["products"][0]["id"], json!(id));
+    let version = "SELECT app.read_my_shop_version()->'data'->>'version'";
+    let initial: String = c.query_one(version, &[]).await?.get(0);
+    let remote = connection().await?;
+    remote
+        .execute(
+            "UPDATE app.set_supply_pool SET reserved_pack_units=7 WHERE id=$1",
+            &[&pool],
+        )
+        .await?;
+    let held: String = c.query_one(version, &[]).await?.get(0);
+    assert_ne!(initial, held);
+    let changed: Value = c
+        .query_one("SELECT app.read_my_supply_shop($1)", &[&code])
+        .await?
+        .get(0);
+    assert_eq!(changed["data"]["pools"][0]["reservedPackUnits"], 7);
+    remote
+        .execute(
+            "UPDATE app.set_supply_pool SET reserved_pack_units=0 WHERE id=$1",
+            &[&pool],
+        )
+        .await?;
+    let released: String = c.query_one(version, &[]).await?.get(0);
+    assert_ne!(released, held);
+    assert_ne!(released, initial);
+    c.batch_execute("RESET ROLE").await?;
+
     // A rare variant loses a sheet after purchase. Even an unrelated qualified
     // recipe must not let a stale cart or an opening through.
     super::pricing::product(&c, true).await?;
@@ -180,6 +218,8 @@ async fn sealed_supply_and_owned_openings_require_the_same_complete_collation() 
     )
     .await?;
     set_auth_claims(&c, subject).await?;
+    let republished: String = c.query_one(version, &[]).await?.get(0);
+    assert_ne!(republished, released);
     let shop: Value = c
         .query_one("SELECT app.read_set_supply_shop($1)", &[&code])
         .await?

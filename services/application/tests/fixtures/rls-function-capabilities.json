@@ -2214,6 +2214,20 @@
     ]
   },
   {
+    "name": "read_my_directory_projection",
+    "arguments": "p_play_mode text, p_state text, p_limit integer, p_fill boolean",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
+    "name": "read_my_event_projection",
+    "arguments": "p_event_id uuid, p_fill boolean",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
     "name": "read_my_formats",
     "arguments": "p_after uuid, p_limit integer",
     "roles": [
@@ -2453,6 +2467,13 @@
     ]
   },
   {
+    "name": "read_my_shop_version",
+    "arguments": "",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
     "name": "read_my_social_people",
     "arguments": "p_kind text, p_query text, p_after uuid, p_limit integer",
     "roles": [
@@ -2469,6 +2490,13 @@
   {
     "name": "read_my_stripe_customer",
     "arguments": "",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
+    "name": "read_my_supply_shop",
+    "arguments": "p_set_code text",
     "roles": [
       "authenticated"
     ]
