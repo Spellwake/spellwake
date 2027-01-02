@@ -1,5 +1,6 @@
 //! Application API entry point.
 use spellwake_application::api::{ApiConfig, router_with_watchdog_and_shutdown};
+use spellwake_application::native_game::ReleaseStartup;
 use std::net::SocketAddr;
 use tokio::sync::watch;
 use tracing_subscriber::{EnvFilter, fmt};
@@ -44,50 +45,85 @@ fn main() -> Result<(), &'static str> {
     // Bind before catalogue compilation and RPC retries. Keep the same socket
     // through handoff so Fly sees a retryable 503, never a false healthy node.
     let (socket, startup) = bind_for_startup(bind).map_err(|_| "application API bind failed")?;
-    let warming = runtime.spawn(async move {
-        let listener = tokio::net::TcpListener::from_std(startup)?;
-        axum::serve(listener, startup_router()).await
-    });
+    let (shutdown_tx, shutdown_rx) = watch::channel(false);
+    let (listener, startup) = {
+        let _enter = runtime.enter();
+        install_shutdown(shutdown_tx)?;
+        (
+            tokio::net::TcpListener::from_std(socket)
+                .map_err(|_| "application API listener failed")?,
+            tokio::net::TcpListener::from_std(startup)
+                .map_err(|_| "application API startup listener failed")?,
+        )
+    };
+    let warming = runtime.spawn(async move { axum::serve(startup, startup_router()).await });
     tracing::info!(%bind, elapsed_ms = started.elapsed().as_millis(), "application_api warming");
 
-    let config = std::thread::Builder::new()
+    let (send, prepared) = tokio::sync::oneshot::channel();
+    let stop = shutdown_rx.clone();
+    // Never join a blocked HTTP client or catalogue compiler on the signal
+    // path. A detached preparation cannot cut over after cancellation.
+    std::thread::Builder::new()
         .name("application-api-config".into())
         .stack_size(64 * 1024 * 1024)
-        .spawn(ApiConfig::from_env)
-        .map_err(|_| "application API config thread failed")?
-        .join()
-        .map_err(|_| "application API config panicked")?
-        .map_err(|_| "application API configuration is invalid")?;
-    let ai_runtime = config
-        .build_ai_runtime()
-        .map_err(|_| "application AI runtime configuration is invalid")?;
-    let config = if let Some(ref svc) = ai_runtime {
-        config.with_ai_wake(svc.wake_handle())
-    } else {
-        config
+        .spawn(move || {
+            let prepare = || {
+                let startup = ReleaseStartup::new(stop.clone());
+                let config = ApiConfig::prepare_from_env(&startup)
+                    .map_err(|_| "application API configuration is invalid")?;
+                let ai_runtime = config
+                    .build_ai_runtime()
+                    .map_err(|_| "application AI runtime configuration is invalid")?;
+                let config = if let Some(ref svc) = ai_runtime {
+                    config.with_ai_wake(svc.wake_handle())
+                } else {
+                    config
+                };
+                let matchmaking_supervisor = config.build_matchmaking_supervisor();
+                let lifecycle_supervisor = config.build_native_lifecycle_supervisor();
+                let ram_flusher = config.ram_live_flusher();
+                // Native admission owns pooled HTTP clients. Construct and retain their
+                // router outside Tokio so client startup and final drop run synchronously.
+                #[cfg(debug_assertions)]
+                let config = config.with_local_developer_tools(bind);
+                let rules = config.dynamic_table_rules();
+                let presence = config
+                    .presence_batch()
+                    .map_err(|_| "presence batch configuration failed")?;
+                let config = config.with_presence_batch(presence.clone());
+                let (app, overload_watchdog, resources) =
+                    router_with_watchdog_and_shutdown(config, stop.clone());
+                startup.activate()?;
+                Ok((
+                    app,
+                    overload_watchdog,
+                    resources,
+                    rules,
+                    ai_runtime,
+                    presence,
+                    matchmaking_supervisor,
+                    lifecycle_supervisor,
+                    ram_flusher,
+                ))
+            };
+            let _ = send.send(prepare());
+        })
+        .map_err(|_| "application API config thread failed")?;
+    let Some((
+        app,
+        overload_watchdog,
+        resources,
+        rules,
+        ai_runtime,
+        presence,
+        matchmaking_supervisor,
+        lifecycle_supervisor,
+        ram_flusher,
+    )) = runtime.block_on(wait_for_startup(prepared, shutdown_rx.clone(), warming))?
+    else {
+        return Ok(());
     };
-    let matchmaking_supervisor = config.build_matchmaking_supervisor();
-    let lifecycle_supervisor = config.build_native_lifecycle_supervisor();
-    let ram_flusher = config.ram_live_flusher();
-    // Native admission owns pooled HTTP clients. Construct and retain their
-    // router outside Tokio so client startup and final drop run synchronously.
-    #[cfg(debug_assertions)]
-    let config = config.with_local_developer_tools(bind);
-    let rules = config.dynamic_table_rules();
-    let presence = config
-        .presence_batch()
-        .map_err(|_| "presence batch configuration failed")?;
-    let config = config.with_presence_batch(presence.clone());
-    let (shutdown_tx, shutdown_rx) = watch::channel(false);
-    let (app, overload_watchdog, resources) =
-        router_with_watchdog_and_shutdown(config, shutdown_rx.clone());
     runtime.block_on(async {
-        #[cfg(unix)]
-        let mut terminate =
-            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
-                .map_err(|_| "application API shutdown signal registration failed")?;
-        let listener = tokio::net::TcpListener::from_std(socket)
-            .map_err(|_| "application API listener failed")?;
         let (app, supervisor) = catalog_reload::serve(
             app.clone(),
             rules,
@@ -124,10 +160,6 @@ fn main() -> Result<(), &'static str> {
                 }
             })
         });
-        warming.abort();
-        if !matches!(warming.await, Err(error) if error.is_cancelled()) {
-            return Err("application API startup listener failed");
-        }
         tracing::info!(bind = %bind, elapsed_ms = started.elapsed().as_millis(), code = "ready", "application_api listening");
         let serve_result = axum::serve(
             listener,
@@ -135,14 +167,8 @@ fn main() -> Result<(), &'static str> {
                 .into_make_service_with_connect_info::<SocketAddr>(),
         )
         .with_graceful_shutdown(async move {
-            #[cfg(unix)]
-            tokio::select! {
-                _ = tokio::signal::ctrl_c() => {}
-                _ = terminate.recv() => {}
-            }
-            #[cfg(not(unix))]
-            let _ = tokio::signal::ctrl_c().await;
-            let _ = shutdown_tx.send(true);
+            let mut stop = shutdown_rx;
+            let _ = stop.wait_for(|stopping| *stopping).await;
         })
         .await;
         // Drain after Axum has stopped admitting heartbeats.
@@ -174,6 +200,47 @@ fn main() -> Result<(), &'static str> {
     })
 }
 
+fn install_shutdown(tx: watch::Sender<bool>) -> Result<(), &'static str> {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        let mut term =
+            signal(SignalKind::terminate()).map_err(|_| "SIGTERM registration failed")?;
+        let mut interrupt =
+            signal(SignalKind::interrupt()).map_err(|_| "SIGINT registration failed")?;
+        tokio::spawn(async move {
+            tokio::select! { _ = term.recv() => {}, _ = interrupt.recv() => {} }
+            tx.send_replace(true);
+        });
+    }
+    #[cfg(windows)]
+    {
+        let mut interrupt =
+            tokio::signal::windows::ctrl_c().map_err(|_| "interrupt registration failed")?;
+        tokio::spawn(async move {
+            interrupt.recv().await;
+            tx.send_replace(true);
+        });
+    }
+    Ok(())
+}
+
+async fn wait_for_startup<T>(
+    prepared: tokio::sync::oneshot::Receiver<Result<T, &'static str>>,
+    mut shutdown: watch::Receiver<bool>,
+    mut warming: tokio::task::JoinHandle<std::io::Result<()>>,
+) -> Result<Option<T>, &'static str> {
+    let result = tokio::select! {
+        biased;
+        _ = shutdown.wait_for(|stop| *stop) => Ok(None),
+        _ = &mut warming => return Err("application API startup listener failed"),
+        result = prepared => result.unwrap_or(Err("application API config panicked")).map(Some),
+    };
+    warming.abort();
+    let _ = warming.await;
+    result
+}
+
 fn bind_for_startup(
     bind: SocketAddr,
 ) -> std::io::Result<(std::net::TcpListener, std::net::TcpListener)> {
@@ -199,6 +266,33 @@ fn startup_router() -> axum::Router {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn cancellation_closes_warming_listener_without_waiting_for_configuration() {
+        let (socket, startup) = bind_for_startup("127.0.0.1:0".parse().unwrap()).unwrap();
+        let address = socket.local_addr().unwrap();
+        let warming = tokio::spawn(async move {
+            axum::serve(
+                tokio::net::TcpListener::from_std(startup)?,
+                startup_router(),
+            )
+            .await
+        });
+        let (tx, rx) = watch::channel(false);
+        let (worker, pending) = tokio::sync::oneshot::channel::<Result<(), &'static str>>();
+        tx.send(true).unwrap();
+        let result = tokio::time::timeout(
+            std::time::Duration::from_secs(1),
+            wait_for_startup(pending, rx, warming),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert!(result.is_none());
+        assert!(worker.is_closed());
+        drop(socket);
+        assert!(std::net::TcpListener::bind(address).is_ok());
+    }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn warming_returns_503_then_hands_the_same_port_to_the_ready_router() {

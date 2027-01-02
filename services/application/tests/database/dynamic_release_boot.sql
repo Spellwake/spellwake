@@ -1,3 +1,7 @@
+CREATE TEMP TABLE boot_admission(format_id uuid, accepted_release_id uuid) ON COMMIT DROP;
+CREATE TRIGGER boot_admission_check BEFORE INSERT ON boot_admission
+  FOR EACH ROW EXECUTE FUNCTION app.guard_dynamic_commander_cutover();
+
 DO $test$
 DECLARE
   parent uuid := gen_random_uuid();
@@ -17,6 +21,14 @@ DECLARE
   candidate jsonb;
   probe jsonb;
   program text;
+  worker uuid := gen_random_uuid();
+  owner_id uuid := gen_random_uuid();
+  extra_card uuid := gen_random_uuid();
+  extra_revision uuid := gen_random_uuid();
+  partial_id uuid;
+  bad_candidate jsonb;
+  bad_pin text;
+  issue text;
 BEGIN
   INSERT INTO app.qualified_release(id,release_ref,kernel_ref,rules_ref,program_manifest_ref,evidence_ref)
     VALUES(parent,parent::text,h,h,h,h);
@@ -47,10 +59,55 @@ BEGIN
       IS DISTINCT FROM pin THEN RAISE EXCEPTION 'constructed miss'; END IF;
   IF app.read_registered_dynamic_release_pin('constructed',successor,pin,parent,h,h,h,h,gen_random_uuid(),NULL)->>'pin'
       IS NOT NULL THEN RAISE EXCEPTION 'wrong legality accepted'; END IF;
-  -- Simulate the prior schema. A v110 release must be usable without writing a receipt.
+  -- Legacy releases require one full validation, even when the original seed matches.
   DELETE FROM app.dynamic_release_boot WHERE release_id=successor;
   IF app.read_registered_dynamic_release_pin('constructed',successor,pin,parent,h,h,h,h,legality,NULL)->>'pin'
-      IS DISTINCT FROM pin THEN RAISE EXCEPTION 'legacy constructed miss'; END IF;
+      IS NOT NULL THEN RAISE EXCEPTION 'unverified legacy Constructed hit'; END IF;
+  changed := app.register_dynamic_constructed_release(parent,h,h,h,h,candidate::text);
+  IF changed IS DISTINCT FROM pin OR NOT EXISTS (SELECT FROM app.dynamic_release_boot WHERE release_id=successor AND program_count=1
+         AND admission_digest=sha256(convert_to(ARRAY[card]::text,'UTF8')))
+  THEN RAISE EXCEPTION 'legacy Constructed validation failed'; END IF;
+
+  INSERT INTO app.card_definition(id,oracle_ref,name) VALUES(extra_card,'scryfall:oracle:'||extra_card,'Extra');
+  INSERT INTO app.card_definition_revision(id,definition_id,revision_ref,rules_text_ref)
+    VALUES(extra_revision,extra_card,extra_revision::text,'fixture');
+  BEGIN
+    INSERT INTO app.release_card_program(release_id,definition_revision_id,program_ref)
+      VALUES(successor,extra_revision,h);
+    RAISE EXCEPTION 'completed release accepted new program';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM <> 'Completed release programs are immutable' THEN RAISE; END IF;
+  END;
+  FOREACH issue IN ARRAY ARRAY['short','wrong_program','drift','missing'] LOOP
+    bad_candidate := jsonb_set(candidate,'{legalityRevisionId}',to_jsonb(gen_random_uuid()));
+    partial_id := app.legacy_dynamic_release_id('constructed',parent,h,h,h,h,
+      (bad_candidate->>'legalityRevisionId')::uuid);
+    bad_candidate := jsonb_set(bad_candidate,'{releaseId}',to_jsonb(partial_id));
+    IF issue='short' THEN
+      bad_candidate := jsonb_set(bad_candidate,'{cards,1}',jsonb_build_object('definitionRevisionId',extra_revision,
+        'oracleId',extra_card,'program',h,'standardLegal',false));
+    END IF;
+    bad_pin := 'sha256:' || encode(sha256(convert_to(bad_candidate::text,'UTF8')),'hex');
+    INSERT INTO app.qualified_release(id,release_ref,kernel_ref,rules_ref,program_manifest_ref,evidence_ref)
+      VALUES(partial_id,'dynamic-constructed-'||partial_id,h,h,h,bad_pin);
+    INSERT INTO app.release_card_program(release_id,definition_revision_id,program_ref)
+      VALUES(partial_id,revision,CASE WHEN issue='wrong_program' THEN other ELSE h END);
+    IF issue<>'missing' THEN
+      INSERT INTO app.release_standard_admission(release_id,definition_ids)
+        VALUES(partial_id,CASE WHEN issue='drift' THEN ARRAY[]::uuid[] ELSE ARRAY[card] END);
+    END IF;
+    IF app.read_registered_dynamic_release_pin('constructed',partial_id,bad_pin,parent,h,h,h,h,
+      (bad_candidate->>'legalityRevisionId')::uuid,NULL)->>'pin' IS NOT NULL
+    THEN RAISE EXCEPTION 'partial hit: %',issue; END IF;
+    BEGIN
+      PERFORM app.register_dynamic_constructed_release(parent,h,h,h,h,bad_candidate::text);
+      RAISE EXCEPTION 'blessed partial release: %',issue;
+    EXCEPTION WHEN raise_exception THEN
+      IF SQLERRM NOT IN ('Incomplete Constructed release','Incomplete Standard admission') THEN RAISE; END IF;
+    END;
+    IF EXISTS (SELECT FROM app.dynamic_release_boot b WHERE release_id=partial_id AND b.pin IS NOT NULL)
+    THEN RAISE EXCEPTION 'invalid completion: %',issue; END IF;
+  END LOOP;
   IF EXISTS (
     SELECT FROM (VALUES
       (other,h,h,h,legality), (h,other,h,h,legality), (h,h,other,h,legality),
@@ -79,9 +136,16 @@ BEGIN
   IF pin=changed OR app.read_registered_dynamic_release_pin('constructed',
       (candidate->>'releaseId')::uuid,pin,parent,h,h,other,h,legality,NULL)->>'pin' IS DISTINCT FROM pin
     THEN RAISE EXCEPTION 'rules change did not register'; END IF;
-  DELETE FROM app.release_standard_admission WHERE release_id=second;
-  IF app.read_registered_dynamic_release_pin('constructed',second,changed,parent,h,h,h,h,legality,NULL)->>'pin'
-      IS NOT NULL THEN RAISE EXCEPTION 'incomplete release accepted'; END IF;
+  BEGIN
+    UPDATE app.release_standard_admission SET definition_ids=ARRAY[card] WHERE release_id=second;
+    RAISE EXCEPTION 'changed Standard admission';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+  BEGIN
+    DELETE FROM app.release_standard_admission WHERE release_id=second;
+    RAISE EXCEPTION 'removed Standard admission';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
 
   successor := app.legacy_dynamic_release_id('commander',parent,h,h,h,h,legality);
   second := gen_random_uuid();
@@ -100,11 +164,46 @@ BEGIN
       IS NOT NULL THEN RAISE EXCEPTION 'commander evidence mismatch'; END IF;
   DELETE FROM app.dynamic_release_boot WHERE release_id=successor;
   IF app.read_registered_dynamic_release_pin('commander',successor,pin,parent,h,h,h,h,legality,fmt)->>'pin'
-      IS DISTINCT FROM pin OR
-    app.read_registered_dynamic_release_pin('commander',successor,pin,parent,h,h,h,h,gen_random_uuid(),fmt)->>'pin'
-      IS NOT NULL THEN RAISE EXCEPTION 'legacy commander legality mismatch'; END IF;
-  PERFORM app.register_dynamic_commander_release(parent,h,h,h,h,
-    jsonb_set(candidate,'{releaseId}',to_jsonb(second))::text);
+      IS NOT NULL THEN RAISE EXCEPTION 'unverified legacy Commander hit'; END IF;
+  PERFORM app.register_dynamic_commander_release(parent,h,h,h,h,candidate::text);
+  BEGIN
+    UPDATE app.dynamic_commander_input SET vocabulary='{}' WHERE release_id=successor;
+    RAISE EXCEPTION 'changed Commander admission';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+  -- A reclaimed worker can neither renew nor publish, even with a valid body.
+  IF NOT app.claim_dynamic_release_upload(second,worker) THEN RAISE EXCEPTION 'initial lease failed'; END IF;
+  UPDATE app.dynamic_release_boot SET expires_at=clock_timestamp() WHERE release_id=second;
+  IF NOT app.claim_dynamic_release_upload(second,owner_id) OR app.renew_dynamic_release_upload(second,worker)
+    THEN RAISE EXCEPTION 'lease takeover failed'; END IF;
+  bad_candidate := jsonb_set(candidate,'{releaseId}',to_jsonb(second));
+  BEGIN
+    PERFORM app.register_leased_dynamic_release('commander',second,worker,parent,h,h,h,h,bad_candidate::text);
+    RAISE EXCEPTION 'stale worker registered';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM<>'Stale dynamic upload lease' THEN RAISE; END IF;
+  END;
+  changed := app.register_leased_dynamic_release('commander',second,owner_id,parent,h,h,h,h,bad_candidate::text);
+  -- Simulate green failing during subsequent Constructed startup. Exercise
+  -- the actual match admission trigger against both generations before cutover.
+  BEGIN
+    PERFORM app.register_dynamic_constructed_release(parent,h,h,h,h,'{}');
+    RAISE EXCEPTION 'invalid Constructed startup succeeded';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM<>'Invalid dynamic release identity' THEN RAISE; END IF;
+  END;
+  INSERT INTO boot_admission VALUES(fmt,successor);
+  BEGIN
+    INSERT INTO boot_admission VALUES(fmt,second);
+    RAISE EXCEPTION 'unready green release admitted';
+  EXCEPTION WHEN serialization_failure THEN NULL;
+  END;
+  probe := app.read_registered_dynamic_release_pin('commander',second,changed,parent,h,h,h,h,legality,fmt);
+  IF probe->>'pin' IS DISTINCT FROM changed OR NOT (probe->>'pending')::boolean
+    THEN RAISE EXCEPTION 'peer cannot finish green startup'; END IF;
+  PERFORM app.activate_dynamic_commander_release(second,changed);
+  PERFORM app.activate_dynamic_commander_release(second,changed);
+  INSERT INTO boot_admission VALUES(fmt,second);
   IF app.read_registered_dynamic_release_pin('commander',successor,pin,parent,h,h,h,h,legality,fmt)->>'pin'
       IS NOT NULL THEN RAISE EXCEPTION 'inactive commander matched'; END IF;
   PERFORM app.register_dynamic_commander_release(parent,h,h,h,h,candidate::text);

@@ -63,6 +63,13 @@
     ]
   },
   {
+    "name": "activate_dynamic_commander_release",
+    "arguments": "p_release uuid, p_pin text",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "active_supporter_tier",
     "arguments": "p_account uuid",
     "roles": [
@@ -3349,6 +3356,13 @@
     ]
   },
   {
+    "name": "register_leased_dynamic_release",
+    "arguments": "p_kind text, p_release uuid, p_worker uuid, p_parent uuid, p_evidence text, p_kernel text, p_rules text, p_source text, p_manifest text",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "register_swiss_tournament",
     "arguments": "p_actor uuid, p_tournament uuid, p_deck_revision uuid, p_request uuid",
     "roles": [
@@ -3360,6 +3374,13 @@
     "arguments": "p_event_id uuid, p_deadline timestamp with time zone",
     "roles": [
       "authenticated"
+    ]
+  },
+  {
+    "name": "renew_dynamic_release_upload",
+    "arguments": "p_release uuid, p_worker uuid",
+    "roles": [
+      "service_role"
     ]
   },
   {
