@@ -57,14 +57,13 @@ impl CommanderRelease {
         let target_legality = latest_legality
             .filter(|id| !id.is_nil())
             .unwrap_or(self.legality_revision_id);
-        let legality_changed = target_legality != self.legality_revision_id;
         let additions: Vec<_> = programs
             .keys()
             .filter(|id| !self.cards.contains_key(id))
             .copied()
             .collect();
         let mut resolved_additions: BTreeMap<Uuid, Addition> = BTreeMap::new();
-        for chunk in additions.chunks(500) {
+        for chunk in additions.chunks(crate::native_game::dynamic_boot::ADDITIONS_PAGE) {
             let matches: BTreeMap<Uuid, Addition> = backend
                 .rpc("dynamic_commander_additions", &json!({"p_oracles":chunk}))
                 .map_err(|err| {
@@ -87,14 +86,8 @@ impl CommanderRelease {
                 }
             }
         }
-        let programs_changed = !resolved_additions.is_empty()
-            || self
-                .cards
-                .iter()
-                .any(|(id, card)| programs.get(id) != Some(&card.program));
-        if !programs_changed && !legality_changed {
-            return Ok(());
-        }
+        // Equal card programs alone do not prove kernel, vocabulary or
+        // admission evidence. Verify the complete successor on every boot.
         for (id, binding) in resolved_additions {
             self.cards.insert(
                 id,
@@ -125,35 +118,23 @@ impl CommanderRelease {
                 .map_err(|_| "invalid_vocabulary_encoding")?
                 .to_owned(),
         );
-        let bytes = serde_json::to_vec(&self).map_err(|_| "invalid_manifest")?;
-        let pin = digest(&bytes);
-        let verified = Self::verified(&bytes, pin.as_str()).map_err(|_| "invalid_manifest")?;
-        let result: String = backend
-            .register(
-                "register_dynamic_commander_release",
-                &json!({
-                    "p_parent": parent,
-                    "p_evidence": evidence,
-                    "p_kernel": kernel,
-                    "p_rules": rules,
-                    "p_source": source_id,
-                    "p_manifest": std::str::from_utf8(&bytes).map_err(|_| "invalid_manifest")?
-                }),
-            )
-            .map_err(|err| {
-                tracing::error!(
-                    error = %err.safe_tag(),
-                    parent = %parent,
-                    successor = %self.release_id,
-                    legality_revision_id = %self.legality_revision_id,
-                    "register_dynamic_commander_release RPC failed"
-                );
-                "commander_registration_failed"
-            })?;
-        if result != pin.as_str() {
-            return Err("commander_evidence_mismatch");
-        }
-        *self = verified;
+        let inputs = crate::native_game::dynamic_boot::ReleaseInputs {
+            parent,
+            evidence: &evidence,
+            kernel: &kernel,
+            rules: rules.as_str(),
+            source: source_id.as_str(),
+            legality: self.legality_revision_id,
+            commander_format: Some(self.format_id),
+        };
+        *self = backend.register(inputs, self.release_id, |id| {
+            self.release_id = id;
+            let manifest = serde_json::to_string(&self).map_err(|_| "invalid_manifest")?;
+            let pin = digest(manifest.as_bytes());
+            let verified = Self::verified(manifest.as_bytes(), pin.as_str())
+                .map_err(|_| "invalid_manifest")?;
+            Ok((manifest, pin.as_str().to_owned(), verified))
+        })?;
         Ok(())
     }
 }

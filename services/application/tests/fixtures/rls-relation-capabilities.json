@@ -1981,6 +1981,16 @@
     }
   },
   {
+    "relation": "dynamic_release_boot",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [],
+      "service_role": [],
+      "supabase_auth_admin": []
+    }
+  },
+  {
     "relation": "event",
     "kind": "table",
     "reads": {
