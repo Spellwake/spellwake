@@ -9,9 +9,9 @@ use uuid::Uuid;
 
 // The input lookup and the two post-compilation refreshes use separate budgets.
 // Both refreshes share one deadline across all pages, registrations and retries.
-const BOOT_BUDGET: Duration = Duration::from_secs(180);
+const BOOT_BUDGET: Duration = Duration::from_secs(240);
 const READ_ATTEMPT_LIMIT: Duration = Duration::from_secs(30);
-const REGISTER_ATTEMPT_LIMIT: Duration = Duration::from_secs(90);
+const REGISTER_ATTEMPT_LIMIT: Duration = Duration::from_secs(150);
 const BACKOFF_MS: [u64; 3] = [250, 500, 1000];
 
 // At most 4,000 UUID bindings (under 640 KiB) per 1 MiB bounded response.
@@ -807,8 +807,8 @@ mod tests {
 
     #[test]
     fn read_and_registration_attempts_have_distinct_limits_within_the_boot_budget() {
-        assert_eq!(BOOT_BUDGET, Duration::from_secs(180));
-        for (limit, seconds) in [(READ_ATTEMPT_LIMIT, 30), (REGISTER_ATTEMPT_LIMIT, 90)] {
+        assert_eq!(BOOT_BUDGET, Duration::from_secs(240));
+        for (limit, seconds) in [(READ_ATTEMPT_LIMIT, 30), (REGISTER_ATTEMPT_LIMIT, 150)] {
             let timeout = retry("fixture", Instant::now() + BOOT_BUDGET, limit, Ok, |_| {
                 panic!("unexpected backoff")
             })
